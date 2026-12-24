@@ -1,3 +1,5 @@
+import { bytesToHex } from '@noble/hashes/utils';
+
 import { btcToSat, createMoney } from '@leather.io/utils';
 
 import { ownerChange } from '@shared/cat21/signed-for';
@@ -81,6 +83,7 @@ export function useConfirmReviewedSend(
       ...reviewed,
       tx: signed,
       unsignedTx: next.tx.hex,
+      psbt: bytesToHex(next.tx.psbt),
       fee: next.tx.fee,
       droppedChange: next.tx.droppedChange,
       feeRate: rate,

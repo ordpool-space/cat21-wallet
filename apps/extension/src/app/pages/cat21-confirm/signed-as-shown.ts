@@ -1,3 +1,4 @@
+import { hexToBytes } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
 import { CAT21_POSTAGE_SATS, type Cat21TransferCatInput, toScureNetwork } from 'ordpool-sdk/core';
 
@@ -67,8 +68,37 @@ function refuse(part: string): never {
   throw new Error(`${SIGNED_NOT_AS_SHOWN}: ${part}. ${SIGNED_NOT_AS_SHOWN_SENTENCE}`);
 }
 
-function sameScript(a: Uint8Array | undefined, b: Uint8Array): boolean {
+type BtcNetwork = typeof btc.NETWORK;
+
+function sameBytes(a: Uint8Array | undefined, b: Uint8Array): boolean {
   return a !== undefined && a.length === b.length && a.every((byte, index) => byte === b[index]);
+}
+
+/** The parts of a transaction both comparisons read, of this account's payment address. */
+function readParts(tx: btc.Transaction, network: BtcNetwork, paymentAddress: string) {
+  function pays(index: number, address: string): boolean {
+    if (index >= tx.outputsLength) return false;
+    const script = btc.OutScript.encode(btc.Address(network).decode(address));
+    return sameBytes(tx.getOutput(index).script, script);
+  }
+  function sats(index: number): bigint {
+    return tx.getOutput(index).amount ?? refuse(`output ${index} has no amount`);
+  }
+  /** Every output but the first `named` ones is change to the account's payment address. */
+  function assertRestIsChange(named: number) {
+    for (let index = named; index < tx.outputsLength; index++) {
+      if (!pays(index, paymentAddress)) refuse('change');
+    }
+  }
+  function assertPaysFee(shownSats: number) {
+    let fee = 0n;
+    for (let index = 0; index < tx.inputsLength; index++) {
+      fee += tx.getInput(index).witnessUtxo?.amount ?? refuse(`input ${index} has no value`);
+    }
+    for (let index = 0; index < tx.outputsLength; index++) fee -= sats(index);
+    if (fee !== BigInt(shownSats)) refuse('fee');
+  }
+  return { pays, sats, assertRestIsChange, assertPaysFee };
 }
 
 export function assertSignedAsShown(
@@ -78,15 +108,12 @@ export function assertSignedAsShown(
 ): void {
   const tx = btc.Transaction.fromPSBT(psbt);
   const network = toScureNetwork(toSdkNetwork(context.networkLabel));
+  const { pays, sats, assertRestIsChange, assertPaysFee } = readParts(
+    tx,
+    network,
+    context.paymentAddress
+  );
 
-  function pays(index: number, address: string): boolean {
-    if (index >= tx.outputsLength) return false;
-    const script = btc.OutScript.encode(btc.Address(network).decode(address));
-    return sameScript(tx.getOutput(index).script, script);
-  }
-  function sats(index: number): bigint {
-    return tx.getOutput(index).amount ?? refuse(`output ${index} has no amount`);
-  }
   function spendsFirst(coin: { txid: string; vout: number }): boolean {
     const { txid, index } = tx.getInput(0);
     const spent = txid && Array.from(txid, byte => byte.toString(16).padStart(2, '0')).join('');
@@ -105,23 +132,12 @@ export function assertSignedAsShown(
   function assertCatOn(value: number) {
     if (sats(0) !== BigInt(value)) refuse('value');
   }
-  /** Every output but the first `named` ones is change to the account's payment address. */
-  function assertRestIsChange(named: number) {
-    for (let index = named; index < tx.outputsLength; index++) {
-      if (!pays(index, context.paymentAddress)) refuse('change');
-    }
-  }
   /** For an action whose fee this account pays. */
   function assertFee() {
     const { fee: shownFee } = context;
     if (shownFee.kind === 'agent' && shown?.intent.mode === 'autonomous') return;
     if (shownFee.kind !== 'person' || shownFee.sats === null) return refuse('no fee is shown');
-    let fee = 0n;
-    for (let index = 0; index < tx.inputsLength; index++) {
-      fee += tx.getInput(index).witnessUtxo?.amount ?? refuse(`input ${index} has no value`);
-    }
-    for (let index = 0; index < tx.outputsLength; index++) fee -= sats(index);
-    if (fee !== BigInt(shownFee.sats)) refuse('fee');
+    assertPaysFee(shownFee.sats);
   }
 
   switch (shown?.kind) {
@@ -169,6 +185,49 @@ export function assertSignedAsShown(
     default:
       return refuse('no transaction is shown');
   }
+}
+
+/** What the review page of a plain send shows. */
+interface ShownPayment {
+  recipient: string;
+  /** The typed amount in sats; null for "send max", which pays everything but the fee. */
+  amountSats: number | null;
+  feeSats: number;
+  /** Where the change goes: this account's payment address. */
+  paymentAddress: string;
+  network: BtcNetwork;
+}
+
+function isSameTransaction(signed: btc.Transaction, unsigned: btc.Transaction) {
+  return sameBytes(signed.unsignedTx, unsigned.unsignedTx);
+}
+
+/**
+ * The same for a plain send, before it leaves the wallet: the signed transaction is the one
+ * that was signed from `psbt`, whose inputs name their values, and that one is what the
+ * page shows. The payment stands first; what follows is change.
+ */
+export function assertPaymentAsShown(
+  signed: { tx: string; psbt: string },
+  shown: ShownPayment
+): void {
+  const tx = btc.Transaction.fromPSBT(hexToBytes(signed.psbt));
+  if (!isSameTransaction(btc.Transaction.fromRaw(hexToBytes(signed.tx)), tx)) {
+    refuse('transaction');
+  }
+  const { pays, sats, assertRestIsChange, assertPaysFee } = readParts(
+    tx,
+    shown.network,
+    shown.paymentAddress
+  );
+  if (!pays(0, shown.recipient)) refuse('recipient');
+  if (shown.amountSats === null) {
+    if (tx.outputsLength !== 1) refuse('change');
+  } else {
+    if (sats(0) !== BigInt(shown.amountSats)) refuse('amount');
+    assertRestIsChange(1);
+  }
+  assertPaysFee(shown.feeSats);
 }
 
 /** The same for an ask, which is published instead of signed as a transaction. */

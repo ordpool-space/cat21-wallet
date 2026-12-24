@@ -46,6 +46,8 @@ interface ConfirmationRouteBtcArgs {
   tx: string;
   /** The transaction before signing: the same coins, outputs and fee give the same one. */
   unsignedTx: string;
+  /** The same with the values of its coins, as hex. */
+  psbt: string;
   values: BitcoinSendFormValues;
   isSendingMax: boolean;
   /** What the transaction pays, in sats, and the part of it that is change. */

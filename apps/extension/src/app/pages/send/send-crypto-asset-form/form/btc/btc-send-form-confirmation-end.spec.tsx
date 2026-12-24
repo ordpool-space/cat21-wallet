@@ -59,6 +59,14 @@ vi.mock('./use-btc-send-transaction', () => ({
   useBtcSendTransaction: () => ({ closeNotSigned: vi.fn(), notSigned: null }),
 }));
 vi.mock('../../hooks/use-send-form-navigate', () => ({ useSendFormNavigate: () => ({}) }));
+// Its own spec compares real transactions.
+vi.mock('@app/pages/cat21-confirm/signed-as-shown', () => ({ assertPaymentAsShown: vi.fn() }));
+vi.mock('@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks', () => ({
+  useCurrentAccountNativeSegwitIndexZeroPayer: () => ({ address: 'own address' }),
+}));
+vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin-keychain', () => ({
+  useBitcoinScureLibNetworkConfig: () => 'the network',
+}));
 vi.mock('@app/common/persistence', () => ({ queryClient: { invalidateQueries: vi.fn() } }));
 vi.mock('@app/features/container/headers/page.header', () => ({ PageHeader: () => null }));
 vi.mock('@app/components/address-displayer/form-address-displayer', () => ({
@@ -77,6 +85,7 @@ const sentence = 'Scroll down to see the whole transaction.';
 const reviewed: ReviewedSend = {
   tx: 'aa',
   unsignedTx: 'bb',
+  psbt: 'cc',
   values: {
     amount: '0.0001',
     recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',

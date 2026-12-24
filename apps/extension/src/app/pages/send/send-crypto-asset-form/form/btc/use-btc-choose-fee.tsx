@@ -1,3 +1,5 @@
+import { bytesToHex } from '@noble/hashes/utils';
+
 import { btcToSat, createMoney } from '@leather.io/utils';
 
 import { logger } from '@shared/logger';
@@ -90,6 +92,7 @@ export function useBtcChooseFee() {
       void sendFormNavigate.toConfirmAndSignBtcTransaction({
         tx,
         unsignedTx: resp.hex,
+        psbt: bytesToHex(resp.psbt),
         values: txValues,
         isSendingMax,
         fee: resp.fee,

@@ -87,6 +87,15 @@ vi.mock('./use-confirm-reviewed-send', () => ({
     };
   },
 }));
+// Its own spec compares real transactions.
+const asShown = vi.hoisted(() => vi.fn());
+vi.mock('@app/pages/cat21-confirm/signed-as-shown', () => ({ assertPaymentAsShown: asShown }));
+vi.mock('@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks', () => ({
+  useCurrentAccountNativeSegwitIndexZeroPayer: () => ({ address: 'own address' }),
+}));
+vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin-keychain', () => ({
+  useBitcoinScureLibNetworkConfig: () => 'the network',
+}));
 vi.mock('@app/common/persistence', () => ({ queryClient: { invalidateQueries: vi.fn() } }));
 vi.mock('@app/features/container/headers/page.header', () => ({ PageHeader: () => null }));
 vi.mock('@app/components/address-displayer/form-address-displayer', () => ({
@@ -98,6 +107,8 @@ beforeEach(() => {
   review.change = null;
   coins.refetch.mockReset().mockResolvedValue(undefined);
   openWindow();
+  asShown.mockReset();
+  broadcast.mockReset();
   touched.mockReset().mockResolvedValue({ held: new Map(), freed: new Set() });
 });
 afterEach(() => {
@@ -105,13 +116,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function stateOf(droppedChange = 0, amount = '0.0001') {
+function stateOf(droppedChange = 0, amount = '0.0001', isSendingMax = false) {
   return {
     tx: 'aa',
     fee: 500,
     unsignedTx: 'bb',
+    psbt: 'cc',
     values: { recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', amount },
-    isSendingMax: false,
+    isSendingMax,
     choice: { option: 'high' },
     calculatedAt: Date.now(),
     change: null,
@@ -161,7 +173,7 @@ function renderFromFeePage() {
   return { renderAgain: () => rerender(page()) };
 }
 
-function renderConfirmation(droppedChange = 0, typedAmount = '0.0001') {
+function renderConfirmation(droppedChange = 0, typedAmount = '0.0001', isSendingMax = false) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <RadixTooltip.Provider>
@@ -169,7 +181,7 @@ function renderConfirmation(droppedChange = 0, typedAmount = '0.0001') {
           initialEntries={[
             {
               pathname: '/send/btc/confirm',
-              state: stateOf(droppedChange, typedAmount),
+              state: stateOf(droppedChange, typedAmount, isSendingMax),
             },
           ]}
         >
@@ -373,6 +385,41 @@ describe('BtcSendFormConfirmation', () => {
     expect(notice.compareDocumentPosition(send)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(review.closeNotSigned).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [false, 10_000],
+    [true, null],
+  ])('sends only what the page shows (send max: %s)', async (isSendingMax, amountSats) => {
+    review.isHeld = false;
+    renderConfirmation(0, '0.0001', isSendingMax);
+    await act(() => review.send());
+    expect(asShown.mock.calls).toEqual([
+      [
+        { tx: 'aa', psbt: 'cc' },
+        {
+          recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
+          amountSats,
+          feeSats: 500,
+          paymentAddress: 'own address',
+          network: 'the network',
+        },
+      ],
+    ]);
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    expect(asShown.mock.invocationCallOrder[0]).toBeLessThan(broadcast.mock.invocationCallOrder[0]);
+
+    review.startAgain.mockClear();
+    asShown.mockImplementation(() => {
+      throw new Error('another one');
+    });
+    await act(() => review.send());
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    expect(reviewText()).toContain(
+      'The signed transaction is not what this page shows, so nothing was sent. Start again.'
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Start again' }));
+    expect(review.startAgain).toHaveBeenCalledTimes(1);
   });
 
   it('shows any other end on the error page', async () => {

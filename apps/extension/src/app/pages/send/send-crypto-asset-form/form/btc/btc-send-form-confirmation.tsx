@@ -22,11 +22,12 @@ import {
   satToBtc,
 } from '@leather.io/utils';
 */
-import { createMoney, createMoneyFromDecimal, satToBtc } from '@leather.io/utils';
+import { btcToSat, createMoney, createMoneyFromDecimal, satToBtc } from '@leather.io/utils';
 
 // HACK -- Cat21: see `initiateTransaction`.
 import { type SendResult, resultOfError } from '@shared/cat21/outcome-unknown';
 import { type SendRefusal, SendRefusedError } from '@shared/cat21/send-refusals';
+import { logger } from '@shared/logger';
 import { RouteUrls } from '@shared/route-urls';
 import { analytics } from '@shared/utils/analytics';
 
@@ -57,12 +58,16 @@ import { EndOfShown, WaitsForEnd, scrollToSee } from '@app/features/shown-fee/en
 import { FeeChangedLine } from '@app/features/shown-fee/fee-changed-line';
 import { textOfShown } from '@app/features/shown-fee/text-of-shown';
 import { useSeen } from '@app/features/shown-fee/use-seen';
+// HACK -- Cat21: see `isAsShown`.
+import { assertPaymentAsShown } from '@app/pages/cat21-confirm/signed-as-shown';
 import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
 import { useSignedBefore } from '@app/query/bitcoin/utxos/use-signed-before';
 import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 import { useSendResult } from '@app/routes/hooks/use-send-result';
 import { tellPaid } from '@app/routes/paid-payments';
+import { useBitcoinScureLibNetworkConfig } from '@app/store/accounts/blockchain/bitcoin/bitcoin-keychain';
+import { useCurrentAccountNativeSegwitIndexZeroPayer } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 
 import { type ReviewedSend, useSendFormNavigate } from '../../hooks/use-send-form-navigate';
 // HACK -- Cat21: why nothing was sent.
@@ -73,6 +78,10 @@ import { useConfirmReviewedSend } from './use-confirm-reviewed-send';
 const symbol: CryptoCurrency = 'BTC';
 // HACK -- Cat21: what a new signature or a new send resolves.
 const refusalsOfPage = new Set<SendRefusal>(['locked', 'account-changed', 'network-changed']);
+
+// HACK -- Cat21: see `isAsShown`.
+const NOT_AS_SHOWN =
+  'The signed transaction is not what this page shows, so nothing was sent. Start again.';
 
 /* HACK -- Cat21: the state is the one `toConfirmAndSignBtcTransaction` sets. Upstream:
 function useBtcSendFormConfirmationState() {
@@ -163,6 +172,9 @@ export function BtcSendFormConfirmation() {
       tellPaid({ ...reviewed.values, isSendingMax: reviewed.isSendingMax, of: late.of });
     return isTold;
   }
+  // HACK -- Cat21: where the change goes, and the network the addresses belong to.
+  const { address: paymentAddress } = useCurrentAccountNativeSegwitIndexZeroPayer();
+  const network = useBitcoinScureLibNetworkConfig();
 
   const transferAmount = satToBtc(decodedTx.outputs[0].amount.toString()).toString();
   /* HACK -- Cat21: no fiat value (and no symbol) when no price is known; the
@@ -193,7 +205,30 @@ export function BtcSendFormConfirmation() {
   });
   const summaryFee = formatCurrency(createMoney(Number(fee), symbol), { preset: 'pad-decimals' });
 
+  // HACK -- Cat21: what leaves the wallet is what this page shows.
+  function isAsShown() {
+    const { values, isSendingMax, psbt } = reviewed;
+    try {
+      assertPaymentAsShown(
+        { tx, psbt },
+        {
+          recipient,
+          amountSats: isSendingMax ? null : btcToSat(values.amount).toNumber(),
+          feeSats: fee,
+          paymentAddress,
+          network,
+        }
+      );
+      return true;
+    } catch (e) {
+      logger.error('The signed transaction is not the one shown', e);
+      return false;
+    }
+  }
+
   async function initiateTransaction() {
+    // HACK -- Cat21: see `isAsShown`.
+    if (!isAsShown()) return setRefusal(NOT_AS_SHOWN);
     // HACK -- Cat21: read now, since the wallet may be switched while it is sent.
     const of = sentFrom();
     setIsBroadcasting(true);

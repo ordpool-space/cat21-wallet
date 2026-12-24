@@ -42,23 +42,26 @@ import { getMnemonicRootKeyFingerprint } from '@leather.io/crypto';
 
 import { RouteUrls } from '@shared/route-urls';
 
-/** A finished transaction of somebody's coin. */
-async function signedTransaction(index = 0) {
+const recipient = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
+
+/** A finished transaction of somebody's coin: an amount to the recipient, 1,000 sats for the fee. */
+async function signedTransaction(index = 0, sats = 10_000n) {
   const { segwitKey, segwitPayment } = await import('@tests/unit/psbt-signing-wallet');
   const { Transaction } = await import('@scure/btc-signer');
+  const { bytesToHex } = await import('@noble/hashes/utils');
   const { script } = segwitPayment();
   const tx = new Transaction();
-  const witnessUtxo = { script, amount: 11_000n };
+  const witnessUtxo = { script, amount: sats + 1_000n };
   tx.addInput({ txid: 'ab'.repeat(32), index, witnessUtxo });
-  tx.addOutput({ script, amount: 10_000n });
+  tx.addOutputAddress(recipient, sats);
+  const psbt = bytesToHex(tx.toPSBT());
   tx.sign(segwitKey.privateKey);
   tx.finalize();
-  return { rawTx: tx.hex, txid: tx.id };
+  return { rawTx: tx.hex, psbt, txid: tx.id };
 }
 
 describe('a locked wallet this window read at its start', { timeout: 60_000 }, () => {
   describe.each(['index', 'popup'])('a send from %s.html', page => {
-    const recipient = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
     const elsewhere = 'The wallet may be on another account or network now.';
     const answers = {
       sent(txid: string) {
@@ -74,18 +77,30 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
     };
 
     /** A payment as the pages of a send hand it on, and which of the coins it spends. */
-    const payment = { amount: '0.0001', to: recipient, isSendingMax: false, coin: 0 };
+    const payment = {
+      amount: '0.0001',
+      sats: 10_000n,
+      to: recipient,
+      isSendingMax: false,
+      coin: 0,
+    };
+    const twice = { ...payment, amount: '0.0002', sats: 20_000n, coin: 1 };
     /** The first account of the wallet, on the network it starts with. */
     const madeFor = {
       accountId: `${getMnemonicRootKeyFingerprint(words)}:0`,
       networkId: 'mainnet',
     };
-    async function reviewOf({ amount, to, isSendingMax }: typeof payment, rawTx: string) {
+    async function reviewOf(
+      { amount, to, isSendingMax }: typeof payment,
+      rawTx: string,
+      psbt = ''
+    ) {
       // The page takes only what was made since the window was last unlocked.
       const { currentPageLoad } = await import('@app/common/page-load');
       return {
         tx: rawTx,
         unsignedTx: rawTx,
+        psbt,
         values: { recipient: to, amount, symbol: 'btc' },
         isSendingMax,
         fee: 1_000,
@@ -116,8 +131,8 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
     }
     async function confirmSend(app: OpenApp, sent = payment) {
       const order = nextOrder();
-      const { rawTx, txid } = await signedTransaction(sent.coin);
-      const review = await reviewOf(sent, rawTx);
+      const { rawTx, psbt, txid } = await signedTransaction(sent.coin, sent.sats);
+      const review = await reviewOf(sent, rawTx, psbt);
       await act(() => app.router.navigate(RouteUrls.SendBtcConfirmation, { state: review }));
       await pressConfirm();
       return { answer: await order, txid };
@@ -293,7 +308,7 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
         await loseKey(app);
         await expectAsked(app);
         await unlock();
-        const other = await confirmSend(app, { ...payment, amount: '0.0002', coin: 1 });
+        const other = await confirmSend(app, twice);
         await loseKey(app);
         await expectAsked(app);
 
@@ -373,7 +388,7 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
       await expectAsked(app);
       await unlock();
       await hear(() => one.answer(answers.unknown()));
-      const other = await confirmSend(app, { ...payment, amount: '0.0002', coin: 1 });
+      const other = await confirmSend(app, twice);
       await hear(() => other.answer(answers.sent(other.txid)));
       await waitFor(() =>
         expect(app.router.state.location.pathname).toBe(`/sent/btc/${other.txid}`)

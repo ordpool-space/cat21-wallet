@@ -44,6 +44,7 @@ const state = {
   values: { ...typed, tx: secret },
   tx: secret,
   unsignedTx: secret,
+  psbt: secret,
   utxos: [secret],
   intent: { recipient: secret },
   message: secret,

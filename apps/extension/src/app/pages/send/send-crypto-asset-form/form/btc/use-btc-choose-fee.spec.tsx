@@ -40,7 +40,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.areRatesCurrent = true;
   mocks.isSigned = true;
-  mocks.buildAt.mockReturnValue({ hex: 'aa', fee: 500, droppedChange: 76 });
+  mocks.buildAt.mockReturnValue({
+    hex: 'aa',
+    psbt: new Uint8Array([7]),
+    fee: 500,
+    droppedChange: 76,
+  });
 });
 
 it('reviews what the transaction pays, not what the option listed', async () => {
@@ -50,6 +55,7 @@ it('reviews what the transaction pays, not what the option listed', async () => 
   expect(mocks.toReview.mock.calls[0][0]).toMatchObject({
     tx: 'signed aa',
     unsignedTx: 'aa',
+    psbt: '07',
     fee: 500,
     droppedChange: 76,
     feeRate: 3,

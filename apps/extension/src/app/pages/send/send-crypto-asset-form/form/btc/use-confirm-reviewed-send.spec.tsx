@@ -75,7 +75,14 @@ vi.mock('./use-btc-send-transaction', () => ({
   useBtcSendTransaction: ({ utxos }: { utxos: string }) => ({
     closeNotSigned: mocks.closeNotSigned,
     buildAt: (rate: number) =>
-      mocks.isCovered ? { hex: `${utxos} at ${rate}`, fee: rate * 141, droppedChange: 7 } : null,
+      mocks.isCovered
+        ? {
+            hex: `${utxos} at ${rate}`,
+            psbt: new Uint8Array([rate]),
+            fee: rate * 141,
+            droppedChange: 7,
+          }
+        : null,
     sign: mocks.sign.mockImplementation(({ hex }: { hex: string }) =>
       Promise.resolve(mocks.isSigned ? `signed ${hex}` : null)
     ),
@@ -85,6 +92,7 @@ vi.mock('./use-btc-send-transaction', () => ({
 const reviewed: ReviewedSend = {
   tx: 'signed coins at 2',
   unsignedTx: 'coins at 2',
+  psbt: '02',
   values: {
     amount: '0.0007',
     recipient: 'recipient',
@@ -166,6 +174,7 @@ describe('confirming a reviewed send', () => {
       ...reviewed,
       tx: 'signed coins at 20',
       unsignedTx: 'coins at 20',
+      psbt: '14',
       fee: 2_820,
       droppedChange: 7,
       feeRate: 20,

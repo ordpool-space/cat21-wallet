@@ -1,3 +1,5 @@
+import { bytesToHex } from '@noble/hashes/utils';
+import { getPublicKey } from '@noble/secp256k1';
 import * as btc from '@scure/btc-signer';
 import { describe, expect, it } from 'vitest';
 
@@ -7,6 +9,7 @@ import type { DeclaredCat21Intent } from './declared-cat21-intent';
 import {
   type ShownFee,
   assertAskAsShown,
+  assertPaymentAsShown,
   assertSignedAsShown,
   shownFeeOf,
 } from './signed-as-shown';
@@ -459,5 +462,122 @@ describe('an ask is published as the window shows it', () => {
     ['no ask is shown', ask, transfer],
   ])('another %s is refused', (part, published, shown) => {
     expect(() => assertAskAsShown(published, shown)).toThrow(`signed-not-as-shown: ${part}`);
+  });
+});
+
+/* A plain send, signed with a key of the test: the review page's last comparison. */
+describe(assertPaymentAsShown.name, () => {
+  const key = new Uint8Array(32).fill(7);
+  const own = btc.p2wpkh(getPublicKey(key, true));
+  const paymentAddress = own.address ?? '';
+  const COIN_SATS = 50_000;
+  const AMOUNT = 30_000;
+  const CHANGE = COIN_SATS - AMOUNT - FEE_SATS;
+  // The same key hash on mainnet and on the test networks.
+  const onTestnet = 'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx';
+
+  /** The transaction before and after signing, as the review page holds it. */
+  function sign(outputs: Output[], network = btc.NETWORK, coin = '34'.repeat(32)) {
+    const tx = new btc.Transaction();
+    const amount = BigInt(COIN_SATS);
+    tx.addInput({ txid: coin, index: 0, witnessUtxo: { script: own.script, amount } });
+    for (const [address, sats] of outputs) tx.addOutputAddress(address, BigInt(sats), network);
+    const psbtHex = bytesToHex(tx.toPSBT());
+    tx.sign(key);
+    tx.finalize();
+    return { tx: tx.hex, psbt: psbtHex };
+  }
+  const shown = {
+    recipient: SELLER,
+    amountSats: AMOUNT,
+    feeSats: FEE_SATS,
+    paymentAddress,
+    network: btc.NETWORK,
+  };
+  const right = sign([
+    [SELLER, AMOUNT],
+    [paymentAddress, CHANGE],
+  ]);
+  const max = { ...shown, amountSats: null };
+
+  it('takes the send the page shows, with and without change', () => {
+    expect(assertPaymentAsShown(right, shown)).toBeUndefined();
+    const withoutChange = sign([[SELLER, AMOUNT]]);
+    const feeSats = COIN_SATS - AMOUNT;
+    expect(assertPaymentAsShown(withoutChange, { ...shown, feeSats })).toBeUndefined();
+  });
+
+  it('takes "send max", which has no change', () => {
+    expect(assertPaymentAsShown(sign([[SELLER, COIN_SATS - FEE_SATS]]), max)).toBeUndefined();
+    expect(() => assertPaymentAsShown(right, max)).toThrow('signed-not-as-shown: change');
+  });
+
+  it.each<[string, Output[], string]>([
+    [
+      'another recipient',
+      [
+        [ELSEWHERE, AMOUNT],
+        [paymentAddress, CHANGE],
+      ],
+      'recipient',
+    ],
+    [
+      'another amount',
+      [
+        [SELLER, AMOUNT + 1],
+        [paymentAddress, CHANGE - 1],
+      ],
+      'amount',
+    ],
+    [
+      'one more output that is not change',
+      [
+        [SELLER, AMOUNT],
+        [paymentAddress, CHANGE - 600],
+        [ELSEWHERE, 600],
+      ],
+      'change',
+    ],
+    [
+      'another fee',
+      [
+        [SELLER, AMOUNT],
+        [paymentAddress, CHANGE - 1],
+      ],
+      'fee',
+    ],
+  ])('refuses %s', (_, outputs, part) => {
+    expect(() => assertPaymentAsShown(sign(outputs), shown)).toThrow(
+      `signed-not-as-shown: ${part}`
+    );
+  });
+
+  it('refuses an address of another network, also for the same key', () => {
+    const recipient = onTestnet;
+    expect(() => assertPaymentAsShown(right, { ...shown, recipient })).toThrow();
+    const there = sign(
+      [
+        [onTestnet, AMOUNT],
+        [btc.p2wpkh(getPublicKey(key, true), btc.TEST_NETWORK).address ?? '', CHANGE],
+      ],
+      btc.TEST_NETWORK
+    );
+    // The outputs are byte for byte the ones of `right`: only the network tells them apart.
+    expect(there).toEqual(right);
+    expect(() => assertPaymentAsShown(there, { ...shown, network: btc.TEST_NETWORK })).toThrow();
+  });
+
+  it('refuses a signed transaction that is not the one it was signed from', () => {
+    const other = sign(
+      [
+        [SELLER, AMOUNT],
+        [paymentAddress, CHANGE],
+      ],
+      btc.NETWORK,
+      '56'.repeat(32)
+    );
+    expect(() => assertPaymentAsShown({ ...right, tx: other.tx }, shown)).toThrow(
+      'signed-not-as-shown: transaction'
+    );
   });
 });

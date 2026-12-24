@@ -43,6 +43,7 @@ const everything = {
   nonce: stays,
   tx: stays,
   unsignedTx: stays,
+  psbt: stays,
   utxos: [{ txid: stays }],
   intent: { recipient: stays },
   message: stays,
