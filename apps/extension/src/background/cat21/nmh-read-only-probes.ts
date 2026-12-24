@@ -16,7 +16,7 @@
  *   out: { type: 'wallet_status:result',
  *          payload: { connected, unlocked, network, agentMode,
  *                     paymentAddress, ordinalsAddress, spendableSats,
- *                     limits, next } }
+ *                     heldSats, limits, next } }
  *
  *   in : { type: 'fee_rates',         id: string }
  *   out: { type: 'fee_rates:result',

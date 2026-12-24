@@ -211,8 +211,9 @@ export const CAT21_MCP_TOOLS = [
     name: 'wallet_status',
     description:
       'Call this first. Answers connected, unlocked, network, agentMode (active or off), ' +
-      'paymentAddress, ordinalsAddress, spendableSats, limits { perActionSats, ' +
-      'remainingTodaySats } and next: one sentence saying what to do next.',
+      'paymentAddress, ordinalsAddress, spendableSats, heldSats, limits { perActionSats, ' +
+      'remainingTodaySats } and next: what to do next. heldSats are in use by earlier ' +
+      'transactions and not part of spendableSats; they become free by themselves.',
     inputSchema: { type: 'object', properties: {} },
   },
   {

@@ -20,6 +20,10 @@ export function heldCoinsText(held: HeldAs): string {
     : 'Some of your coins may already be used by an earlier transaction.';
 }
 
+/** Why the agent does not count coins the network has freed, in one sentence. */
+export const FREED_COINS_TEXT =
+  'Some of your coins were signed for an earlier transaction, so only the person can use them.';
+
 /** What a person reads before sending with a coin of an earlier transaction, or signing it for a site. */
 export const SIGNED_BEFORE =
   'This wallet already signed another transaction with this coin. Only one of the two can go through.';

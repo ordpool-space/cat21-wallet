@@ -105,7 +105,7 @@ async function wires(
     ])
   );
   const touchedAmong = vi.fn((_outpoints: readonly string[]) =>
-    Promise.resolve({ held: new Map<string, HeldAs>() })
+    Promise.resolve({ held: new Map<string, HeldAs>(), freed: new Set<string>() })
   );
   const cat21OrdClient = {
     fetchAddressCat21s: vi.fn<Cat21OrdApiClient['fetchAddressCat21s']>(() =>
@@ -189,6 +189,7 @@ describe('wallet_status: what the agent needs before it acts', () => {
       paymentAddress: 'bc1q-payment',
       ordinalsAddress: 'bc1p-ordinals',
       spendableSats: 42_000,
+      heldSats: 0,
       limits: { perActionSats: 100_000, remainingTodaySats: 380_000 },
       next: expect.stringMatching(/^Ready/u),
     });
@@ -204,6 +205,7 @@ describe('wallet_status: what the agent needs before it acts', () => {
       paymentAddress: null,
       ordinalsAddress: null,
       spendableSats: null,
+      heldSats: null,
       limits: { perActionSats: 100_000, remainingTodaySats: 380_000 },
     });
     expect(status.next).toMatch(/locked/u);
@@ -235,7 +237,7 @@ describe('every call reads the stored state again: nothing is captured', () => {
       readAccount,
       spentToday: () => Promise.resolve(0),
       availableUtxos: () => Promise.resolve([]),
-      touchedAmong: () => Promise.resolve({ held: new Map() }),
+      touchedAmong: () => Promise.resolve({ held: new Map(), freed: new Set() }),
       cat21OrdClient: {
         fetchAddressCat21s: () => Promise.resolve({ cats: [] }),
         fetchCat21: () => Promise.reject(new Error('not called')),
@@ -303,6 +305,7 @@ describe('wallet_status still answers when a read it can do without fails', () =
     availableUtxos.mockRejectedValueOnce(new Error('HTTP 503'));
     const status = await probes.readWalletStatus();
     expect(status.spendableSats).toBeNull();
+    expect(status.heldSats).toBeNull();
     expect(status.limits).toEqual({ perActionSats: 100_000, remainingTodaySats: 380_000 });
   });
 
@@ -314,20 +317,61 @@ describe('wallet_status still answers when a read it can do without fails', () =
     async (held, why) => {
       const { probes, touchedAmong } = await wires();
       const [first, second] = [`${'aa'.repeat(32)}:0`, `${'bb'.repeat(32)}:1`];
-      touchedAmong.mockResolvedValue({ held: new Map([[first, held]]) });
+      touchedAmong.mockResolvedValue({ held: new Map([[first, held]]), freed: new Set() });
       const status = await probes.readWalletStatus();
       expect(touchedAmong.mock.calls).toEqual([[[first, second]]]);
       expect(status.spendableSats).toBe(12_000);
+      expect(status.heldSats).toBe(30_000);
       expect(status.next).toMatch(/^Ready: /u);
-      expect(status.next.endsWith(` ${why} spendableSats leaves them out.`)).toBe(true);
+      expect(status.next.endsWith(` ${why} heldSats counts them, spendableSats does not.`)).toBe(
+        true
+      );
     }
   );
+
+  it('a coin the network has freed again is the person’s: held, not spendable', async () => {
+    const { probes, touchedAmong } = await wires();
+    const second = `${'bb'.repeat(32)}:1`;
+    touchedAmong.mockResolvedValue({ held: new Map(), freed: new Set([second]) });
+    const status = await probes.readWalletStatus();
+    expect(status).toMatchObject({ spendableSats: 30_000, heldSats: 12_000 });
+    expect(status.next).toContain(
+      ' Some of your coins were signed for an earlier transaction, so only the person can use them.'
+    );
+  });
+
+  it.each<[string, [number, HeldAs][], number[]]>([
+    ['none', [], []],
+    ['one of each', [[0, 'sent']], [1]],
+    [
+      'two held differently',
+      [
+        [0, 'unclear'],
+        [1, 'soon-free'],
+      ],
+      [],
+    ],
+    ['one in both answers', [[1, 'sent']], [1]],
+  ])('every coin counts in exactly one of the two amounts: %s', async (_label, held, freed) => {
+    const { probes, touchedAmong } = await wires();
+    const coins = [`${'aa'.repeat(32)}:0`, `${'bb'.repeat(32)}:1`];
+    touchedAmong.mockResolvedValue({
+      held: new Map(held.map(([at, how]) => [coins[at], how])),
+      freed: new Set(freed.map(at => coins[at])),
+    });
+    const { spendableSats, heldSats } = await probes.readWalletStatus();
+    const isOut = [0, 1].map(at => freed.includes(at) || held.some(([one]) => one === at));
+    const sats = [30_000, 12_000];
+    expect(spendableSats).toBe(sats.reduce((sum, one, at) => sum + (isOut[at] ? 0 : one), 0));
+    expect(heldSats).toBe(42_000 - (spendableSats ?? 0));
+  });
 
   it('coins it cannot tell to be free: spendableSats null, the rest answered', async () => {
     const { probes, touchedAmong } = await wires();
     touchedAmong.mockRejectedValueOnce(new Error('spent-coins-unreadable'));
     const status = await probes.readWalletStatus();
     expect(status.spendableSats).toBeNull();
+    expect(status.heldSats).toBeNull();
     expect(status.paymentAddress).toBe('bc1q-payment');
   });
 

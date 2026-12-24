@@ -25,7 +25,7 @@ import {
   fetchCatIdsAtAddress,
   fetchCatIdsAtAddressSkippingOthers,
 } from '@shared/cat21/cat21-ord-cats';
-import { heldCoinsText } from '@shared/cat21/spent-coin-refusals';
+import { FREED_COINS_TEXT, heldCoinsText } from '@shared/cat21/spent-coin-refusals';
 import { worstOf } from '@shared/cat21/spent-outpoints';
 import { LIMITS_UNREADABLE_SENTENCE } from '@shared/cat21/stored-agent-policy';
 
@@ -48,10 +48,15 @@ interface WalletStatusAnswer {
   /** Where cats land; null while locked. */
   ordinalsAddress: string | null;
   /**
-   * The spendable sats of the payment address: no cat, no asset, and no coin a transaction
-   * of this wallet holds, which `next` says then. Null while locked or not known.
+   * The spendable sats of the payment address: no cat, no asset, and none of `heldSats`.
+   * Null while locked or not known.
    */
   spendableSats: number | null;
+  /**
+   * The sats of its other coins without a cat or an asset: those an earlier transaction of
+   * this wallet spends or may still spend. Null while `spendableSats` is.
+   */
+  heldSats: number | null;
   /** The per-action limit and what is left of today's (UTC); null without a policy. */
   limits: { perActionSats: number; remainingTodaySats: number } | null;
   /** What to do next, in one sentence. */
@@ -106,8 +111,8 @@ interface MakeProbeWiresArgs {
   spentToday(accountId: string): Promise<number>;
   /** The `available` bucket of the native-segwit descriptor. */
   availableUtxos(fingerprint: string, nativeSegwitDescriptor: string): Promise<CoreFundingUtxo[]>;
-  /** Which of these coins a transaction of this wallet holds; rejects when unknown. */
-  touchedAmong(outpoints: readonly string[]): Promise<Pick<TouchedCoins, 'held'>>;
+  /** Which of these coins a transaction of this wallet holds, or held once; rejects when unknown. */
+  touchedAmong(outpoints: readonly string[]): Promise<TouchedCoins>;
   cat21OrdClient: Pick<Cat21OrdApiClient, 'fetchAddressCat21s' | 'fetchCat21' | 'fetchStatus'>;
   /** The wallet's fee rates (`fetchBitcoinFeeRates`, fresh). */
   feeRates(): Promise<{
@@ -271,11 +276,22 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
   /** What the coins of a descriptor can pay, and why some of them cannot. */
   async function readSpendable(fingerprint: string, descriptor: string) {
     const coins = await args.availableUtxos(fingerprint, descriptor);
-    const { held } = await args.touchedAmong(coins.map(({ txid, vout }) => `${txid}:${vout}`));
-    const sats = coins
-      .filter(({ txid, vout }) => !held.has(`${txid}:${vout}`))
-      .reduce((sum, { value }) => sum + value, 0);
-    return { sats, held: worstOf([...held.values()]) };
+    const { held, freed } = await args.touchedAmong(
+      coins.map(({ txid, vout }) => `${txid}:${vout}`)
+    );
+    let sats = 0;
+    let heldSats = 0;
+    for (const { txid, vout, value } of coins) {
+      const outpoint = `${txid}:${vout}`;
+      if (held.has(outpoint) || freed.has(outpoint)) heldSats += value;
+      else sats += value;
+    }
+    const worst = worstOf([...held.values()]);
+    const why = [
+      ...(worst === null ? [] : [heldCoinsText(worst)]),
+      ...(freed.size > 0 ? [FREED_COINS_TEXT] : []),
+    ];
+    return { sats, heldSats, why };
   }
   // One gate for the wires' lifetime: the service worker builds them once.
   const gate = openRequestGate(MAX_OPEN_REQUESTS_TOTAL);
@@ -352,6 +368,7 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
         paymentAddress: null,
         ordinalsAddress: null,
         spendableSats: null,
+        heldSats: null,
         // Unknown while the ledger cannot be read: null, not a guess.
         limits:
           policy && spent !== null
@@ -374,8 +391,11 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
         paymentAddress: account.paymentAddress,
         ordinalsAddress: account.ordinalsAddress,
         spendableSats: spendable ? spendable.sats : null,
-        next: spendable?.held
-          ? `${status.next} ${heldCoinsText(spendable.held)} spendableSats leaves them out.`
+        heldSats: spendable ? spendable.heldSats : null,
+        next: spendable?.why.length
+          ? [status.next, ...spendable.why, 'heldSats counts them, spendableSats does not.'].join(
+              ' '
+            )
           : status.next,
       };
     },

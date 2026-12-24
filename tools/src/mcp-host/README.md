@@ -97,8 +97,11 @@ since no network is known without the extension.
 answers each call when it comes:
 
 - `wallet_status`: `{ connected, unlocked, network, agentMode, paymentAddress,
-  ordinalsAddress, spendableSats, limits: { perActionSats, remainingTodaySats },
-  next }`, where `next` says in one sentence what to do next. While the
+  ordinalsAddress, spendableSats, heldSats, limits: { perActionSats,
+  remainingTodaySats }, next }`, where `next` says what to do next. `heldSats`
+  are the sats in coins that earlier transactions of this wallet use; no other
+  field counts them. They become free by themselves, or, once the network no
+  longer knows the earlier transaction, only the person can use them. While the
   extension is not connected the host answers `{ connected: false, next }`.
 - `list_cats`: `[{ catId, catNumber, outpoint: { txid, vout }, valueSats }]`,
   the account's cats; `{ error }` names the fix (a locked wallet: unlock it).
