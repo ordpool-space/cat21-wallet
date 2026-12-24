@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router';
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RouteUrls } from '@shared/route-urls';
@@ -179,11 +179,14 @@ describe(NeedsContent.name, () => {
 
   function Shown() {
     const { pathname, state } = useLocation();
-    return <p>{`${pathname} ${JSON.stringify(state)}`}</p>;
+    const navigate = useNavigate();
+    return (
+      <button onClick={() => void navigate(-1)}>{`${pathname} ${JSON.stringify(state)}`}</button>
+    );
   }
   function open(entry: { pathname: string; search?: string; state?: unknown }) {
     render(
-      <MemoryRouter initialEntries={[entry]}>
+      <MemoryRouter initialEntries={['/before', entry]}>
         <Routes>
           <Route
             path={RouteUrls.Cat21MintConfirm}
@@ -203,6 +206,12 @@ describe(NeedsContent.name, () => {
     open({ pathname: RouteUrls.Cat21MintConfirm, state: { intent, madeIn: 'before' } });
     expect(screen.queryByText('The page itself')).toBeNull();
     expect(screen.getByText('/cat21-mint {"startAgain":"reloaded"}')).toBeTruthy();
+  });
+
+  it('is not in the way back from there', () => {
+    open({ pathname: RouteUrls.Cat21MintConfirm, state: { intent, madeIn: 'before' } });
+    fireEvent.click(screen.getByText('/cat21-mint {"startAgain":"reloaded"}'));
+    expect(screen.getByText('/before null')).toBeTruthy();
   });
 
   it("leaves the page of an agent's request, which reads it by its id", () => {
