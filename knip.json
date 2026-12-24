@@ -140,7 +140,6 @@
         "blns",
         "web-ext-submit",
         "buffer",
-        "@noble/secp256k1",
         "base64url",
         "ecdsa-sig-formatter",
         "react-hook-form",

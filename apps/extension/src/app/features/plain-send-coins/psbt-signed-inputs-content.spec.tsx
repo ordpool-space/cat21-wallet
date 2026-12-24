@@ -116,6 +116,7 @@ vi.mock('@app/features/psbt-signer/hooks/use-psbt-signing-review', () => ({
       readAgain: () => undefined,
       readAt: 1,
     },
+    standing: { isReading: false, note: null, readAgain: () => undefined, isReadingAgain: false },
     refusal: null,
     canReadAgain: false,
     fee: 'known',

@@ -18,10 +18,12 @@ import {
 } from '@tests/unit/psbt-signing-wallet';
 import { requestWindow } from '@tests/unit/request-window';
 import { AxiosError } from 'axios';
+import { BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
 
 import { BITCOIN_API_BASE_URL_TESTNET3, type BitcoinNetworkModes } from '@leather.io/models';
 import { createMoney } from '@leather.io/utils';
 
+import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { keepRequest, requestKeyParam } from '@shared/messaging/answer-on-window-close';
 import { RpcErrorMessage } from '@shared/rpc/methods/validation.utils';
 
@@ -50,6 +52,11 @@ const mocks = vi.hoisted(() => ({
   areFeesCurrent: true,
   setSelectedFee: vi.fn(),
   declinesTaproot: vi.fn(() => Promise.resolve(false)),
+  touched: vi.fn(),
+}));
+vi.mock('@shared/cat21/send-messages', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  askTouchedAmong: (_connect: unknown, outpoints: string[]) => mocks.touched(outpoints),
 }));
 vi.mock('@app/common/initial-search-params', () => ({
   get initialSearchParams() {
@@ -202,6 +209,7 @@ let site: ReturnType<typeof requestWindow>;
 beforeEach(async () => {
   vi.clearAllMocks();
   mocks.areFeesCurrent = true;
+  mocks.touched.mockResolvedValue({ held: new Map(), freed: new Set() });
   mocks.rates.current = networkRates(1, 2, 3);
   site = requestWindow();
   vi.stubGlobal('chrome', site.chrome);
@@ -284,6 +292,22 @@ describe('the error page of a sendTransfer', () => {
     );
   });
 
+  it('sends the person back to the site when the wallet was locked after signing', async () => {
+    const error = new SendRefusedError('locked');
+    mocks.broadcast.mockImplementationOnce((args: { onError(e: Error): void }) =>
+      Promise.resolve(args.onError(error))
+    );
+    openPage('mainnet', esploraTxFetch({ [apis.mainnet]: { [txid]: [output('mainnet')] } }).fetch);
+    await act(async () => {
+      await mocks.approve.current();
+    });
+    expect(shownState().error.message).toBe(
+      'The wallet was locked or reloaded after this was signed, so nothing was sent. Start the request again from the site.'
+    );
+    await waitFor(() => expect(site.answers).toHaveLength(1));
+    expect(site.answers[0]).toHaveProperty('error');
+  });
+
   it('says the same when the signer fails, and the site hears at once that nothing is signed', async () => {
     const signer = vi.spyOn(btc.Transaction.prototype, 'signIdx').mockImplementation(() => {
       throw new Error('The signer failed');
@@ -315,6 +339,18 @@ describe('the error page of a sendTransfer', () => {
       await mocks.approve.current();
     });
     expect(shownState()).toEqual({ error });
+  });
+
+  it('is told when the outcome of the sending is unknown', async () => {
+    const error = new BroadcastOutcomeUnknownError('broadcast HTTP 502: bad gateway');
+    mocks.broadcast.mockImplementationOnce((args: { onError(e: Error): void }) =>
+      Promise.resolve(args.onError(error))
+    );
+    openPage('mainnet', esploraTxFetch({ [apis.mainnet]: { [txid]: [output('mainnet')] } }).fetch);
+    await act(async () => {
+      await mocks.approve.current();
+    });
+    expect(shownState()).toEqual({ error, isOutcomeUnknown: true });
   });
 });
 
@@ -390,6 +426,22 @@ describe('the transaction a sendTransfer shows', () => {
     expect(mocks.broadcast).toHaveBeenCalledTimes(1);
     const signed = btc.Transaction.fromRaw(Buffer.from(mocks.broadcast.mock.calls[0][0].tx, 'hex'));
     expect(bytesToHex(signed.getInput(0).txid ?? new Uint8Array())).toBe(otherTxid);
+  });
+
+  it('is approved once it is known which of its coins were signed for before', async () => {
+    const read = Promise.withResolvers<unknown>();
+    mocks.touched.mockReturnValue(read.promise);
+    const page = openPage('mainnet', api.fetch);
+    // The first second of the page is over, and the read still holds the approval.
+    await act(() => new Promise(resolve => setTimeout(resolve, 1_200)));
+    expect(lastActions().isApproveOff).toBe(true);
+    expect(mocks.touched.mock.calls).toEqual([[[`${txid}:0`]]]);
+    await act(async () => {
+      read.resolve({ held: new Map(), freed: new Set([`${txid}:0`]) });
+      await read.promise;
+    });
+    await untilApproveIsOn();
+    expect(page.result.current.isSignedBefore).toBe(true);
   });
 
   it('is gone when the coins no longer cover the send, and back when they do', async () => {

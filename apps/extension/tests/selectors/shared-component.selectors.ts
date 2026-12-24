@@ -25,6 +25,9 @@ export enum SharedComponentsSelectors {
   FeeRateItemAmount = 'fee-rate-item-amount',
   FeeRateItemRate = 'fee-rate-item-rate',
 
+  // HACK -- Cat21: a send spends a coin the wallet signed for before.
+  SignedBefore = 'signed-before',
+
   // Error
   BroadcastErrorTitle = 'broadcast-error-title',
   HeaderBackBtn = 'header-back-button',

@@ -12,6 +12,10 @@ import {
 
 import type { OwnedUtxo } from '@leather.io/models';
 
+import { heldCoinsText } from '@shared/cat21/spent-coin-refusals';
+import type { HeldAs } from '@shared/cat21/spent-outpoints';
+
+import { notEnoughText } from './not-enough-text';
 import type {
   CoinScan,
   ContentCheck,
@@ -170,11 +174,24 @@ export function plainSendCta(coins: PlainSendCoins): { held: boolean; label: str
   return { held: false, label: null };
 }
 
+/** A send's coins, and how a transaction of this wallet holds others that would pay. */
+type CoinsAndUse = PlainSendCoins & { held: HeldAs | null };
+
 /** The send form's CTA: held too while no coin pays for a send, with why. */
-export function plainSendFormCta(coins: PlainSendCoins): { held: boolean; label: string | null } {
+export function plainSendFormCta(coins: CoinsAndUse): { held: boolean; label: string | null } {
   const cta = plainSendCta(coins);
   if (cta.held || spendableSats(coins) > 0) return cta;
-  return { held: true, label: 'No bitcoin to spend' };
+  if (!coins.held) return { held: true, label: 'No bitcoin to spend' };
+  const isCertain = coins.held === 'sent';
+  return { held: true, label: `Your coins ${isCertain ? 'are' : 'may be'} in use` };
+}
+
+/** What a send says of the coins it leaves out because a transaction holds them, or null. */
+export function heldCoinsLine(coins: CoinsAndUse): string | null {
+  if (!coins.held) return null;
+  // With nothing else to spend, when to try again.
+  if (coins.status === 'ready' && spendableSats(coins) === 0) return notEnoughText(coins.held, '');
+  return `${heldCoinsText(coins.held)} This send leaves them out.`;
 }
 
 /** What the kept-out line says, before the CTA. */

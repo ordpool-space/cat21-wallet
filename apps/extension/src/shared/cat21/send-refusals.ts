@@ -1,0 +1,84 @@
+/** Why the service worker sent nothing. */
+export const SEND_REFUSALS = [
+  'coin-already-spent',
+  'coin-maybe-spent',
+  'coin-free-soon',
+  'spent-coins-unreadable',
+  'locked',
+  'account-changed',
+  'network-changed',
+  'storage-failed',
+  'network-unknown',
+  'transaction-unreadable',
+  'replaced-confirmed',
+] as const;
+
+export type SendRefusal = (typeof SEND_REFUSALS)[number];
+
+/** The wallet did not send the transaction. Its message is what a person or an agent reads. */
+export class SendRefusedError extends Error {
+  constructor(
+    public readonly reason: SendRefusal,
+    options?: { cause: unknown }
+  ) {
+    super(textOf(reason), options);
+    this.name = 'SendRefusedError';
+  }
+}
+
+const START_AGAIN = 'Start again.';
+
+/**
+ * The refusal of a transaction a site asked for, as its window tells it: the
+ * signature is of no use any more, and only the site can ask for another one.
+ */
+export function refusalForSite(err: unknown): unknown {
+  return err instanceof SendRefusedError && err.message.endsWith(START_AGAIN)
+    ? new Error(err.message.replace(START_AGAIN, 'Start the request again from the site.'), {
+        cause: err,
+      })
+    : err;
+}
+
+/**
+ * What a page says when a request is not signed. The coins of a transaction a site gets
+ * are noted before it gets it, so for the person nothing was signed then.
+ */
+export function signingFailure(err: unknown): string {
+  const told = refusalForSite(err);
+  if (!(told instanceof Error)) return '';
+  return err instanceof SendRefusedError
+    ? told.message.replace('nothing was sent', 'nothing was signed')
+    : told.message;
+}
+
+function textOf(reason: SendRefusal): string {
+  switch (reason) {
+    case 'coin-already-spent':
+      return 'This coin is used by a transaction that is still waiting for a block, so nothing was sent. Try again once it is confirmed.';
+    case 'coin-maybe-spent':
+      return 'This coin may already be used by an earlier transaction, so nothing was sent. Try again in about 10 minutes.';
+    case 'coin-free-soon':
+      return 'This coin may already be used by an earlier transaction, so nothing was sent. Try again in about 2 minutes.';
+    case 'spent-coins-unreadable':
+      return 'The wallet could not check which coins are already spent, so nothing was sent. Try again in a moment.';
+    case 'locked':
+      return 'The wallet was locked or reloaded after this was signed, so nothing was sent. Start again.';
+    case 'account-changed':
+      return 'The wallet is on another account now, so nothing was sent. Start again.';
+    case 'network-changed':
+      return 'The wallet is on another network now, so nothing was sent. Start again.';
+    case 'storage-failed':
+      return 'The wallet could not read its own state, so nothing was sent.';
+    case 'network-unknown':
+      return 'The wallet does not know this network, so nothing was sent.';
+    case 'transaction-unreadable':
+      return 'The transaction could not be read, so nothing was sent.';
+    case 'replaced-confirmed':
+      return 'The earlier transaction is already in a block and can no longer be replaced, so nothing was sent.';
+    default: {
+      const exhaustive: never = reason;
+      return exhaustive;
+    }
+  }
+}

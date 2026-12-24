@@ -169,6 +169,11 @@ export interface BroadcastResult {
   channel: 'mempool';
 }
 
+/** A funding coin, with the mark of one an earlier transaction of this wallet spent. */
+export interface WalletFundingUtxo extends CoreFundingUtxo {
+  isFreedAgain?: boolean;
+}
+
 /**
  * Constructor-injected dependencies. All wallet-side state lives behind
  * callbacks so the service stays pure and the spec can stub each
@@ -192,9 +197,10 @@ export interface Cat21RpcDeps {
    * The account's spendable funding UTXOs (the `available` bucket, not
    * cat-bearing). The SDK core does its own content-checked selection +
    * fee over this list, so the wallet never picks by a size heuristic.
-   * Backs the core's `UtxosPort`.
+   * Backs the core's `UtxosPort`. A coin marked `isFreedAgain` pays only when no
+   * other one does.
    */
-  spendableUtxos(address: string): Promise<CoreFundingUtxo[]>;
+  spendableUtxos(address: string): Promise<WalletFundingUtxo[]>;
   /**
    * Content-safety verdict for one outpoint (`<txid>:<vout>`): the SDK's
    * four-class scan (inscriptions, runes and rare sats from full ord at
@@ -314,6 +320,11 @@ export interface Cat21RpcDeps {
    */
   postBid(args: Cat21PostBidArgs): Promise<void>;
   /**
+   * The signed bid of an earlier try of this very request whose post failed, or null
+   * (`createKeptBids`). It is posted again as it is, and no other coin is signed for.
+   */
+  keptBid(): Cat21PostBidArgs | null;
+  /**
    * Publishes an ask to the CAT-21 Orderbook under a session token that
    * proves control of the seller's ordinals address. The service calls it for
    * `cat21_create_ask` over MCP, after the ownership and cat-unit checks;
@@ -336,10 +347,9 @@ interface Cat21PublishAskArgs {
 /**
  * Arguments the service hands `postBid`. Field-for-field the orderbook
  * bid DTO minus the network-string ↔ enum translation the client does.
- * Internal to the `Cat21RpcDeps.postBid` signature: the popup wiring
- * infers the shape from the interface, so it isn't exported.
+ * A bid whose post failed is kept in this form (`Cat21RpcDeps.keptBid`).
  */
-interface Cat21PostBidArgs {
+export interface Cat21PostBidArgs {
   network: 'mainnet' | 'testnet' | 'regtest';
   catTxid: string;
   catVout: number;
@@ -954,6 +964,11 @@ export class Cat21RpcService {
     const plannedBundle = bidBundleOf(sellerCoin, intent);
     if (!plannedBundle.ok) return plannedBundle.result;
 
+    const kept = this.deps.keptBid();
+    if (kept && isForCoin(kept, sellerCatUtxo, plannedBundle.cats)) {
+      return this.postSignedBid(kept, intent, sellerCoin);
+    }
+
     // The SDK core builds + buyer-signs the bid: content-checked buyer
     // funding selection, two-pass fee, bid PSBT, and buyer-input
     // signing (SIGHASH_ALL on inputs 1..N; input 0 stays for the seller).
@@ -1002,8 +1017,8 @@ export class Cat21RpcService {
     const bundle = bidBundleOf(artifact.catUtxoContent, intent);
     if (!bundle.ok) return bundle.result;
 
-    try {
-      await this.deps.postBid({
+    return this.postSignedBid(
+      {
         network: accountCtx.network,
         catTxid: sellerCatUtxo.txid,
         catVout: sellerCatUtxo.vout,
@@ -1014,7 +1029,19 @@ export class Cat21RpcService {
         buyerPaymentAddress: accountCtx.paymentAddress,
         sellerPaymentAddress: intent.sellerPaymentAddress,
         psbtBase64,
-      });
+      },
+      intent,
+      artifact.catUtxoContent
+    );
+  }
+
+  private async postSignedBid(
+    bid: Cat21PostBidArgs,
+    intent: Cat21PlaceBidIntent,
+    catUtxoContent: CatUtxoContent
+  ): Promise<Cat21RpcResult> {
+    try {
+      await this.deps.postBid(bid);
     } catch (err) {
       return denied('broadcast-failed', `bid-post-failed: ${errorDetail(err)}`);
     }
@@ -1025,10 +1052,10 @@ export class Cat21RpcService {
         kind: 'bid',
         catNumber: intent.catNumber,
         bidSats: intent.bidSats,
-        catTxid: sellerCatUtxo.txid,
-        catVout: sellerCatUtxo.vout,
-        psbtBase64,
-        catUtxoAssets: artifact.catUtxoContent.assets,
+        catTxid: bid.catTxid,
+        catVout: bid.catVout,
+        psbtBase64: bid.psbtBase64,
+        catUtxoAssets: catUtxoContent.assets,
       },
     };
   }
@@ -1517,6 +1544,20 @@ function bidBundleOf(
     ok: false,
     result: denied('broadcast-failed', `bid-bundle-unknown: ${bundleUnknownDetail(bundle)}`),
   };
+}
+
+/** Whether a bid names the coin as it is now, with every cat on it. */
+function isForCoin(
+  bid: Cat21PostBidArgs,
+  { txid, vout }: { txid: string; vout: number },
+  cats: number[]
+): boolean {
+  return (
+    bid.catTxid === txid &&
+    bid.catVout === vout &&
+    bid.cats.length === cats.length &&
+    bid.cats.every(cat => cats.includes(cat))
+  );
 }
 
 /** Why the bundle cannot be named; a refusal reason the SDK adds is a compile error here. */

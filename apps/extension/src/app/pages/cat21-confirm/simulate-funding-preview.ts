@@ -31,6 +31,7 @@ import type {
 import { accountOwnAddresses } from '@background/cat21/account-own-addresses';
 import {
   type Cat21RpcDeps,
+  type WalletFundingUtxo,
   resolveWalletFundingTopology,
   walletNetworkToSdkNetwork,
 } from '@background/cat21/cat21-rpc.service';
@@ -209,6 +210,22 @@ export async function simulateFundingPreview(
   selection: (CoreFundingUtxo & FundingPinContent) | null
 ): Promise<FundingPreviewState> {
   try {
+    // Coins that came free again pay only when the others do not, or when picked.
+    let leavesOut = false;
+    const others = await simulateFundingPreviewOrThrow(
+      intent,
+      {
+        ...deps,
+        async spendableUtxos(address) {
+          const coins = await deps.spendableUtxos(address);
+          const kept = coins.filter(coin => !coin.isFreedAgain || isCoin(coin, selection));
+          leavesOut = kept.length < coins.length;
+          return kept;
+        },
+      },
+      selection
+    );
+    if (!leavesOut || paysWithoutHelp(others)) return others;
     return await simulateFundingPreviewOrThrow(intent, deps, selection);
   } catch (err) {
     // A cat UTXO the SDK refuses to move funds nothing, and the preview's read
@@ -222,6 +239,33 @@ export async function simulateFundingPreview(
     }
     throw err;
   }
+}
+
+/** Whether the action could be paid if `heldCoins` were free as well. */
+export async function wouldPayWith(
+  heldCoins: readonly WalletFundingUtxo[],
+  intent: Cat21Intent,
+  deps: Cat21RpcDeps
+): Promise<boolean> {
+  const state = await simulateFundingPreviewOrThrow(
+    intent,
+    {
+      ...deps,
+      spendableUtxos: async address => [...(await deps.spendableUtxos(address)), ...heldCoins],
+    },
+    null
+  );
+  if (state.status !== 'ready' && state.status !== 'asset-notice') return false;
+  return !state.mintLanding?.refusal;
+}
+
+function isCoin(coin: CoreFundingUtxo, other: CoreFundingUtxo | null): boolean {
+  return coin.txid === other?.txid && coin.vout === other.vout;
+}
+
+/** Whether a coin pays that nobody has to decide about: 'ready' is a coin that carries nothing. */
+function paysWithoutHelp(state: FundingPreviewState): boolean {
+  return state.status === 'not-applicable' || state.status === 'ready';
 }
 
 async function simulateFundingPreviewOrThrow(

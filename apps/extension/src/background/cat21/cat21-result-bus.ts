@@ -92,16 +92,19 @@ export interface SenderLike {
 
 /**
  * Whether `sender` is one of our own extension pages: the extension's id
- * and a URL on its own origin. A content script of ours runs with the
- * site's URL, another extension with its own id; a sender without either
- * field is refused.
+ * and a URL on its own origin, as the browser itself names it
+ * (`chrome-extension://…/` or `moz-extension://…/`). A content script of ours
+ * runs with the site's URL, another extension with its own id; a sender
+ * without either field is refused.
  */
 export function isOwnExtensionPageSender(
   sender: SenderLike | undefined,
-  extensionId: string
+  runtime: { id: string; getURL(path: string): string }
 ): boolean {
-  if (sender?.id !== extensionId || typeof sender.url !== 'string') return false;
-  return sender.url.startsWith(`chrome-extension://${extensionId}/`);
+  if (sender?.id !== runtime.id || typeof sender.url !== 'string') return false;
+  // With the slash at its end, so no longer host that begins the same passes.
+  const ownPages = runtime.getURL('/');
+  return ownPages.endsWith('/') && sender.url.startsWith(ownPages);
 }
 
 /**
@@ -141,7 +144,7 @@ export async function postCat21Result(
  *
  *   ```ts
  *   subscribeToCat21Result(onMessage, requestId, sender =>
- *     isOwnExtensionPageSender(sender, chrome.runtime.id)
+ *     isOwnExtensionPageSender(sender, chrome.runtime)
  *   )
  *   ```
  *

@@ -86,6 +86,10 @@ const mocks = vi.hoisted(() => ({
   mode: 'mainnet',
   invalidRecipient: false,
   feeRatesEnabled: [] as unknown[],
+  /** The coins another transaction holds, and what the selections make of a list. */
+  inUse: {},
+  spendableBtc: vi.fn((_utxos: unknown[]) => 0),
+  isTooFew: vi.fn((_utxos: unknown[]) => false),
 }));
 
 vi.mock('@leather.io/services', () => ({
@@ -96,7 +100,7 @@ vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => {
   function read() {
     return {
       coinState: { state: 'known' },
-      utxos: { available: COINS, unchecked: [] },
+      utxos: { available: COINS, unchecked: [], ...mocks.inUse },
       refetchUtxos: () => Promise.resolve(),
     };
   }
@@ -120,6 +124,7 @@ vi.mock('@leather.io/bitcoin', async () => {
     // The real selection validates the recipient first (`InvalidAddress`).
     if (mocks.invalidRecipient) throw new BitcoinError('InvalidAddress');
     mocks.selected.push([...utxos]);
+    if (mocks.isTooFew(utxos)) throw new BitcoinError('InsufficientFunds');
     return { fee: money(141, 'BTC'), size: 141, inputs: utxos, outputs: [] };
   }
   return {
@@ -156,7 +161,11 @@ vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
 vi.mock('@app/common/hooks/balance/use-calculate-max-spend', () => ({
   useCalculateMaxBitcoinSpend: () => (_address: string, utxos: unknown[]) => {
     mocks.maxSpendCoins.push([...utxos]);
-    return { spendableBitcoin: { toString: () => '0', toNumber: () => 0 }, spendAllFee: 0 };
+    const btc = mocks.spendableBtc(utxos);
+    return {
+      spendableBitcoin: { toString: () => String(btc), toNumber: () => btc },
+      spendAllFee: 0,
+    };
   },
 }));
 vi.mock('@app/pages/send/send-crypto-asset-form/hooks/use-send-form-navigate', () => ({
@@ -223,6 +232,9 @@ beforeEach(() => {
   mocks.navigate.mockReset();
   mocks.mode = 'mainnet';
   mocks.invalidRecipient = false;
+  mocks.inUse = {};
+  mocks.spendableBtc.mockReset().mockReturnValue(0);
+  mocks.isTooFew.mockReset().mockReturnValue(false);
 });
 afterEach(cleanup);
 
@@ -358,6 +370,52 @@ describe('plain-send consumers never select a kept-out coin', () => {
   });
 });
 
+describe('a shortfall while a transaction holds coins', () => {
+  const inUse = coin('2', paymentAddress, 50_000);
+  const reason =
+    'Some of your coins are used by a transaction that is still waiting for a block. Try again once it is confirmed.';
+  beforeEach(() => {
+    mocks.inUse = { held: 'sent', heldCoins: [inUse] };
+  });
+  function hasInUse(utxos: unknown[]) {
+    return utxos.includes(inUse);
+  }
+
+  it.each([
+    [0.0004, reason],
+    [0.0007, 'Insufficient funds'],
+  ])('the send form says why, for an amount of %d BTC', async (btc, said) => {
+    mocks.spendableBtc.mockImplementation(utxos => (hasInUse(utxos) ? 0.0005 : 0.0001));
+    const { result } = renderHook(
+      () => useBtcSendForm(createBtcBalance(createMoney(TOTAL_SATS, 'BTC'))),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.sendCoins.status).toBe('ready'));
+    await expect(
+      result.current.validationSchema.validateAt('amount', { amount: btc })
+    ).rejects.toThrow(said);
+  });
+
+  it.each([
+    ['would cover it', (utxos: unknown[]) => !hasInUse(utxos), reason],
+    ['would not', () => true, 'Insufficient funds'],
+  ])('the custom fee says why, when they %s', async (_label, isTooFew, said) => {
+    mocks.isTooFew.mockImplementation(isTooFew);
+    render(
+      <Formik initialValues={{ feeRate: '2' }} onSubmit={() => undefined}>
+        <BitcoinCustomFeeInput
+          isSendingMax={false}
+          recipients={recipients}
+          hasInsufficientBalanceError={false}
+          customFeeInitialValue="2"
+        />
+      </Formik>,
+      { wrapper }
+    );
+    expect(await screen.findByText(said)).toBeTruthy();
+  });
+});
+
 describe('a network without content indexes', () => {
   it('spends every payment coin unchecked, keeps taproot out, and says so before the CTA', () => {
     mocks.mode = 'testnet';
@@ -367,7 +425,7 @@ describe('a network without content indexes', () => {
     expect(plainSendCta(result.current).held).toBe(false);
     expect(result.current.spendable).toEqual([cleanPayment, unknownPayment, ...dirtyPayment]);
 
-    render(<PlainSendCoinsNotice coins={result.current} />, { wrapper });
+    render(<PlainSendCoinsNotice coins={result.current} isUseSaid={false} />, { wrapper });
     expect(screen.getByTestId(SendCryptoAssetSelectors.PlainSendNotCheckable).textContent).toBe(
       plainSendCopy.notCheckable
     );

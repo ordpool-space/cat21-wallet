@@ -102,6 +102,70 @@ test.describe('Bitcoin RBF increase fee', () => {
     );
   });
 
+  // HACK -- Cat21: the node may have taken the replacement, or not.
+  test('that an unknown outcome is told until the person closes it', async ({
+    page,
+    homePage,
+    context,
+  }) => {
+    const tx = mockPendingNativeSegwitBtcTx;
+    await page.setViewportSize({ width: 390, height: 600 });
+    await mockMixedUtxoRequests(page, [
+      {
+        txid: tx.vin[0].txid,
+        vout: tx.vin[0].vout,
+        value: String(tx.vin[0].prevout.value),
+        height: 810200,
+        address: TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
+        path: "m/84'/0'/0'/0/0",
+      },
+    ]);
+    await mockPendingBitcoinTransactions(page, [tx]);
+    await mockCoinContents(context, spentCoins(tx));
+    await context.route('**/api/tx', route =>
+      route.fulfill({ status: 502, body: 'an error, it failed' })
+    );
+    await homePage.clickActivityTab();
+    await page.getByText('Increase fee').click(listLoaded);
+    await page.getByTestId(ActivitySelectors.TransactionActionFeeInput).fill('25');
+    await page.getByTestId(ActivitySelectors.TransactionSubmitAction).click();
+
+    const message = page.getByRole('status').filter({ hasText: 'may have been sent' });
+    await expect(message).toContainText(
+      'The transaction may have been sent. Check your activity before you try again.'
+    );
+    const mint = page.getByTestId('cat21-mint-home-button');
+    await expect(mint).toBeVisible();
+
+    // It covers no button: each one on the screen is what a click in its middle meets.
+    const covered = await page.getByRole('button').evaluateAll(buttons =>
+      buttons.flatMap(button => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        const met = document.elementFromPoint(x + width / 2, y + height / 2);
+        return met === null || button.contains(met) ? [] : [button.outerHTML];
+      })
+    );
+    expect(covered).toEqual([]);
+
+    // Another page still shows it; a key closes it.
+    await mint.click();
+    await expect(mint).toBeHidden();
+    await expect(message).toBeVisible();
+    const close = message.getByRole('button', { name: 'Close' });
+    // The cross has the colour of the text, and the keyboard's focus is seen.
+    const strip = page.getByTestId('kept-toast');
+    const textColor = await strip.evaluate(element => getComputedStyle(element).color);
+    await expect(strip).not.toHaveCSS('background-color', textColor);
+    await expect(close.locator('svg')).toHaveCSS('color', textColor);
+    await close.focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await expect(close).toBeFocused();
+    await expect(close).toHaveCSS('outline-style', 'solid');
+    await page.keyboard.press('Enter');
+    await expect(message).toBeHidden();
+  });
+
   test('that the fee cannot be raised on a mixed taproot + native segwit transaction', async ({
     page,
     homePage,

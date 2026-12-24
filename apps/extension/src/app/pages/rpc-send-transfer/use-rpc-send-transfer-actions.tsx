@@ -9,6 +9,9 @@ import { createRpcSuccessResponse } from '@leather.io/rpc';
 // HACK -- Cat21: with `createMoney` for the shown fee.
 import { createMoney, delay } from '@leather.io/utils';
 
+// HACK -- Cat21: what the page after a send is opened with.
+import { errorPageState } from '@shared/cat21/outcome-unknown';
+import { refusalForSite } from '@shared/cat21/send-refusals';
 import { logger } from '@shared/logger';
 import { RouteUrls } from '@shared/route-urls';
 import { closeWindow } from '@shared/utils';
@@ -40,6 +43,8 @@ import {
 } from '@app/query/bitcoin/fees/current-fee-rates';
 import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
 import { useCheckTaprootUtxos } from '@app/query/bitcoin/transaction/use-check-taproot-utxos';
+// HACK -- Cat21: whether a coin of the shown transaction was signed for before.
+import { useSignedBefore } from '@app/query/bitcoin/utxos/use-signed-before';
 import { useSignBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 
 import { buildFailureOf } from './build-failure';
@@ -124,6 +129,11 @@ export function useRpcSendTransferActions() {
     setShown({ ...shown, coins, transaction: buildAt(shown.rate) });
   const isNotCovered = shown.transaction.kind === 'not-covered';
   const isWithoutTransaction = !isBroadcasting && !isSubmitted && isNotCovered;
+  const signedBefore = useSignedBefore(
+    shown.transaction.kind === 'built'
+      ? shown.transaction.tx.inputs.map(({ txid, vout }) => `${txid}:${vout}`)
+      : []
+  );
   // The window opens, and comes back from the fee editor, where another button may have been.
   const { isHeld, pressProps } = useDeliberatePress(
     shown.transaction.kind === 'built' ? shown.transaction.tx.hex : ''
@@ -217,7 +227,8 @@ export function useRpcSendTransferActions() {
           // HACK -- Cat21: the way back does not lead to the request.
           replace: true,
           state: {
-            error: e,
+            // HACK -- Cat21: with whether the outcome is unknown. Upstream: error: e,
+            ...errorPageState(e),
             // HACK -- Cat21: what is certain about the transaction.
             ...headingsAt[progress],
           },
@@ -288,7 +299,7 @@ export function useRpcSendTransferActions() {
           // onError,
           onError(e) {
             void approved.sendingFailed(tx.hex, e);
-            onError(e);
+            onError(refusalForSite(e));
           },
         });
       } catch (error) {
@@ -323,9 +334,15 @@ export function useRpcSendTransferActions() {
       isBroadcasting,
       isSubmitted,
       // HACK -- Cat21: a request that ended is not approved again, none while it
-      // waits for fee rates or for its transaction, and nothing in its first second on the screen.
+      // waits for fee rates, for its transaction or for what is known of its coins, and
+      // nothing in its first second on the screen.
       isApproveOff:
-        isReadingEnd || endReason !== null || isWaitingForRates || isBuildFailed || isHeld,
+        isReadingEnd ||
+        endReason !== null ||
+        isWaitingForRates ||
+        isBuildFailed ||
+        isHeld ||
+        signedBefore.isReading,
       // HACK -- Cat21: a press meant for what was there before does not approve.
       approveProps: pressProps(onApprove),
       onCancel,
@@ -338,6 +355,7 @@ export function useRpcSendTransferActions() {
     isWaitingForRates,
     isBuildFailed,
     isHeld,
+    signedBefore.isReading,
     isBroadcasting,
     isSubmitted,
     navigate,
@@ -384,5 +402,6 @@ export function useRpcSendTransferActions() {
     // HACK -- Cat21: why there is no fee; missing rates are said by themselves.
     buildFailure: isWaitingForRates ? null : buildFailure,
     buildAgain,
+    isSignedBefore: signedBefore.isSigned,
   };
 }

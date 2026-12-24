@@ -10,6 +10,8 @@ import { ContainerLayout } from '@app/components/layout';
 import { LoadingSpinner } from '@app/components/loading-spinner';
 import { SwitchAccountSheet } from '@app/features/dialogs/switch-account-sheet/switch-account-sheet';
 import { InAppMessages } from '@app/features/in-app-messages/in-app-messages';
+/* HACK -- Cat21: see its use below. */
+import { KeptToast } from '@app/features/toasts/kept-toast';
 /* HACK -- Cat21: the active account's address reads go first. */
 import { useActiveAccountScansFirst } from '@app/query/bitcoin/use-active-account-scans-first';
 import { useOnChangeAccount } from '@app/routes/hooks/use-on-change-account';
@@ -54,6 +56,8 @@ export function Container() {
         />
       )}
       <InAppMessages />
+      {/* HACK -- Cat21: the message that stays until it is closed. */}
+      <KeptToast />
       <ContainerLayout>
         <Outlet context={{ isShowingSwitchAccount, setIsShowingSwitchAccount }} />
       </ContainerLayout>

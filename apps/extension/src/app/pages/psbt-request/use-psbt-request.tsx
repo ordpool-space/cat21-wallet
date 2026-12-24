@@ -3,19 +3,21 @@ import { useNavigate } from 'react-router';
 
 import { bytesToHex } from '@noble/hashes/utils';
 
-import { isError } from '@leather.io/utils';
-
 import { finalizePsbt } from '@shared/actions/finalize-psbt';
+import { signingFailure } from '@shared/cat21/send-refusals';
 import { RouteUrls } from '@shared/route-urls';
 import { analytics } from '@shared/utils/analytics';
 
 import type { SignPsbtArgs } from '@app/common/psbt/requests';
 import { usePsbtRequestSearchParams } from '@app/common/psbt/use-psbt-request-params';
 import { useOpenRequest } from '@app/features/psbt-signer/hooks/use-open-request';
+import { useOwnPublicKeys } from '@app/features/psbt-signer/hooks/use-own-public-keys';
 import { usePsbtSigner } from '@app/features/psbt-signer/hooks/use-psbt-signer';
 import { signingRequestOf } from '@app/features/psbt-signer/psbt-signing-plan';
 import { RequestClosedError } from '@app/features/psbt-signer/request-closed-error';
 import { nothingShown } from '@app/features/psbt-signer/signed-as-shown';
+import { transactionToNote } from '@app/features/psbt-signer/transaction-to-note';
+import { useNoteTransaction } from '@app/query/bitcoin/transaction/use-send-transaction';
 
 /* HACK -- Cat21: carries the requesting document's documentId (upstream 2fd3af365 carries the
  * frameId) so the answer reaches only that document, not every frame of the tab. */
@@ -28,6 +30,8 @@ export function usePsbtRequest() {
   const { signPsbt, getRawPsbt, getPsbtAsTransaction } = usePsbtSigner();
   // HACK -- Cat21: a request closed while the coins are read signs nothing.
   const { isOpen } = useOpenRequest();
+  const noteTransaction = useNoteTransaction();
+  const { segwit, taproot } = useOwnPublicKeys();
 
   return useMemo(() => {
     return {
@@ -64,6 +68,9 @@ export function usePsbtRequest() {
             request: signingRequestOf(signAtIndex),
           });
 
+          // HACK -- Cat21: others may finish and send it, so its coins are noted first.
+          const toNote = transactionToNote(signedTx, { segwit, taproot });
+          if (toNote) await noteTransaction(toNote);
           const signedPsbt = signedTx.toPSBT();
 
           // HACK -- Cat21: the spinner stays until the window closes, so a request that
@@ -80,7 +87,8 @@ export function usePsbtRequest() {
           // HACK -- Cat21: nobody waits for the answer of a closed request.
           if (e instanceof RequestClosedError) return;
           return navigate(RouteUrls.RequestError, {
-            state: { message: isError(e) ? e.message : '', title: 'Failed to sign' },
+            // HACK -- Cat21: Upstream: message: isError(e) ? e.message : ''
+            state: { message: signingFailure(e), title: 'Failed to sign' },
           });
         }
       },
@@ -99,5 +107,8 @@ export function usePsbtRequest() {
     signPsbt,
     isOpen,
     navigate,
+    noteTransaction,
+    segwit,
+    taproot,
   ]);
 }

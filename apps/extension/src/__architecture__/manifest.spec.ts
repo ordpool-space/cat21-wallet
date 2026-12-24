@@ -20,3 +20,12 @@ describe('the oldest Chrome the wallet runs in', () => {
     expect(manifest).not.toHaveProperty('minimum_chrome_version');
   });
 });
+
+test.each([undefined, 'chromium', 'firefox'])(
+  'a site can load the inpage script and none of our pages (TARGET_BROWSER=%s)',
+  async browser => {
+    expect(await manifestFor(browser)).toHaveProperty('web_accessible_resources', [
+      { resources: ['inpage.js'], matches: ['*://*/*'] },
+    ]);
+  }
+);

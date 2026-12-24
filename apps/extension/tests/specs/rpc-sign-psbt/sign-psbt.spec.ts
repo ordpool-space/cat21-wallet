@@ -1,5 +1,6 @@
+import { sha256 } from '@noble/hashes/sha256';
 import { hexToBytes } from '@noble/hashes/utils';
-import { BrowserContext, Page, type Route } from '@playwright/test';
+import { BrowserContext, Page, type Request, type Route } from '@playwright/test';
 import { HDKey } from '@scure/bip32';
 import { mnemonicToSeedSync } from '@scure/bip39';
 import * as btc from '@scure/btc-signer';
@@ -159,7 +160,8 @@ test.describe('Sign PSBT', () => {
       // HACK -- Cat21: Confirm is free once the end of the request was in view.
       if (buttonToPress === 'Confirm') return confirmSignature(popup);
       const btn = popup.locator(`text="${buttonToPress}"`);
-      await btn.click();
+      // HACK -- Cat21: Cancel closes the window. Upstream: await btn.click();
+      await clickThatClosesPopup(popup, btn);
     };
   }
 
@@ -177,10 +179,26 @@ test.describe('Sign PSBT', () => {
     context: BrowserContext,
     callback: (route: Route) => Promise<void>
   ) {
-    const popup = await context.waitForEvent('page');
-    const requestPromise = popup.waitForRequest('**/api/tx');
-    await popup.route('**/api/tx', async route => await callback(route));
+    // HACK -- Cat21: the extension's service worker sends it, not the page. Upstream:
+    // const popup = await context.waitForEvent('page');
+    // const requestPromise = popup.waitForRequest('**/api/tx');
+    // await popup.route('**/api/tx', async route => await callback(route));
+    const requestPromise = context.waitForEvent('request', request =>
+      new URL(request.url()).pathname.endsWith('/api/tx')
+    );
+    await context.route('**/api/tx', async route => await callback(route));
     return requestPromise;
+  }
+
+  /**
+   * HACK -- Cat21: the wallet names the transaction it posted, not what a server calls it.
+   * It is the one that was asked for: a signature of a segwit input does not change the txid.
+   */
+  function txidOf(request: Request, requested: btc.Transaction) {
+    const hex = request.postData() ?? '';
+    const { id } = btc.Transaction.fromRaw(hexToBytes(hex), { allowUnknownInputs: true });
+    test.expect(id).toEqual(bytesToHex(sha256(sha256(requested.unsignedTx)).reverse()));
+    return id;
   }
 
   /** HACK -- Cat21: the network has the coins the PSBT spends, as the PSBT describes them. */
@@ -248,13 +266,13 @@ test.describe('Sign PSBT', () => {
       clickActionButton(context)('Confirm'),
     ]);
 
-    await reqPromise;
+    const txid = txidOf(await reqPromise, psbt);
 
     delete result.id;
 
     psbt.sign(addressKeychain.privateKey!);
 
-    test.expect(result).toEqual(createExpectedResult(bytesToHex(psbt.toPSBT()), BROADCAST_TXID));
+    test.expect(result).toEqual(createExpectedResult(bytesToHex(psbt.toPSBT()), txid));
   });
 
   test('that only requested inputs are signed', async ({ page, context }) => {
@@ -293,7 +311,7 @@ test.describe('Sign PSBT', () => {
       clickActionButton(context)('Confirm'),
     ]);
 
-    await requestPromise;
+    const txid = txidOf(await requestPromise, psbt);
 
     delete result.id;
 
@@ -304,13 +322,13 @@ test.describe('Sign PSBT', () => {
       .toEqual(
         createExpectedResult(
           '70736274ff01007b02000000028a457809337ca26120182e5af8b97444af6b89ed4ab375ea1ac7116e53849f5b0100000000ffffffffe850fd5f720bff5ef393a3f8a9be6dbd3a22892fb453ad753692e4a8cb8b968d0100000000ffffffff01e803000000000000160014a8113965cee4d5ffa2d9996a204866a58200131d000000000001011fc512000000000000160014c0cebcd6c3d3ca8c75dc5ec62ebe55330ef910e222020330d54fd0dd420a6e5f8d3624f5f3482cae350f79d5f0753bf5beef9c2d91af3c483045022100d1f029ef3afeeca1cc7d58f5d3ae91bf7f13d4747e41271fcca2feb8b80a3ff10220656856c22a937aebe8a4e30acc0ff87639196636eb40f785b18fa133b0cbf61c010001011f7feff10000000000160014c0cebcd6c3d3ca8c75dc5ec62ebe55330ef910e222020330d54fd0dd420a6e5f8d3624f5f3482cae350f79d5f0753bf5beef9c2d91af3c48304502210097908ba21a97c7efcdf4b61e01a89a3c572b5fd0d5a72f0180b29c3e6c06d09c0220158c1803c9b4301770548395a8d5ca7816bf3729b6bd1ed720f3ca1b1d54eaee010000',
-          BROADCAST_TXID
+          txid
         )
       );
 
     psbt.sign(addressKeychain.privateKey!);
 
-    test.expect(result).toEqual(createExpectedResult(bytesToHex(psbt.toPSBT()), BROADCAST_TXID));
+    test.expect(result).toEqual(createExpectedResult(bytesToHex(psbt.toPSBT()), txid));
 
     const request = await requestPromise;
     const requestBody = request.postDataBuffer();
@@ -379,6 +397,7 @@ test.describe('Sign PSBT', () => {
 
     delete result.id;
 
+    /* HACK -- Cat21: the wallet was to send, so the app gets no signature. Upstream:
     psbt.sign(addressKeychain.privateKey!);
 
     test.expect(result).toEqual(
@@ -386,6 +405,8 @@ test.describe('Sign PSBT', () => {
         hex: bytesToHex(psbt.toPSBT()),
       })
     );
+    */
+    test.expect(result).toEqual(createExpectedError(4002, 'Failed to broadcast transaction'));
   });
 
   test.describe('Taproot inputs', () => {
@@ -469,13 +490,13 @@ test.describe('Sign PSBT', () => {
         clickActionButton(context)('Confirm'),
       ]);
 
-      await reqPromise;
+      const txid = txidOf(await reqPromise, psbt);
 
       delete result.id;
 
       test.expect(result.jsonrpc).toEqual('2.0');
       test.expect(result.result).toBeDefined();
-      test.expect(result.result.txid).toEqual(BROADCAST_TXID);
+      test.expect(result.result.txid).toEqual(txid);
 
       const signedTx = btc.Transaction.fromPSBT(hexToBytes(result.result.hex));
       test.expect(signedTx.getInput(0).tapKeySig).toBeDefined();
@@ -523,13 +544,13 @@ test.describe('Sign PSBT', () => {
         clickActionButton(context)('Confirm'),
       ]);
 
-      await reqPromise;
+      const txid = txidOf(await reqPromise, psbt);
 
       delete result.id;
 
       test.expect(result.result).toBeDefined();
       test.expect(result.result.hex).toBeTruthy();
-      test.expect(result.result.txid).toEqual(BROADCAST_TXID);
+      test.expect(result.result.txid).toEqual(txid);
     });
 
     test('that taproot signing request can be canceled', async ({ page, context }) => {
@@ -601,13 +622,13 @@ test.describe('Sign PSBT', () => {
         clickActionButton(context)('Confirm'),
       ]);
 
-      await reqPromise;
+      const txid = txidOf(await reqPromise, psbt);
 
       delete result.id;
 
       test.expect(result.jsonrpc).toEqual('2.0');
       test.expect(result.result).toBeDefined();
-      test.expect(result.result.txid).toEqual(BROADCAST_TXID);
+      test.expect(result.result.txid).toEqual(txid);
 
       const signedTx = btc.Transaction.fromPSBT(hexToBytes(result.result.hex));
       test.expect(signedTx.getInput(0).partialSig).toBeDefined();
@@ -763,7 +784,7 @@ test.describe('Sign PSBT', () => {
 
       test.expect(result.jsonrpc).toEqual('2.0');
       test.expect(result.result).toBeDefined();
-      test.expect(result.result.txid).toEqual(BROADCAST_TXID);
+      test.expect(result.result.txid).toEqual(txidOf(request, psbt));
 
       const signedTx = btc.Transaction.fromPSBT(hexToBytes(result.result.hex));
       const partialSig = signedTx.getInput(0).partialSig;
@@ -785,8 +806,10 @@ test.describe('Sign PSBT', () => {
       const psbt = createDescriptorTestPsbt();
       let broadcastAttempted = false;
       const interceptPromise = (async () => {
-        const popup = await context.waitForEvent('page');
-        await popup.route('**/api/tx', route => {
+        // HACK -- Cat21: also what the extension's service worker sends. Upstream:
+        // const popup = await context.waitForEvent('page');
+        // await popup.route('**/api/tx', route => {
+        await context.route('**/api/tx', route => {
           broadcastAttempted = true;
           return route.fulfill({ body: 'not-a-real-txid-response' });
         });
@@ -816,7 +839,9 @@ test.describe('Sign PSBT', () => {
       test.expect(bytesToHex(partialSig![0][0])).toEqual(bytesToHex(addressKeychain.publicKey!));
     });
 
-    test('that a failed descriptor broadcast returns the signed psbt in the error', async ({
+    // HACK -- Cat21: the wallet was to send, so the app gets no signature. Upstream:
+    // test('that a failed descriptor broadcast returns the signed psbt in the error', async ({
+    test('that a failed descriptor broadcast returns an error without the signed psbt', async ({
       page,
       context,
     }) => {
@@ -843,10 +868,13 @@ test.describe('Sign PSBT', () => {
       test.expect(result.error.code).toEqual(4002);
       test.expect(result.error.message).toEqual('Failed to broadcast transaction');
 
+      /* HACK -- Cat21: the wallet was to send, so the app gets no signature. Upstream:
       const signedTx = btc.Transaction.fromPSBT(hexToBytes(result.error.data.hex));
       const partialSig = signedTx.getInput(0).partialSig;
       test.expect(partialSig).toBeDefined();
       test.expect(bytesToHex(partialSig![0][0])).toEqual(bytesToHex(addressKeychain.publicKey!));
+      */
+      test.expect(result).toEqual(createExpectedError(4002, 'Failed to broadcast transaction'));
     });
 
     test('that a descriptor without the current account is rejected', async ({ page, context }) => {

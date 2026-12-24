@@ -22,6 +22,7 @@
  *   - Guard: cat21-indexer backend/src/modules/shared/cat21-session.guard.ts
  *   - Site client: cat21-indexer frontend/src/app/shared/cat21-ask.service.ts
  */
+import type { BidRefusalCode } from '@shared/cat21/bid-refusals';
 
 /** The orderbook backend. Same instance cat21.space talks to. */
 export const CAT21_ORDERBOOK_BASE_URL = 'https://backend2.cat21.space';
@@ -85,32 +86,14 @@ export interface Cat21OrderbookCreateBidRequest {
 }
 
 /**
- * Bid-mutation error taxonomy. The bid POST is session-guarded (a
- * BIP-322 session token proving control of the buyer's ordinals
- * address), so a 401 maps to `session-rejected`, the same as the
- * session-guarded ask DELETE. Superset of the backend's bid
- * rejection codes plus transport failures. UI copy maps from these.
+ * Why a bid POST failed: a refusal that surely comes before the bid is stored
+ * (`bidRefusalOf`), or an answer that leaves the outcome open.
  */
-export type Cat21OrderbookBidErrorCode =
-  /** Backend PSBT / bundle / price cross-check failures (400-class codes). */
-  | 'network-mismatch'
-  | 'headline-not-in-bundle'
-  | 'bid-below-orderbook-floor'
-  | 'psbt-malformed'
-  | 'psbt-shape-invalid'
-  | 'psbt-input0-mismatch'
-  | 'psbt-output0-mismatch'
-  | 'psbt-output1-mismatch'
-  | 'psbt-output2-mismatch'
-  | 'psbt-price-mismatch'
-  | 'ord-lookup-failed'
-  | 'cat-not-found'
-  | 'cats-bundle-drift'
-  /** 429: rate limited (5 bid posts/min/IP). */
-  | 'rate-limited'
-  /** 401: the session token is missing, expired or invalid; re-sign and retry. */
+type Cat21OrderbookBidErrorCode =
+  | BidRefusalCode
+  /** 401 without a code of the orderbook; sign in again and retry. */
   | 'session-rejected'
-  /** Anything else the backend rejected (bad DTO, unknown code, 403 address mismatch). */
+  /** Any other answer: a 5xx, a code that is not listed, a body that cannot be read. */
   | 'rejected'
   /** Fetch failed / backend unreachable. */
   | 'network-error';

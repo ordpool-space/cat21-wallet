@@ -1,6 +1,8 @@
+import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { type BrowserContext, type Page, expect } from '@playwright/test';
 import * as btc from '@scure/btc-signer';
+import { clickThatClosesPopup } from '@tests/click-that-closes-popup';
 import { TEST_PASSWORD } from '@tests/mocks/constants';
 import {
   mockPlainSendAccount,
@@ -54,7 +56,9 @@ async function requestBroadcast(context: BrowserContext, script: Uint8Array, net
   const answer: Promise<unknown> = site.evaluate(
     `window.answer = window.LeatherProvider.request('signPsbt', ${JSON.stringify(params)}).catch(error => error)`
   );
-  return { site, popup: await popupOpens, answer };
+  // A signature of a segwit input does not change the txid, which the wallet works out itself.
+  const sentTxid = bytesToHex(sha256(sha256(tx.unsignedTx)).reverse());
+  return { site, popup: await popupOpens, answer, sentTxid };
 }
 
 /** The page waits for the kept request without end, and holds its lock. */
@@ -154,9 +158,7 @@ test.describe('the closed window of a signPsbt request', () => {
   async function cancelUnread(popup: Page, wallet: Page) {
     await expect(confirmButton(popup)).toBeDisabled();
     await waitForOpenRequests(popup, []);
-    const closes = popup.waitForEvent('close');
-    await popup.getByTestId('sign-psbt-deny-button').click();
-    await closes;
+    await clickThatClosesPopup(popup, popup.getByTestId('sign-psbt-deny-button'));
     await expect
       .poll(() => wallet.evaluate(async () => Object.keys(await chrome.storage.session.get(null))))
       .not.toContainEqual(expect.stringMatching(/^(?:open-request|request-note|undelivered)-/u));
@@ -186,7 +188,7 @@ test.describe('the closed window of a signPsbt request', () => {
     await serveCoin(context);
     const posted = await servePost(context);
     await page.goto(`chrome-extension://${extensionId}/index.html`);
-    const { site, popup, answer } = await requestBroadcast(context, script);
+    const { site, popup, answer, sentTxid } = await requestBroadcast(context, script);
     const heard = await recordAnswers(site);
     const requestUrl = popup.url();
     await readToEnd(popup);
@@ -200,8 +202,8 @@ test.describe('the closed window of a signPsbt request', () => {
     await popup.getByTestId(SendCryptoAssetSelectors.PsbtAmounts).waitFor();
     expect(await heard()).toEqual([]);
     await cancelUnread(popup, page);
-    expect(await answer).toMatchObject({ result: { txid: 'ef'.repeat(32) } });
-    expect(await heard()).toEqual(['ef'.repeat(32)]);
+    expect(await answer).toMatchObject({ result: { txid: sentTxid } });
+    expect(await heard()).toEqual([sentTxid]);
     expect(posted).toHaveLength(1);
   });
 
@@ -288,20 +290,20 @@ test.describe('the closed window of a signPsbt request', () => {
   test('gives the txid the page stored and could not send', async ({ context }) => {
     await serveCoin(context);
     const posted = await servePost(context);
-    const { popup, answer } = await requestBroadcast(context, script);
+    const { popup, answer, sentTxid } = await requestBroadcast(context, script);
     await readToEnd(popup);
     await loseMessages(popup);
     await confirmButton(popup).click();
     await expect.poll(() => storedAnswers(popup)).toEqual(['answered: answer']);
     await closeOnceAnswered(popup);
-    expect(await answer).toMatchObject({ result: { txid: 'ef'.repeat(32) } });
+    expect(await answer).toMatchObject({ result: { txid: sentTxid } });
     expect(posted).toHaveLength(1);
   });
 
   test('gives the stored txid as the page is loaded again', async ({ context }) => {
     await serveCoin(context);
     const posted = await servePost(context);
-    const { popup, answer } = await requestBroadcast(context, script);
+    const { popup, answer, sentTxid } = await requestBroadcast(context, script);
     const requestUrl = popup.url();
     await readToEnd(popup);
     await loseMessages(popup);
@@ -310,7 +312,7 @@ test.describe('the closed window of a signPsbt request', () => {
     await waitForOpenRequests(popup, []);
     await popup.goto('about:blank');
     await popup.goto(requestUrl);
-    expect(await answer).toMatchObject({ result: { txid: 'ef'.repeat(32) } });
+    expect(await answer).toMatchObject({ result: { txid: sentTxid } });
     await expect.poll(() => storedAnswers(popup)).toEqual(['answered: answered']);
     await expect(confirmButton(popup)).toBeDisabled();
     await closeOnceAnswered(popup);
@@ -399,12 +401,12 @@ test.describe('the closed window of a signPsbt request', () => {
       );
     }
 
-    const sent = { result: { txid: 'ef'.repeat(32) } };
     /** The transaction was sent while the page of the site was left, and its answer waits. */
     async function sendWhileLeft(context: BrowserContext, wallet: Page, extensionId: string) {
       await serveCoin(context);
       const posted = await servePost(context);
-      const { site, popup, answer } = await requestBroadcast(context, script);
+      const { site, popup, answer, sentTxid } = await requestBroadcast(context, script);
+      const sent = { result: { txid: sentTxid } };
       const left = answer.catch(() => 'left');
       await readToEnd(popup);
       await leave(context, site);
@@ -414,7 +416,7 @@ test.describe('the closed window of a signPsbt request', () => {
       await expect.poll(() => storedAnswers(popup)).toEqual(['answered: answer']);
       await closeOnceAnswered(popup);
       await expect.poll(() => undelivered(wallet)).toMatchObject([sent]);
-      return { site, posted };
+      return { site, posted, sent };
     }
     /** The wallet answers the page that is there, so it has seen it connect. */
     async function askForMethods(site: Page) {
@@ -428,7 +430,7 @@ test.describe('the closed window of a signPsbt request', () => {
       extensionId,
     }) => {
       const wallet = await context.newPage();
-      const { site, posted } = await sendWhileLeft(context, wallet, extensionId);
+      const { site, posted, sent } = await sendWhileLeft(context, wallet, extensionId);
       await goBack(site);
       expect(await site.evaluate('window.answer')).toMatchObject(sent);
       await expect.poll(() => undelivered(wallet)).toEqual([]);
@@ -441,7 +443,7 @@ test.describe('the closed window of a signPsbt request', () => {
       extensionId,
     }) => {
       const wallet = await context.newPage();
-      const { site } = await sendWhileLeft(context, wallet, extensionId);
+      const { site, sent } = await sendWhileLeft(context, wallet, extensionId);
       const newUrl = `${siteUrl}new`;
       await context.route(newUrl, route =>
         route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>New</title>' })
@@ -473,7 +475,7 @@ test.describe('the closed window of a signPsbt request', () => {
       homePage,
       page,
     }) => {
-      await sendWhileLeft(context, page, extensionId);
+      const { sent } = await sendWhileLeft(context, page, extensionId);
       await homePage.lock();
       await page.getByTestId(SettingsSelectors.EnterPasswordInput).fill(TEST_PASSWORD);
       expect(await undelivered(page)).toMatchObject([sent]);

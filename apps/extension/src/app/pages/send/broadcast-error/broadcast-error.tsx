@@ -2,8 +2,10 @@ import { useLocation, useNavigate } from 'react-router';
 
 import get from 'lodash.get';
 
-import { Sheet, SheetHeader } from '@leather.io/ui';
+// HACK -- Cat21: `Button` for the way home.
+import { Button, Sheet, SheetHeader } from '@leather.io/ui';
 
+import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
 import { RouteUrls } from '@shared/route-urls';
 import { analytics } from '@shared/utils/analytics';
 
@@ -25,7 +27,23 @@ export function BroadcastError({ showInSheet = false }: Props) {
 
   useOnMount(() => analytics.track('bitcoin_contract_error', { msg }));
 
-  const layout = (
+  // HACK -- Cat21: a transaction that may be out is not called an error: who reads only
+  // the heading would send again.
+  const isOutcomeUnknown = get(state, 'isOutcomeUnknown') === true;
+
+  const layout = isOutcomeUnknown ? (
+    <BroadcastErrorLayout
+      my="space.05"
+      textAlign="center"
+      errorPayload={null}
+      title={outcomeUnknownText.title}
+      body={outcomeUnknownText.body}
+    >
+      <Button mt="space.06" fullWidth maxWidth="340px" onClick={() => navigate(RouteUrls.Home)}>
+        Go home
+      </Button>
+    </BroadcastErrorLayout>
+  ) : (
     <BroadcastErrorLayout
       my="space.05"
       textAlign="center"
@@ -38,7 +56,8 @@ export function BroadcastError({ showInSheet = false }: Props) {
   if (showInSheet) {
     return (
       <Sheet
-        header={<SheetHeader title="Error" />}
+        // HACK -- Cat21: see `isOutcomeUnknown`. Upstream: header={<SheetHeader title="Error" />}
+        header={<SheetHeader title={isOutcomeUnknown ? undefined : 'Error'} />}
         isShowing
         onClose={() => navigate(RouteUrls.Home)}
       >

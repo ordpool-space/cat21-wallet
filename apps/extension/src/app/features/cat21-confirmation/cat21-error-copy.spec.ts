@@ -7,6 +7,8 @@ import {
 } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
+import { BID_IS_KEPT } from '@shared/cat21/kept-bids';
+
 import {
   clickRefusalView,
   humanizeCat21Error,
@@ -178,6 +180,15 @@ describe('humanizeCat21Error', () => {
     );
     expect(humanizeCat21Error('broadcast-failed', 'bid-post-failed: HTTP 503')).toBe(
       'Your bid could not be posted to the orderbook. Nothing was sent. Try again in a moment.'
+    );
+    // The signed bid may have arrived, so nothing says that it did not.
+    expect(
+      humanizeCat21Error('broadcast-failed', `bid-post-failed: network-error. ${BID_IS_KEPT}`)
+    ).toBe(
+      'The orderbook did not confirm your bid, so it may or may not be posted. Approve again to post the same bid.'
+    );
+    expect(humanizeCat21Error('broadcast-failed', 'bid-post-failed: clock-wrong: The clock')).toBe(
+      "Your computer's clock seems to be wrong, so your bid was not posted. Set the clock and try again."
     );
     expect(
       humanizeCat21Error('broadcast-failed', 'ask-publish-failed: network-error: timeout')

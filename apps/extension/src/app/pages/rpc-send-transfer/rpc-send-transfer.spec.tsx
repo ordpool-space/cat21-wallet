@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import '@tests/unit/jsdom-bytes';
+
 import type { ReactNode } from 'react';
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -6,6 +8,8 @@ import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createMoney } from '@leather.io/utils';
+
+import { coin, paymentAddress } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 
 import { RpcSendTransfer } from './rpc-send-transfer';
 
@@ -18,7 +22,7 @@ import { RpcSendTransfer } from './rpc-send-transfer';
 const unchecked = [{ coin: { txid: 'cc', vout: 0 }, cause: 'cat21-ord answered HTTP 503' }];
 
 vi.mock('@app/features/plain-send-coins/use-plain-send-coins', () => ({
-  usePlainSendCoins: () => ({ unchecked }),
+  usePlainSendCoins: () => ({ unchecked, ...mocks.coins }),
 }));
 vi.mock('@app/features/plain-send-coins/plain-send-coins-notice', () => ({
   PlainSendCoinsNotice: () => null,
@@ -45,7 +49,7 @@ vi.mock('@app/features/fee-editor/fee-editor', () => ({
 }));
 vi.mock('./rpc-send-transfer.context', () => ({
   useRpcSendTransferContext: () => ({
-    recipients: [],
+    recipients: mocks.recipients,
     recipientAddresses: [],
     amount: createMoney(1_000, 'BTC'),
     origin: 'https://example.com',
@@ -64,7 +68,15 @@ const mocks = vi.hoisted(() => {
     buildFailure: null,
     buildAgain: vi.fn(),
   };
-  return { endReason: vi.fn((): string | null => null), unchanged, shown: unchanged };
+  const coins = {};
+  const recipients = new Array<unknown>();
+  return {
+    endReason: vi.fn((): string | null => null),
+    unchanged,
+    shown: unchanged,
+    coins,
+    recipients,
+  };
 });
 vi.mock('./use-rpc-send-transfer-actions', () => ({
   useRpcSendTransferActions: () => ({
@@ -110,6 +122,8 @@ vi.mock('@leather.io/ui', async importOriginal => {
 afterEach(() => {
   cleanup();
   mocks.shown = mocks.unchanged;
+  mocks.coins = {};
+  mocks.recipients = [];
 });
 
 it('says that the request sends bitcoin', () => {
@@ -146,6 +160,20 @@ describe('RpcSendTransfer: change that is part of the fee', () => {
     mocks.shown = { ...mocks.shown, droppedChange };
     render(<RpcSendTransfer />);
     expect(screen.queryByText(/of change that is too small/u)?.textContent ?? null).toBe(line);
+  });
+});
+
+describe('RpcSendTransfer: a coin that was signed for before', () => {
+  it.each([
+    [
+      true,
+      'This wallet already signed another transaction with this coin. Only one of the two can go through.',
+    ],
+    [false, null],
+  ])('%s: %s', (isSignedBefore, note) => {
+    mocks.shown = { ...mocks.shown, isSignedBefore };
+    render(<RpcSendTransfer />);
+    expect(screen.queryByTestId('signed-before')?.textContent ?? null).toBe(note);
   });
 });
 
@@ -207,6 +235,24 @@ describe('RpcSendTransfer: what is said beside "Approve"', () => {
     expect(buttons).toHaveLength(count);
     for (const button of buttons) fireEvent.click(button);
     expect(buildAgain).toHaveBeenCalledTimes(count);
+  });
+
+  it.each([
+    [
+      90_000,
+      'Some of your coins are used by a transaction that is still waiting for a block. Try again once it is confirmed.',
+    ],
+    [200, fundsLine],
+  ])('says what does not cover the send: %i sats in use', (value, line) => {
+    mocks.coins = {
+      spendable: [],
+      held: 'sent',
+      heldCoins: [coin('2', paymentAddress, value)],
+    };
+    mocks.recipients = [{ address: paymentAddress, amount: createMoney(1_000, 'BTC') }];
+    mocks.shown = { ...mocks.shown, isNotCovered: true };
+    render(<RpcSendTransfer />);
+    expect(screen.getByText(line)).toBeTruthy();
   });
 
   it('tells a screen reader at once why it is approved again', () => {

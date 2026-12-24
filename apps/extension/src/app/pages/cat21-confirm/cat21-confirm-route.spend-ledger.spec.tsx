@@ -1,21 +1,38 @@
 // @vitest-environment jsdom
+import { useEffect } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 
-import { hex } from '@scure/base';
+import { base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
+import { pubECDSA } from '@scure/btc-signer/utils';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { ordOutputFetch } from '@tests/unit/ord-output-fetch';
+import { parseCatId } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
+import { SendRefusedError } from '@shared/cat21/send-refusals';
+import type { HeldAs } from '@shared/cat21/spent-outpoints';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
 import { RouteUrls } from '@shared/route-urls';
 
+import { postBidToCat21Orderbook } from '@app/common/cat21-orderbook/cat21-orderbook-client';
 import { readAgainInterval } from '@app/common/hooks/use-read-again-while-held';
+import { AccountGate } from '@app/routes/account-gate';
 
 import { Cat21ConfirmDialogRoute } from './cat21-confirm-route';
+import type { DeclaredCat21Intent } from './declared-cat21-intent';
 import { assertSignedAsShown } from './signed-as-shown';
+import { useCat21RpcDeps } from './use-cat21-rpc-deps';
 
 /**
  * The real confirm route on a Path-3 request (an agent's AUTONOMOUS mint
@@ -56,6 +73,10 @@ interface RouteMocks {
   /** How many ports the page opened to the service worker. */
   connects: number;
   sign: ReturnType<typeof vi.fn>;
+  /** Notes the coins of a transaction somebody else finishes. */
+  note: ReturnType<typeof vi.fn>;
+  /** The first step of posting a bid: the session with the orderbook. */
+  signSession: ReturnType<typeof vi.fn>;
   sendMessage: ReturnType<typeof vi.fn>;
   policy: Record<string, unknown>;
   /** The stashed request: the agent's autonomous mint, or a manual one. */
@@ -74,8 +95,16 @@ interface RouteMocks {
   fundingRead(): Promise<void>;
   /** The account's coins, read at every render and by every fresh read. */
   coins: { txid: string; vout: number; value: number; address: string }[];
+  /** Coins a transaction of this wallet holds, and how. */
+  inUse: { held: HeldAs; heldCoins: RouteMocks['coins'] } | null;
+  accountIndex: number;
+  networkId: string;
+  /** Whether the wallet is unlocked in this window. */
+  isUnlocked: boolean;
   /** The fresh read of the coins a click makes. */
   clickRead(): Promise<void>;
+  /** The coins a transaction the network no longer knows was signed for. */
+  freedCoins(): Promise<Set<string>>;
 }
 
 const mocks = vi.hoisted(
@@ -84,13 +113,20 @@ const mocks = vi.hoisted(
     ledger: null,
     connects: 0,
     sign: vi.fn(),
+    note: vi.fn(),
+    signSession: vi.fn(),
     sendMessage: vi.fn(() => Promise.resolve()),
     policy: {},
     request: { mode: 'autonomous', transport: 'mcp-nmh' },
     fetchCat21: () => Promise.reject(new Error('no cat to read')),
     fundingRead: () => Promise.resolve(),
     coins: [],
+    inUse: null,
+    accountIndex: 0,
+    networkId: 'mainnet',
+    isUnlocked: true,
     clickRead: () => Promise.resolve(),
+    freedCoins: () => Promise.resolve(new Set()),
   })
 );
 
@@ -112,7 +148,9 @@ vi.mock('react-redux', async importOriginal => ({
   ...(await importOriginal<object>()),
   useStore: () => ({ getState: () => ({ agentPolicy: { policies: mocks.policy } }) }),
 }));
-vi.mock('@app/store/accounts/account', () => ({ useCurrentAccountId: () => ACCOUNT }));
+vi.mock('@app/store/accounts/account', () => ({
+  useCurrentAccountId: () => ({ ...ACCOUNT, accountIndex: mocks.accountIndex }),
+}));
 vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin.hooks', () => ({
   useSignBitcoinTx: () => mocks.sign,
   useAddTapInternalKeysIfMissing: () => (psbt: unknown) => psbt,
@@ -132,20 +170,45 @@ vi.mock('@app/store/accounts/blockchain/bitcoin/taproot-account.hooks', () => ({
   }),
 }));
 vi.mock('@app/store/networks/networks.selectors', () => ({
-  useCurrentNetwork: () => ({ chain: { bitcoin: { mode: 'mainnet' } } }),
+  useCurrentNetwork: () => ({ id: mocks.networkId, chain: { bitcoin: { mode: 'mainnet' } } }),
 }));
 vi.mock('@app/store/networks/networks.hooks', () => ({
   useCurrentNetworkState: () => ({ chain: { bitcoin: { bitcoinNetwork: 'mainnet' } } }),
 }));
 vi.mock('@app/store/in-memory-key/in-memory-key.selectors', () => ({
-  useHasActiveInMemoryWalletSecretKey: () => true,
+  useHasActiveInMemoryWalletSecretKey: () => mocks.isUnlocked,
 }));
-vi.mock('@app/query/bitcoin/clients/bitcoin-client', () => ({ useBitcoinClient: () => ({}) }));
+vi.mock('@app/store/ledger/ledger.selectors', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useHasLedgerKeys: () => false,
+}));
+vi.mock('@app/store/software-keys/software-key.selectors', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useActiveSoftwareKey: () => ({ id: ACCOUNT.fingerprint }),
+}));
+vi.mock('@shared/cat21/send-messages', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  askTouchedAmong: async (_connect: unknown, outpoints: string[]) => {
+    const freed = await mocks.freedCoins();
+    return { held: new Map(), freed: new Set(outpoints.filter(outpoint => freed.has(outpoint))) };
+  },
+}));
+vi.mock('@app/query/bitcoin/transaction/use-send-transaction', () => ({
+  useSendTransaction: () => () => Promise.reject(new Error('no case sends')),
+  useNoteTransaction: () => mocks.note,
+}));
 vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
   useCurrentNativeSegwitUtxos: () => ({
     isLoading: false,
     isError: false,
-    utxos: { available: mocks.coins, protected: [], outbound: [], inbound: [], dust: [] },
+    utxos: {
+      available: mocks.coins,
+      protected: [],
+      outbound: [],
+      inbound: [],
+      dust: [],
+      ...mocks.inUse,
+    },
     refetchUtxos: () => mocks.fundingRead(),
     readFreshUtxos: async () => {
       await mocks.clickRead();
@@ -153,8 +216,12 @@ vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
     },
   }),
 }));
+vi.mock('@app/common/cat21-orderbook/cat21-orderbook-client', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  postBidToCat21Orderbook: vi.fn(),
+}));
 vi.mock('@app/common/cat21-orderbook/use-cat21-session-signer', () => ({
-  useCat21SessionSigner: () => ({ ordinalsAddress: ORDINALS, signBip322: vi.fn() }),
+  useCat21SessionSigner: () => ({ ordinalsAddress: ORDINALS, signBip322: mocks.signSession }),
 }));
 vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
   useCryptoCurrencyMarketDataMeanAverage: () => undefined,
@@ -180,8 +247,13 @@ beforeEach(() => {
   mocks.request = { mode: 'autonomous', transport: 'mcp-nmh' };
   mocks.fundingRead = () => Promise.resolve();
   mocks.coins = [];
+  mocks.inUse = null;
+  mocks.accountIndex = 0;
+  mocks.networkId = 'mainnet';
+  mocks.isUnlocked = true;
   mocks.clickRead = () => Promise.resolve();
   mocks.sign.mockReset();
+  mocks.freedCoins = () => Promise.resolve(new Set());
   mocks.sendMessage.mockClear();
   vi.stubGlobal('chrome', {
     storage: {
@@ -766,6 +838,37 @@ describe('a tick before the coins are read again', () => {
     30_000
   );
 
+  const SIGNED_BEFORE =
+    'This wallet already signed another transaction with this coin. Only one of the two can go through.';
+  it.each<[string, string | undefined, string | null, string | null]>([
+    ['a mint paid with it', undefined, `${CLEAN.txid}:0`, SIGNED_BEFORE],
+    ['a transfer paid with it', CAT_ID, `${CLEAN.txid}:0`, SIGNED_BEFORE],
+    ['a transfer of the cat on it', CAT_ID, `${CAT_ID}:0`, SIGNED_BEFORE],
+    ['a mint paid with another coin', undefined, `${UNREAD.txid}:1`, null],
+  ])(
+    'a coin signed for before is named without a box, and Approve waits for it: %s',
+    async (_, catId, freed, note) => {
+      onCatCoin = [];
+      mocks.request = { mode: 'manual', transport: 'popup', catId };
+      mocks.coins = [CLEAN];
+      const read = Promise.withResolvers<Set<string>>();
+      mocks.freedCoins = () => read.promise;
+      renderRoute();
+      await ledgerAsked();
+      await answerLedger({ ok: true, sats: 0 });
+      await screen.findByTestId('cat21-cost-line', undefined, SETTLED);
+      expect(approve().hasAttribute('disabled')).toBe(true);
+      await act(async () => {
+        read.resolve(new Set(freed ? [freed] : []));
+        await read.promise;
+      });
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SETTLED);
+      expect(screen.queryByTestId('signed-before')?.textContent ?? null).toBe(note);
+      expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+    },
+    30_000
+  );
+
   it('counts for nothing after a refused click, when its request comes back', async () => {
     mocks.request = { mode: 'manual', transport: 'popup', catId: CAT_ID };
     mocks.coins = [CLEAN];
@@ -857,6 +960,24 @@ describe('a tick before the coins are read again', () => {
     ]);
     expect(mocks.sign).not.toHaveBeenCalled();
   }
+
+  it('a bid whose only coin is held by an earlier one says why and when to try again', async () => {
+    policy({ dailyCapSats: 1_000_000 });
+    onCatCoin = [];
+    mocks.request = { mode: 'manual', transport: 'popup', ...bidForTheCat() };
+    mocks.inUse = { held: 'unclear', heldCoins: [CLEAN] };
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await waitFor(
+      () =>
+        expect(screen.getByTestId('cat21-funding-notice-reason').textContent).toBe(
+          'Some of your coins may already be used by an earlier transaction. Try again in about 10 minutes.'
+        ),
+      SETTLED
+    );
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  }, 30_000);
 
   const priced: [string, () => Partial<RouteMocks['request']>][] = [
     ['a mint', () => ({})],
@@ -1024,6 +1145,287 @@ describe('a tick before the coins are read again', () => {
     },
     30_000
   );
+});
+
+describe('a bid by hand, which the seller finishes and sends', () => {
+  const CAT_ID = parseCatId('cc'.repeat(32));
+  const coin = { txid: 'aa'.repeat(32), index: 1 };
+  function signedBid() {
+    const key = new Uint8Array(32).fill(3);
+    const { script } = btc.p2wpkh(pubECDSA(key));
+    const tx = new btc.Transaction({ lockTime: 21 });
+    tx.addInput({ txid: 'bb'.repeat(32), index: 0, witnessUtxo: { script, amount: 546n } });
+    tx.addInput({ ...coin, witnessUtxo: { script, amount: 60_000n } });
+    tx.addOutput({ script, amount: 546n });
+    tx.signIdx(key, 1);
+    // As the SDK hands it over (`finalizeBidBuyerInputs`).
+    tx.finalizeIdx(1);
+    return tx;
+  }
+  /** The deps of one dialog, which shows a bid of `shown.bidSats`. */
+  async function dialog() {
+    const shown = { bidSats: 30_000 };
+    const fee = { current: { kind: 'person', sats: null } } as const;
+    const { result, rerender } = renderHook(
+      () =>
+        useCat21RpcDeps(
+          CAT_ID,
+          {
+            get current(): DeclaredCat21Intent {
+              return {
+                kind: 'place_bid',
+                intent: {
+                  catId: CAT_ID,
+                  catNumber: 7,
+                  expectedCatIds: [CAT_ID],
+                  expectedInscriptionIds: [],
+                  bidSats: shown.bidSats,
+                  sellerPaymentAddress: RECIPIENT,
+                  feeRate: 2,
+                  mode: 'manual',
+                },
+              };
+            },
+          },
+          fee
+        ),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+    await waitFor(() => expect(result.current.resolveCatUtxo(CAT_ID)).toBeDefined());
+    return {
+      shown,
+      rerender,
+      get deps() {
+        return result.current;
+      },
+    };
+  }
+  async function postBid(tx: btc.Transaction, open?: Awaited<ReturnType<typeof dialog>>) {
+    const { deps } = open ?? (await dialog());
+    return deps.postBid({
+      network: 'mainnet',
+      catTxid: 'bb'.repeat(32),
+      catVout: 0,
+      cats: [],
+      headlineCatNumber: 7,
+      bidSats: 30_000,
+      buyerOrdinalsAddress: ORDINALS,
+      buyerPaymentAddress: PAYMENT,
+      sellerPaymentAddress: RECIPIENT,
+      psbtBase64: base64.encode(tx.toPSBT()),
+    });
+  }
+  beforeEach(() => {
+    mocks.note.mockReset().mockResolvedValue(undefined);
+    mocks.signSession.mockReset().mockResolvedValue('signature');
+    mocks.fetchCat21 = key =>
+      Promise.resolve({
+        id: key,
+        number: 7,
+        satpoint: `${'bb'.repeat(32)}:0:0`,
+        address: ORDINALS,
+        value: 546,
+      });
+    window.localStorage.clear();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response('[]')))
+    );
+    vi.mocked(postBidToCat21Orderbook)
+      .mockReset()
+      .mockResolvedValue({ ok: false, error: { code: 'network-error' } });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('is noted with the coins the wallet signed for before it leaves', async () => {
+    const tx = signedBid();
+    mocks.note.mockImplementation(() => {
+      expect(mocks.signSession).toHaveBeenCalledTimes(1);
+      expect(postBidToCat21Orderbook).not.toHaveBeenCalled();
+      return Promise.resolve();
+    });
+    await expect(postBid(tx)).rejects.toThrow('network-error');
+    expect(postBidToCat21Orderbook).toHaveBeenCalledTimes(1);
+    expect(mocks.note.mock.calls).toEqual([
+      [{ rawTx: hex.encode(tx.unsignedTx), outpoints: [`${coin.txid}:${coin.index}`] }],
+    ]);
+  });
+
+  it('does not leave when it cannot be noted', async () => {
+    mocks.note.mockRejectedValue(new Error('not noted'));
+    await expect(postBid(signedBid())).rejects.toThrow('not noted');
+    expect(postBidToCat21Orderbook).not.toHaveBeenCalled();
+  });
+
+  it('is not noted when the sign-in fails', async () => {
+    mocks.signSession.mockRejectedValue(new Error('locked'));
+    await expect(postBid(signedBid())).rejects.toThrow('locked');
+    expect(mocks.note).not.toHaveBeenCalled();
+  });
+
+  it('is kept with its coins for the next click once its post failed, and gone once it is posted', async () => {
+    const paying = { txid: coin.txid, vout: coin.index, value: 60_000, address: PAYMENT };
+    mocks.coins = [paying, { txid: 'cc'.repeat(32), vout: 0, value: 90_000, address: PAYMENT }];
+    const open = await dialog();
+    const tx = signedBid();
+    expect(await open.deps.spendableUtxos(PAYMENT)).toHaveLength(2);
+    expect(open.deps.keptBid()).toBeNull();
+    await expect(postBid(tx, open)).rejects.toThrow('network-error');
+    // The coin is in use now, so a fresh read leaves it out.
+    mocks.coins = mocks.coins.slice(1);
+    expect(open.deps.keptBid()?.psbtBase64).toBe(base64.encode(tx.toPSBT()));
+    expect(await open.deps.spendableUtxos(PAYMENT)).toEqual([
+      expect.objectContaining({ txid: coin.txid, vout: coin.index }),
+    ]);
+
+    open.shown.bidSats = 31_000;
+    expect(open.deps.keptBid()).toBeNull();
+    expect(await open.deps.spendableUtxos(PAYMENT)).toEqual([
+      expect.objectContaining({ txid: 'cc'.repeat(32) }),
+    ]);
+    open.shown.bidSats = 30_000;
+
+    vi.mocked(postBidToCat21Orderbook).mockResolvedValue({ ok: true });
+    await postBid(tx, open);
+    expect(open.deps.keptBid()).toBeNull();
+  });
+
+  it.each<[string, () => void]>([
+    ['the sign-in', () => void mocks.signSession.mockRejectedValue(new Error('locked'))],
+    [
+      'the clock',
+      () =>
+        vi.stubGlobal('fetch', () =>
+          Promise.resolve(new Response('[]', { headers: { Date: new Date(0).toUTCString() } }))
+        ),
+    ],
+    [
+      'an unreadable note',
+      () => void mocks.note.mockRejectedValue(new SendRefusedError('spent-coins-unreadable')),
+    ],
+  ])('is kept for the next click also when %s ended the first one', async (_label, prepare) => {
+    prepare();
+    const open = await dialog();
+    const tx = signedBid();
+    await expect(postBid(tx, open)).rejects.toThrow();
+    expect(postBidToCat21Orderbook).not.toHaveBeenCalled();
+    expect(open.deps.keptBid()?.psbtBase64).toBe(base64.encode(tx.toPSBT()));
+  });
+
+  it('is not kept once its coin is in use by another transaction', async () => {
+    mocks.note.mockRejectedValue(new SendRefusedError('coin-already-spent'));
+    const open = await dialog();
+    await expect(postBid(signedBid(), open)).rejects.toThrow('This coin is used by');
+    expect(open.deps.keptBid()).toBeNull();
+  });
+
+  it('is booked already while it is kept: the daily limit does not count it again', async () => {
+    policy({ dailyCapSats: 40_000 });
+    const open = await dialog();
+    function limits() {
+      return open.deps.evaluateAgentPolicy({
+        catId: CAT_ID,
+        catNumber: 7,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
+        bidSats: open.shown.bidSats,
+        sellerPaymentAddress: RECIPIENT,
+        feeRate: 2,
+        mode: 'manual',
+      });
+    }
+    await answerLedger({ ok: true, sats: 30_546 });
+    await waitFor(() => expect(limits()).toMatchObject({ allowed: false }));
+    await expect(postBid(signedBid(), open)).rejects.toThrow('network-error');
+    expect(limits()).toMatchObject({ allowed: true });
+    open.shown.bidSats = 30_001;
+    expect(limits()).toMatchObject({ allowed: false });
+  });
+
+  it('is posted again as it is after a clear refusal, which an open try before it outlasts', async () => {
+    const open = await dialog();
+    const tx = signedBid();
+    /** The next click, which posts the kept bid as it is. */
+    async function click(code: 'cats-bundle-drift' | 'network-error') {
+      vi.mocked(postBidToCat21Orderbook).mockResolvedValue({ ok: false, error: { code } });
+      const kept = open.deps.keptBid();
+      const failure = await (kept ? open.deps.postBid(kept) : postBid(tx, open)).catch(String);
+      expect(open.deps.keptBid()?.psbtBase64).toBe(base64.encode(tx.toPSBT()));
+      return failure;
+    }
+    expect(await click('cats-bundle-drift')).toContain('so it is not posted.');
+    expect(await click('network-error')).toContain('may or may not be posted');
+    expect(await click('cats-bundle-drift')).toContain('an earlier try may be posted.');
+  });
+
+  it('is not kept once a coin that pays for it is gone', async () => {
+    vi.mocked(postBidToCat21Orderbook).mockResolvedValue({
+      ok: false,
+      error: { code: 'psbt-buyer-input-unspendable' },
+    });
+    const open = await dialog();
+    await expect(postBid(signedBid(), open)).rejects.toThrow('bids with another coin.');
+    expect(mocks.note).toHaveBeenCalledTimes(1);
+    expect(open.deps.keptBid()).toBeNull();
+  });
+
+  it.each<[string, () => void]>([
+    ['account', () => void (mocks.accountIndex = 1)],
+    ['network', () => void (mocks.networkId = 'testnet4')],
+  ])('is gone after a change of the %s, also back on the first one', async (_label, change) => {
+    const open = await dialog();
+    await expect(postBid(signedBid(), open)).rejects.toThrow('network-error');
+    expect(open.deps.keptBid()).not.toBeNull();
+    change();
+    open.rerender();
+    expect(open.deps.keptBid()).toBeNull();
+    mocks.accountIndex = 0;
+    mocks.networkId = 'mainnet';
+    open.rerender();
+    expect(open.deps.keptBid()).toBeNull();
+  });
+
+  it('is gone with its dialog: a new one signs and books the same bid again', async () => {
+    await expect(postBid(signedBid())).rejects.toThrow('network-error');
+    expect((await dialog()).deps.keptBid()).toBeNull();
+  });
+});
+
+it('a lock closes the dialog, and its signed bids go with it', () => {
+  const closed = vi.fn();
+  function Dialog() {
+    useEffect(() => closed, []);
+    return <p>The dialog</p>;
+  }
+  function page() {
+    return (
+      <MemoryRouter initialEntries={[RouteUrls.Cat21BuyConfirm]}>
+        <Routes>
+          <Route
+            path={RouteUrls.Cat21BuyConfirm}
+            element={
+              <AccountGate>
+                <Dialog />
+              </AccountGate>
+            }
+          />
+          <Route path={RouteUrls.Unlock} element={<p>Your password</p>} />
+        </Routes>
+      </MemoryRouter>
+    );
+  }
+  const { rerender } = render(page());
+  expect(screen.getByText('The dialog')).toBeTruthy();
+  mocks.isUnlocked = false;
+  rerender(page());
+  expect(closed).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('Your password')).toBeTruthy();
 });
 
 describe('an action by hand that the limits refuse', () => {

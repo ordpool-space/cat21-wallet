@@ -14,10 +14,11 @@
  */
 import axios, { isAxiosError } from 'axios';
 
+import { bidRefusalOf } from '@shared/cat21/bid-refusals';
+
 import {
   CAT21_ORDERBOOK_BASE_URL,
   Cat21OrderbookBidError,
-  Cat21OrderbookBidErrorCode,
   Cat21OrderbookCreateAskRequest,
   Cat21OrderbookCreateBidRequest,
   Cat21OrderbookError,
@@ -64,50 +65,17 @@ function mapHttpError(err: unknown): Cat21OrderbookError {
   return { code: 'rejected', detail: candidates[0] ?? `http-${status}` };
 }
 
-/**
- * Backend bid-rejection codes we surface verbatim; anything else maps
- * to the generic 'rejected' with the raw code in `detail`.
- */
-const BID_PASSTHROUGH_CODES: readonly Cat21OrderbookBidErrorCode[] = [
-  'network-mismatch',
-  'headline-not-in-bundle',
-  'bid-below-orderbook-floor',
-  'psbt-malformed',
-  'psbt-shape-invalid',
-  'psbt-input0-mismatch',
-  'psbt-output0-mismatch',
-  'psbt-output1-mismatch',
-  'psbt-output2-mismatch',
-  'psbt-price-mismatch',
-  'ord-lookup-failed',
-  'cat-not-found',
-  'cats-bundle-drift',
-];
-
-function isBidPassthroughCode(code: string): code is Cat21OrderbookBidErrorCode {
-  return (BID_PASSTHROUGH_CODES as readonly string[]).includes(code);
-}
-
+/** A code only for a listed answer (`bidRefusalOf`); a 5xx and any other one is `rejected`. */
 function mapBidHttpError(err: unknown): Cat21OrderbookBidError {
   if (!isAxiosError(err) || !err.response) {
     return { code: 'network-error', detail: err instanceof Error ? err.message : String(err) };
   }
   const { status, data } = err.response;
-  if (status === 429) return { code: 'rate-limited' };
-  // 401 means the session token is missing/expired/invalid: the caller clears
-  // it and retries with a fresh one. A 403 (session address != buyer) is a
-  // genuine wrong-address, not a stale token, so it falls through to 'rejected'
-  // and is NOT retried.
+  const refusal = bidRefusalOf(status, data);
+  if (refusal !== null) return { code: refusal };
+  // Not the orderbook's own 401: a fresh session may still help, and the outcome is open.
   if (status === 401) return { code: 'session-rejected' };
-  const raw = (data ?? {}) as { message?: string | string[]; code?: string };
-  const candidates = [
-    ...(typeof raw.code === 'string' ? [raw.code] : []),
-    ...(typeof raw.message === 'string' ? [raw.message] : []),
-    ...(Array.isArray(raw.message) ? raw.message : []),
-  ];
-  const known = candidates.find(isBidPassthroughCode);
-  if (known) return { code: known };
-  return { code: 'rejected', detail: candidates[0] ?? `http-${status}` };
+  return { code: 'rejected', detail: `http-${status}` };
 }
 
 /**

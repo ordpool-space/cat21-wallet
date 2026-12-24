@@ -2,18 +2,25 @@ import { useState } from 'react';
 
 import { useOnMount } from '@leather.io/ui';
 
+import type { HeldAs } from '@shared/cat21/spent-outpoints';
+
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
+import type { WalletFundingUtxo } from '@background/cat21/cat21-rpc.service';
 
 import { catFundingCoins } from './cat21-rpc-deps.helper';
 import { fundingSetKey } from './funding-set-key';
 
 type FreshRead = 'reading' | 'fresh' | 'failed';
 
-interface FreshFundingUtxos {
+export interface FreshFundingUtxos {
   /** True until the dialog's own read of the coin set has landed. */
   loading: boolean;
   /** The read failed (the fetch, or dropping the cached answers), so there is no fresh set. */
   readFailed: boolean;
+  /** Whether a transaction of this wallet holds coins that would pay otherwise. */
+  held: HeldAs | null;
+  /** Those coins. */
+  heldCoins: WalletFundingUtxo[];
   /** `fundingSetKey` of the spendable set. */
   setKey: string;
 }
@@ -44,6 +51,8 @@ export function useFreshFundingUtxos(): FreshFundingUtxos {
   return {
     loading: read === 'reading' || (isLoading && !isError),
     readFailed: read === 'failed' || (read === 'fresh' && isError),
+    held: utxos.held ?? null,
+    heldCoins: (utxos.heldCoins ?? []).map(({ txid, vout, value }) => ({ txid, vout, value })),
     setKey: fundingSetKey(catFundingCoins(utxos)),
   };
 }

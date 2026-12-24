@@ -32,6 +32,7 @@ import {
   readCatUnit,
   readConfirmableCatUnit,
 } from '@app/features/cat21-confirmation/cat21-cat-unit.model';
+import { clickRefusalView } from '@app/features/cat21-confirmation/cat21-error-copy';
 import {
   type FundingPreviewState,
   fundingPreviewCoin,
@@ -539,12 +540,52 @@ function makeDeps(overrides: Partial<Cat21RpcDeps> = {}): SpyDeps {
       return Promise.resolve(tx.toPSBT());
     }),
     postBid: vi.fn(() => Promise.resolve()),
+    keptBid: () => null,
     publishAsk: vi.fn(() => Promise.resolve()),
     broadcast: vi.fn(() => Promise.resolve(broadcastResult)),
     ...overrides,
   };
   return deps as SpyDeps;
 }
+
+/** Names what the service and the SDK ask for once the transaction is signed, in order. */
+function watchAfterSigning(deps: SpyDeps) {
+  const fetched = vi.fn(() => Promise.reject(new TypeError('Failed to fetch')));
+  vi.stubGlobal('fetch', fetched);
+  return () => {
+    const spies = { ...deps, ...deps.catUtxoContent, fetch: fetched };
+    const calls = Object.entries(spies)
+      .flatMap(([name, spy]) =>
+        vi.isMockFunction(spy)
+          ? spy.mock.invocationCallOrder.map((order: number) => ({ name, order }))
+          : []
+      )
+      .sort((a, b) => a.order - b.order)
+      .map(({ name }) => name);
+    return calls.slice(
+      calls.findIndex(name => /^sign(WithConfirmation|Silently)$/u.test(name)) + 1
+    );
+  };
+}
+
+describe.each([
+  ['in the dialog', 'manual', 'popup'],
+  ['of an agent', 'autonomous', 'mcp-nmh'],
+] as const)('nothing is asked between the signature and the sending %s', (_, mode, transport) => {
+  it.each([
+    ['of a mint', (service: Cat21RpcService) => service.mint(makeIntent({ mode }), transport)],
+    [
+      'of a transfer',
+      (service: Cat21RpcService) => service.transfer(makeTransferIntent({ mode }), transport),
+    ],
+  ])('%s', async (_action, run) => {
+    const deps = makeDeps();
+    const askedAfterSigning = watchAfterSigning(deps);
+    const result = await run(new Cat21RpcService(deps));
+    expect(result.ok).toBe(true);
+    expect(askedAfterSigning()).toEqual(['broadcast']);
+  });
+});
 
 describe('Cat21RpcService.mint', () => {
   let deps: SpyDeps;
@@ -3187,6 +3228,19 @@ describe('Cat21RpcService.acceptBid', () => {
     });
   });
 
+  it.each([
+    ['an accept in the dialog', 'manual', 'popup'],
+    ['an accept of an agent', 'autonomous', 'mcp-nmh'],
+  ] as const)(
+    'nothing is asked between the signature and the sending of %s',
+    async (_, mode, transport) => {
+      const askedAfterSigning = watchAfterSigning(deps);
+      const result = await service.acceptBid(makeAcceptBidIntent({ mode }), transport);
+      expect(result.ok).toBe(true);
+      expect(askedAfterSigning()).toEqual(['broadcast']);
+    }
+  );
+
   describe('inbound-bid-mismatch', () => {
     it('returns "inbound-bid-mismatch" when cat21-ord disagrees with intent.expectedSellerUtxo', async () => {
       deps = makeAcceptDeps({
@@ -3362,6 +3416,21 @@ describe('Cat21RpcService.acceptBid', () => {
       const result = await service.acceptBid(makeAcceptBidIntent(), 'popup');
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.value.reason).toBe('result-unknown');
+    });
+
+    it.each<[string, (service: Cat21RpcService) => Promise<Cat21RpcResult>]>([
+      ['a mint', on => on.mint(makeIntent(), 'popup')],
+      ['a cat that is sent', on => on.transfer(makeTransferIntent(), 'popup')],
+      ['an accepted bid', on => on.acceptBid(makeAcceptBidIntent(), 'popup')],
+    ])('the dialog of %s says so when its outcome is unknown', async (_, approve) => {
+      const error = new BroadcastOutcomeUnknownError('broadcast HTTP 502: an error, it failed');
+      const wires = makeAcceptDeps({ broadcast: vi.fn(() => Promise.reject(error)) });
+      const result = await approve(new Cat21RpcService(wires));
+      expect(wires.broadcast).toHaveBeenCalledTimes(1);
+      expect(result.ok ? null : clickRefusalView(result.value)).toEqual({
+        error: 'The transaction may have been sent. Check your activity before you try again.',
+        consentRefusal: null,
+      });
     });
 
     it('tells an agent the busy API took nothing when an accept broadcast finds it busy', async () => {
@@ -4199,6 +4268,46 @@ describe('Cat21RpcService.buy', () => {
       expect(result.value.detail).toContain('bid-post-failed');
       // The signer ran and booked; a refused bid stays booked.
       expect(deps.signBidInputs).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('a bid that was signed before and not posted', () => {
+    function keptBid(change: { cats?: number[]; catVout?: number } = {}) {
+      return {
+        network: 'mainnet' as const,
+        catTxid: defaultCatUtxo().txid,
+        catVout: defaultCatUtxo().vout,
+        cats: [42],
+        headlineCatNumber: 42,
+        bidSats: 50_000,
+        buyerOrdinalsAddress: 'kept',
+        buyerPaymentAddress: 'kept',
+        sellerPaymentAddress: 'kept',
+        psbtBase64: 'a2VwdA==',
+        ...change,
+      };
+    }
+    it('is posted as it is: no coin read, nothing signed', async () => {
+      const kept = keptBid();
+      deps = makeDeps({ keptBid: () => kept });
+      service = new Cat21RpcService(deps);
+      const result = await service.placeBid(makeBuyIntent(), 'popup');
+      expect(result).toMatchObject({ ok: true, value: { kind: 'bid', psbtBase64: 'a2VwdA==' } });
+      expect(deps.postBid.mock.calls).toEqual([[kept]]);
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
+      expect(deps.spendableUtxos).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['another coin', { catVout: 9 }],
+      ['another set of cats', { cats: [42, 43] }],
+    ])('is not posted when it names %s: the bid is signed anew', async (_label, change) => {
+      deps = makeDeps({ keptBid: () => keptBid(change) });
+      service = new Cat21RpcService(deps);
+      const result = await service.placeBid(makeBuyIntent(), 'popup');
+      expect(result).toMatchObject({ ok: true });
+      expect(deps.signBidInputs).toHaveBeenCalledTimes(1);
+      expect(deps.postBid.mock.calls[0][0].psbtBase64).not.toBe('a2VwdA==');
     });
   });
 

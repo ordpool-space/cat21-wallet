@@ -4,14 +4,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { OrdCat21, OrdOutput } from '@leather.io/services';
 
-import { publishCat21Ask } from '@app/common/cat21-orderbook/cat21-orderbook-client';
+import { SendRefusedError } from '@shared/cat21/send-refusals';
+
+import {
+  postBidToCat21Orderbook,
+  publishCat21Ask,
+} from '@app/common/cat21-orderbook/cat21-orderbook-client';
 import { Cat21AskPublishError } from '@app/common/cat21-orderbook/cat21-orderbook.types';
 import { ordAnswers } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 
-import { askPublisher, ordContentPorts, orderbookReads } from './cat21-deps-io';
+import { askPublisher, ordContentPorts, orderbookReads, postBidWithSession } from './cat21-deps-io';
 
 vi.mock('@app/common/cat21-orderbook/cat21-orderbook-client', async importOriginal => ({
   ...(await importOriginal<typeof import('@app/common/cat21-orderbook/cat21-orderbook-client')>()),
+  postBidToCat21Orderbook: vi.fn(),
   publishCat21Ask: vi.fn(),
 }));
 
@@ -90,6 +96,245 @@ describe('orderbookReads: an orderbook that does not answer', () => {
     await expect(orderbookReads().bidsOnOutpoint('ab'.repeat(32), 0)).rejects.toThrow(
       'The orderbook could not be reached: try again later.'
     );
+  });
+});
+
+describe('postBidWithSession: what can fail comes before the coins are noted', () => {
+  const NOW = Date.parse('2026-12-24T12:00:00Z');
+  const DAY = 24 * 60 * 60_000;
+  const bid = {
+    network: 'mainnet' as const,
+    catTxid: 'ab'.repeat(32),
+    catVout: 3,
+    cats: [7],
+    headlineCatNumber: 7,
+    bidSats: 30_000,
+    buyerOrdinalsAddress: 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr',
+    buyerPaymentAddress: 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu',
+    sellerPaymentAddress: 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu',
+    psbtBase64: 'cHNidP8=',
+  };
+
+  /** Posts the bid; every step in the order it ran. */
+  function poster({
+    serverMs = NOW,
+    storedMs = serverMs,
+    cachedUntilMs,
+    openTries = 0,
+  }: {
+    /** The orderbook's clock; null for an answer without a `Date`. */
+    serverMs?: number | null;
+    /** The `Date` of the answer a cache has. */
+    storedMs?: number | null;
+    cachedUntilMs?: number;
+    openTries?: number;
+  }) {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+    const steps: string[] = [];
+    const tries = { open: openTries };
+    const items = new Map<string, string>();
+    if (cachedUntilMs !== undefined) {
+      items.set(
+        `cat21-session-${bid.buyerOrdinalsAddress}`,
+        JSON.stringify({
+          address: bid.buyerOrdinalsAddress,
+          validUntilIso: new Date(cachedUntilMs).toISOString(),
+          signatureBase64: 'cached',
+        })
+      );
+    }
+    const fetched = vi.fn((url: string, init?: RequestInit) => {
+      steps.push(`read ${url}`);
+      const dateMs = init?.cache === 'no-store' ? serverMs : storedMs;
+      const headers = dateMs === null ? undefined : { Date: new Date(dateMs).toUTCString() };
+      return Promise.resolve(new Response('[]', { headers }));
+    });
+    vi.stubGlobal('fetch', fetched);
+    const post = vi.mocked(postBidToCat21Orderbook).mockReset();
+    post.mockImplementation(({ headers }) => {
+      steps.push(`post ${headers['X-Cat21-Session-Signature']}`);
+      return Promise.resolve({ ok: true });
+    });
+    const signBip322 = vi.fn((_message: string) => {
+      steps.push('sign in');
+      return Promise.resolve('fresh');
+    });
+    const beforePosting = vi.fn(() => {
+      steps.push('note');
+      return Promise.resolve();
+    });
+    const storage = {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => void items.set(key, value),
+      removeItem: (key: string) => void items.delete(key),
+    };
+    function run() {
+      return postBidWithSession({ signBip322, storage, beforePosting, tries })(bid);
+    }
+    return { run, steps, fetched, post, signBip322, beforePosting };
+  }
+  // It names neither the coin of the cat nor an address.
+  const read = 'read https://backend2.cat21.space/api/v1/asks/1/1';
+
+  it('signs in, reads the clock of the orderbook, notes the coins, posts', async () => {
+    const { run, steps, beforePosting } = poster({});
+    await run();
+    expect(steps).toEqual(['sign in', read, 'note', 'post fresh']);
+    expect(beforePosting).toHaveBeenCalledWith(bid);
+  });
+
+  it('signs in again when the orderbook’s clock is past the session', async () => {
+    const { run, steps } = poster({ serverMs: NOW + 0.5 * DAY, cachedUntilMs: NOW + 0.25 * DAY });
+    await run();
+    expect(steps).toEqual([read, 'sign in', 'note', 'post fresh']);
+  });
+
+  it.each([
+    ['days behind', NOW + 2 * DAY],
+    ['weeks ahead', NOW - 14 * DAY],
+  ])('notes and posts nothing with a clock that is %s, and says so', async (_label, serverMs) => {
+    const { run, post, beforePosting } = poster({ serverMs });
+    await expect(run()).rejects.toThrow(
+      /^clock-wrong: The clock of this computer seems to be wrong/u
+    );
+    expect(beforePosting).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('reads the clock past every cache, so that an old answer does not count', async () => {
+    const { run, steps } = poster({ storedMs: NOW - 14 * DAY });
+    await run();
+    expect(steps).toEqual(['sign in', read, 'note', 'post fresh']);
+  });
+
+  it('notes nothing when the sign-in fails', async () => {
+    const { run, post, signBip322, beforePosting } = poster({});
+    signBip322.mockRejectedValue(new Error('locked'));
+    await expect(run()).rejects.toThrow(/^locked$/u);
+    expect(beforePosting).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('does not judge by the clock of this computer when the orderbook’s is not known', async () => {
+    const { run, post, signBip322 } = poster({ serverMs: null });
+    // The clock of this computer jumps past the session while the person signs in.
+    signBip322.mockImplementation(() => {
+      vi.setSystemTime(NOW + 14 * DAY);
+      return Promise.resolve('fresh');
+    });
+    await run();
+    expect(signBip322).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, (fetched: ReturnType<typeof poster>['fetched']) => void]>([
+    ['has no date', () => undefined],
+    ['is an error', fetched => void fetched.mockResolvedValue(new Response('', { status: 503 }))],
+    ['does not come', fetched => void fetched.mockRejectedValue(new Error('offline'))],
+  ])('goes on when the answer of the orderbook %s', async (_label, prepare) => {
+    const { run, steps, fetched, beforePosting } = poster({ serverMs: null });
+    prepare(fetched);
+    await run();
+    expect(beforePosting).toHaveBeenCalledTimes(1);
+    expect(steps.at(-1)).toBe('post fresh');
+  });
+
+  it('goes on after 10 seconds without an answer', async () => {
+    const { run, post, fetched, beforePosting } = poster({});
+    vi.useRealTimers();
+    vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    fetched.mockImplementation(
+      (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        })
+    );
+    const running = run();
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(beforePosting).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await running;
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('posts nothing when the coins cannot be noted, and does not call the bid kept', async () => {
+    const { run, post, beforePosting } = poster({});
+    beforePosting.mockRejectedValue(new Error('not noted'));
+    await expect(run()).rejects.toThrow(/^not noted$/u);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('says after a failed post that the outcome is unknown and the bid is kept', async () => {
+    const { run, post } = poster({});
+    post.mockResolvedValue({ ok: false, error: { code: 'network-error', detail: 'timeout' } });
+    await expect(run()).rejects.toThrow(
+      /^network-error\. The orderbook did not confirm the bid, so it may or may not be posted \(the same request posts the same signed bid again\)\.$/u
+    );
+  });
+
+  it('says after a clear refusal that the bid is not posted, unless an earlier try ended open', async () => {
+    const refused = { ok: false, error: { code: 'cat-not-found' } } as const;
+    const first = poster({});
+    first.post.mockResolvedValue(refused);
+    await expect(first.run()).rejects.toThrow('so it is not posted.');
+    const later = poster({ openTries: 1 });
+    later.post.mockResolvedValue(refused);
+    await expect(later.run()).rejects.toThrow('this time; an earlier try may be posted.');
+  });
+
+  it.each<[string, (step: ReturnType<typeof poster>) => void]>([
+    ['the sign-in', ({ signBip322 }) => signBip322.mockRejectedValue(new Error('locked'))],
+    [
+      'the note',
+      ({ beforePosting }) =>
+        beforePosting.mockRejectedValue(new SendRefusedError('spent-coins-unreadable')),
+    ],
+  ])('says that an earlier try may be posted when %s fails, else not', async (_label, fail) => {
+    const later = poster({ openTries: 1 });
+    fail(later);
+    await expect(later.run()).rejects.toThrow('An earlier try of this bid may be posted.');
+    expect(later.post).not.toHaveBeenCalled();
+    const first = poster({});
+    fail(first);
+    await expect(first.run()).rejects.toThrow(/^(?!.*earlier try)/u);
+  });
+
+  it('says it for a wrong clock too', async () => {
+    const { run } = poster({ openTries: 1, serverMs: NOW + 3 * DAY });
+    await expect(run()).rejects.toThrow(
+      /^clock-wrong: .*not posted this time\..*may be posted\.$/u
+    );
+  });
+
+  it.each(['session-expired', 'session-rejected'] as const)(
+    'signs in once more after a 401 (%s), and posts the same bid',
+    async code => {
+      const { run, steps, post } = poster({});
+      post.mockResolvedValueOnce({ ok: false, error: { code } });
+      await run();
+      expect(steps).toEqual(['sign in', read, 'note', 'sign in', 'post fresh']);
+      const [[first], [second]] = post.mock.calls;
+      expect(second.request).toEqual(first.request);
+    }
+  );
+
+  it.each([
+    ['session-expired', 'so it is not posted. The orderbook did not accept your sign-in.'],
+    ['session-rejected', 'so it may or may not be posted'],
+  ] as const)('tells the first answer when it cannot sign in again: %s', async (code, text) => {
+    const { run, post, signBip322 } = poster({});
+    post.mockResolvedValue({ ok: false, error: { code } });
+    signBip322.mockResolvedValueOnce('fresh').mockRejectedValue(new Error('locked'));
+    await expect(run()).rejects.toThrow(text);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('a clear refusal after a 401 without a code leaves the outcome open', async () => {
+    const { run, post } = poster({});
+    post
+      .mockResolvedValueOnce({ ok: false, error: { code: 'session-rejected' } })
+      .mockResolvedValueOnce({ ok: false, error: { code: 'rate-limited' } });
+    await expect(run()).rejects.toThrow('an earlier try may be posted.');
   });
 });
 

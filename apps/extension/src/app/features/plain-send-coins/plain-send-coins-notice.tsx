@@ -7,6 +7,8 @@ import { getOrdpoolOrdBasePath } from '@leather.io/services';
 import { Button } from '@leather.io/ui';
 import { createMoney } from '@leather.io/utils';
 
+import type { HeldAs } from '@shared/cat21/spent-outpoints';
+
 import { formatCurrency } from '@app/common/currency-formatter';
 import { useReadAgainWhileHeld } from '@app/common/hooks/use-read-again-while-held';
 import { readFailureReason } from '@app/common/read-failure-reason';
@@ -24,7 +26,13 @@ import { walletCoinLink } from '@app/features/cat21-confirmation/cat21-funding-n
 import { readFailedBtcReads } from '@app/query/common/account-balance/retry-failed-btc-reads';
 import { useCurrentNetworkState } from '@app/store/networks/networks.hooks';
 
-import { keptOutView, plainSendAvailableSats, plainSendCta } from './plain-send-coins.model';
+import { notEnoughText } from './not-enough-text';
+import {
+  heldCoinsLine,
+  keptOutView,
+  plainSendAvailableSats,
+  plainSendCta,
+} from './plain-send-coins.model';
 import type { PlainSendCoinsView } from './use-plain-send-coins';
 
 /** The words of the line, kept here so the screens and the specs read one copy. */
@@ -106,18 +114,22 @@ export function useCoinLinkFor(assets: readonly UtxoAssetDetail[]): CoinLinkFor 
 
 interface PlainSendCoinsNoticeProps {
   coins: PlainSendCoinsView;
+  /** Whether the screen says already, as a reason of its own, that coins are in use. */
+  isUseSaid: boolean;
 }
 
 /**
  * The line before a plain send's CTA: each coin the send keeps out in the
  * SDK's words (`keptOutCoinView`: why it is kept out, then what it carries),
  * Retry when a coin's scan failed or named nothing, and on a network without
- * content indexes that the coins are spent unchecked.
+ * content indexes that the coins are spent unchecked. Coins that a transaction of
+ * this wallet holds are left out too, and it says so.
  */
-export function PlainSendCoinsNotice({ coins }: PlainSendCoinsNoticeProps) {
+export function PlainSendCoinsNotice({ coins, isUseSaid }: PlainSendCoinsNoticeProps) {
   const linkFor = useCoinLinkFor(coins.keptOut.assets.map(coin => coin.assets));
+  const heldLine = isUseSaid ? null : heldCoinsLine(coins);
   const view = keptOutView(coins, linkFor);
-  if (view == null) return null;
+  if (view == null && heldLine == null) return null;
   return (
     <Flex
       direction="column"
@@ -128,12 +140,17 @@ export function PlainSendCoinsNotice({ coins }: PlainSendCoinsNoticeProps) {
       width="100%"
       data-testid={SendCryptoAssetSelectors.PlainSendKeptOut}
     >
-      {view.notCheckable ? (
+      {heldLine ? (
+        <styled.p textStyle="body.02" data-testid={SendCryptoAssetSelectors.PlainSendHeldCoins}>
+          {heldLine}
+        </styled.p>
+      ) : null}
+      {view?.notCheckable ? (
         <styled.p textStyle="body.02" data-testid={SendCryptoAssetSelectors.PlainSendNotCheckable}>
           {plainSendCopy.notCheckable}
         </styled.p>
       ) : null}
-      {view.coins.map((coin, coinIndex) => (
+      {view?.coins.map((coin, coinIndex) => (
         <Flex key={coinIndex} direction="column" gap="space.02">
           <styled.span
             textStyle="label.02"
@@ -161,7 +178,7 @@ export function PlainSendCoinsNotice({ coins }: PlainSendCoinsNoticeProps) {
           {uncheckedCoinsReasonOf(coins.unchecked)}
         </styled.span>
       ) : null}
-      {view.unknownCount > 0 ? (
+      {view && view.unknownCount > 0 ? (
         <Flex gap="space.03" alignItems="center" flexWrap="wrap">
           <styled.button
             type="button"
@@ -182,11 +199,12 @@ export function PlainSendCoinsNotice({ coins }: PlainSendCoinsNoticeProps) {
 
 /**
  * Why a plain send is held: its coins are not settled, the spendable coins
- * fall short, or the send cannot be priced at all (`reason` says why).
+ * fall short (`held`: how the coins are held that would do), or the send cannot
+ * be priced at all (`reason` says why).
  */
 type PlainSendHold =
   | { kind: 'coins' }
-  | { kind: 'shortfall' }
+  | { kind: 'shortfall'; held: HeldAs | null }
   | { kind: 'invalid'; reason: string };
 
 interface PlainSendHeldProps {
@@ -210,7 +228,11 @@ export function PlainSendHeld({ coins, hold, onReject }: PlainSendHeldProps) {
   return (
     <Stack gap="space.04" p="space.05" width="100%">
       {hold.kind === 'shortfall' ? (
-        <TransactionError isInsufficientBalance isLoading={false} />
+        <TransactionError
+          isInsufficientBalance
+          isLoading={false}
+          text={notEnoughText(hold.held, 'Available balance insufficient')}
+        />
       ) : null}
       {hold.kind === 'invalid' ? <FormError text={hold.reason} /> : null}
       {hold.kind === 'coins' ? (
@@ -228,7 +250,10 @@ export function PlainSendHeld({ coins, hold, onReject }: PlainSendHeldProps) {
           Reason: {readFailureReason(coinsUnknown.errorMessage)}
         </styled.span>
       ) : null}
-      <PlainSendCoinsNotice coins={coins} />
+      <PlainSendCoinsNotice
+        coins={coins}
+        isUseSaid={hold.kind === 'shortfall' && hold.held !== null}
+      />
       <HStack gap="space.03">
         {onReject ? (
           <Button

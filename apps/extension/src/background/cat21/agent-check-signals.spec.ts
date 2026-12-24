@@ -11,14 +11,17 @@ function signalsOver(accountId: string) {
   const stateListeners: (() => void)[] = [];
   const state = { accountId, networkConfiguration: { id: 'mainnet' } };
   const forgetCoinOrder = vi.fn();
+  const forgetKeptBids = vi.fn();
   const signals = createAgentCheckSignals({
     onChanged: { addListener: listener => storageListeners.push(listener) },
     walletState: { read: () => state, subscribe: listener => stateListeners.push(listener) },
     forgetCoinOrder,
+    forgetKeptBids,
   });
   return {
     signals,
     forgetCoinOrder,
+    forgetKeptBids,
     storageChanges(changes: Record<string, { newValue?: unknown }>, area: string) {
       for (const listener of storageListeners) listener(changes, area);
     },
@@ -70,6 +73,19 @@ describe('createAgentCheckSignals', () => {
     expect(forgetCoinOrder).toHaveBeenCalledTimes(3);
     // The call goes on: its checks name the network they are for.
     expect(running.aborted).toBe(false);
+  });
+
+  it.each<[string, (wallet: ReturnType<typeof signalsOver>) => void]>([
+    ['a lock', ({ storageChanges }) => storageChanges({ [UNLOCKED_KEY]: {} }, 'session')],
+    ['another account', ({ walletStateIs }) => walletStateIs('a:1')],
+    ['another network', ({ walletStateIs }) => walletStateIs('a:0', 'testnet4')],
+    ['the removal of the wallet', ({ walletStateIs }) => walletStateIs('')],
+  ])('%s forgets the signed bids', (_label, change) => {
+    const wallet = signalsOver('a:0');
+    wallet.walletStateIs('a:0');
+    expect(wallet.forgetKeptBids).not.toHaveBeenCalled();
+    change(wallet);
+    expect(wallet.forgetKeptBids).toHaveBeenCalledTimes(1);
   });
 
   it('the first read of the stored state and a write of the same account abort nothing', () => {

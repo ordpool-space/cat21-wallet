@@ -240,6 +240,7 @@ function previewDeps(
     signBidInputs: vi.fn(),
     broadcast: vi.fn(),
     postBid: vi.fn(),
+    keptBid: () => null,
     publishAsk: vi.fn(),
   } satisfies Cat21RpcDeps;
 }

@@ -439,7 +439,7 @@ describe('an answer for a page the person left', () => {
 
 describe('a window that closes after the wallet was locked', () => {
   const origin = 'https://site.example';
-  const signed = { error: { code: 4002, message: 'not sent', data: { hex: '70736274ff' } } };
+  const signed = { result: { hex: '70736274ff' } };
   const sent = { result: { txid: 'ab'.repeat(32) } };
   beforeEach(async () => {
     answerClosedRequests();
@@ -503,7 +503,7 @@ describe('a window that closes after the wallet was locked', () => {
 
 describe('a request whose window is closed and whose answer could not be stored', () => {
   const origin = 'https://site.example';
-  const signed = { error: { code: 4002, message: 'not sent', data: { hex: '70736274ff' } } };
+  const signed = { result: { hex: '70736274ff' } };
   const sent = { result: { txid: 'ab'.repeat(32) } };
   async function closeUnstored(response: unknown) {
     answerClosedRequests();

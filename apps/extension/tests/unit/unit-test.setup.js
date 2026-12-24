@@ -2,6 +2,7 @@ import { JSDOM } from 'jsdom';
 
 globalThis.chrome = {
   storage: {
+    onChanged: { addListener() {} },
     local: {
       get() {},
       set() {},

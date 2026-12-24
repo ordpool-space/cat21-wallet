@@ -30,6 +30,7 @@ import {
   PlainSendCoinsNotice,
   PlainSendHeld,
 } from '@app/features/plain-send-coins/plain-send-coins-notice';
+import { heldForShortfall } from '@app/features/plain-send-coins/plain-send-fees';
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
 // HACK -- Cat21: the coin set the screen also waits on.
@@ -108,6 +109,8 @@ export function BitcoinChooseFee({
   // Without the network's rates no amount is known, which is no shortfall.
   const isAmountUnknown = isSendingMax && highFeeRate == null;
   const isNotCovered = showError || (isSendingMax && !hasAmount);
+  // HACK -- Cat21: whether the coins in use are what the send lacks, at the chosen rate.
+  const held = heldForShortfall(sendCoins, chosenRate ?? highFeeRate, { recipients, isSendingMax });
   const isPrivate = useIsPrivateMode();
 
   if (isLoading) {
@@ -157,7 +160,10 @@ export function BitcoinChooseFee({
           <ChooseFeeAmount amount={shownAmount} showError={showError} />
         )}
         {/* HACK -- Cat21: why coins do not count toward this send. */}
-        <PlainSendCoinsNotice coins={sendCoins} />
+        <PlainSendCoinsNotice
+          coins={sendCoins}
+          isUseSaid={isNotCovered && !isAmountUnknown && held !== null}
+        />
         {/* HACK -- Cat21: also when nothing is left to send at the chosen rate. Upstream:
         {showError ? (
           <InsufficientBalanceError pb={hasAmount ? '0px' : '16px'} />
@@ -166,7 +172,7 @@ export function BitcoinChooseFee({
         )}
         */}
         {isNotCovered && !isAmountUnknown ? (
-          <InsufficientBalanceError pb={hasAmount ? '0px' : '16px'} />
+          <InsufficientBalanceError held={held} pb={hasAmount ? '0px' : '16px'} />
         ) : null}
         {isNotCovered || isAmountUnknown ? null : (
           <ChooseFeeSubtitle isSendingMax={isSendingMax} isRateChosen={chosenRate != null} />

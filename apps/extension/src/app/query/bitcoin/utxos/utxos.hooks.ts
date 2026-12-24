@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 
-import { type AccountRequest, emptyUtxos, getUtxosService } from '@leather.io/services';
+import { type AccountRequest, emptyUtxos } from '@leather.io/services';
 
 import { useKeptFailures } from '@app/common/hooks/use-kept-failures';
 import { retryFailedBtcReads } from '@app/query/common/account-balance/retry-failed-btc-reads';
@@ -8,6 +8,7 @@ import { useAccountRequest } from '@app/services/accounts/use-account-request';
 import { toFetchState } from '@app/services/fetch-state';
 
 import { useNativeSegwitAccountRequest } from '../../../services/accounts/use-native-segwit-account-request';
+import { type AccountCoins, readAccountCoins } from './account-coins';
 import { useGetAccountUtxosQuery } from './utxos.query';
 
 /* HACK -- Cat21: the account's coin set in three states. A set that could not
@@ -29,6 +30,7 @@ function useUtxos(request: AccountRequest) {
   const failure = useKeptFailures()('coins', query);
   const utxos = toFetchState(failure ? { isLoading: false, isError: true, error: failure } : query);
   const coinState = readCoinSetState(query, utxos);
+  const coins: AccountCoins = utxos.value ?? emptyUtxos;
 
   const refetchUtxos = useCallback(async () => {
     /* HACK -- Cat21: the address scan keeps no HTTP cache, so a refetch asks
@@ -52,11 +54,9 @@ function useUtxos(request: AccountRequest) {
      failed read rejects, named, instead of handing back a stale or empty
      set. */
   const readFreshUtxos = useCallback(async () => {
-    const fresh = await getUtxosService()
-      .getAccountUtxos(request)
-      .catch((err: unknown) => {
-        throw new Error(`funding-read-failed: ${err instanceof Error ? err.message : String(err)}`);
-      });
+    const fresh = await readAccountCoins(request).catch((err: unknown) => {
+      throw new Error(`funding-read-failed: ${err instanceof Error ? err.message : String(err)}`);
+    });
     void query.refetch();
     return fresh;
   }, [query, request]);
@@ -70,7 +70,7 @@ function useUtxos(request: AccountRequest) {
     isError: failure != null,
     // HACK -- Cat21: the set is read, the first time or again.
     isReading: query.isFetching,
-    utxos: utxos.value ?? emptyUtxos,
+    utxos: coins,
     refetchUtxos,
     readAgain,
     readFreshUtxos,

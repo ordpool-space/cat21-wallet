@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
-import { hexToBytes } from '@noble/hashes/utils';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
@@ -22,6 +22,7 @@ import {
 */
 import { createMoney, createMoneyFromDecimal, satToBtc } from '@leather.io/utils';
 
+import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { RouteUrls } from '@shared/route-urls';
 import { analytics } from '@shared/utils/analytics';
 
@@ -34,16 +35,21 @@ import { chosenRateText, formFeeRowValue } from '@app/common/send/utils';
 import { FormAddressDisplayer } from '@app/components/address-displayer/form-address-displayer';
 // HACK -- Cat21: which part of the fee is change.
 import { DroppedChangeLine } from '@app/components/dropped-change-line';
+// HACK -- Cat21: why nothing was sent.
+import { FormError } from '@app/components/form-error';
 import {
   InfoCardAssetValue,
   InfoCardRow,
   InfoCardSeparator,
 } from '@app/components/info-card/info-card';
 import { Card, Content, Page } from '@app/components/layout';
+// HACK -- Cat21: a coin of this send was signed for before.
+import { SignedBeforeNote } from '@app/components/signed-before-note';
 import { PageHeader } from '@app/features/container/headers/page.header';
 // HACK -- Cat21: why the send has to be confirmed again.
 import { FeeChangedLine } from '@app/features/shown-fee/fee-changed-line';
 import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
+import { useSignedBefore } from '@app/query/bitcoin/utxos/use-signed-before';
 import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 
@@ -83,7 +89,12 @@ export function BtcSendFormConfirmation() {
   const { recipient } = reviewed.values;
   const feeRowValue = formFeeRowValue(feeRate, 'typed' in choice);
   // HACK -- Cat21: confirms the send, or shows it calculated anew when its fee is too old.
-  const { confirm, isHeld, pressProps } = useConfirmReviewedSend(reviewed, initiateTransaction);
+  const { confirm, isHeld, pressProps, startAgain } = useConfirmReviewedSend(
+    reviewed,
+    initiateTransaction
+  );
+  // HACK -- Cat21: why the transaction on this page is of no use any more.
+  const [refusal, setRefusal] = useState<string | null>(null);
 
   const transaction = useMemo(() => btc.Transaction.fromRaw(hexToBytes(tx)), [tx]);
 
@@ -93,6 +104,10 @@ export function BtcSendFormConfirmation() {
   const { broadcastTx } = useBitcoinBroadcastTransaction();
 
   const decodedTx = decodeBitcoinTx(transaction.hex);
+  // HACK -- Cat21: read before the send is confirmed.
+  const signedBefore = useSignedBefore(
+    decodedTx.inputs.map(({ txid, index }) => `${bytesToHex(txid)}:${index}`)
+  );
 
   const nav = useSendFormNavigate();
 
@@ -152,6 +167,8 @@ export function BtcSendFormConfirmation() {
         analytics.track('broadcast_btc_error', {
           error: e,
         });
+        // HACK -- Cat21: the way on is a new signature for the same send.
+        if (e instanceof SendRefusedError && e.reason === 'locked') return setRefusal(e.message);
         void nav.toErrorPage(e);
       },
     });
@@ -189,19 +206,23 @@ export function BtcSendFormConfirmation() {
             }}
             dataTestId={SendCryptoAssetSelectors.ConfirmationDetails}
             footer={
-              <Button
-                data-testid={SharedComponentsSelectors.InfoCardButton}
-                aria-busy={isBroadcasting}
-                /* HACK -- Cat21: a press meant for the page before, or for another
+              // HACK -- Cat21: the note stands with the button, seen without scrolling.
+              <Stack gap="space.03" width="100%">
+                <SignedBeforeNote isSigned={signedBefore.isSigned} />
+                <Button
+                  data-testid={SharedComponentsSelectors.InfoCardButton}
+                  aria-busy={isBroadcasting}
+                  /* HACK -- Cat21: a press meant for the page before, or for another
                    fee, does not send. Upstream:
                 onClick={initiateTransaction}
                 */
-                disabled={isHeld}
-                {...pressProps(confirm)}
-                width="100%"
-              >
-                Confirm and send transaction
-              </Button>
+                  disabled={isHeld || refusal !== null || signedBefore.isReading}
+                  {...pressProps(confirm)}
+                  width="100%"
+                >
+                  Confirm and send transaction
+                </Button>
+              </Stack>
             }
           >
             <InfoCardAssetValue
@@ -253,6 +274,16 @@ export function BtcSendFormConfirmation() {
               <DroppedChangeLine sats={droppedChange} />
               {reviewed.change ? <FeeChangedLine change={reviewed.change} /> : null}
               {arrivesIn && <InfoCardRow title="Estimated confirmation time" value={arrivesIn} />}
+              {/* HACK -- Cat21: the fee page keeps the recipient and the amount, reads
+                  the coins anew and signs anew. */}
+              {refusal === null ? null : (
+                <Stack gap="space.03" pt="space.04">
+                  <FormError text={refusal} />
+                  <Button variant="outline" onClick={startAgain}>
+                    Start again
+                  </Button>
+                </Stack>
+              )}
             </Stack>
           </Card>
         </Page>

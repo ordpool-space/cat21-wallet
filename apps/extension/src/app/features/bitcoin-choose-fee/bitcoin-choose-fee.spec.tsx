@@ -1,11 +1,17 @@
 // @vitest-environment jsdom
+import '@tests/unit/jsdom-bytes';
+
 import * as RadixTooltip from '@radix-ui/react-tooltip';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { isBefore } from '@tests/unit/document-order';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createBtcBalance, createMoney } from '@leather.io/utils';
+
+import type { TransferRecipient } from '@shared/models/form.model';
+
+import { coin, paymentAddress } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 
 import { BitcoinChooseFee } from './bitcoin-choose-fee';
 
@@ -247,6 +253,7 @@ describe('BitcoinChooseFee: the amount of a "send max"', () => {
     selectedFeeRate?: number | null;
     typedRate?: string;
     highRate?: number | null;
+    recipients?: TransferRecipient[];
   }
   function renderSend({ isSendingMax = true, selectedFeeRate = null, ...typed }: Choice) {
     query.current = knownBalance;
@@ -264,7 +271,7 @@ describe('BitcoinChooseFee: the amount of a "send max"', () => {
           onChooseFee={() => Promise.resolve()}
           onSetSelectedFeeType={() => undefined}
           onValidateBitcoinSpend={() => false}
-          recipients={[]}
+          recipients={typed.recipients ?? []}
           recommendedFeeRate={typed.typedRate ?? '2'}
           highFeeRate={typed.highRate === undefined ? 3 : typed.highRate}
           showError={false}
@@ -318,6 +325,26 @@ describe('BitcoinChooseFee: the amount of a "send max"', () => {
     renderSend({ selectedFeeRate });
     expect(shownAmount()).toBeNull();
     expect(screen.getByText(missingFunds)).toBeTruthy();
+  });
+
+  it.each([
+    [
+      90_000,
+      'Some of your coins may already be used by an earlier transaction. Try again in about 10 minutes.',
+    ],
+    [300, missingFunds],
+  ])('gives way to what is missing: %i sats in use', (value, said) => {
+    const spendable = [coin('1', paymentAddress, 9_999)];
+    const heldCoins = [coin('2', paymentAddress, value)];
+    sendCoins.current = { ...settledCoins, spendable, held: 'unclear', heldCoins };
+    onTestFinished(() => {
+      sendCoins.current = null;
+    });
+    renderSend({
+      selectedFeeRate: 100,
+      recipients: [{ address: paymentAddress, amount: createMoney(9_999, 'BTC') }],
+    });
+    expect(screen.getByText(said)).toBeTruthy();
   });
 
   it('leaves a fixed amount as it is', () => {

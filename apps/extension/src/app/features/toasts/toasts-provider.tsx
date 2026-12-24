@@ -4,6 +4,8 @@ import { Toast, ToastLayout } from '@leather.io/ui';
 
 import type { HasChildren } from '@app/common/has-children';
 
+// HACK -- Cat21: the messages that stay.
+import { useKeptMessages } from './use-kept-messages';
 import { ToastContext } from './use-toast';
 import { useToastHandlers } from './use-toast-handlers';
 
@@ -19,6 +21,9 @@ function ToastsProvider(props: HasChildren) {
     handleDispatchPromise,
   } = useToastHandlers();
 
+  // HACK -- Cat21: shown by `KeptToast`.
+  const { kept, keep, endKept, closeKept } = useKeptMessages();
+
   return (
     <ToastContext.Provider
       value={useMemo(
@@ -27,8 +32,21 @@ function ToastsProvider(props: HasChildren) {
           info: handleDispatchInfo,
           success: handleDispatchSuccess,
           promise: handleDispatchPromise,
+          kept,
+          keep,
+          endKept,
+          closeKept,
         }),
-        [handleDispatchError, handleDispatchInfo, handleDispatchSuccess, handleDispatchPromise]
+        [
+          handleDispatchError,
+          handleDispatchInfo,
+          handleDispatchSuccess,
+          handleDispatchPromise,
+          kept,
+          keep,
+          endKept,
+          closeKept,
+        ]
       )}
     >
       <Toast.Provider duration={2000}>

@@ -44,9 +44,14 @@ function makeRuntimeFake(
   };
 }
 
+const OWN_RUNTIME = {
+  id: 'own-ext-id',
+  getURL: (path: string) => `chrome-extension://own-ext-id${path}`,
+};
+
 /** Production-shaped verifier closure: accepts only own-extension page senders. */
 function acceptOwnExtensionOnly(sender: SenderLike | undefined): boolean {
-  return isOwnExtensionPageSender(sender, 'own-ext-id');
+  return isOwnExtensionPageSender(sender, OWN_RUNTIME);
 }
 
 const okResult: Cat21RpcResult = {
@@ -198,7 +203,7 @@ describe('cat21-result-bus sender integrity check (audit C2)', () => {
     let verifierCalls = 0;
     function verifier(s: SenderLike | undefined): boolean {
       verifierCalls++;
-      return isOwnExtensionPageSender(s, 'own-ext-id');
+      return isOwnExtensionPageSender(s, OWN_RUNTIME);
     }
     const waiter = subscribeToCat21Result(bus.onMessage, 'req-1', verifier);
 
@@ -213,5 +218,37 @@ describe('cat21-result-bus sender integrity check (audit C2)', () => {
     await postCat21Result(bus.sendMessage, 'req-1', okResult);
     await expect(waiter).resolves.toEqual(okResult);
     expect(verifierCalls).toBe(2);
+  });
+});
+
+describe('which sender is one of our own pages', () => {
+  // Firefox names a page by a host that is not the extension's id.
+  describe.each([
+    ['chrome-extension://own-ext-id', 'own-ext-id'],
+    [
+      'moz-extension://0c4f2a9e-7d1b-4c55-9a53-2f6f1f6f3b10',
+      '{5d0f2c1e-93a7-4b1c-8a53-7c2f6f1f6f3b}',
+    ],
+  ])('%s', (origin, id) => {
+    const runtime = { id, getURL: (path: string) => `${origin}${path}` };
+
+    it('a page of ours is', () => {
+      expect(isOwnExtensionPageSender({ id, url: `${origin}/index.html#/` }, runtime)).toBe(true);
+    });
+
+    it.each([
+      ['no sender', undefined],
+      ['a content script on a site', { id, url: 'https://site.example/' }],
+      ['a site', { url: 'https://site.example/' }],
+      ['another extension', { id: 'another', url: 'chrome-extension://another/index.html' }],
+      ['another extension that names our page', { id: 'another', url: `${origin}/index.html` }],
+      ['a host that begins the same', { id, url: `${origin}x/index.html` }],
+      ['an id that begins the same', { id: `${id}x`, url: `${origin}/index.html` }],
+      ['a site that has our address in its own', { id, url: `https://a.example/${origin}/` }],
+      ['no address', { id }],
+      ['no id', { url: `${origin}/index.html` }],
+    ])('%s is not', (_label, sender) => {
+      expect(isOwnExtensionPageSender(sender, runtime)).toBe(false);
+    });
   });
 });

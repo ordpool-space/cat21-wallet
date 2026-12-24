@@ -4,17 +4,23 @@ import { useStore } from 'react-redux';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { useQuery } from '@tanstack/react-query';
-import { type CatId, type CoreFundingUtxo } from 'ordpool-sdk/core';
+import { type CatId } from 'ordpool-sdk/core';
 
 import { getCat21OrdApiClient } from '@leather.io/services';
 
 import { askCat21Spend, askOverCat21SpendPort, bookOrRefuse } from '@shared/cat21-spend-messages';
+import { staysKept } from '@shared/cat21/bid-refusals';
+import { bidToNote } from '@shared/cat21/bid-to-note';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
+import { type KeptBid, bidRequestOf, canBeNotedLater } from '@shared/cat21/kept-bids';
 import { readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
 
 import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
 import { useSignalWhileShown } from '@app/common/hooks/use-signal-while-shown';
-import { useBitcoinClient } from '@app/query/bitcoin/clients/bitcoin-client';
+import {
+  useNoteTransaction,
+  useSendTransaction,
+} from '@app/query/bitcoin/transaction/use-send-transaction';
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { type RootState } from '@app/store';
 import { useCurrentAccountId } from '@app/store/accounts/account';
@@ -38,10 +44,14 @@ import {
   postBidWithSession,
   publishAskWithSession,
 } from '@background/cat21/cat21-deps-io';
-import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
+import type {
+  Cat21PostBidArgs,
+  Cat21RpcDeps,
+  WalletFundingUtxo,
+} from '@background/cat21/cat21-rpc.service';
 
 import {
-  broadcastViaBitcoinApi,
+  broadcastThroughWorker,
   catFundingCoins,
   stripCat21Prefix,
   toNetworkLabel,
@@ -50,6 +60,10 @@ import type { DeclaredCat21Intent } from './declared-cat21-intent';
 import { finalizeRemainingInputs } from './finalize-remaining-inputs';
 import { resolveCatFundingUtxo } from './resolve-cat-funding-utxo';
 import { type ShownFee, assertAskAsShown, assertSignedAsShown } from './signed-as-shown';
+
+interface KeptBidOfDialog extends KeptBid<Cat21PostBidArgs> {
+  coins: WalletFundingUtxo[];
+}
 
 /** A connection from this page to the service worker (`chrome.runtime.connect`). */
 function connectToServiceWorker(info: { name: string }) {
@@ -101,8 +115,8 @@ export function useCat21SpentToday() {
  *   - `validateBidPsbt(args)`: pure SDK call; the deps arg shape
  *     mirrors the SDK input one-to-one, only the network string ↔ enum
  *     translation is local
- *   - `broadcast(signedTxHex)`: the network's bitcoin API through
- *     Leather's existing `transactionsApi.broadcastTransaction`
+ *   - `broadcast(signedTxHex)`: the network's bitcoin API, through the service
+ *     worker (`useSendTransaction`)
  *   - `spendableUtxos(address)`: the native-segwit spendable bucket as a
  *     `CoreFundingUtxo[]`; the SDK core selects + fees over it
  *   - `classifyOutpoint(outpoint)`: four-class funding-safety scan via the
@@ -174,7 +188,8 @@ export function useCat21RpcDeps(
   const networkMode = network.chain.bitcoin.mode;
   const networkLabel = toNetworkLabel(networkMode);
   const accountKey = accountIdToSliceKey(currentAccount);
-  const bitcoinClient = useBitcoinClient();
+  const sendTransaction = useSendTransaction();
+  const noteTransaction = useNoteTransaction();
   // Coin checks of a dialog that is closed, or of another account, do not start.
   const checksSignal = useSignalWhileShown(accountKey);
   const utxoQuery = useCurrentNativeSegwitUtxos();
@@ -183,6 +198,17 @@ export function useCat21RpcDeps(
   // read function is a new closure every render.
   const readFreshUtxosRef = useRef(utxoQuery.readFreshUtxos);
   readFreshUtxosRef.current = utxoQuery.readFreshUtxos;
+
+  // The signed bids of this dialog that are not posted yet, or not surely, with the coins
+  // they pay with: the next click posts the same one. They go with the dialog, which a
+  // lock closes, and with its account and network.
+  const bidsOwner = `${accountKey} ${network.id}`;
+  const keptBids = useMemo(
+    () => ({ owner: bidsOwner, bids: new Map<string, KeptBidOfDialog>() }),
+    [bidsOwner]
+  );
+  // The coins of the last read, which names the ones a bid pays with.
+  const readCoinsRef = useRef<WalletFundingUtxo[]>([]);
 
   // Pre-fetch the cat the popup is about to act on. The service-side
   // `resolveCatUtxo` is synchronous by contract (the rpc-service spec
@@ -227,6 +253,29 @@ export function useCat21RpcDeps(
 
   return useMemo<Cat21RpcDeps>(() => {
     const contentPorts = ordContentPorts(networkMode, checksSignal);
+    /** The bid on the screen as a request, or null while there is none or its cat is not known. */
+    function bidRequest(): string | null {
+      const shown = shownRef.current;
+      if (shown?.kind !== 'place_bid' || !catQuery.data) return null;
+      const { txid, vout } = resolveCatUtxo(shown.intent.catId);
+      return bidRequestOf(
+        {
+          unlockId: null,
+          accountId: accountKey,
+          networkId: network.id,
+          catCoin: `${txid}:${vout}`,
+        },
+        shown.intent
+      );
+    }
+    /** The coins of the last read that a bid pays with. */
+    function coinsOf({ outpoints }: ReturnType<typeof bidToNote>) {
+      return readCoinsRef.current.filter(({ txid, vout }) => outpoints.includes(`${txid}:${vout}`));
+    }
+    function findKeptBid(): KeptBidOfDialog | null {
+      const request = bidRequest();
+      return (request !== null && keptBids.bids.get(request)) || null;
+    }
     const agentPolicy = makeAgentPolicyDeps({
       getState: () => store.getState(),
       accountId: accountKey,
@@ -234,6 +283,8 @@ export function useCat21RpcDeps(
       // dialog whose read has not answered refuses rather than count from 0.
       // The booking before signing checks the limits again, in one step.
       spentToday: () => {
+        // A kept bid is booked already, and posting it again spends nothing more.
+        if (findKeptBid()) return 0;
         const sats = spentTodayRef.current;
         if (sats === undefined) throw new Error('spend-ledger-not-read');
         return sats;
@@ -300,12 +351,9 @@ export function useCat21RpcDeps(
       // The SDK validator behind the wallet's network and payment-address
       // translation, one function the seam specs call too.
       validateBidPsbt: validateBidPsbtWithSdk,
-      // Wallet-routed broadcast via Leather's existing
-      // `transactionsApi.broadcastTransaction` (the network's bitcoin API,
-      // `BITCOIN_API_BASE_URL_MAINNET` = api.ordpool.space on mainnet).
-      broadcast: broadcastViaBitcoinApi(rawHex =>
-        bitcoinClient.transactionsApi.broadcastTransaction(rawHex)
-      ),
+      // The service worker notes the coins and sends, to the network's bitcoin
+      // API (`BITCOIN_API_BASE_URL_MAINNET` = api.ordpool.space on mainnet).
+      broadcast: broadcastThroughWorker(sendTransaction),
       // The account's spendable (non-cat) native-segwit bucket as a plain
       // list. The SDK core does its own content-checked selection + fee
       // over this; the wallet picks no coin of its own. Native
@@ -316,11 +364,15 @@ export function useCat21RpcDeps(
       // (`funding-selection-changed`) instead of being spent a second time,
       // which with RBF would replace our own pending transaction. A failed read
       // rejects, and the action fails with it.
-      spendableUtxos: async (_address: string): Promise<CoreFundingUtxo[]> => {
+      spendableUtxos: async (_address: string): Promise<WalletFundingUtxo[]> => {
+        // A kept bid pays with the coins it is signed for, which are in use by it.
+        const kept = findKeptBid();
+        if (kept) return kept.coins;
         const utxos = await readFreshUtxosRef.current();
         // `available` plus the held-back coins (cat-bearing, or not checked by the
         // cat probe), so the scan names what is on them (`catFundingCoins`).
-        return catFundingCoins(utxos);
+        readCoinsRef.current = catFundingCoins(utxos);
+        return readCoinsRef.current;
       },
       // The four-class funding-safety scan and the cat UTXO content read,
       // shared with the background's agent calls (`ordContentPorts`).
@@ -402,7 +454,40 @@ export function useCat21RpcDeps(
       // Session-authenticated bid POST to the Orderbook (`postBidWithSession`),
       // shared with the background's agent calls. The session is signed with
       // the latest signer off the ref when the post actually runs.
-      postBid: postBidWithSession({ signBip322: message => signBip322Ref.current(message) }),
+      // The seller finishes and sends the bid, so its coins are noted before it leaves.
+      keptBid: () => findKeptBid()?.bid ?? null,
+      postBid: async bid => {
+        const request = bidRequest();
+        const note = bidToNote(bid.psbtBase64);
+        // It is signed and booked, so whatever fails from here on, the next click posts it.
+        const before = findKeptBid();
+        const kept =
+          before?.bid === bid ? before : { bid, tries: { open: 0 }, coins: coinsOf(note) };
+        if (request !== null) keptBids.bids.set(request, kept);
+        function forget() {
+          if (request !== null) keptBids.bids.delete(request);
+        }
+        const post = postBidWithSession({
+          tries: kept.tries,
+          signBip322: message => signBip322Ref.current(message),
+          async beforePosting() {
+            try {
+              await noteTransaction(note);
+            } catch (err) {
+              // Else it is of no use any more, and the next click signs a new one.
+              if (!canBeNotedLater(err)) forget();
+              throw err;
+            }
+          },
+        });
+        try {
+          await post(bid);
+        } catch (err) {
+          if (!staysKept(err)) forget();
+          throw err;
+        }
+        forget();
+      },
       // An ask an agent asks for in manual mode is published here, after
       // the person confirms it, through the same pipeline as the sell form.
       publishAsk: async ask => {
@@ -425,9 +510,12 @@ export function useCat21RpcDeps(
     ordinalsPublicKey,
     networkLabel,
     networkMode,
+    network.id,
+    keptBids,
     accountKey,
     checksSignal,
-    bitcoinClient,
+    sendTransaction,
+    noteTransaction,
     signBitcoinTx,
     shownRef,
     shownFeeRef,

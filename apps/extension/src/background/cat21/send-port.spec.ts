@@ -1,0 +1,315 @@
+import { BroadcastNotSentError, BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  SEND_PORT,
+  askStandingOf,
+  askTouchedAmong,
+  noteOverPort,
+  sendOverPort,
+} from '@shared/cat21/send-messages';
+import type { SendOrder } from '@shared/cat21/send-order';
+import { SEND_REFUSALS, SendRefusedError } from '@shared/cat21/send-refusals';
+import type { CoinStanding } from '@shared/cat21/spent-outpoints';
+
+import { answerSendPort } from './send-port';
+
+const TXID = 'ab'.repeat(32);
+const COIN = `${'11'.repeat(32)}:0`;
+const OTHER = `${'22'.repeat(32)}:1`;
+const ORDER: SendOrder = {
+  rawTx: '0200',
+  accountId: 'aabbccdd:0',
+  unlockId: 'this unlock',
+  networkId: 'mainnet',
+  isNetworkNamedBySite: false,
+  replacedTxid: null,
+};
+
+function createEnd() {
+  const messages: ((message: unknown) => void)[] = [];
+  const ends: (() => void)[] = [];
+  return { messages, ends, isOpen: true };
+}
+
+/** A window and a service worker on the two ends of a port, as Chrome connects them. */
+function connected() {
+  const wires = {
+    isOwnPage: vi.fn((_sender: unknown) => true),
+    sendTransaction: vi.fn((_order: SendOrder) => Promise.resolve(TXID)),
+    noteTransaction: vi.fn((_order: SendOrder, _outpoints: string[]) => Promise.resolve()),
+    coins: {
+      standingOf: vi.fn((_outpoints: readonly string[], _txid: string | null) =>
+        Promise.resolve<CoinStanding>('signed-before')
+      ),
+      touchedAmong: vi.fn((_outpoints: readonly string[]) =>
+        Promise.resolve({
+          held: new Map<string, 'sent' | 'unclear' | 'soon-free'>([[COIN, 'unclear']]),
+          freed: new Set([OTHER]),
+        })
+      ),
+    },
+  };
+  const names: string[] = [];
+  const window = createEnd();
+  const worker = createEnd();
+  function pass(to: ReturnType<typeof createEnd>, message: unknown) {
+    const copy: unknown = JSON.parse(JSON.stringify(message));
+    queueMicrotask(() => to.messages.forEach(listener => listener(copy)));
+  }
+  function endWorker() {
+    queueMicrotask(() => window.ends.forEach(listener => listener()));
+  }
+  function connect({ name }: { name: string }) {
+    names.push(name);
+    answerSendPort(
+      {
+        sender: { id: 'a-sender' },
+        postMessage: message => pass(window, message),
+        disconnect: endWorker,
+        onMessage: { addListener: listener => worker.messages.push(listener) },
+      },
+      wires
+    );
+    return {
+      postMessage: (message: unknown) => pass(worker, message),
+      disconnect: () => undefined,
+      onMessage: {
+        addListener: (listener: (message: unknown) => void) => window.messages.push(listener),
+      },
+      onDisconnect: { addListener: (listener: () => void) => window.ends.push(listener) },
+    };
+  }
+  return { wires, names, connect, endWorker };
+}
+
+describe('a window has the service worker send', () => {
+  it('and gets the txid', async () => {
+    const { wires, names, connect } = connected();
+    expect(await sendOverPort(connect, ORDER)).toBe(TXID);
+    expect(names).toEqual([SEND_PORT]);
+    expect(wires.isOwnPage).toHaveBeenCalledWith({ id: 'a-sender' });
+    expect(wires.sendTransaction.mock.calls).toEqual([[ORDER]]);
+  });
+
+  it.each(SEND_REFUSALS)('and hears why the wallet sent nothing: %s', async reason => {
+    const { wires, connect } = connected();
+    wires.sendTransaction.mockRejectedValueOnce(new SendRefusedError(reason));
+    await expect(sendOverPort(connect, ORDER)).rejects.toEqual(new SendRefusedError(reason));
+  });
+
+  it.each([
+    ['busy', new BroadcastNotSentError(3)],
+    ['turned down', new Error('broadcast HTTP 400: dust')],
+    ['nobody can tell', new BroadcastOutcomeUnknownError('broadcast HTTP 502: oops')],
+  ])('and gets the error its callers know: %s', async (_label, error) => {
+    const { wires, connect } = connected();
+    wires.sendTransaction.mockRejectedValueOnce(error);
+    const failure: unknown = await sendOverPort(connect, ORDER).catch((err: unknown) => err);
+    expect(failure).toEqual(error);
+    expect(failure).toBeInstanceOf(error.constructor);
+  });
+
+  it('and does not know what became of it when the service worker ends', async () => {
+    const { wires, connect, endWorker } = connected();
+    wires.sendTransaction.mockReturnValueOnce(new Promise(() => undefined));
+    const sending = sendOverPort(connect, ORDER);
+    await vi.waitFor(() => expect(wires.sendTransaction).toHaveBeenCalled());
+    endWorker();
+    await expect(sending).rejects.toBeInstanceOf(BroadcastOutcomeUnknownError);
+    expect(wires.sendTransaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a window asks which coins are touched', () => {
+  it('and gets both lists', async () => {
+    const { wires, connect } = connected();
+    expect(await askTouchedAmong(connect, [COIN, OTHER])).toEqual({
+      held: new Map([[COIN, 'unclear']]),
+      freed: new Set([OTHER]),
+    });
+    expect(wires.coins.touchedAmong).toHaveBeenCalledWith([COIN, OTHER]);
+  });
+
+  it('and is refused when that cannot be known', async () => {
+    const { wires, connect } = connected();
+    wires.coins.touchedAmong.mockRejectedValueOnce(new Error('storage is gone'));
+    await expect(askTouchedAmong(connect, [COIN])).rejects.toThrow(
+      'The wallet could not check which coins are already spent. Try again in a moment.'
+    );
+  });
+});
+
+describe('a window has a transaction noted that somebody else gets', () => {
+  it('and goes on once it is', async () => {
+    const { wires, connect } = connected();
+    await noteOverPort(connect, ORDER, [COIN]);
+    expect(wires.noteTransaction.mock.calls).toEqual([[ORDER, [COIN]]]);
+    expect(wires.sendTransaction).not.toHaveBeenCalled();
+  });
+
+  it.each(SEND_REFUSALS)('and hears why it is not: %s', async reason => {
+    const { wires, connect } = connected();
+    wires.noteTransaction.mockRejectedValueOnce(new SendRefusedError(reason));
+    await expect(noteOverPort(connect, ORDER, [COIN])).rejects.toEqual(
+      new SendRefusedError(reason)
+    );
+  });
+
+  it('and does not go on without an answer', async () => {
+    const { wires, connect, endWorker } = connected();
+    wires.noteTransaction.mockReturnValueOnce(new Promise(() => undefined));
+    const noting = noteOverPort(connect, ORDER, [COIN]);
+    await vi.waitFor(() => expect(wires.noteTransaction).toHaveBeenCalled());
+    endWorker();
+    await expect(noting).rejects.toMatchObject({ reason: 'spent-coins-unreadable' });
+  });
+});
+
+describe('a window asks whether a site may have coins signed', () => {
+  it('and gets the answer', async () => {
+    const { wires, connect } = connected();
+    expect(await askStandingOf(connect, [COIN], TXID)).toBe('signed-before');
+    expect(wires.coins.standingOf).toHaveBeenCalledWith([COIN], TXID);
+  });
+
+  it('and is refused when that cannot be known', async () => {
+    const { wires, connect } = connected();
+    wires.coins.standingOf.mockRejectedValueOnce(new Error('HTTP 503'));
+    await expect(askStandingOf(connect, [COIN], null)).rejects.toMatchObject({
+      reason: 'spent-coins-unreadable',
+    });
+  });
+});
+
+/** Every question a window has, with what it says when it gets no answer it can use. */
+const questions: [
+  string,
+  (connect: Parameters<typeof sendOverPort>[0]) => Promise<unknown>,
+  unknown,
+][] = [
+  ['send', connect => sendOverPort(connect, ORDER), expect.any(BroadcastOutcomeUnknownError)],
+  [
+    'note',
+    connect => noteOverPort(connect, ORDER, [COIN]),
+    new SendRefusedError('spent-coins-unreadable'),
+  ],
+  [
+    'standing',
+    connect => askStandingOf(connect, [COIN], null),
+    new SendRefusedError('spent-coins-unreadable'),
+  ],
+  [
+    'touched',
+    connect => askTouchedAmong(connect, [COIN]),
+    new Error('The wallet could not check which coins are already spent. Try again in a moment.'),
+  ],
+];
+
+describe('a window takes no answer of another shape', () => {
+  const answers: unknown[] = [
+    undefined,
+    'sent',
+    { kind: 'send' },
+    { kind: 'send', answer: { result: 'sent', txid: 'no' } },
+    { kind: 'send', answer: { result: 'refused', reason: 'tired' } },
+    { kind: 'send', answer: { result: 'busy', retryAfterSeconds: 'soon' } },
+    { kind: 'send', answer: { result: 'turned-down' } },
+    { kind: 'send', answer: { result: 'unknown' } },
+    { kind: 'send', answer: { result: 'done' } },
+    { kind: 'note' },
+    { kind: 'note', refusal: 'tired' },
+    { kind: 'standing', standing: 'fine' },
+    { kind: 'touched', held: [], freed: ['11:0'] },
+    { kind: 'touched', held: [[COIN, 'fine']], freed: [] },
+    { kind: 'touched', held: [[COIN]], freed: [] },
+    { kind: 'touched', freed: [] },
+  ];
+
+  it.each(questions)('%s', async (_label, askWith, told) => {
+    for (const answer of answers) {
+      const listeners: ((message: unknown) => void)[] = [];
+      const asked = askWith(() => ({
+        postMessage: () => queueMicrotask(() => listeners.forEach(listener => listener(answer))),
+        disconnect: () => undefined,
+        onMessage: { addListener: listener => listeners.push(listener) },
+        onDisconnect: { addListener: () => undefined },
+      }));
+      await expect(asked, JSON.stringify(answer)).rejects.toEqual(told);
+    }
+  });
+});
+
+describe('a window whose question the browser does not hand over says so in our words', () => {
+  function failing(): never {
+    throw new Error('Extension context invalidated.');
+  }
+  function connectFailingToPost() {
+    const { connect } = connected();
+    return (info: { name: string }) => ({ ...connect(info), postMessage: failing });
+  }
+
+  it.each(questions)('%s', async (label, askWith, answered) => {
+    const told = label === 'send' ? new SendRefusedError('locked') : answered;
+    await expect(askWith(failing)).rejects.toEqual(told);
+    await expect(askWith(connectFailingToPost())).rejects.toEqual(told);
+    // Only the read of the coins, which sends nothing, does not speak of it.
+    const said = label === 'touched' ? /spent\. Try again/u : /nothing was sent/u;
+    await expect(askWith(failing)).rejects.toThrow(said);
+  });
+});
+
+/** What the service worker does with `message` from a sender, own or not. */
+async function askedWith(message: unknown, isOwn: boolean) {
+  const { wires } = connected();
+  wires.isOwnPage.mockReturnValue(isOwn);
+  const postMessage = vi.fn();
+  const disconnect = vi.fn();
+  answerSendPort(
+    { postMessage, disconnect, onMessage: { addListener: listener => listener(message) } },
+    wires
+  );
+  await vi.waitFor(() =>
+    expect(postMessage.mock.calls.length + disconnect.mock.calls.length).toBe(1)
+  );
+  return { wires, postMessage, disconnect };
+}
+
+describe('the service worker cuts off, before anything is read or sent', () => {
+  it.each([
+    ['send', { kind: 'send', order: ORDER }],
+    ['note', { kind: 'note', order: ORDER, outpoints: [COIN] }],
+    ['standing', { kind: 'standing', outpoints: [COIN], txid: null }],
+    ['touched', { kind: 'touched', outpoints: [COIN] }],
+  ])('any sender but our own pages: %s', async (_label, message) => {
+    const { wires, disconnect } = await askedWith(message, false);
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(wires.sendTransaction).not.toHaveBeenCalled();
+    expect(wires.noteTransaction).not.toHaveBeenCalled();
+    expect(wires.coins.standingOf).not.toHaveBeenCalled();
+    expect(wires.coins.touchedAmong).not.toHaveBeenCalled();
+    expect((await askedWith(message, true)).postMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['nothing', undefined],
+    ['a text', 'send'],
+    ['another kind', { kind: 'hold', order: ORDER }],
+    ['no order', { kind: 'send' }],
+    ['an order without its account', { kind: 'send', order: { ...ORDER, accountId: undefined } }],
+    ['an order without its network', { kind: 'send', order: { ...ORDER, networkId: 7 } }],
+    ['an order without its unlock', { kind: 'send', order: { ...ORDER, unlockId: undefined } }],
+    [
+      'an order that replaces no transaction',
+      { kind: 'send', order: { ...ORDER, replacedTxid: 'no' } },
+    ],
+    ['a coin that is none', { kind: 'touched', outpoints: ['11:0'] }],
+    ['a note without an order', { kind: 'note', outpoints: [COIN] }],
+    ['a note without its coins', { kind: 'note', order: ORDER }],
+    ['a txid that is none', { kind: 'standing', outpoints: [COIN], txid: '11' }],
+  ])('a question of another shape: %s', async (_label, message) => {
+    const { wires, disconnect } = await askedWith(message, true);
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(wires.sendTransaction).not.toHaveBeenCalled();
+  });
+});

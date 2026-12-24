@@ -2,11 +2,13 @@ import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { HDKey } from '@scure/bip32';
 import * as btc from '@scure/btc-signer';
 import { requestWindow } from '@tests/unit/request-window';
+import { BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
 
 import { compileWshDescriptor } from '@leather.io/bitcoin';
 import { RpcErrorCode, createRpcErrorResponse, createRpcSuccessResponse } from '@leather.io/rpc';
 import { createMoney } from '@leather.io/utils';
 
+import { SEND_REFUSALS, SendRefusedError } from '@shared/cat21/send-refusals';
 import { keepAnswerOnClose, keepRequest } from '@shared/messaging/answer-on-window-close';
 import { RouteUrls } from '@shared/route-urls';
 import { RpcErrorMessage } from '@shared/rpc/methods/validation.utils';
@@ -31,6 +33,8 @@ const mocks = vi.hoisted(() => ({
   broadcastTx: vi.fn(),
   refetchUtxos: vi.fn(),
   readEndAgain: vi.fn(),
+  noteTransaction: vi.fn(),
+  useOwnPublicKeys: vi.fn(),
 }));
 
 vi.mock('react-router', async importOriginal => {
@@ -68,6 +72,10 @@ vi.mock('@app/features/psbt-signer/hooks/use-psbt-signer', () => ({
   }),
 }));
 
+vi.mock('@app/features/psbt-signer/hooks/use-own-public-keys', () => ({
+  useOwnPublicKeys: mocks.useOwnPublicKeys,
+}));
+
 vi.mock('@app/features/psbt-signer/hooks/use-open-request', () => ({
   useOpenRequest: () => ({ isOpen: () => true, close: () => undefined }),
 }));
@@ -85,6 +93,10 @@ vi.mock('@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction', () =
     broadcastTx: mocks.broadcastTx,
     isBroadcasting: false,
   }),
+}));
+
+vi.mock('@app/query/bitcoin/transaction/use-send-transaction', () => ({
+  useNoteTransaction: () => mocks.noteTransaction,
 }));
 
 vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
@@ -179,6 +191,14 @@ function buildTransferTx({ signed }: { signed: boolean }) {
   return tx;
 }
 
+/** The payment key of the wallet is the one of this seed. */
+function ownKeyIs(seedByte: number) {
+  mocks.useOwnPublicKeys.mockReturnValue({
+    segwit: requireBytes(deriveAddressIndexKey(seedByte).publicKey),
+    taproot: requireBytes(deriveAddressIndexKey(9).publicKey),
+  });
+}
+
 function setRpcSignPsbtParams({
   broadcast,
   descriptor,
@@ -222,6 +242,8 @@ describe(useRpcSignPsbt.name, () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    mocks.noteTransaction.mockReset().mockResolvedValue(undefined);
+    ownKeyIs(1);
     browser = requestWindow();
     vi.stubGlobal('chrome', {
       ...browser.chrome,
@@ -402,6 +424,144 @@ describe(useRpcSignPsbt.name, () => {
     expect(mocks.closeWindow).toHaveBeenCalled();
   });
 
+  test.each([
+    ['a transfer', undefined, () => buildTransferTx({ signed: true })],
+    ['a descriptor', singleSigDescriptor, () => buildPolicyTx(singleSigDescriptor, [1])],
+  ])('notes the finished transaction before the site gets it: %s', async (_, descriptor, tx) => {
+    setRpcSignPsbtParams({ broadcast: false, descriptor, psbtHex: bytesToHex(tx().toPSBT()) });
+    mocks.getPsbtAsTransaction.mockReturnValue(tx());
+    mocks.signPsbt.mockResolvedValue(tx());
+    mocks.signDescriptorPsbt.mockResolvedValue(tx());
+    mocks.noteTransaction.mockImplementation(() => {
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      return Promise.resolve();
+    });
+    if (!descriptor) ownKeyIs(5);
+    await useRpcSignPsbt().onSignPsbt({ inputs: [] });
+    expect(mocks.noteTransaction).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ['a transfer', undefined, () => buildTransferTx({ signed: true })],
+    ['a descriptor', singleSigDescriptor, () => buildPolicyTx(singleSigDescriptor, [1])],
+  ])('gives the site one refusal when it cannot be noted: %s', async (_, descriptor, tx) => {
+    setRpcSignPsbtParams({ broadcast: false, descriptor, psbtHex: bytesToHex(tx().toPSBT()) });
+    mocks.getPsbtAsTransaction.mockReturnValue(tx());
+    mocks.signPsbt.mockResolvedValue(tx());
+    mocks.signDescriptorPsbt.mockResolvedValue(tx());
+    mocks.noteTransaction.mockRejectedValue(new SendRefusedError('coin-already-spent'));
+    if (!descriptor) ownKeyIs(5);
+    await useRpcSignPsbt().onSignPsbt({ inputs: [] });
+    expect(mocks.sendMessage.mock.calls).toEqual([
+      [
+        tabId,
+        createRpcErrorResponse('signPsbt', {
+          id: requestId,
+          error: { code: RpcErrorCode.INVALID_REQUEST, message: RpcErrorMessage.RefusedByWallet },
+        }),
+        { documentId },
+      ],
+    ]);
+    expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.RequestError, {
+      replace: true,
+      state: {
+        message:
+          'This coin is used by a transaction that is still waiting for a block, so nothing was signed. Try again once it is confirmed.',
+        title: 'Failed to sign',
+      },
+    });
+  });
+
+  test.each([
+    ['the wallet was to send it', true, 'nothing was sent', 'Failed to broadcast'],
+    ['the site is to send it', false, 'nothing was signed', 'Failed to sign'],
+  ])('says after a lock what did not happen: %s', async (_, broadcast, whatDidNotHappen, title) => {
+    const tx = buildTransferTx({ signed: true });
+    setRpcSignPsbtParams({ broadcast, psbtHex: bytesToHex(tx.toPSBT()) });
+    mocks.getPsbtAsTransaction.mockReturnValue(tx);
+    mocks.signPsbt.mockResolvedValue(tx);
+    const refused = new SendRefusedError('locked');
+    mocks.noteTransaction.mockRejectedValue(refused);
+    ownKeyIs(5);
+    mocks.broadcastTx.mockImplementation(({ onError }: MockBroadcastTxArgs) => onError?.(refused));
+    await useRpcSignPsbt().onSignPsbt({ inputs: [], ...transferTotals });
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+    const message = `The wallet was locked or reloaded after this was signed, so ${whatDidNotHappen}. Start the request again from the site.`;
+    expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.RequestError, {
+      replace: true,
+      state: { message, title },
+    });
+  });
+
+  test.each(SEND_REFUSALS)(
+    'tells the site the same for every reason, and no coin: %s',
+    async reason => {
+      const tx = buildTransferTx({ signed: true });
+      setRpcSignPsbtParams({ broadcast: false, psbtHex: bytesToHex(tx.toPSBT()) });
+      mocks.getPsbtAsTransaction.mockReturnValue(tx);
+      mocks.signPsbt.mockResolvedValue(tx);
+      mocks.noteTransaction.mockRejectedValue(new SendRefusedError(reason));
+      ownKeyIs(5);
+      await useRpcSignPsbt().onSignPsbt({ inputs: [] });
+      const refusal = createRpcErrorResponse('signPsbt', {
+        id: requestId,
+        error: { code: RpcErrorCode.INVALID_REQUEST, message: RpcErrorMessage.RefusedByWallet },
+      });
+      expect(mocks.sendMessage.mock.calls).toEqual([[tabId, refusal, { documentId }]]);
+    }
+  );
+
+  test.each([
+    ['the site is to send it', false],
+    ['the wallet was to send it', true],
+  ])('notes a transaction that still lacks a signature: %s', async (_, broadcast) => {
+    const signedTx = buildPolicyTx(multiSigDescriptor, [1]);
+    setRpcSignPsbtParams({
+      broadcast,
+      descriptor: multiSigDescriptor,
+      psbtHex: bytesToHex(buildPolicyTx(multiSigDescriptor, []).toPSBT()),
+    });
+    mocks.signDescriptorPsbt.mockResolvedValue(signedTx);
+    mocks.noteTransaction.mockImplementation(() => {
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      return Promise.resolve();
+    });
+    await useRpcSignPsbt().onSignPsbt({ inputs: [] });
+    expect(mocks.noteTransaction.mock.calls).toEqual([
+      [{ rawTx: bytesToHex(signedTx.unsignedTx), outpoints: [`${'00'.repeat(32)}:0`] }],
+    ]);
+    expect(mocks.broadcastTx).not.toHaveBeenCalled();
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  test('gives the site no part of a transaction that cannot be noted', async () => {
+    setRpcSignPsbtParams({
+      broadcast: true,
+      descriptor: multiSigDescriptor,
+      psbtHex: bytesToHex(buildPolicyTx(multiSigDescriptor, []).toPSBT()),
+    });
+    mocks.signDescriptorPsbt.mockResolvedValue(buildPolicyTx(multiSigDescriptor, [1]));
+    mocks.noteTransaction.mockRejectedValue(new SendRefusedError('spent-coins-unreadable'));
+    await useRpcSignPsbt().onSignPsbt({ inputs: [] });
+    const refusal = createRpcErrorResponse('signPsbt', {
+      id: requestId,
+      error: { code: RpcErrorCode.INVALID_REQUEST, message: RpcErrorMessage.RefusedByWallet },
+    });
+    expect(mocks.sendMessage.mock.calls).toEqual([[tabId, refusal, { documentId }]]);
+  });
+
+  test('notes nothing itself of a transaction the wallet sends', async () => {
+    const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
+    setRpcSignPsbtParams({ broadcast: true, descriptor: singleSigDescriptor, psbtHex });
+    mocks.signDescriptorPsbt.mockResolvedValue(buildPolicyTx(singleSigDescriptor, [1]));
+    mockBroadcastSuccess('cd'.repeat(32));
+    await useRpcSignPsbt().onSignPsbt({ inputs: [] });
+    // The service worker notes it in the step that sends it.
+    expect(mocks.broadcastTx).toHaveBeenCalledTimes(1);
+    expect(mocks.noteTransaction).not.toHaveBeenCalled();
+  });
+
   test('responds with an error and navigates when descriptor signing fails', async () => {
     const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
     setRpcSignPsbtParams({ broadcast: true, descriptor: singleSigDescriptor, psbtHex });
@@ -440,12 +600,10 @@ describe(useRpcSignPsbt.name, () => {
     expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
-  test('responds with the signed psbt in the error payload when broadcast fails', async () => {
+  test('responds without the signed psbt when the broadcast fails', async () => {
     const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
-    const signedTx = buildPolicyTx(singleSigDescriptor, [1]);
-    const signedPsbtHex = bytesToHex(signedTx.toPSBT());
     setRpcSignPsbtParams({ broadcast: true, descriptor: singleSigDescriptor, psbtHex });
-    mocks.signDescriptorPsbt.mockResolvedValue(signedTx);
+    mocks.signDescriptorPsbt.mockResolvedValue(buildPolicyTx(singleSigDescriptor, [1]));
     mocks.broadcastTx.mockImplementation(({ onError }: MockBroadcastTxArgs) =>
       onError?.(new Error('mempool rejected'))
     );
@@ -456,17 +614,56 @@ describe(useRpcSignPsbt.name, () => {
       tabId,
       createRpcErrorResponse('signPsbt', {
         id: requestId,
-        error: {
-          code: 4002,
-          message: 'Failed to broadcast transaction',
-          data: { hex: signedPsbtHex },
-        },
+        error: { code: 4002, message: 'Failed to broadcast transaction' },
       }),
       { documentId }
     );
     expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.RequestError, {
       replace: true,
       state: { message: 'mempool rejected', title: 'Failed to broadcast' },
+    });
+  });
+
+  test('does not tell the person that sending failed when its outcome is unknown', async () => {
+    const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
+    setRpcSignPsbtParams({ broadcast: true, descriptor: singleSigDescriptor, psbtHex });
+    mocks.signDescriptorPsbt.mockResolvedValue(buildPolicyTx(singleSigDescriptor, [1]));
+    mocks.broadcastTx.mockImplementation(({ onError }: MockBroadcastTxArgs) =>
+      onError?.(new BroadcastOutcomeUnknownError('broadcast HTTP 502: bad gateway'))
+    );
+
+    await useRpcSignPsbt().onSignPsbt({ inputs: [] });
+
+    expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.RequestError, {
+      replace: true,
+      state: {
+        message:
+          'Check your activity before you try again. If you send again now, you could pay twice.',
+        title: 'The transaction may have been sent',
+        isOutcomeUnknown: true,
+      },
+    });
+  });
+
+  test('sends the person back to the site when the signature is from before a lock', async () => {
+    const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
+    setRpcSignPsbtParams({ broadcast: true, descriptor: singleSigDescriptor, psbtHex });
+    mocks.signDescriptorPsbt.mockResolvedValue(buildPolicyTx(singleSigDescriptor, [1]));
+    mocks.broadcastTx.mockImplementation(({ onError }: MockBroadcastTxArgs) =>
+      onError?.(new SendRefusedError('locked'))
+    );
+
+    await useRpcSignPsbt().onSignPsbt({ inputs: [] });
+
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage.mock.calls[0][1]).toMatchObject({ error: { code: 4002 } });
+    expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.RequestError, {
+      replace: true,
+      state: {
+        message:
+          'The wallet was locked or reloaded after this was signed, so nothing was sent. Start the request again from the site.',
+        title: 'Failed to broadcast',
+      },
     });
   });
 

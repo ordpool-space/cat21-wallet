@@ -4,6 +4,7 @@ import { hexToBytes } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
 import { describe, expect, it, vi } from 'vitest';
 
+import { decodeBitcoinTx } from '@leather.io/bitcoin';
 import type { OwnedUtxo } from '@leather.io/models';
 import { createMoney } from '@leather.io/utils';
 
@@ -98,6 +99,12 @@ function paidFee(utxos: OwnedUtxo[], amountSats: number, feeRate: number, isSend
   const fee = inputSats - outputSats;
   // The number the review page and the request window show.
   expect(built.fee).toBe(fee);
+  // The review page reads the amount from the first output of the transaction.
+  const [paid] = decodeBitcoinTx(built.hex).outputs;
+  expect([Number(paid.amount), btc.Address().encode(btc.OutScript.decode(paid.script))]).toEqual([
+    amountSats,
+    RECIPIENT,
+  ]);
   return { fee, outputs: tx.outputsLength, droppedChange: built.droppedChange };
 }
 
@@ -218,6 +225,8 @@ describe('send max', () => {
         const { fee, outputs, droppedChange } = paidFee(utxos, sentAmount, feeRate, true);
         expect(outputs).toBe(1);
         expect(droppedChange).toBe(0);
+        // The amount in the form is another one, so only the transaction tells what is sent.
+        expect(sentAmount === formAmount).toBe(option === 'standard');
         expect(listedFees(utxos, formAmount, true)[option]).toBe(fee);
         expect(sentAmount + fee).toBe(100_000);
       }

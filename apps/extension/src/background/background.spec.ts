@@ -15,6 +15,8 @@ vi.mock('./messaging/legacy/legacy-external-message-handler', () => ({
 vi.mock('./cat21/install-cat21-nmh-agent', () => ({ installCat21NmhAgent: () => undefined }));
 
 const connects: ((port: object) => void)[] = [];
+/** The session as it stands when the service worker starts: a key, and no id of its unlock. */
+const session: Record<string, unknown> = { encryptionKey: 'key', walletUnlocked: true };
 
 beforeAll(async () => {
   const event = { addListener: () => undefined };
@@ -33,7 +35,18 @@ beforeAll(async () => {
       onInstalled: event,
       onMessage: event,
     },
-    storage: { local: storage, session: storage, onChanged: event },
+    storage: {
+      local: storage,
+      session: {
+        ...storage,
+        get: () => Promise.resolve({ ...session }),
+        remove(keys: string[]) {
+          for (const key of keys) delete session[key];
+          return Promise.resolve();
+        },
+      },
+      onChanged: event,
+    },
     tabs: { onRemoved: event },
     windows: { onRemoved: event },
   });
@@ -46,6 +59,10 @@ function connect(port: object) {
   const onMessage = { addListener: () => undefined };
   connects.forEach(listener => listener({ onMessage, name: CONTENT_SCRIPT_PORT, sender, ...port }));
 }
+
+test('a session whose unlock has no id is locked when the service worker starts', async () => {
+  await vi.waitFor(() => expect(session).toEqual({}));
+});
 
 test('a page that connects is named by the browser, with its document and origin', () => {
   connect({});

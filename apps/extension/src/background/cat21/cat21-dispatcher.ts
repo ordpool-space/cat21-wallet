@@ -182,6 +182,7 @@ export function makeWiringPendingDeps(): Cat21RpcDeps {
     signBidInputs() {
       return Promise.reject(new Error('signBidInputs: wiring pending'));
     },
+    keptBid: () => null,
     postBid() {
       return Promise.reject(new Error('postBid: wiring pending'));
     },

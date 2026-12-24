@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 
+import type BigNumber from 'bignumber.js';
 import { FormikHelpers, FormikProps } from 'formik';
 import * as yup from 'yup';
 
@@ -7,6 +8,7 @@ import { bitcoinNetworkModeToCoreNetworkMode } from '@leather.io/bitcoin';
 // HACK -- Cat21: types the known balance `BtcSendForm` hands in.
 import type { BtcBalance } from '@leather.io/models';
 
+import { FormErrorMessages } from '@shared/error-messages';
 import {
   btcAddressNetworkValidator,
   btcAddressValidator,
@@ -27,6 +29,8 @@ import {
   currencyAmountValidator,
 } from '@app/common/validation/forms/currency-validators';
 // HACK -- Cat21: the plain send's one source of coins.
+import { notEnoughText } from '@app/features/plain-send-coins/not-enough-text';
+import { withHeldCoins } from '@app/features/plain-send-coins/plain-send-fees';
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 import { useUpdatePersistedSendFormValues } from '@app/features/popup-send-form-restoration/use-update-persisted-send-form-values';
 /* HACK -- Cat21: the balance comes in as a known one (`BtcSendForm`). Upstream:
@@ -58,6 +62,18 @@ export function useBtcSendForm(balance: BtcBalance) {
   const sendFormNavigate = useSendFormNavigate();
   const calcMaxSpend = useCalculateMaxBitcoinSpend();
   const { onFormStateChange } = useUpdatePersistedSendFormValues();
+
+  // HACK -- Cat21: why the coins are not enough for this amount in BTC.
+  function notEnoughFor(amount: BigNumber): string {
+    if (!sendCoins.held) return FormErrorMessages.InsufficientFunds;
+    const recipient = formRef.current?.values.recipient ?? '';
+    const { spendableBitcoin } = calcMaxSpend(recipient, withHeldCoins(sendCoins));
+    const isCoveredWithHeld = !amount.isGreaterThan(spendableBitcoin);
+    return notEnoughText(
+      isCoveredWithHeld ? sendCoins.held : null,
+      FormErrorMessages.InsufficientFunds
+    );
+  }
 
   // Forcing a refetch to ensure UTXOs are fresh
   useOnMount(() => {
@@ -98,6 +114,8 @@ export function useBtcSendForm(balance: BtcBalance) {
             utxos: utxos.available,
             */
               utxos: sendCoins.spendable,
+              // HACK -- Cat21: why they are not enough, when the wallet knows.
+              messageFor: notEnoughFor,
             })
           ),
         formatPrecisionError(balance.availableBalance)

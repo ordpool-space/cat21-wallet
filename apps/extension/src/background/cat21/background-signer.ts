@@ -64,7 +64,9 @@ import {
   KeyAccessError,
   type KeyAccessRefusal,
   isWalletUnlocked,
+  lockSessionWithoutId,
   readAccountPublic,
+  readUnlockId,
   withAccountKeys,
 } from './key-access';
 import { type SpendLedger, SpendLedgerError, type SpendLedgerFailure } from './spend-ledger';
@@ -173,7 +175,16 @@ export function keyAccessOn(areas: Parameters<typeof readAccountPublic>[0]) {
     isUnlocked(): Promise<boolean> {
       return isWalletUnlocked(areas.session);
     },
+    /** The id of the unlock the wallet is in; null while it is locked. */
+    readUnlockId(): Promise<string | null> {
+      return readUnlockId(areas.session);
+    },
   };
+}
+
+/** `lockSessionWithoutId` for the service worker at its start. */
+export function lockOldSession(session: Parameters<typeof lockSessionWithoutId>[0]): Promise<void> {
+  return lockSessionWithoutId(session);
 }
 
 /** Whether two policies have the same value in every field the SDK names. */

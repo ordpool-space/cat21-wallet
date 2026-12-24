@@ -11,6 +11,7 @@ import {
 import type { BitcoinInputSigningConfig } from '@shared/crypto/bitcoin/signer-config';
 
 import { useCurrentAccountId } from '@app/store/accounts/account';
+import { noteSigning } from '@app/store/unlock-id';
 
 import { assertCoinsApproved } from '../coin-on-network';
 import { refusalOfExistingSignatures } from '../existing-signature';
@@ -71,6 +72,9 @@ export function usePsbtSigningGate() {
       if (!approval.isOpen()) throw new RequestClosedError();
       const refusal = refusalOfExistingSignatures(tx, plan.signedBefore, keys);
       if (refusal) throw new Error(refusal);
+      // What the person approves here is sent only within this unlock, also when
+      // the request came with every signature of ours.
+      noteSigning(tx.toPSBT());
       const signingConfig = plan.targets.map(({ position, key }) => ({
         index: position,
         derivationPath: makeDerivationPath[key]({

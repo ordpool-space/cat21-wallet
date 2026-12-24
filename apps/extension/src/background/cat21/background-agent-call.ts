@@ -32,21 +32,39 @@ import {
   parseCatId,
 } from 'ordpool-sdk/core';
 
-import type { BitcoinNetworkModes, NetworkConfiguration } from '@leather.io/models';
+import type { BitcoinNetworkModes } from '@leather.io/models';
 
+import { staysKept } from '@shared/cat21/bid-refusals';
+import { bidToNote } from '@shared/cat21/bid-to-note';
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
+import {
+  type BidTries,
+  type KeptBid,
+  bidRequestOf,
+  canBeNotedLater,
+  type createKeptBids,
+} from '@shared/cat21/kept-bids';
+import type { SendOrder } from '@shared/cat21/send-order';
+import { SendRefusedError } from '@shared/cat21/send-refusals';
+import { LEFT_TO_THE_PERSON, refusalOf, spentCoinText } from '@shared/cat21/spent-coin-refusals';
+import { type HeldAs, worstOf } from '@shared/cat21/spent-outpoints';
 import { LIMITS_UNREADABLE, withLimitsSentence } from '@shared/cat21/stored-agent-policy';
 
+import { notEnoughText } from '@app/features/plain-send-coins/not-enough-text';
 import { stripCat21Prefix, toNetworkLabel } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
-import { declaredCat21Intent } from '@app/pages/cat21-confirm/declared-cat21-intent';
+import {
+  type DeclaredCat21Intent,
+  declaredCat21Intent,
+} from '@app/pages/cat21-confirm/declared-cat21-intent';
 import { resolveCatFundingUtxo } from '@app/pages/cat21-confirm/resolve-cat-funding-utxo';
 
 import { evaluateCat21Caps } from './agent-policy-deps';
 import { type AccountPublic, type ExpectedAccount, SignerError } from './background-signer';
 import { validateBidPsbtWithSdk } from './builders/validate-bid-psbt';
-import { type Cat21RpcDeps, Cat21RpcService } from './cat21-rpc.service';
+import { type Cat21PostBidArgs, type Cat21RpcDeps, Cat21RpcService } from './cat21-rpc.service';
 import { storedAgentAccount } from './decode-agent-policy';
 import type { Cat21ActionKind } from './popup-bridge';
+import type { TouchedCoins } from './spent-coins';
 import type { Cat21Intent, Cat21RpcDenyReason, Cat21RpcResult, SignPurpose } from './types';
 
 /** The signer one call uses, pinned to the account and policy it checked. */
@@ -65,6 +83,8 @@ interface AgentCallSigner {
 export interface AgentCallWires {
   /** Whether `chrome.storage.session` holds the session key; its value is not read. */
   isUnlocked(): Promise<boolean>;
+  /** The id of the unlock the wallet is in; null while it is locked. */
+  readUnlockId(): Promise<string | null>;
   /** The stored redux root (`persist:root`), as redux-persist stores it. */
   readRoot(): Promise<unknown>;
   /**
@@ -83,13 +103,29 @@ export interface AgentCallWires {
   fetchCat(catId: CatId): Promise<Cat21OrdCat>;
   /** The `available` bucket (no cat, no asset) of the native-segwit descriptor. */
   availableUtxos(fingerprint: string, nativeSegwitDescriptor: string): Promise<CoreFundingUtxo[]>;
+  /** Which of these coins a transaction of this wallet holds, or held once; rejects when unknown. */
+  touchedAmong(outpoints: readonly string[]): Promise<TouchedCoins>;
   contentPorts(
     network: BitcoinNetworkModes
   ): Pick<Cat21RpcDeps, 'classifyOutpoint' | 'catUtxoContent'>;
-  /** The broadcast to the network's bitcoin API. */
-  broadcaster(network: NetworkConfiguration): Cat21RpcDeps['broadcast'];
-  /** The bid post, its session signed by `signBip322`. */
-  bidPoster(signBip322: (message: string) => Promise<string>): Cat21RpcDeps['postBid'];
+  /** The one way out for a signed transaction (`createSendTransaction`); answers its txid. */
+  sendTransaction(order: SendOrder): Promise<string>;
+  /**
+   * Notes the coins this wallet signed for in a transaction somebody else may finish and
+   * send (`createNoteTransaction`).
+   */
+  noteTransaction(order: SendOrder, outpoints: readonly string[]): Promise<void>;
+  /**
+   * The bid post, its session signed by `signBip322`; `beforePosting` runs right before
+   * the bid leaves, and the bid stays here when it rejects (`postBidWithSession`).
+   */
+  bidPoster(session: {
+    signBip322(message: string): Promise<string>;
+    beforePosting(bid: Cat21PostBidArgs): Promise<void>;
+    tries: BidTries;
+  }): Cat21RpcDeps['postBid'];
+  /** The signed bids of this service worker's calls that are not posted, or not surely. */
+  keptBids: ReturnType<typeof createKeptBids<KeptBid<Cat21PostBidArgs>>>;
   /** The ask publish, its orderbook session signed with the given BIP-322 signer. */
   askPublisher(signBip322: (message: string) => Promise<string>): Cat21RpcDeps['publishAsk'];
 }
@@ -114,6 +150,68 @@ function catIdOf(intent: Cat21Intent): string | null {
   return null;
 }
 
+type StoredAccount = NonNullable<ReturnType<typeof storedAgentAccount>>;
+
+function outpointOf({ txid, vout }: { txid: string; vout: number }): string {
+  return `${txid}:${vout}`;
+}
+
+/** Why a coin another transaction of this wallet holds is not signed for. */
+function heldCoinText(held: HeldAs): string {
+  return spentCoinText(refusalOf(held));
+}
+
+/** Why no coin can pay while a transaction holds some that could, with when to try again. */
+function notEnoughBecauseOf(held: HeldAs): string {
+  return `${refusalOf(held)}: ${notEnoughText(held, '')}`;
+}
+
+/** Which of `coins` are touched; a wallet that cannot tell signs nothing. */
+async function touchedOrRefuse(
+  wires: AgentCallWires,
+  coins: readonly { txid: string; vout: number }[]
+): Promise<TouchedCoins> {
+  try {
+    return await wires.touchedAmong(coins.map(outpointOf));
+  } catch {
+    throw new Error(spentCoinText('spent-coins-unreadable'));
+  }
+}
+
+/**
+ * Gives `take` the order for what the call signed, while the wallet is on the account and
+ * the network the call began on. An agent reads a refusal as `<reason>: <sentence>`.
+ */
+async function handOver<T>(
+  rawTx: string,
+  unlockId: string | null,
+  { expected, networkConfiguration }: StoredAccount,
+  wires: AgentCallWires,
+  take: (order: SendOrder) => Promise<T>
+): Promise<T> {
+  const { accountId } = expected;
+  try {
+    const now = storedAgentAccount(await wires.readRoot(), () => wires.readRoot());
+    if (now?.expected.accountId !== accountId) throw new SendRefusedError('account-changed');
+    return await take({
+      rawTx,
+      accountId,
+      unlockId,
+      networkId: networkConfiguration.id,
+      isNetworkNamedBySite: false,
+      replacedTxid: null,
+    });
+  } catch (err) {
+    if (!(err instanceof SendRefusedError)) throw err;
+    throw new Error(`${err.reason}: ${err.message}`, { cause: err });
+  }
+}
+
+/** Whether no coin could pay: the SDK's own refusal, raised before anything is signed. */
+function isFundingRefused(result: Cat21RpcResult): boolean {
+  return !result.ok && result.value.detail?.startsWith('funding-pick-failed: ') === true;
+}
+
 export async function runAutonomousCat21Call(
   request: { type: string; payload: Cat21Intent },
   wires: AgentCallWires
@@ -130,6 +228,9 @@ export async function runAutonomousCat21Call(
     return denied('intent-shape-invalid', 'not-autonomous: the background runs autonomous calls');
   }
   if (!(await wires.isUnlocked())) return denied('agent-disabled', 'wallet-locked');
+  // Read before any key, so a lock from here on is seen before anything is sent.
+  const unlockId = await wires.readUnlockId();
+  const keptBids = wires.keptBids.forCall();
 
   const root = await wires.readRoot();
   const stored = storedAgentAccount(root, () => wires.readRoot());
@@ -165,13 +266,54 @@ export async function runAutonomousCat21Call(
   const cat =
     catId === null
       ? null
-      : await wires.fetchCat(catId).then(
-          found => ({ found }),
-          (error: unknown) => ({ error })
-        );
+      : await wires
+          .fetchCat(catId)
+          .then(async found => {
+            const coin = resolveCatFundingUtxo(found, networkLabel);
+            const { held, freed } = await touchedOrRefuse(wires, [coin]);
+            const outcome = held.get(outpointOf(coin));
+            if (outcome) throw new Error(heldCoinText(outcome));
+            if (freed.has(outpointOf(coin))) throw new Error(LEFT_TO_THE_PERSON);
+            return { coin };
+          })
+          .catch((error: unknown) => ({ error }));
   const [fingerprint] = expected.accountId.split(':');
+  const heldOutcomes = new Set<HeldAs>();
+  let hasFreedCoins = false;
 
-  const postBid = wires.bidPoster(message => signer.signOrderbookSessionMessage(message));
+  const bidRequest =
+    cat && 'coin' in cat
+      ? bidRequestOf(
+          {
+            unlockId,
+            accountId: expected.accountId,
+            networkId: stored.networkConfiguration.id,
+            catCoin: outpointOf(cat.coin),
+          },
+          declared.intent
+        )
+      : '';
+  const keptBid = keptBids.get(bidRequest) ?? null;
+  const bidSession = {
+    signBip322: (message: string) => signer.signOrderbookSessionMessage(message),
+    // The signed bid leaves only while the policy still holds: agent mode
+    // switched off or the policy changed after the signature posts nothing
+    // (the booking stays).
+    // The seller finishes and sends a bid, so its coins are noted before it leaves.
+    beforePosting: async (bid: Cat21PostBidArgs) => {
+      await signer.confirmPolicy();
+      const { rawTx, outpoints } = bidToNote(bid.psbtBase64);
+      try {
+        await handOver(rawTx, unlockId, stored, wires, order =>
+          wires.noteTransaction(order, outpoints)
+        );
+      } catch (err) {
+        // Else it is of no use any more, and the next try signs a new one.
+        if (!canBeNotedLater(err)) keptBids.delete(bidRequest);
+        throw err;
+      }
+    },
+  };
   const publishAsk = wires.askPublisher(message => signer.signOrderbookSessionMessage(message));
   const deps: Cat21RpcDeps = {
     getAccountContext: () => ({
@@ -187,7 +329,8 @@ export async function runAutonomousCat21Call(
       evaluateCat21Caps(
         {
           policy,
-          spentToday: () => spentTodaySats,
+          // A kept bid is booked already, and posting it again spends nothing more.
+          spentToday: () => (keptBid ? 0 : spentTodaySats),
           ownAddresses: [account.paymentAddress, account.ordinalsAddress],
         },
         intent,
@@ -195,7 +338,13 @@ export async function runAutonomousCat21Call(
       ),
     spendableUtxos: async () => {
       try {
-        return await wires.availableUtxos(fingerprint, account.nativeSegwitDescriptor);
+        const coins = await wires.availableUtxos(fingerprint, account.nativeSegwitDescriptor);
+        const { held, freed } = await touchedOrRefuse(wires, coins);
+        for (const outcome of held.values()) heldOutcomes.add(outcome);
+        // A coin the network has freed again stays with the person: an earlier
+        // transaction can still spend it.
+        if (freed.size > 0) hasFreedCoins = true;
+        return coins.filter(coin => !held.has(outpointOf(coin)) && !freed.has(outpointOf(coin)));
       } catch (err) {
         throw new Error(`funding-read-failed: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -208,7 +357,7 @@ export async function runAutonomousCat21Call(
         );
       }
       if ('error' in cat) throw cat.error;
-      return resolveCatFundingUtxo(cat.found, networkLabel);
+      return cat.coin;
     },
     // An autonomous ask needs no consent; the service asks for it only
     // in manual mode, which runs in the popup.
@@ -217,22 +366,61 @@ export async function runAutonomousCat21Call(
     signWithConfirmation: () => Promise.reject(new Error('manual signing runs in the popup')),
     signSilently: (psbt, inputIndexes, purpose) => signer.signSilently(psbt, inputIndexes, purpose),
     signBidInputs: (psbt, inputIndexes) => signer.signBidInputs(psbt, inputIndexes),
-    // The signed bid leaves only while the policy still holds: agent mode
-    // switched off or the policy changed after the signature posts nothing
-    // (the booking stays).
+    keptBid: () => keptBid?.bid ?? null,
     postBid: async bid => {
-      await signer.confirmPolicy();
-      await postBid(bid);
+      // It is signed and booked, so whatever fails from here on, the next try posts it.
+      const kept = keptBid?.bid === bid ? keptBid : { bid, tries: { open: 0 } };
+      keptBids.set(bidRequest, kept);
+      try {
+        await wires.bidPoster({ ...bidSession, tries: kept.tries })(bid);
+      } catch (err) {
+        if (!staysKept(err)) keptBids.delete(bidRequest);
+        throw err;
+      }
+      keptBids.delete(bidRequest);
     },
     // An ask leaves only while the policy still holds, like a bid.
     publishAsk: async ask => {
       await signer.confirmPolicy();
       await publishAsk(ask);
     },
-    broadcast: wires.broadcaster(stored.networkConfiguration),
+    broadcast: rawTx =>
+      handOver(rawTx, unlockId, stored, wires, async order => ({
+        txid: await wires.sendTransaction(order),
+        channel: 'mempool',
+      })),
   };
 
   const service = new Cat21RpcService(deps);
+  const result = await runDeclared(service, declared);
+  const worst = worstOf([...heldOutcomes]);
+  if (result.ok || !isFundingRefused(result)) return result;
+  if (worst === null && !hasFreedCoins) return result;
+  // Whether the coins that are left out are why none can pay: the same call over all
+  // coins, which ends where it would sign.
+  let wouldPay = false;
+  function endHere() {
+    wouldPay = true;
+    return Promise.reject(new Error('this call signs nothing'));
+  }
+  await runDeclared(
+    new Cat21RpcService({
+      ...deps,
+      spendableUtxos: () => wires.availableUtxos(fingerprint, account.nativeSegwitDescriptor),
+      signSilently: endHere,
+      signBidInputs: endHere,
+    }),
+    declared
+  );
+  if (!wouldPay) return result;
+  const why = worst === null ? LEFT_TO_THE_PERSON : notEnoughBecauseOf(worst);
+  return { ok: false, value: { ...result.value, detail: `funding-pick-failed: ${why}` } };
+}
+
+function runDeclared(
+  service: Cat21RpcService,
+  declared: DeclaredCat21Intent
+): Promise<Cat21RpcResult> {
   switch (declared.kind) {
     case 'mint':
       return service.mint(declared.intent, 'mcp-nmh');

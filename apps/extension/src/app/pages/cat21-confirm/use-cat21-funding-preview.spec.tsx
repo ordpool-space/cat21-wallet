@@ -57,14 +57,20 @@ import type { Cat21AccountContext, Cat21RpcDeps } from '@background/cat21/cat21-
 import type {
   Cat21AcceptBidIntent,
   Cat21CreateAskIntent,
+  Cat21Intent,
   Cat21MintIntent,
   Cat21PlaceBidIntent,
   Cat21TransferIntent,
 } from '@background/cat21/types';
 
 import { fundingSetKey } from './funding-set-key';
-import { fundingPreviewApplies, simulateFundingPreview } from './simulate-funding-preview';
+import {
+  fundingPreviewApplies,
+  simulateFundingPreview,
+  wouldPayWith,
+} from './simulate-funding-preview';
 import { useCat21FundingPreview } from './use-cat21-funding-preview';
+import { useHeldForShortfall } from './use-held-for-shortfall';
 
 /**
  * The manual pre-approve funding preview (mint, transfer, buy): the pure
@@ -192,6 +198,7 @@ function previewDeps(
     signBidInputs: vi.fn(),
     broadcast: vi.fn(),
     postBid: vi.fn(),
+    keptBid: () => null,
     publishAsk: vi.fn(),
   } satisfies Cat21RpcDeps;
 }
@@ -628,6 +635,36 @@ describe('simulateFundingPreview', () => {
     expect(isApproveBlocked(notice)).toBe(false);
   });
 
+  it.each([
+    ['mint', MINT],
+    ['transfer', TRANSFER],
+  ])('%s: a coin that came free again pays only when no other coin does', async (_kind, intent) => {
+    const freed = { ...coin('b', 50_000), isFreedAgain: true };
+    const other = coin('c', 90_000);
+    const both = await simulateFundingPreview(intent, previewDeps([freed, other]), null);
+    expect(fundingPreviewCoin(both)).toMatchObject({ txid: other.txid });
+    const tooSmall = coin('c', 600);
+    const needed = await simulateFundingPreview(intent, previewDeps([freed, tooSmall]), null);
+    expect(fundingPreviewCoin(needed)).toMatchObject({ txid: freed.txid });
+    const picked = await simulateFundingPreview(intent, previewDeps([freed, other]), freed);
+    expect(fundingPreviewCoin(picked)).toMatchObject({ txid: freed.txid });
+  });
+
+  it('a coin that came free again pays before a coin whose assets the person has to accept', async () => {
+    const freed = { ...coin('b', 50_000), isFreedAgain: true };
+    const carrying = coin('c', 90_000);
+    function deps(coins: CoreFundingUtxo[]) {
+      return previewDeps(coins, outpoint =>
+        Promise.resolve(outpoint === outpointOf(carrying) ? NAMED : 'clean')
+      );
+    }
+    const alone = await simulateFundingPreview(MINT, deps([carrying]), null);
+    expect(alone.status).toBe('asset-notice');
+    const both = await simulateFundingPreview(MINT, deps([freed, carrying]), null);
+    expect(both.status).toBe('ready');
+    expect(fundingPreviewCoin(both)).toMatchObject({ txid: freed.txid });
+  });
+
   it('autonomous transfer is not-applicable even when called directly', async () => {
     const state = await simulateFundingPreview(
       { ...TRANSFER, mode: 'autonomous' },
@@ -643,6 +680,86 @@ function wrapper(client = new QueryClient({ defaultOptions: { queries: { retry: 
     return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   };
 }
+
+describe('coins in use are why an action falls short', () => {
+  const small = coin('c', 600);
+
+  function heldFor(intent: Cat21Intent, inUse: CoreFundingUtxo[]) {
+    const deps = previewDeps([small]);
+    const spent = { held: 'sent' as const, heldCoins: inUse, setKey: fundingSetKey([small]) };
+    const { result } = renderHook(
+      () => {
+        const preview = useCat21FundingPreview(
+          intent,
+          deps,
+          false,
+          false,
+          null,
+          spent.setKey,
+          false
+        );
+        return useHeldForShortfall(intent, deps, spent, preview);
+      },
+      { wrapper: wrapper() }
+    );
+    return { result, deps };
+  }
+
+  it.each([
+    ['mint', MINT],
+    ['transfer', TRANSFER],
+    ['buy', BUY],
+  ])('when they would pay for it: %s', async (_label, intent) => {
+    const { result, deps } = heldFor(intent, [coin('e', 100_000)]);
+    await waitFor(() => expect(result.current).toBe('sent'), UNTIL_SIMULATED);
+    for (const signs of [deps.signSilently, deps.signWithConfirmation, deps.signBidInputs]) {
+      expect(signs).not.toHaveBeenCalled();
+    }
+  });
+
+  it('not when it would lack bitcoin with them too, nor while nothing is missing', async () => {
+    const few = [coin('e', 700)];
+    expect(await wouldPayWith(few, BUY, previewDeps([small]))).toBe(false);
+    expect(await wouldPayWith([coin('e', 100_000)], BUY, previewDeps([small]))).toBe(true);
+    const enough = previewDeps([coin('f', 100_000)]);
+    expect((await simulateFundingPreview(BUY, enough, null)).status).toBe('ready');
+    const { result } = heldFor(BUY, few);
+    await act(() => new Promise<void>(resolve => setTimeout(resolve, 300)));
+    expect(result.current).toBeNull();
+  });
+
+  it('not when the new cat could not land on one of them', async () => {
+    const inUse = coin('e', 100_000);
+    function depsWhere(satpoint: string | null) {
+      return {
+        ...previewDeps([small], outpoint =>
+          Promise.resolve(outpoint === outpointOf(inUse) ? NAMED : 'clean')
+        ),
+        catUtxoContent: {
+          inspectCatUtxo: () =>
+            Promise.resolve({
+              indexed: true,
+              assets: [
+                {
+                  kind: 'inscription' as const,
+                  inscriptionId: normalizeInscriptionId(INSCRIPTION_ID),
+                  number: 9,
+                  satpoint,
+                  sat: null,
+                  ...(satpoint === null ? { notFound: true as const } : {}),
+                },
+              ],
+              runeNames: [],
+              runeBalances: null,
+            }),
+        },
+      };
+    }
+    expect(await wouldPayWith([inUse], MINT, depsWhere(null))).toBe(false);
+    const placed = `${outpointOf(inUse)}:50000`;
+    expect(await wouldPayWith([inUse], MINT, depsWhere(placed))).toBe(true);
+  });
+});
 
 describe('describeCostLine over the real SDK simulation', () => {
   // What leaves the paying coin (its value less the change) must equal the

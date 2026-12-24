@@ -24,6 +24,10 @@ import {
   previewFailure,
 } from 'ordpool-sdk/core';
 
+import type { HeldAs } from '@shared/cat21/spent-outpoints';
+
+import { notEnoughText } from '@app/features/plain-send-coins/not-enough-text';
+
 /**
  * The funding preview state: the resolved `MintStatus`, plus `not-applicable`
  * (no preview wired), `loading` (simulate in flight), and `error` (scan failed,
@@ -298,8 +302,14 @@ export function txidOfInscriptionId(inscriptionId: string): string {
   return inscriptionId.replace(/i\d+$/u, '');
 }
 
-/** Map preview state to notice content. CTA gating is `isApproveBlocked`. */
-export function describeFundingNotice(state: FundingPreviewState): FundingNoticeModel {
+/**
+ * Map preview state to notice content. CTA gating is `isApproveBlocked`. `held` says
+ * how a transaction of this wallet holds the coins that would cover a shortfall.
+ */
+export function describeFundingNotice(
+  state: FundingPreviewState,
+  held: HeldAs | null = null
+): FundingNoticeModel {
   if (state.status === 'not-applicable') return { kind: 'none' };
   if (state.status === 'loading') return { kind: 'checking' };
   if (state.status === 'error') return { kind: 'unavailable', reason: previewFailedReason() };
@@ -307,7 +317,8 @@ export function describeFundingNotice(state: FundingPreviewState): FundingNotice
   // the coin list stays (`describeFundingPicker` opens it).
   if (state.mintLanding?.refusal) return { kind: 'unavailable', reason: state.mintLanding.refusal };
   if (state.status === 'ready') return { kind: 'none' };
-  if (state.status === 'insufficient') return { kind: 'insufficient', reason: INSUFFICIENT_REASON };
+  if (state.status === 'insufficient')
+    return { kind: 'insufficient', reason: notEnoughText(held, INSUFFICIENT_REASON) };
   if (state.status === 'expert-required') {
     // The SDK's cause, not a guess from the bucket: a named-asset block names
     // each asset in the box. Unnamed assets or a failed scan leave the words to

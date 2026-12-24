@@ -1267,7 +1267,11 @@ describe('popup-side deps wire every Cat21RpcDeps field', () => {
     expect(background).toContain(
       'contentPorts: network => ordContentPorts(network, () => checksSignal),'
     );
-    // Neither keep the order of the coins of the wallet, account or network before.
+    // Neither keep the order of the coins, or a signed bid, of the wallet, account or network before.
+    expect(background).toMatch(
+      /createAgentCheckSignals\(\{[^}]*\n {2}forgetKeptBids: \(\) => agentKeptBids\.forgetAll\(\),/u
+    );
+    expect(background).toContain('keptBids: agentKeptBids,');
     expect(background).toMatch(/createAgentCheckSignals\(\{[^}]*\n {2}forgetCoinOrder,\n\}\)/u);
     const index = read(join(REPO_ROOT, 'apps', 'extension', 'src', 'app', 'index.tsx'));
     expect(index).toMatch(/^forgetCoinOrderOnChange\(store\);$/mu);
@@ -1387,12 +1391,12 @@ describe('iter 12: Path 3 NMH bridge plumbing (popup-mediated MCP autonomous)', 
     expect(src).toMatch(/if\s*\(!verifySender\(sender\)\)\s*return/);
   });
 
-  it('background.ts wires the production sender verifier with chrome.runtime.id (audit C2)', () => {
+  it('background.ts wires the production sender verifier with chrome.runtime (audit C2)', () => {
     // Our id and our origin (isOwnExtensionPageSender). Not the tab: Chrome
     // gives a page in the agent's popup window a tab (popup-window-sender.spec.ts).
     const src = read(join(EXTENSION_ROOT, 'src/background/background.ts'));
     expect(src).toMatch(
-      /verifyResultBusSender:\s*sender\s*=>\s*isOwnExtensionPageSender\(sender,\s*chrome\.runtime\.id\)/
+      /verifyResultBusSender:\s*sender\s*=>\s*isOwnExtensionPageSender\(sender,\s*chrome\.runtime\)/
     );
     expect(src).not.toMatch(/verifyResultBusSender:[^\n]*sender\?\.tab/);
   });
@@ -2062,7 +2066,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toMatch(
       /useCat21FundingPreview\(\s*intent,\s*deps,\s*fundingQueryLoading,\s*catQueryLoading,\s*pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed\s*\)/
     );
-    expect(src).toMatch(/describeFundingNotice\(fundingState\)/);
+    expect(src).toMatch(/describeFundingNotice\(fundingState, heldForShortfall\)/);
     // The coin picker comes from the same preview state, never a second source.
     expect(src).toMatch(/describeFundingPicker\(fundingState, fundingViewContext\)/);
     expect(src).toMatch(/<Cat21FundingPicker/);
@@ -2113,9 +2117,9 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toContain('approveHeldReason={amountMissing}');
     // A policy refusal holds Approve too (HARD RULE #12), so does an answer
     // that leaves open whether the transaction went out, and so does a cat
-    // UTXO still being read or refused.
+    // UTXO still being read or refused, and what was signed with the coins before.
     expect(src).toMatch(
-      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*!amountShown \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*consentRequestOpen;/
+      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*!amountShown \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*signedBefore\.isReading \|\|\s*consentRequestOpen;/
     );
     expect(src).toMatch(
       /const consentRequestOpen =\s*consentHoldsApprove\(catUnit, consentOutlook, assetConsents\) \|\| landingRequestOpen;/
@@ -2146,8 +2150,12 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // The set comes from the address scan, which keeps no HTTP cache: the
     // fresh read asks the service directly, and "Try again" makes it a full
     // gap scan (see the block on Leather's API below).
-    expect(read(join(EXTENSION_ROOT, 'src/app/query/bitcoin/utxos/utxos.hooks.ts'))).toMatch(
-      /const fresh = await getUtxosService\(\)\s*\.getAccountUtxos\(request\)/
+    const queries = join(EXTENSION_ROOT, 'src/app/query/bitcoin/utxos');
+    expect(read(join(queries, 'utxos.hooks.ts'))).toContain(
+      'const fresh = await readAccountCoins(request)'
+    );
+    expect(read(join(queries, 'account-coins.ts'))).toContain(
+      'await getUtxosService().getAccountUtxos(request, signal)'
     );
     expect(fresh).toContain("loading: read === 'reading' || (isLoading && !isError),");
     expect(fresh).toContain("readFailed: read === 'failed' || (read === 'fresh' && isError),");
@@ -3127,6 +3135,168 @@ describe('B-31: key access is the one place in the background that reaches the s
   });
 });
 
+describe('the coins of this wallet’s transactions have one keeper, the service worker', () => {
+  const SRC = join(EXTENSION_ROOT, 'src');
+  const code = findFiles([SRC], SOURCE_EXTS)
+    .filter(f => !/\.spec\.tsx?$/u.test(f))
+    .map(f => ({ file: relative(SRC, f), text: liveCode(read(f)) }));
+
+  it('createSpentCoins is called once, at the top level of the background, so every check and note shares one queue', () => {
+    const calls = code
+      .filter(({ file }) => file !== 'background/cat21/spent-coins.ts')
+      .flatMap(({ file, text }) => text.split('\n').map(line => ({ file, line })))
+      .filter(({ line }) => /\bcreateSpentCoins\(/u.test(line));
+    expect(calls).toEqual([
+      { file: 'background/background.ts', line: 'const spentCoins = createSpentCoins({' },
+    ]);
+  });
+
+  it('only that module names their storage entry', () => {
+    const naming = code.filter(({ text }) => text.includes('cat21:spent-coins'));
+    expect(naming.map(({ file }) => file)).toEqual(['background/cat21/spent-coins.ts']);
+  });
+
+  /**
+   * What a function waits for after the call named `from` (from its start without one)
+   * up to the call named `to`, in the order of the source.
+   */
+  function waitsBetween(text: string, from: string | null, to: string): string[] {
+    const source = ts.createSourceFile(
+      'a.tsx',
+      text,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TSX
+    );
+    const waits: { at: number; name: string }[] = [];
+    let start = -1;
+    let end = -1;
+    function calleeOf(node: ts.Expression) {
+      return ts.isCallExpression(node) ? node.expression.getText(source) : node.getText(source);
+    }
+    function visit(node: ts.Node) {
+      if (ts.isAwaitExpression(node)) waits.push({ at: node.pos, name: calleeOf(node.expression) });
+      if (ts.isCallExpression(node)) {
+        const name = calleeOf(node);
+        if (/\.then$/u.test(name)) waits.push({ at: node.pos, name });
+        if (name === from && start === -1) start = node.end;
+        else if (name === to && end === -1 && (from === null || start !== -1)) end = node.pos;
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(source);
+    if (end === -1 || (from !== null && start === -1)) throw new Error(`no ${from} before ${to}`);
+    if (from === null) {
+      let scope: ts.Node = source;
+      let inner: ts.Node | undefined = source;
+      while (inner) {
+        if (ts.isFunctionLike(inner)) scope = inner;
+        inner = ts.forEachChild(inner, node =>
+          node.pos <= end && node.end > end ? node : undefined
+        );
+      }
+      start = scope.pos;
+    }
+    return waits.filter(({ at }) => at >= start && at < end).map(({ name }) => name);
+  }
+
+  it('no window waits for a server between a signature and the message that sends', () => {
+    // Every wait here is for the person, for this wallet's own service worker, or the sending itself.
+    const between: Record<string, [from: string | null, to: string, waits: string[]][]> = {
+      'app/features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts': [
+        ['signTransaction', 'broadcastTx', ['broadcastTx']],
+      ],
+      'app/pages/rpc-send-transfer/use-rpc-send-transfer-actions.tsx': [
+        ['signTransaction', 'broadcastTx', ['approved.signedNotSent', 'broadcastTx']],
+      ],
+      'app/pages/rpc-sign-psbt/use-rpc-sign-psbt.tsx': [
+        [
+          'signDescriptorPsbt',
+          'broadcastSignedPsbtTx',
+          ['noteTransaction', 'approved.signedNotSent', 'broadcastSignedPsbtTx'],
+        ],
+        // The notes and the answer are for a site that gets the transaction, and end there.
+        [
+          'signPsbt',
+          'broadcastSignedPsbtTx',
+          [
+            'noteTransaction',
+            'approved.succeed',
+            'approved.signedNotSent',
+            'broadcastSignedPsbtTx',
+          ],
+        ],
+        [null, 'broadcastTx', ['broadcastTx']],
+      ],
+      'app/pages/send/send-crypto-asset-form/form/btc/btc-send-form-confirmation.tsx': [
+        [null, 'broadcastTx', ['broadcastTx']],
+      ],
+      'app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction.ts': [
+        [
+          null,
+          'sendTransaction',
+          ['checkIfInputsIncludeTaproot', 'onBeforeSending', 'sendTransaction'],
+        ],
+      ],
+    };
+    // The cat actions sign and send in Cat21RpcService; its spec holds the same rule.
+    const windows = code.filter(
+      ({ file, text }) =>
+        file.startsWith('app/') && /\buse(BitcoinBroadcast|Send)Transaction\(\);/u.test(text)
+    );
+    expect(windows.map(({ file }) => file).sort()).toEqual(
+      [...Object.keys(between), 'app/pages/cat21-confirm/use-cat21-rpc-deps.ts'].sort()
+    );
+    for (const { file, text } of windows) {
+      for (const [from, to, waits] of between[file] ?? []) {
+        expect({ file, from, waits: waitsBetween(text, from, to) }).toEqual({ file, from, waits });
+      }
+    }
+    // The check of the taproot coins reads the coins the window has and asks the person.
+    const taproot =
+      code.find(({ file }) => file.endsWith('/use-check-taproot-utxos.ts'))?.text ?? '';
+    expect(taproot.match(/\bawait\b[^;]*?\(/gu)).toEqual([
+      'await TaprootUtxoWarningDialog.call(',
+      'await TaprootUtxoWarningDialog.call(',
+    ]);
+    expect(taproot).not.toMatch(/\bfetch\w*\(|\brefetch\w*\(|\.then\(/u);
+  });
+
+  it('only "Increase fee" sends a transaction in place of another', () => {
+    const named = code
+      .filter(({ file }) => !file.startsWith('background/'))
+      .filter(({ text }) => /\breplacedTxid: (?!string|null\b)/u.test(text));
+    expect(named.map(({ file }) => file)).toEqual([
+      'app/features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts',
+    ]);
+  });
+
+  it('the worker sends in one function, which notes the coins first', () => {
+    const background = code.filter(({ file }) => file.startsWith('background/'));
+    function filesWith(pattern: RegExp) {
+      return background.filter(({ text }) => pattern.test(text)).map(({ file }) => file);
+    }
+    // The only POST of a transaction, and the only module that is handed it.
+    expect(filesWith(/\/tx`|\bbroadcastTransaction\b|\bbroadcastViaBitcoinApi\(/u)).toEqual([
+      'background/cat21/post-transaction.ts',
+    ]);
+    expect(filesWith(/\bpostTransaction\b/u)).toEqual([
+      'background/background.ts',
+      'background/cat21/post-transaction.ts',
+    ]);
+    const main = background.find(({ file }) => file === 'background/background.ts')?.text ?? '';
+    expect(main.match(/\bpostTransaction\b/gu)).toHaveLength(2);
+    expect(main.match(/\bcreateSendTransaction\(/gu)).toHaveLength(1);
+    expect(main).toMatch(
+      /const sendDeps = \{\s*coins: spentCoins,[\s\S]{0,400}?assertOrderInUse\(/u
+    );
+    expect(main).toContain(
+      'const sendTransaction = createSendTransaction({ ...sendDeps, post: postTransaction });'
+    );
+    expect(main).toContain('const noteTransaction = createNoteTransaction(sendDeps);');
+  });
+});
+
 describe('B-31: the spend ledger has one writer, the service worker', () => {
   const SRC = join(EXTENSION_ROOT, 'src');
   const files = findFiles([SRC], SOURCE_EXTS).filter(f => !/\.spec\.tsx?$/u.test(f));
@@ -3226,7 +3396,164 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
       'shared/cat21-spend-messages.ts',
     ]);
     const tracker = liveCode(read(join(SRC, 'shared/analytics/session-duration-tracking.ts')));
-    expect(tracker).toMatch(/if \(port\.name === CAT21_SPEND_PORT\) return;/u);
+    expect(tracker).toMatch(/if \(port\.name === CAT21_SPEND_PORT/u);
+  });
+
+  it('only the service worker listens on the port for sending; the session tracker skips it', () => {
+    const naming = files
+      .filter(f => /\bSEND_PORT\b/u.test(liveCode(read(f))))
+      .map(rel)
+      .sort();
+    expect(naming).toEqual([
+      'background/background.ts',
+      'shared/analytics/session-duration-tracking.ts',
+      'shared/cat21/send-messages.ts',
+    ]);
+    const background = liveCode(read(join(SRC, 'background/background.ts')));
+    expect(background).toMatch(
+      /port\.name !== SEND_PORT[\s\S]{0,120}answerSendPort\(port, \{\s*isOwnPage: s => isOwnExtensionPageSender\(/u
+    );
+    const tracker = liveCode(read(join(SRC, 'shared/analytics/session-duration-tracking.ts')));
+    expect(tracker).toMatch(/port\.name === CAT21_SPEND_PORT \|\| port\.name === SEND_PORT/u);
+  });
+
+  /** The ways a module can send a bitcoin transaction by itself. */
+  const OWN_WAYS_TO_SEND = {
+    // Any mention, so also one taken by destructuring or through another variable.
+    client: /\bbroadcastTransaction\b/u,
+    post: /\bpostTransaction\b/u,
+    // The module of the request, however it is named and imported.
+    module: /['"`][^'"`\n]*\bpost-transaction(?:\.[jt]sx?)?['"`]/u,
+    url: /\/tx['"`]/u,
+    // `fetch` takes the method in any case.
+    request: /\bmethod['"]?\s*[:=]\s*['"`]POST['"`]|\.post\s*(?:<[^>]*>)?\(/iu,
+    sdk: /\b(?:broadcast(?:CommitAndReveal|Signed|SignedPsbt)|(?:inscribe\w*|mergeParentSig)AndBroadcast)\b/u,
+    port: /['"`]cat21-send['"`]/u,
+  };
+  type OwnWay = keyof typeof OWN_WAYS_TO_SEND;
+
+  function ownWaysOf(text: string): string[] {
+    return Object.entries(OWN_WAYS_TO_SEND)
+      .filter(([, pattern]) => pattern.test(text))
+      .map(([way]) => way);
+  }
+
+  it.each<[string, string, OwnWay[]]>([
+    [
+      'the method taken from the client',
+      'const { broadcastTransaction } = useBitcoinClient().transactionsApi;',
+      ['client'],
+    ],
+    [
+      'the client in another variable',
+      'const api = client.transactionsApi; await api.broadcastTransaction(tx);',
+      ['client'],
+    ],
+    [
+      'a request of its own',
+      "await fetch(`${bitcoinUrl}/tx`, { method: 'POST', body: tx });",
+      ['url', 'request'],
+    ],
+    [
+      'the request of the service worker',
+      "import { postTransaction } from '@background/cat21/post-transaction';",
+      ['post', 'module'],
+    ],
+    [
+      'that request by another name',
+      "import * as wire from '@background/cat21/post-transaction';",
+      ['module'],
+    ],
+    [
+      'that request imported while it runs',
+      "const wire = await import('../../background/cat21/post-transaction.ts');",
+      ['module'],
+    ],
+    ['that request handed on', "export * from './post-transaction';", ['module']],
+    [
+      'a method in small letters',
+      "await fetch(target, { method: 'post', body: tx });",
+      ['request'],
+    ],
+    ['a method set later', "init.method = 'Post';", ['request']],
+    [
+      'a function of the SDK',
+      "import { broadcastSignedPsbt as pass } from 'ordpool-sdk/core';",
+      ['sdk'],
+    ],
+    ['the port by its name', "chrome.runtime.connect({ name: 'cat21-send' });", ['port']],
+  ])('knows a module that sends by itself: %s', (_label, text, ways) => {
+    expect(ownWaysOf(text)).toEqual(ways);
+  });
+
+  it('knows every function of the SDK that broadcasts', () => {
+    const dist = join(EXTENSION_ROOT, 'node_modules/ordpool-sdk/dist');
+    const declared = findFiles([dist], ['.d.ts']).flatMap(file =>
+      [...read(file).matchAll(/^export declare (?:function|const) (\w*[bB]roadcast\w*)/gmu)].map(
+        ([, name]) => name
+      )
+    );
+    // The first gets its request handed in, and one module names it (below). The other reads an answer.
+    expect(declared.filter(name => !OWN_WAYS_TO_SEND.sdk.test(name)).sort()).toEqual([
+      'broadcastVia',
+      'txidFromBroadcastResponse',
+    ]);
+    expect(declared).toContain('broadcastSignedPsbt');
+  });
+
+  it('no module but the one of the service worker can send a bitcoin transaction', () => {
+    const found = files
+      .map(f => ({ file: rel(f), ways: ownWaysOf(liveCode(read(f))) }))
+      .filter(({ ways }) => ways.length > 0)
+      .sort((a, b) => a.file.localeCompare(b.file));
+    expect(found).toEqual([
+      { file: 'app/common/cat21-orderbook/cat21-orderbook-client.ts', ways: ['request'] },
+      // The Stacks method of the same name (@stacks/transactions), here and below.
+      { file: 'app/common/hooks/use-submit-stx-transaction.ts', ways: ['client'] },
+      {
+        file: 'app/common/transactions/stacks/stacks-broadcast-transaction.ts',
+        ways: ['client'],
+      },
+      {
+        file: 'app/features/stacks-transaction-request/hooks/use-legacy-stacks-broadcast-transaction.tsx',
+        ways: ['client'],
+      },
+      { file: 'app/query/sbtc/sponsored-transactions.query.ts', ways: ['request'] },
+      { file: 'background/background.ts', ways: ['post', 'module'] },
+      { file: 'background/cat21/post-transaction.ts', ways: ['post', 'url', 'request'] },
+      { file: 'shared/cat21/send-messages.ts', ways: ['port'] },
+    ]);
+    // A Stacks transaction goes out through that package, not through the bitcoin client.
+    const stacks = found.filter(({ ways }) => ways.includes('client'));
+    for (const { file } of stacks) {
+      const text = read(join(SRC, file));
+      expect({ file, isStacks: /@stacks\/transactions/u.test(text) }).toEqual({
+        file,
+        isStacks: true,
+      });
+      expect(text).not.toMatch(/\btransactionsApi\b/u);
+    }
+  });
+
+  it('a window sends a bitcoin transaction only through the service worker', () => {
+    const windows = files.map(f => ({ file: rel(f), text: liveCode(read(f)) }));
+    function filesWith(pattern: RegExp) {
+      return windows
+        .filter(({ text }) => pattern.test(text))
+        .map(({ file }) => file)
+        .sort();
+    }
+    expect(filesWith(/\btransactionsApi\s*\.\s*broadcastTransaction\b/u)).toEqual([]);
+    expect(filesWith(/\bbroadcastVia\b/u)).toEqual(['background/cat21/send-transaction.ts']);
+    expect(filesWith(/\bsendOverPort\b/u)).toEqual([
+      'app/query/bitcoin/transaction/use-send-transaction.ts',
+      'shared/cat21/send-messages.ts',
+    ]);
+    expect(filesWith(/\buseSendTransaction\(/u)).toEqual([
+      'app/pages/cat21-confirm/use-cat21-rpc-deps.ts',
+      'app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction.ts',
+      'app/query/bitcoin/transaction/use-send-transaction.ts',
+    ]);
   });
 
   it('outside the ledger, only sign-out names its key, and it never writes it', () => {
@@ -3708,6 +4035,29 @@ describe('no request reaches Leather’s API: coins and history come address by 
     );
   });
 
+  it('only the reads that leave out the coins in use ask for the coins of an account', () => {
+    const src = join(EXTENSION_ROOT, 'src');
+    const reading = findFiles([src], SOURCE_EXTS)
+      .filter(file => !/\.spec\.tsx?$/u.test(file))
+      .filter(file => /\bgetUtxosService\b/u.test(liveCode(read(file))))
+      .map(file => relative(src, file));
+    expect(reading.sort()).toEqual([
+      'app/query/bitcoin/utxos/account-coins.ts',
+      'background/background.ts',
+    ]);
+    // The worker's one read, whose users ask for the notes themselves.
+    const worker = liveCode(read(join(src, 'background/background.ts')));
+    expect(worker.match(/getUtxosService\(\)/gu)).toHaveLength(1);
+    expect(worker.match(/availableUtxos: readAvailableUtxos,/gu)).toHaveLength(1);
+    expect(worker).toContain(
+      'return { choice: catFundingCoins(utxos), outbound: utxos.outbound };'
+    );
+    // `wallet_status` sorts the coins by the check of the choice.
+    expect(worker).toContain('ordContentPorts(network, () => signal).classifyOutpoint(outpoint),');
+    expect(worker).toContain('checksSignal: () => agentCheckSignals.forCall(),');
+    expect(worker.match(/touchedAmong: outpoints => spentCoins\.touchedAmong\(/gu)).toHaveLength(2);
+  });
+
   it('the agent reads its coins through the 30 s cache that never serves a failed read', () => {
     const src = liveCode(read(join(EXTENSION_ROOT, 'src/background/background.ts')));
     expect(src).toContain('const utxos = await agentUtxoCache.get({ fingerprint, descriptor });');
@@ -3892,5 +4242,28 @@ describe('a site request reaches the signer only through the signing gate', () =
       'await assertPickedCoinsOnNetwork(',
       'await signTransaction('
     );
+  });
+
+  it('every page that sends reads there what it says when the outcome is unknown', () => {
+    const app = join(EXTENSION_ROOT, 'src/app');
+    const senders = findFiles([app], ['.ts', '.tsx'])
+      .filter(
+        file => !file.includes('.spec.') && /= useBitcoinBroadcastTransaction\(\)/u.test(read(file))
+      )
+      .map(file => relative(app, file))
+      .sort();
+    // Each page that sends, with the file that says how the sending ended.
+    const toldBy: Record<string, string> = {
+      'features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts':
+        'features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts',
+      'pages/rpc-send-transfer/use-rpc-send-transfer-actions.tsx':
+        'pages/rpc-send-transfer/use-rpc-send-transfer-actions.tsx',
+      'pages/rpc-sign-psbt/use-rpc-sign-psbt.tsx': 'pages/rpc-sign-psbt/use-rpc-sign-psbt.tsx',
+      'pages/send/send-crypto-asset-form/form/btc/btc-send-form-confirmation.tsx':
+        'pages/send/send-crypto-asset-form/hooks/use-send-form-navigate.ts',
+    };
+    expect(senders).toEqual(Object.keys(toldBy));
+    for (const file of Object.values(toldBy))
+      expect(read(join(app, file)), file).toContain("from '@shared/cat21/outcome-unknown'");
   });
 });

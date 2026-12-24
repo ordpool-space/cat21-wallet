@@ -7,6 +7,10 @@ import { isBefore } from '@tests/unit/document-order';
 import { coinAssetLines, defaultCoinLink } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { OwnedUtxo } from '@leather.io/models';
+
+import type { HeldAs } from '@shared/cat21/spent-outpoints';
+
 import { readAgainInterval } from '@app/common/hooks/use-read-again-while-held';
 
 import {
@@ -61,15 +65,17 @@ function view(overrides: Partial<PlainSendCoinsView>): PlainSendCoinsView {
     refetchCoins: () => Promise.resolve(),
     readAgain: () => Promise.resolve(),
     coinsUnknown: null,
+    held: null,
+    heldCoins: [],
     ...overrides,
   };
 }
 
-function renderNotice(coins: PlainSendCoinsView) {
+function renderNotice(coins: PlainSendCoinsView, isUseSaid = false) {
   const client = new QueryClient();
   render(
     <QueryClientProvider client={client}>
-      <PlainSendCoinsNotice coins={coins} />
+      <PlainSendCoinsNotice coins={coins} isUseSaid={isUseSaid} />
     </QueryClientProvider>
   );
 }
@@ -154,6 +160,60 @@ describe('the kept-out line', () => {
   it('shows nothing when no coin is kept out on a network with indexes', () => {
     renderNotice(view({}));
     expect(screen.queryByTestId(SendCryptoAssetSelectors.PlainSendKeptOut)).toBeNull();
+  });
+});
+
+describe('coins a transaction of this wallet holds', () => {
+  const waiting = 'Some of your coins are used by a transaction that is still waiting for a block.';
+  const maybe = 'Some of your coins may already be used by an earlier transaction.';
+  const free = [coin('1', paymentAddress, 9_000)];
+  const heldCoins = [coin('2', paymentAddress, 90_000)];
+  function said() {
+    return screen.queryByTestId(SendCryptoAssetSelectors.PlainSendHeldCoins)?.textContent ?? null;
+  }
+
+  it.each<[HeldAs, OwnedUtxo[], string]>([
+    ['sent', free, `${waiting} This send leaves them out.`],
+    ['unclear', free, `${maybe} This send leaves them out.`],
+    ['soon-free', free, `${maybe} This send leaves them out.`],
+    ['sent', [], `${waiting} Try again once it is confirmed.`],
+    ['unclear', [], `${maybe} Try again in about 10 minutes.`],
+  ])('are named as left out (%s)', (held, spendable, line) => {
+    renderNotice(view({ spendable, held, heldCoins }));
+    expect(said()).toBe(line);
+  });
+
+  it('are named beside the coins kept out for what they carry', () => {
+    const inscribed = { coin: coin('3', paymentAddress, 90_000), assets: assetDetails.inscription };
+    const keptOut = { assets: [inscribed], unknown: [], scanning: [] };
+    renderNotice(view({ spendable: free, held: 'sent', heldCoins, keptOut }));
+    expect(said()).toBe(`${waiting} This send leaves them out.`);
+    expect(screen.getAllByTestId(SendCryptoAssetSelectors.PlainSendKeptOutHeading)).toHaveLength(1);
+  });
+
+  it('are named once: not where the screen gives them as its reason, nor without one', () => {
+    renderNotice(view({ spendable: free, held: 'sent', heldCoins }), true);
+    expect(said()).toBeNull();
+    cleanup();
+    renderNotice(view({ spendable: free }));
+    expect(said()).toBeNull();
+  });
+
+  it.each<[HeldAs | null, string, string | null]>([
+    ['sent', `${waiting} Try again once it is confirmed.`, null],
+    [null, 'Available balance insufficient', `${waiting} This send leaves them out.`],
+  ])('are the reason for a shortfall, or named beside it', (held, reason, line) => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PlainSendHeld
+          coins={view({ spendable: free, held: 'sent', heldCoins })}
+          hold={{ kind: 'shortfall', held }}
+          onReject={null}
+        />
+      </QueryClientProvider>
+    );
+    expect(screen.getByText(reason)).toBeTruthy();
+    expect(said()).toBe(line);
   });
 });
 

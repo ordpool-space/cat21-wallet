@@ -8,7 +8,7 @@ import '@shared/install-stacks-switch-off';
 
 import type { AgentPolicy } from 'ordpool-sdk/core';
 
-import { bitcoinClient } from '@leather.io/query';
+import { defaultNetworksKeyedById } from '@leather.io/models';
 import type { RpcRequests } from '@leather.io/rpc';
 import {
   getCat21OrdApiClient,
@@ -19,16 +19,15 @@ import {
 import { listenForSessionDurationPort } from '@shared/analytics/session-duration-tracking';
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
+import { type KeptBid, createKeptBids } from '@shared/cat21/kept-bids';
+import { SEND_PORT } from '@shared/cat21/send-messages';
+import type { SendOrder } from '@shared/cat21/send-order';
 import { logger } from '@shared/logger';
 import { CONTENT_SCRIPT_PORT, type LegacyMessageFromContentScript } from '@shared/message-types';
 import { warnUsersAboutDevToolsDangers } from '@shared/utils/dev-tools-warning-log';
 
 import { forgetCoinOrder } from '@app/features/plain-send-coins/classify-coin';
-import {
-  broadcastViaBitcoinApi,
-  catFundingCoins,
-  toBidNetwork,
-} from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
+import { catFundingCoins, toBidNetwork } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
 
 import { queueAnalyticsRequest } from './background-analytics';
 import { resolveAcceptBid } from './cat21/accept-bid-resolver';
@@ -40,6 +39,7 @@ import {
   type ExpectedAccount,
   createBackgroundSigner,
   keyAccessOn,
+  lockOldSession,
   readPublicAccount,
 } from './cat21/background-signer';
 import {
@@ -49,12 +49,20 @@ import {
   publishAskWithSession,
 } from './cat21/cat21-deps-io';
 import { isOwnExtensionPageSender } from './cat21/cat21-result-bus';
-import { decodeWalletProbeState } from './cat21/decode-wallet-probe-state';
+import type { Cat21PostBidArgs } from './cat21/cat21-rpc.service';
+import { decodeWalletProbeState, storedNetworkOf } from './cat21/decode-wallet-probe-state';
 import { initBackgroundServices } from './cat21/init-background-services';
 import { installCat21NmhAgent } from './cat21/install-cat21-nmh-agent';
 import { makeReadOnlyProbeWires } from './cat21/make-read-only-probe-wires';
 import { answerCat21SpendPort } from './cat21/manual-spend-booking';
+import { createOneAtATime } from './cat21/one-at-a-time';
+import { assertOrderInUse } from './cat21/order-in-use';
+import { readCoinSpend } from './cat21/outspend-read';
+import { postTransaction } from './cat21/post-transaction';
+import { answerSendPort } from './cat21/send-port';
+import { createNoteTransaction, createSendTransaction } from './cat21/send-transaction';
 import { createSpendLedger } from './cat21/spend-ledger';
+import { createSpentCoins } from './cat21/spent-coins';
 import { initContextMenuActions } from './init-context-menus';
 import { answerClosedRequests, answerReturnedDocument } from './messaging/answer-closed-request';
 import { internalBackgroundMessageHandler } from './messaging/internal-methods/message-handler';
@@ -125,10 +133,22 @@ chrome.runtime.onConnect.addListener(port => {
 chrome.runtime.onConnect.addListener(port => {
   if (port.name !== CAT21_SPEND_PORT) return;
   answerCat21SpendPort(port, {
-    isOwnPage: s => isOwnExtensionPageSender(isSenderLike(s) ? s : undefined, chrome.runtime.id),
+    isOwnPage: s => isOwnExtensionPageSender(isSenderLike(s) ? s : undefined, chrome.runtime),
     readRoot: readPersistedRoot,
     signerFor: signerOnLedger,
     spentToday: accountId => spendLedger.spentToday(accountId),
+  });
+});
+
+// HACK -- Cat21: what a window has to send, over a port of its own as well, and
+// from our own pages only (`answerSendPort`).
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name !== SEND_PORT) return;
+  answerSendPort(port, {
+    isOwnPage: s => isOwnExtensionPageSender(isSenderLike(s) ? s : undefined, chrome.runtime),
+    sendTransaction,
+    noteTransaction,
+    coins: spentCoins,
   });
 });
 
@@ -170,10 +190,14 @@ const cat21ProbeStateCache = makeBackgroundProbeStateCache({
 cat21ProbeStateCache.bootstrap().catch(e => {
   logger.error('cat21 probe-state bootstrap failed: ', e);
 });
+// HACK -- Cat21: the agent's signed bids that are not posted, or not surely. The port of the
+// native host keeps this worker alive while an agent is connected.
+const agentKeptBids = createKeptBids<KeptBid<Cat21PostBidArgs>>();
 // HACK -- Cat21: an agent call's coin checks end with a lock or a change of account.
 const agentCheckSignals = createAgentCheckSignals({
   onChanged: chrome.storage.onChanged,
   walletState: cat21ProbeStateCache,
+  forgetKeptBids: () => agentKeptBids.forgetAll(),
   forgetCoinOrder,
 });
 // HACK -- Cat21: the services the agent surface reads through (cat21-ord, and
@@ -184,8 +208,24 @@ initBackgroundServices(() => cat21ProbeStateCache.read().networkConfiguration);
 // HACK -- Cat21: the agent's spend ledger, one per service worker, so every
 // booking of every call goes through its one queue.
 const spendLedger = createSpendLedger({ local: chrome.storage.local, now: () => new Date() });
+// HACK -- Cat21: the one queue of the session records that are written together.
+const sessionRecordsInTurn = createOneAtATime();
+// HACK -- Cat21: the coins this wallet's transactions spend, one per service
+// worker, so every check and note goes through its one queue. Each coin is
+// asked for at the built-in server of its own network.
+const spentCoins = createSpentCoins({
+  area: chrome.storage.session,
+  inTurn: sessionRecordsInTurn,
+  now: () => Date.now(),
+  readSpend: (network, question) =>
+    readCoinSpend(defaultNetworksKeyedById[network].chain.bitcoin.bitcoinUrl, question),
+});
 // HACK -- Cat21: key access on this worker's storage areas.
 const keyAccess = keyAccessOn({ session: chrome.storage.session, local: chrome.storage.local });
+// HACK -- Cat21: a session whose unlock has no id is locked once (`lockSessionWithoutId`).
+lockOldSession(chrome.storage.session).catch((err: unknown) => {
+  logger.error('A session without an unlock id was not locked', err);
+});
 // HACK -- Cat21: a locked wallet stores no answer for a site.
 askLockWith(() => keyAccess.isUnlocked());
 // HACK -- Cat21: orderbook session tokens of the agent's bids, kept in this
@@ -205,6 +245,23 @@ const orderbookSessionStorage = {
 async function readPersistedRoot(): Promise<unknown> {
   return (await chrome.storage.local.get('persist:root'))['persist:root'];
 }
+
+// HACK -- Cat21: the one way a bitcoin transaction leaves this worker, one per
+// worker, so the same transaction asked for twice at a time is sent once.
+const sendDeps = {
+  coins: spentCoins,
+  networkOf: async (id: string) => storedNetworkOf(await readPersistedRoot(), id),
+  conditions: [
+    (order: SendOrder) =>
+      assertOrderInUse(order, {
+        readUnlockId: () => keyAccess.readUnlockId(),
+        readRoot: readPersistedRoot,
+      }),
+  ],
+};
+const sendTransaction = createSendTransaction({ ...sendDeps, post: postTransaction });
+// HACK -- Cat21: the coins this wallet signed for in a transaction somebody else sends.
+const noteTransaction = createNoteTransaction(sendDeps);
 
 // HACK -- Cat21: the background signer for one account on this worker's
 // ledger, its policy read by `readPolicy` each time it asks.
@@ -264,21 +321,19 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
   const checksSignal = agentCheckSignals.forCall();
   return runAutonomousCat21Call(request, {
     isUnlocked: () => keyAccess.isUnlocked(),
+    readUnlockId: () => keyAccess.readUnlockId(),
     readRoot: readPersistedRoot,
     signerFor: signerOnLedger,
     spentToday: accountId => spendLedger.spentToday(accountId),
     // Read now, not from a cache: a cat that moved is checked where it is.
     fetchCat: catId => fetchCatById(getCat21OrdApiClient(), catId, { skipCache: true }),
     availableUtxos: readAvailableUtxos,
+    touchedAmong: outpoints => spentCoins.touchedAmong(outpoints),
     contentPorts: network => ordContentPorts(network, () => checksSignal),
-    broadcaster: network =>
-      broadcastViaBitcoinApi(rawHex =>
-        bitcoinClient({
-          networkName: network.chain.bitcoin.bitcoinNetwork,
-          basePath: network.chain.bitcoin.bitcoinUrl,
-        }).transactionsApi.broadcastTransaction(rawHex)
-      ),
-    bidPoster: signBip322 => postBidWithSession({ signBip322, storage: orderbookSessionStorage }),
+    sendTransaction,
+    noteTransaction,
+    bidPoster: session => postBidWithSession({ ...session, storage: orderbookSessionStorage }),
+    keptBids: agentKeptBids,
     askPublisher: signBip322 =>
       publishAskWithSession({
         ord: getCat21OrdApiClient(),
@@ -329,7 +384,14 @@ setTimeout(() => {
       readRoot: readPersistedRoot,
       readAccount: expected => readPublicAccount(keyAccess, expected),
       spentToday: accountId => spendLedger.spentToday(accountId),
-      availableUtxos: readAvailableUtxos,
+      accountCoins: async (fingerprint, descriptor) => {
+        const utxos = await agentUtxoCache.get({ fingerprint, descriptor });
+        return { choice: catFundingCoins(utxos), outbound: utxos.outbound };
+      },
+      classifyOutpoint: (network, outpoint, signal) =>
+        ordContentPorts(network, () => signal).classifyOutpoint(outpoint),
+      checksSignal: () => agentCheckSignals.forCall(),
+      touchedAmong: outpoints => spentCoins.touchedAmong(outpoints),
       cat21OrdClient: getCat21OrdApiClient(),
       feeRates: () => getOrdpoolFeeRatesClient().fetchBitcoinFeeRates({ skipCache: true }),
       orderbook: orderbookReads(),
@@ -337,7 +399,7 @@ setTimeout(() => {
     // cat21-result-bus integrity check: accept only messages from one of
     // our own extension pages (isOwnExtensionPageSender: our id and our
     // origin). A page in the agent's popup window has a tab too.
-    verifyResultBusSender: sender => isOwnExtensionPageSender(sender, chrome.runtime.id),
+    verifyResultBusSender: sender => isOwnExtensionPageSender(sender, chrome.runtime),
     runAutonomous,
     // cat21_accept_bid: the cat's coin from cat21-ord (uncached), the bids on
     // it from the orderbook, the network as the orderbook names it.

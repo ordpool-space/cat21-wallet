@@ -176,6 +176,18 @@ describe('confirming a reviewed send', () => {
     );
   });
 
+  it('starts again on the fee page, in place of this one, with the same send', () => {
+    const { result } = renderHook(() => useConfirmReviewedSend(reviewed, send));
+    act(() => result.current.startAgain());
+    expect(outcome()).toEqual(onFeePage);
+    expect(mocks.toFeePage).toHaveBeenCalledWith(
+      false,
+      mocks.coins.spendable,
+      reviewed.values,
+      true
+    );
+  });
+
   it('waits a second on every transaction it shows', () => {
     vi.useRealTimers();
     vi.useFakeTimers();
