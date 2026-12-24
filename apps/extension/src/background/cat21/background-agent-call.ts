@@ -36,6 +36,7 @@ import type { BitcoinNetworkModes } from '@leather.io/models';
 
 import { bidToNote } from '@shared/cat21/bid-to-note';
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
+import { bidRequestOf, canBeNotedLater, type createKeptBids } from '@shared/cat21/kept-bids';
 import type { SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { LEFT_TO_THE_PERSON, refusalOf, spentCoinText } from '@shared/cat21/spent-coin-refusals';
@@ -52,7 +53,7 @@ import { resolveCatFundingUtxo } from '@app/pages/cat21-confirm/resolve-cat-fund
 import { evaluateCat21Caps } from './agent-policy-deps';
 import { type AccountPublic, type ExpectedAccount, SignerError } from './background-signer';
 import { validateBidPsbtWithSdk } from './builders/validate-bid-psbt';
-import { type Cat21RpcDeps, Cat21RpcService } from './cat21-rpc.service';
+import { type Cat21PostBidArgs, type Cat21RpcDeps, Cat21RpcService } from './cat21-rpc.service';
 import { storedAgentAccount } from './decode-agent-policy';
 import type { Cat21ActionKind } from './popup-bridge';
 import type { TouchedCoins } from './spent-coins';
@@ -106,8 +107,16 @@ export interface AgentCallWires {
    * send (`createNoteTransaction`).
    */
   noteTransaction(order: SendOrder, outpoints: readonly string[]): Promise<void>;
-  /** The bid post, its session signed by `signBip322`. */
-  bidPoster(signBip322: (message: string) => Promise<string>): Cat21RpcDeps['postBid'];
+  /**
+   * The bid post, its session signed by `signBip322`; `beforePosting` runs right before
+   * the bid leaves, and the bid stays here when it rejects.
+   */
+  bidPoster(
+    signBip322: (message: string) => Promise<string>,
+    beforePosting: (bid: Cat21PostBidArgs) => Promise<void>
+  ): Cat21RpcDeps['postBid'];
+  /** The bids of this service worker's calls whose post failed. */
+  keptBids: ReturnType<typeof createKeptBids<Cat21PostBidArgs>>;
   /** The ask publish, its orderbook session signed with the given BIP-322 signer. */
   askPublisher(signBip322: (message: string) => Promise<string>): Cat21RpcDeps['publishAsk'];
 }
@@ -257,7 +266,33 @@ export async function runAutonomousCat21Call(
   const heldOutcomes = new Set<HeldAs>();
   let hasFreedCoins = false;
 
-  const postBid = wires.bidPoster(message => signer.signOrderbookSessionMessage(message));
+  const bidRequest = bidRequestOf(
+    expected.accountId,
+    stored.networkConfiguration.id,
+    declared.intent
+  );
+  const keptBid = wires.keptBids.find(unlockId, bidRequest);
+  const postBid = wires.bidPoster(
+    message => signer.signOrderbookSessionMessage(message),
+    // The signed bid leaves only while the policy still holds: agent mode
+    // switched off or the policy changed after the signature posts nothing
+    // (the booking stays).
+    // The seller finishes and sends a bid, so its coins are noted before it leaves.
+    async bid => {
+      await signer.confirmPolicy();
+      const { rawTx, outpoints } = bidToNote(bid.psbtBase64);
+      try {
+        await handOver(rawTx, unlockId, stored, wires, order =>
+          wires.noteTransaction(order, outpoints)
+        );
+      } catch (err) {
+        // Else it is of no use any more, and the next try signs a new one.
+        if (!canBeNotedLater(err)) wires.keptBids.forget(bidRequest);
+        throw err;
+      }
+      wires.keptBids.keep(unlockId, bidRequest, bid);
+    }
+  );
   const publishAsk = wires.askPublisher(message => signer.signOrderbookSessionMessage(message));
   const deps: Cat21RpcDeps = {
     getAccountContext: () => ({
@@ -273,7 +308,8 @@ export async function runAutonomousCat21Call(
       evaluateCat21Caps(
         {
           policy,
-          spentToday: () => spentTodaySats,
+          // A kept bid is booked already, and posting it again spends nothing more.
+          spentToday: () => (keptBid ? 0 : spentTodaySats),
           ownAddresses: [account.paymentAddress, account.ordinalsAddress],
         },
         intent,
@@ -309,17 +345,10 @@ export async function runAutonomousCat21Call(
     signWithConfirmation: () => Promise.reject(new Error('manual signing runs in the popup')),
     signSilently: (psbt, inputIndexes, purpose) => signer.signSilently(psbt, inputIndexes, purpose),
     signBidInputs: (psbt, inputIndexes) => signer.signBidInputs(psbt, inputIndexes),
-    // The signed bid leaves only while the policy still holds: agent mode
-    // switched off or the policy changed after the signature posts nothing
-    // (the booking stays).
-    // The seller finishes and sends a bid, so its coins are noted before it leaves.
+    keptBid: () => keptBid,
     postBid: async bid => {
-      await signer.confirmPolicy();
-      const { rawTx, outpoints } = bidToNote(bid.psbtBase64);
-      await handOver(rawTx, unlockId, stored, wires, order =>
-        wires.noteTransaction(order, outpoints)
-      );
       await postBid(bid);
+      wires.keptBids.forget(bidRequest);
     },
     // An ask leaves only while the policy still holds, like a bid.
     publishAsk: async ask => {

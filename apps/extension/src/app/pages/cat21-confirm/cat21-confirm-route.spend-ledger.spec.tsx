@@ -22,9 +22,11 @@ import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
 import { RouteUrls } from '@shared/route-urls';
 
+import { postBidToCat21Orderbook } from '@app/common/cat21-orderbook/cat21-orderbook-client';
 import { readAgainInterval } from '@app/common/hooks/use-read-again-while-held';
 
 import { Cat21ConfirmDialogRoute } from './cat21-confirm-route';
+import type { DeclaredCat21Intent } from './declared-cat21-intent';
 import { assertSignedAsShown } from './signed-as-shown';
 import { useCat21RpcDeps } from './use-cat21-rpc-deps';
 
@@ -174,6 +176,10 @@ vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
       return { available: mocks.coins, protected: [], outbound: [], inbound: [], dust: [] };
     },
   }),
+}));
+vi.mock('@app/common/cat21-orderbook/cat21-orderbook-client', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  postBidToCat21Orderbook: vi.fn(),
 }));
 vi.mock('@app/common/cat21-orderbook/use-cat21-session-signer', () => ({
   useCat21SessionSigner: () => ({ ordinalsAddress: ORDINALS, signBip322: mocks.signSession }),
@@ -1065,6 +1071,7 @@ describe('a tick before the coins are read again', () => {
 });
 
 describe('a bid by hand, which the seller finishes and sends', () => {
+  const CAT_ID = 'cc'.repeat(32);
   const coin = { txid: 'aa'.repeat(32), index: 1 };
   function signedBid() {
     const key = new Uint8Array(32).fill(3);
@@ -1078,14 +1085,43 @@ describe('a bid by hand, which the seller finishes and sends', () => {
     tx.finalizeIdx(1);
     return tx;
   }
-  function postBid(tx: btc.Transaction) {
+  /** The deps of one dialog, which shows a bid of `shown.bidSats`. */
+  function dialog() {
+    const shown = { bidSats: 30_000 };
     const fee = { current: { kind: 'person', sats: null } } as const;
-    const { result } = renderHook(() => useCat21RpcDeps(undefined, { current: null }, fee), {
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
-      ),
-    });
-    return result.current.postBid({
+    const { result } = renderHook(
+      () =>
+        useCat21RpcDeps(
+          undefined,
+          {
+            get current(): DeclaredCat21Intent {
+              return {
+                kind: 'place_bid',
+                intent: {
+                  catId: CAT_ID,
+                  catNumber: 7,
+                  expectedCatIds: [CAT_ID],
+                  expectedInscriptionIds: [],
+                  bidSats: shown.bidSats,
+                  sellerPaymentAddress: RECIPIENT,
+                  feeRate: 2,
+                  mode: 'manual',
+                },
+              };
+            },
+          },
+          fee
+        ),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+    return { shown, deps: result.current };
+  }
+  function postBid(tx: btc.Transaction, { deps } = dialog()) {
+    return deps.postBid({
       network: 'mainnet',
       catTxid: 'bb'.repeat(32),
       catVout: 0,
@@ -1100,16 +1136,29 @@ describe('a bid by hand, which the seller finishes and sends', () => {
   }
   beforeEach(() => {
     mocks.note.mockReset().mockResolvedValue(undefined);
-    mocks.signSession.mockReset().mockRejectedValue(new Error('the post began'));
+    mocks.signSession.mockReset().mockResolvedValue('signature');
+    window.localStorage.clear();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response('[]')))
+    );
+    vi.mocked(postBidToCat21Orderbook)
+      .mockReset()
+      .mockResolvedValue({ ok: false, error: { code: 'network-error' } });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('is noted with the coins the wallet signed for before it leaves', async () => {
     const tx = signedBid();
     mocks.note.mockImplementation(() => {
-      expect(mocks.signSession).not.toHaveBeenCalled();
+      expect(mocks.signSession).toHaveBeenCalledTimes(1);
+      expect(postBidToCat21Orderbook).not.toHaveBeenCalled();
       return Promise.resolve();
     });
-    await expect(postBid(tx)).rejects.toThrow('the post began');
+    await expect(postBid(tx)).rejects.toThrow('network-error');
+    expect(postBidToCat21Orderbook).toHaveBeenCalledTimes(1);
     expect(mocks.note.mock.calls).toEqual([
       [{ rawTx: hex.encode(tx.unsignedTx), outpoints: [`${coin.txid}:${coin.index}`] }],
     ]);
@@ -1118,7 +1167,40 @@ describe('a bid by hand, which the seller finishes and sends', () => {
   it('does not leave when it cannot be noted', async () => {
     mocks.note.mockRejectedValue(new Error('not noted'));
     await expect(postBid(signedBid())).rejects.toThrow('not noted');
-    expect(mocks.signSession).not.toHaveBeenCalled();
+    expect(postBidToCat21Orderbook).not.toHaveBeenCalled();
+  });
+
+  it('is not noted when the sign-in fails', async () => {
+    mocks.signSession.mockRejectedValue(new Error('locked'));
+    await expect(postBid(signedBid())).rejects.toThrow('locked');
+    expect(mocks.note).not.toHaveBeenCalled();
+  });
+
+  it('is kept with its coins for the next click once its post failed, and gone once it is posted', async () => {
+    const paying = { txid: coin.txid, vout: coin.index, value: 60_000, address: PAYMENT };
+    mocks.coins = [paying, { txid: 'cc'.repeat(32), vout: 0, value: 90_000, address: PAYMENT }];
+    const open = dialog();
+    const tx = signedBid();
+    expect(await open.deps.spendableUtxos(PAYMENT)).toHaveLength(2);
+    expect(open.deps.keptBid()).toBeNull();
+    await expect(postBid(tx, open)).rejects.toThrow('network-error');
+    // The coin is in use now, so a fresh read leaves it out.
+    mocks.coins = mocks.coins.slice(1);
+    expect(open.deps.keptBid()?.psbtBase64).toBe(base64.encode(tx.toPSBT()));
+    expect(await open.deps.spendableUtxos(PAYMENT)).toEqual([
+      expect.objectContaining({ txid: coin.txid, vout: coin.index }),
+    ]);
+
+    open.shown.bidSats = 31_000;
+    expect(open.deps.keptBid()).toBeNull();
+    expect(await open.deps.spendableUtxos(PAYMENT)).toEqual([
+      expect.objectContaining({ txid: 'cc'.repeat(32) }),
+    ]);
+    open.shown.bidSats = 30_000;
+
+    vi.mocked(postBidToCat21Orderbook).mockResolvedValue({ ok: true });
+    await postBid(tx, open);
+    expect(open.deps.keptBid()).toBeNull();
   });
 });
 

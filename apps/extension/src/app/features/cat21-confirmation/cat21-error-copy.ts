@@ -7,6 +7,7 @@ import {
   describeTxFailure,
 } from 'ordpool-sdk/core';
 
+import { BID_IS_KEPT } from '@shared/cat21/kept-bids';
 import {
   ACTION_NOT_ALLOWED_SENTENCE,
   limitsRefusalSentence,
@@ -185,6 +186,12 @@ export function humanizeCat21Error(
     }
     if (has('ask-publish-failed')) {
       return 'Your ask could not be published to the orderbook. Nothing was sent. Try again in a moment.';
+    }
+    if (has('clock-wrong')) {
+      return 'The clock of this computer is wrong, so your bid was not posted. Set it and try again.';
+    }
+    if (has(BID_IS_KEPT)) {
+      return 'The orderbook did not confirm your bid. Approve again to post the same bid.';
     }
     if (has('bid-post-failed')) {
       return 'Your bid could not be posted to the orderbook. Nothing was sent. Try again in a moment.';

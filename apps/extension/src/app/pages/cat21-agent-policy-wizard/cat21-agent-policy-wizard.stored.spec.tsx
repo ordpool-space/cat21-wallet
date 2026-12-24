@@ -13,6 +13,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { resetWallet } from '@leather.io/state';
 
+import { createKeptBids } from '@shared/cat21/kept-bids';
+
 import { persistor, store } from '@app/store';
 import { userSwitchesAccount } from '@app/store/active/active.slice';
 import { useReadLimitsFirst } from '@app/store/agent-policy/agent-policy.hooks';
@@ -156,6 +158,7 @@ async function agentCall(): Promise<unknown> {
     sendTransaction: notReached,
     noteTransaction: notReached,
     bidPoster: notReached,
+    keptBids: createKeptBids(),
     askPublisher: notReached,
   };
   const recipient = 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr';

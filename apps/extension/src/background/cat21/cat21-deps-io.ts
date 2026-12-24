@@ -3,9 +3,16 @@
  * and the background's agent calls (`runAutonomousCat21Call`) share, so a
  * person and an agent read the same indexes and post bids the same way.
  */
-import { type CatUtxoContentPort, inspectCatUtxoViaOrd, parseCatId } from 'ordpool-sdk/core';
+import {
+  type CatUtxoContentPort,
+  checkSessionValidity,
+  inspectCatUtxoViaOrd,
+  parseCatId,
+} from 'ordpool-sdk/core';
 
 import type { BitcoinNetworkModes } from '@leather.io/models';
+
+import { BID_IS_KEPT } from '@shared/cat21/kept-bids';
 
 import { buildCreateAskRequest } from '@app/common/cat21-orderbook/build-create-ask-request';
 import {
@@ -16,6 +23,7 @@ import {
   CAT21_ORDERBOOK_BASE_URL,
   Cat21AskPublishError,
   type Cat21OrderbookPublishState,
+  type Cat21SessionHeaders,
 } from '@app/common/cat21-orderbook/cat21-orderbook.types';
 import {
   clearCat21Session,
@@ -85,10 +93,15 @@ type SessionStorage = Parameters<typeof clearCat21Session>[1];
  * `signBip322` signs the session message with the ordinals key; `storage`
  * caches the token per address (the popup's localStorage, or the service
  * worker's memory).
+ *
+ * `beforePosting` runs once the orderbook has answered and the session holds by its
+ * clock, right before the bid leaves; when it rejects, the bid stays here. A post
+ * that fails after it says that the signed bid is kept (`createKeptBids`).
  */
 export function postBidWithSession(session: {
   signBip322(message: string): Promise<string>;
   storage?: SessionStorage;
+  beforePosting(bid: PostBidArgs): Promise<void>;
 }): Cat21RpcDeps['postBid'] {
   return async postArgs => {
     const request = {
@@ -107,21 +120,65 @@ export function postBidWithSession(session: {
     function signBip322(message: string) {
       return session.signBip322(message);
     }
-    let headers = await getOrCreateCat21Session({ address, signBip322, storage: session.storage });
-    let result = await postBidToCat21Orderbook({ request, headers });
-    // A cached token the backend rejects (expired, rotated): clear it, sign
-    // a fresh one once, retry. Same recovery the ask flow uses.
-    if (!result.ok && result.error.code === 'session-rejected') {
-      clearCat21Session(address, session.storage);
-      headers = await getOrCreateCat21Session({ address, signBip322, storage: session.storage });
-      result = await postBidToCat21Orderbook({ request, headers });
+    function signIn() {
+      return getOrCreateCat21Session({ address, signBip322, storage: session.storage });
     }
-    if (!result.ok) {
-      throw new Error(
-        result.error.detail ? `${result.error.code}: ${result.error.detail}` : result.error.code
-      );
+    let headers = await signIn();
+    const now = await readOrderbookClock(postArgs);
+    if (!holdsAt(headers, now)) {
+      clearCat21Session(address, session.storage);
+      headers = await signIn();
+      if (!holdsAt(headers, now)) throw new Error(CLOCK_IS_WRONG);
+    }
+    await session.beforePosting(postArgs);
+    try {
+      await post();
+    } catch (err) {
+      throw new Error(`${err instanceof Error ? err.message : String(err)} (${BID_IS_KEPT})`, {
+        cause: err,
+      });
+    }
+
+    async function post() {
+      let result = await postBidToCat21Orderbook({ request, headers });
+      // A cached token the backend rejects (expired, rotated): clear it, sign
+      // a fresh one once, retry. Same recovery the ask flow uses.
+      if (!result.ok && result.error.code === 'session-rejected') {
+        clearCat21Session(address, session.storage);
+        headers = await signIn();
+        result = await postBidToCat21Orderbook({ request, headers });
+      }
+      if (!result.ok) {
+        throw new Error(
+          result.error.detail ? `${result.error.code}: ${result.error.detail}` : result.error.code
+        );
+      }
     }
   };
+}
+
+type PostBidArgs = Parameters<Cat21RpcDeps['postBid']>[0];
+
+/** Why a bid stays here whose session the orderbook would not take, as a person or an agent reads it. */
+const CLOCK_IS_WRONG =
+  'clock-wrong: The clock of this computer is wrong, so the bid was not posted. Set it and try again.';
+
+/** Whether the orderbook, whose clock says `nowMs`, takes the session. */
+function holdsAt(headers: Cat21SessionHeaders, nowMs: number): boolean {
+  return checkSessionValidity(headers['X-Cat21-Session-Valid-Until'], nowMs) === null;
+}
+
+/**
+ * The time at the orderbook, from the `Date` of an answer to a public read; this computer's
+ * own without one. Rejects when the orderbook does not answer.
+ */
+async function readOrderbookClock({
+  catTxid,
+  catVout,
+}: Pick<PostBidArgs, 'catTxid' | 'catVout'>): Promise<number> {
+  const { headers } = await readOrderbook(bidsOnOutpointPath(catTxid, catVout));
+  const date = Date.parse(headers.get('Date') ?? '');
+  return Number.isNaN(date) ? Date.now() : date;
 }
 
 /**
@@ -226,6 +283,37 @@ export function publishAskWithSession(session: {
   };
 }
 
+/** One public read of the orderbook; an answer other than 2xx rejects with its status. */
+async function readOrderbook(path: string): Promise<Response> {
+  // An orderbook that never answers would hold slots of the read tools' shared
+  // request gate and stall the cat21-ord reads waiting behind them.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ORDERBOOK_READ_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetch(`${CAT21_ORDERBOOK_BASE_URL}${path}`, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+  } catch {
+    throw new Error(
+      controller.signal.aborted
+        ? `The orderbook did not answer within ${ORDERBOOK_READ_TIMEOUT_MS / 1000} s: try again later.`
+        : 'The orderbook could not be reached: try again later.'
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!response.ok) {
+    throw new Error(`The orderbook answered HTTP ${response.status}: try again later.`);
+  }
+  return response;
+}
+
+function bidsOnOutpointPath(txid: string, vout: number): string {
+  return `/api/v1/bids/outpoint/${txid}/${vout}`;
+}
+
 /**
  * The orderbook's public reads the agent's `orderbook_asks` and `orderbook_bids`
  * tools need, as raw JSON for `make-read-only-probe-wires.ts` to validate
@@ -234,28 +322,7 @@ export function publishAskWithSession(session: {
  */
 export function orderbookReads() {
   async function getJson(path: string): Promise<unknown> {
-    // An orderbook that never answers would hold slots of the read tools' shared
-    // request gate and stall the cat21-ord reads waiting behind them.
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), ORDERBOOK_READ_TIMEOUT_MS);
-    let response: Response;
-    try {
-      response = await fetch(`${CAT21_ORDERBOOK_BASE_URL}${path}`, {
-        headers: { Accept: 'application/json' },
-        signal: controller.signal,
-      });
-    } catch {
-      throw new Error(
-        controller.signal.aborted
-          ? `The orderbook did not answer within ${ORDERBOOK_READ_TIMEOUT_MS / 1000} s: try again later.`
-          : 'The orderbook could not be reached: try again later.'
-      );
-    } finally {
-      clearTimeout(timer);
-    }
-    if (!response.ok) {
-      throw new Error(`The orderbook answered HTTP ${response.status}: try again later.`);
-    }
+    const response = await readOrderbook(path);
     // A fixed message: a parser error quotes the body, which is Orderbook text.
     try {
       return await response.json();
@@ -270,7 +337,7 @@ export function orderbookReads() {
     },
     /** `GET /api/v1/bids/outpoint/:catTxid/:catVout`, every open bid on one cat coin. */
     bidsOnOutpoint(txid: string, vout: number): Promise<unknown> {
-      return getJson(`/api/v1/bids/outpoint/${txid}/${vout}`);
+      return getJson(bidsOnOutpointPath(txid, vout));
     },
   };
 }

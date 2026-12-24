@@ -539,6 +539,7 @@ function makeDeps(overrides: Partial<Cat21RpcDeps> = {}): SpyDeps {
       return Promise.resolve(tx.toPSBT());
     }),
     postBid: vi.fn(() => Promise.resolve()),
+    keptBid: () => null,
     publishAsk: vi.fn(() => Promise.resolve()),
     broadcast: vi.fn(() => Promise.resolve(broadcastResult)),
     ...overrides,
@@ -4251,6 +4252,46 @@ describe('Cat21RpcService.buy', () => {
       expect(result.value.detail).toContain('bid-post-failed');
       // The signer ran and booked; a refused bid stays booked.
       expect(deps.signBidInputs).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('a bid that was signed before and not posted', () => {
+    function keptBid(change: { cats?: number[]; catVout?: number } = {}) {
+      return {
+        network: 'mainnet' as const,
+        catTxid: defaultCatUtxo().txid,
+        catVout: defaultCatUtxo().vout,
+        cats: [42],
+        headlineCatNumber: 42,
+        bidSats: 50_000,
+        buyerOrdinalsAddress: 'kept',
+        buyerPaymentAddress: 'kept',
+        sellerPaymentAddress: 'kept',
+        psbtBase64: 'a2VwdA==',
+        ...change,
+      };
+    }
+    it('is posted as it is: no coin read, nothing signed', async () => {
+      const kept = keptBid();
+      deps = makeDeps({ keptBid: () => kept });
+      service = new Cat21RpcService(deps);
+      const result = await service.placeBid(makeBuyIntent(), 'popup');
+      expect(result).toMatchObject({ ok: true, value: { kind: 'bid', psbtBase64: 'a2VwdA==' } });
+      expect(deps.postBid.mock.calls).toEqual([[kept]]);
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
+      expect(deps.spendableUtxos).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['another coin', { catVout: 9 }],
+      ['another set of cats', { cats: [42, 43] }],
+    ])('is not posted when it names %s: the bid is signed anew', async (_label, change) => {
+      deps = makeDeps({ keptBid: () => keptBid(change) });
+      service = new Cat21RpcService(deps);
+      const result = await service.placeBid(makeBuyIntent(), 'popup');
+      expect(result).toMatchObject({ ok: true });
+      expect(deps.signBidInputs).toHaveBeenCalledTimes(1);
+      expect(deps.postBid.mock.calls[0][0].psbtBase64).not.toBe('a2VwdA==');
     });
   });
 

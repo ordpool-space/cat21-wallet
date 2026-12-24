@@ -19,6 +19,7 @@ import {
 import { listenForSessionDurationPort } from '@shared/analytics/session-duration-tracking';
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
+import { createKeptBids } from '@shared/cat21/kept-bids';
 import { SEND_PORT } from '@shared/cat21/send-messages';
 import type { SendOrder } from '@shared/cat21/send-order';
 import { logger } from '@shared/logger';
@@ -48,6 +49,7 @@ import {
   publishAskWithSession,
 } from './cat21/cat21-deps-io';
 import { isOwnExtensionPageSender } from './cat21/cat21-result-bus';
+import type { Cat21PostBidArgs } from './cat21/cat21-rpc.service';
 import { decodeWalletProbeState, storedNetworkOf } from './cat21/decode-wallet-probe-state';
 import { initBackgroundServices } from './cat21/init-background-services';
 import { installCat21NmhAgent } from './cat21/install-cat21-nmh-agent';
@@ -222,6 +224,9 @@ lockOldSession(chrome.storage.session).catch((err: unknown) => {
 });
 // HACK -- Cat21: a locked wallet stores no answer for a site.
 askLockWith(() => keyAccess.isUnlocked());
+// HACK -- Cat21: the agent's bids whose post failed. The port of the native host keeps this
+// worker alive while an agent is connected.
+const agentKeptBids = createKeptBids<Cat21PostBidArgs>();
 // HACK -- Cat21: orderbook session tokens of the agent's bids, kept in this
 // worker's memory (a token is a bearer capability for the orderbook, no key).
 const orderbookSessions = new Map<string, string>();
@@ -326,7 +331,9 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
     contentPorts: network => ordContentPorts(network, () => checksSignal),
     sendTransaction,
     noteTransaction,
-    bidPoster: signBip322 => postBidWithSession({ signBip322, storage: orderbookSessionStorage }),
+    bidPoster: (signBip322, beforePosting) =>
+      postBidWithSession({ signBip322, storage: orderbookSessionStorage, beforePosting }),
+    keptBids: agentKeptBids,
     askPublisher: signBip322 =>
       publishAskWithSession({
         ord: getCat21OrdApiClient(),
