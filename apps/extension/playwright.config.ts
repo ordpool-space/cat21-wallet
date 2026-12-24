@@ -1,6 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
 
+import { assertBrowserRunReleased } from './tests/browser-run';
 import { readTestAppPort } from './tests/test-app-port';
+
+// HACK -- Cat21: tests in a browser run in CI.
+assertBrowserRunReleased(process.env, process.argv);
 
 const testAppPort = readTestAppPort(process.env.TEST_APP_PORT);
 

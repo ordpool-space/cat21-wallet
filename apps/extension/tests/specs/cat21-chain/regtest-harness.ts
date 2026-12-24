@@ -1,4 +1,5 @@
 import { type BrowserContext, type Page, type Route } from '@playwright/test';
+import { namedContainer } from '@tests/browser-run';
 import { getTestSoftwareAccountDefaultWalletState } from '@tests/page-object-models/onboarding.page';
 import { storedWalletId } from '@tests/stored-wallet-id';
 import { execFileSync } from 'node:child_process';
@@ -76,12 +77,12 @@ export function ignoreClosedContext(
  *     rewrites that host -> localhost:8080.
  */
 
-// Endpoints + container name are env-overridable so the same specs run against
-// the local `docker-compose.regtest.yml` stack (defaults) OR the CI
-// `consumer-environment` stack, which uses identical ports but a
-// `ordpool-e2e-consumer-*` container prefix. Defaults are the local names, so
-// nothing changes for a local run.
-const BITCOIND_CONTAINER = process.env.E2E_BITCOIND_CONTAINER ?? 'ordpool-e2e-bitcoind';
+// Endpoints are env-overridable so the same specs run against the
+// `docker-compose.regtest.yml` stack (defaults) OR the CI `consumer-environment`
+// stack, which uses identical ports. The container has no default: `docker exec`
+// mines and pays in whatever stack it reaches, so a run names the one started for it
+// in `E2E_BITCOIND_CONTAINER`. By hand, see playwright.config.chain.ts for the whole
+// command.
 const MINER_WALLET = 'e2e-miner';
 /**
  * Funds cat mints only. Specs send cats to miner addresses, so a miner coin
@@ -132,7 +133,7 @@ const WALLET_BITCOIN_PATH_PREFIX = '/api/proxy';
 function bitcoinCli(args: string[], wallet?: string): string {
   const base = [
     'exec',
-    BITCOIND_CONTAINER,
+    namedContainer(process.env, 'E2E_BITCOIND_CONTAINER'),
     'bitcoin-cli',
     '-regtest',
     '-rpcuser=ordpool',

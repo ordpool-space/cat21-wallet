@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
+import { assertBrowserRunReleased, assertStackNamed } from './tests/browser-run';
+
 /**
  * Chain-truth E2E config: drives the real wallet UI against a live regtest
  * chain (bitcoind + electrs + cat21-ord from ordpool-sdk/e2e/docker-compose.regtest.yml).
@@ -13,10 +15,17 @@ import { defineConfig, devices } from '@playwright/test';
  *     broadcast → mine → index round-trips are minutes-long, so the timeout
  *     is generous and these never run in the fast unit/integration lane.
  *
- * Run locally (the regtest stack must be up first — see the spec header):
+ * CI runs it. By hand, once a run on this machine was agreed on, against a regtest
+ * stack started for it (see the spec header) and named by its containers:
+ *   BROWSER_RUN_RELEASED=1 \
+ *   E2E_BITCOIND_CONTAINER=<bitcoind> REGTEST_BITCOIND_CONTAINER=<bitcoind> \
+ *   REGTEST_ORD_CONTAINER=<cat21-ord> REGTEST_ORD_STOCK_CONTAINER=<ord-stock> \
  *   PW_CHROMIUM_EXE=~/Library/Caches/ms-playwright/chromium-1234/chrome-mac/Chromium.app/Contents/MacOS/Chromium \
  *     pnpm --filter @leather.io/extension exec playwright test --config playwright.config.chain.ts
  */
+assertBrowserRunReleased(process.env, process.argv);
+assertStackNamed(process.env, process.argv);
+
 /**
  * The per-wait bound. Playwright's own waits read it through `expect.timeout`;
  * the `ordpool-sdk/e2e` helpers that poll bitcoind, electrs and ord outside

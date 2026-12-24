@@ -32,7 +32,8 @@ import {
  *   cd ordpool-sdk/e2e && docker compose -f docker-compose.regtest.yml \
  *     --profile ord up -d --build
  *
- * Run (local; the pinned Chromium override avoids re-downloading a build):
+ * Run (local; the pinned Chromium override avoids re-downloading a build), with
+ * the variables playwright.config.chain.ts names:
  *   PW_CHROMIUM_EXE=~/Library/Caches/ms-playwright/chromium-1234/chrome-mac/Chromium.app/Contents/MacOS/Chromium \
  *     pnpm --filter @leather.io/extension exec playwright test \
  *       --config playwright.config.chain.ts cat21-mint-chain

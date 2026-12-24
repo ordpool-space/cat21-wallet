@@ -14,7 +14,8 @@ import { test } from '../fixtures/fixtures';
  * closes it without an answer. It uses the default Playwright config, whose
  * test site on port 3000 sends the requests.
  *
- * Run:
+ * Run, once a run on this machine was agreed on:
+ *   BROWSER_RUN_RELEASED=1 \
  *   CAT21_UX_CAPTURE_DIR=/path/to/pictures \
  *   PW_CHROMIUM_EXE="~/Library/Caches/ms-playwright/chromium-1234/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing" \
  *     pnpm --filter @leather.io/extension exec playwright test \
