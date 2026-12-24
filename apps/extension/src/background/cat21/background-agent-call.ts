@@ -43,6 +43,7 @@ import { LEFT_TO_THE_PERSON, refusalOf, spentCoinText } from '@shared/cat21/spen
 import { type HeldAs, worstOf } from '@shared/cat21/spent-outpoints';
 import { LIMITS_UNREADABLE, withLimitsSentence } from '@shared/cat21/stored-agent-policy';
 
+import { notEnoughText } from '@app/features/plain-send-coins/not-enough-text';
 import { stripCat21Prefix, toNetworkLabel } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
 import {
   type DeclaredCat21Intent,
@@ -115,7 +116,7 @@ export interface AgentCallWires {
     signBip322: (message: string) => Promise<string>,
     beforePosting: (bid: Cat21PostBidArgs) => Promise<void>
   ): Cat21RpcDeps['postBid'];
-  /** The bids of this service worker's calls whose post failed. */
+  /** The signed bids of this service worker's calls that are not posted, or not surely. */
   keptBids: ReturnType<typeof createKeptBids<Cat21PostBidArgs>>;
   /** The ask publish, its orderbook session signed with the given BIP-322 signer. */
   askPublisher(signBip322: (message: string) => Promise<string>): Cat21RpcDeps['publishAsk'];
@@ -150,6 +151,11 @@ function outpointOf({ txid, vout }: { txid: string; vout: number }): string {
 /** Why a coin another transaction of this wallet holds is not signed for. */
 function heldCoinText(held: HeldAs): string {
   return spentCoinText(refusalOf(held));
+}
+
+/** Why no coin can pay while a transaction holds some that could, with when to try again. */
+function notEnoughBecauseOf(held: HeldAs): string {
+  return `${refusalOf(held)}: ${notEnoughText(held, '')}`;
 }
 
 /** Which of `coins` are touched; a wallet that cannot tell signs nothing. */
@@ -216,6 +222,7 @@ export async function runAutonomousCat21Call(
   if (!(await wires.isUnlocked())) return denied('agent-disabled', 'wallet-locked');
   // Read before any key, so a lock from here on is seen before anything is sent.
   const unlockId = await wires.readUnlockId();
+  const keptBids = wires.keptBids.forCall();
 
   const root = await wires.readRoot();
   const stored = storedAgentAccount(root, () => wires.readRoot());
@@ -266,12 +273,19 @@ export async function runAutonomousCat21Call(
   const heldOutcomes = new Set<HeldAs>();
   let hasFreedCoins = false;
 
-  const bidRequest = bidRequestOf(
-    expected.accountId,
-    stored.networkConfiguration.id,
-    declared.intent
-  );
-  const keptBid = wires.keptBids.find(unlockId, bidRequest);
+  const bidRequest =
+    cat && 'coin' in cat
+      ? bidRequestOf(
+          {
+            unlockId,
+            accountId: expected.accountId,
+            networkId: stored.networkConfiguration.id,
+            catCoin: outpointOf(cat.coin),
+          },
+          declared.intent
+        )
+      : '';
+  const keptBid = keptBids.get(bidRequest) ?? null;
   const postBid = wires.bidPoster(
     message => signer.signOrderbookSessionMessage(message),
     // The signed bid leaves only while the policy still holds: agent mode
@@ -287,10 +301,9 @@ export async function runAutonomousCat21Call(
         );
       } catch (err) {
         // Else it is of no use any more, and the next try signs a new one.
-        if (!canBeNotedLater(err)) wires.keptBids.forget(bidRequest);
+        if (!canBeNotedLater(err)) keptBids.delete(bidRequest);
         throw err;
       }
-      wires.keptBids.keep(unlockId, bidRequest, bid);
     }
   );
   const publishAsk = wires.askPublisher(message => signer.signOrderbookSessionMessage(message));
@@ -347,8 +360,10 @@ export async function runAutonomousCat21Call(
     signBidInputs: (psbt, inputIndexes) => signer.signBidInputs(psbt, inputIndexes),
     keptBid: () => keptBid,
     postBid: async bid => {
+      // It is signed and booked, so whatever fails from here on, the next try posts it.
+      keptBids.set(bidRequest, bid);
       await postBid(bid);
-      wires.keptBids.forget(bidRequest);
+      keptBids.delete(bidRequest);
     },
     // An ask leaves only while the policy still holds, like a bid.
     publishAsk: async ask => {
@@ -384,9 +399,8 @@ export async function runAutonomousCat21Call(
     declared
   );
   if (!wouldPay) return result;
-  const why = worst === null ? LEFT_TO_THE_PERSON : heldCoinText(worst);
-  const detail = `${result.value.detail} (${why})`;
-  return { ok: false, value: { ...result.value, detail } };
+  const why = worst === null ? LEFT_TO_THE_PERSON : notEnoughBecauseOf(worst);
+  return { ok: false, value: { ...result.value, detail: `funding-pick-failed: ${why}` } };
 }
 
 function runDeclared(

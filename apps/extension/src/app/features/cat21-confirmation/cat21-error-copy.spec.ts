@@ -183,10 +183,12 @@ describe('humanizeCat21Error', () => {
     );
     // The signed bid may have arrived, so nothing says that it did not.
     expect(
-      humanizeCat21Error('broadcast-failed', `bid-post-failed: network-error (${BID_IS_KEPT})`)
-    ).toBe('The orderbook did not confirm your bid. Approve again to post the same bid.');
+      humanizeCat21Error('broadcast-failed', `bid-post-failed: network-error. ${BID_IS_KEPT}`)
+    ).toBe(
+      'The orderbook did not confirm your bid, so it may or may not be posted. Approve again to post the same bid.'
+    );
     expect(humanizeCat21Error('broadcast-failed', 'bid-post-failed: clock-wrong: The clock')).toBe(
-      'The clock of this computer is wrong, so your bid was not posted. Set it and try again.'
+      "Your computer's clock seems to be wrong, so your bid was not posted. Set the clock and try again."
     );
     expect(
       humanizeCat21Error('broadcast-failed', 'ask-publish-failed: network-error: timeout')

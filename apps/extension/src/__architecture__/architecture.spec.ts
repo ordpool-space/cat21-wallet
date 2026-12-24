@@ -1310,7 +1310,11 @@ describe('popup-side deps wire every Cat21RpcDeps field', () => {
     expect(background).toContain(
       'contentPorts: network => ordContentPorts(network, () => checksSignal),'
     );
-    // Neither keep the order of the coins of the wallet, account or network before.
+    // Neither keep the order of the coins, or a signed bid, of the wallet, account or network before.
+    expect(background).toMatch(
+      /createAgentCheckSignals\(\{[^}]*\n {2}forgetKeptBids: \(\) => agentKeptBids\.forgetAll\(\),/u
+    );
+    expect(background).toContain('keptBids: agentKeptBids,');
     expect(background).toMatch(/createAgentCheckSignals\(\{[^}]*\n {2}forgetCoinOrder,\n\}\)/u);
     const index = read(join(REPO_ROOT, 'apps', 'extension', 'src', 'app', 'index.tsx'));
     expect(index).toMatch(/^forgetCoinOrderOnChange\(store\);$/mu);

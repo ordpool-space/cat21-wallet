@@ -23,7 +23,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WalletDefaultNetworkConfigurationIds, defaultNetworksKeyedById } from '@leather.io/models';
 
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
-import { createKeptBids } from '@shared/cat21/kept-bids';
+import { bidRequestOf, createKeptBids } from '@shared/cat21/kept-bids';
 import type { SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
@@ -483,7 +483,7 @@ describe('a bid, which the seller finishes and sends', () => {
 
 describe('a bid whose post failed', () => {
   const SECOND = { txid: 'ac'.repeat(32), vout: 0, value: 200_000 };
-  function bidOf(bidSats: number) {
+  function bidOf(bidSats: number, over: { feeRate?: number; sellerPaymentAddress?: string } = {}) {
     return {
       type: 'cat21_place_bid',
       payload: {
@@ -495,13 +495,19 @@ describe('a bid whose post failed', () => {
         sellerPaymentAddress: BIP84_SECOND_ADDRESS,
         feeRate: 2,
         mode: 'autonomous' as const,
+        ...over,
       },
     };
   }
-  /** The account after a bid of 30,000 sats that was noted and not taken. */
-  async function failedOnce(policy: AgentPolicy = POLICY) {
+  /** The buyer's account over `coins`. */
+  async function buyer(policy: AgentPolicy = POLICY, coins = [FUNDING, SECOND]) {
     const all = await harness({ cat: { ...CAT, address: BIP84_SECOND_ADDRESS }, policy });
-    vi.mocked(all.wires.availableUtxos).mockResolvedValue([FUNDING, SECOND]);
+    vi.mocked(all.wires.availableUtxos).mockResolvedValue(coins);
+    return all;
+  }
+  /** The account after a bid of 30,000 sats that was noted and not taken. */
+  async function failedOnce(policy?: AgentPolicy, coins?: (typeof FUNDING)[]) {
+    const all = await buyer(policy, coins);
     all.postBid.mockRejectedValueOnce(new Error('network-error'));
     expect(await runAutonomousCat21Call(bidOf(30_000), all.wires)).toMatchObject({
       ok: false,
@@ -513,19 +519,101 @@ describe('a bid whose post failed', () => {
   function posted({ mock }: Awaited<ReturnType<typeof harness>>['postBid']) {
     return mock.calls.map(([bid]) => bid.psbtBase64);
   }
-  function fundingOf(psbtBase64: string): string {
-    const { txid, index } = btc.Transaction.fromPSBT(Buffer.from(psbtBase64, 'base64')).getInput(1);
+  function inputOf(psbtBase64: string, at: number): string {
+    const { txid, index } = btc.Transaction.fromPSBT(Buffer.from(psbtBase64, 'base64')).getInput(
+      at
+    );
     return `${hex.encode(txid ?? new Uint8Array())}:${index}`;
   }
 
-  it('is posted again as it was signed: no other coin, nothing booked twice', async () => {
+  function fundingOf(psbtBase64: string): string {
+    return inputOf(psbtBase64, 1);
+  }
+
+  it('is posted again as it was signed, however often: no other coin, booked once', async () => {
     const { wires, postBid, ledger, booked } = await failedOnce();
+    postBid.mockRejectedValueOnce(new Error('network-error'));
+    expect(await runAutonomousCat21Call(bidOf(30_000), wires)).toMatchObject({ ok: false });
     expect(await runAutonomousCat21Call(bidOf(30_000), wires)).toMatchObject({
       ok: true,
       value: { kind: 'bid', bidSats: 30_000 },
     });
+    const all = posted(postBid);
+    expect(all).toEqual([all[0], all[0], all[0]]);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(booked);
+  });
+
+  it.each<[string, (all: Awaited<ReturnType<typeof buyer>>) => void]>([
+    [
+      'the sign-in or the clock of the orderbook',
+      ({ wires }) => {
+        const { bidPoster } = wires;
+        vi.spyOn(wires, 'bidPoster')
+          .mockReturnValueOnce(() => Promise.reject(new Error('locked')))
+          .mockImplementation(bidPoster);
+      },
+    ],
+    [
+      'the notes, which cannot be read,',
+      ({ wires }) =>
+        void vi
+          .spyOn(wires, 'noteTransaction')
+          .mockRejectedValueOnce(new SendRefusedError('spent-coins-unreadable')),
+    ],
+  ])('is signed and booked once when %s ended the first try', async (_label, prepare) => {
+    const all = await buyer();
+    prepare(all);
+    const signed = vi.spyOn(all.wires, 'signerFor');
+    expect(await runAutonomousCat21Call(bidOf(30_000), all.wires)).toMatchObject({ ok: false });
+    expect(all.postBid).not.toHaveBeenCalled();
+    const booked = await all.ledger.spentToday(ACCOUNT_ID);
+    expect(booked).toBeGreaterThan(30_000);
+    const [kept] = all.wires.keptBids.forCall().values();
+    expect(await runAutonomousCat21Call(bidOf(30_000), all.wires)).toMatchObject({ ok: true });
+    expect(posted(all.postBid)).toEqual([kept.psbtBase64]);
+    expect(await all.ledger.spentToday(ACCOUNT_ID)).toBe(booked);
+    expect(signed).toHaveBeenCalledTimes(2);
+  });
+
+  it('is kept for its account, network, unlock and the coin of its cat', async () => {
+    const { wires, unlock } = await failedOnce();
+    expect([...wires.keptBids.forCall().keys()]).toEqual([
+      bidRequestOf(
+        {
+          unlockId: unlock.id,
+          accountId: ACCOUNT_ID,
+          networkId: 'mainnet',
+          catCoin: `${CAT_TXID}:0`,
+        },
+        bidOf(30_000).payload
+      ),
+    ]);
+  });
+
+  it('is signed and booked again once it is forgotten, and only one of the two can go through', async () => {
+    const { wires, postBid, ledger, booked } = await failedOnce();
+    wires.keptBids.forgetAll();
+    expect(await runAutonomousCat21Call(bidOf(30_000), wires)).toMatchObject({ ok: true });
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(2 * booked);
     const [first, second] = posted(postBid);
-    expect(second).toBe(first);
+    expect([fundingOf(first), fundingOf(second)]).toEqual([
+      `${FUNDING.txid}:${FUNDING.vout}`,
+      `${SECOND.txid}:${SECOND.vout}`,
+    ]);
+    // Both spend the coin of the cat.
+    expect([inputOf(first, 0), inputOf(second, 0)]).toEqual([`${CAT_TXID}:0`, `${CAT_TXID}:0`]);
+  });
+
+  it('holds the only coin: a higher bid says why and when to try again', async () => {
+    const { wires, postBid, ledger, booked } = await failedOnce(POLICY, [FUNDING]);
+    expect(await runAutonomousCat21Call(bidOf(31_000), wires)).toMatchObject({
+      ok: false,
+      value: {
+        detail:
+          'funding-pick-failed: coin-maybe-spent: Some of your coins may already be used by an earlier transaction. Try again in about 10 minutes.',
+      },
+    });
+    expect(postBid).toHaveBeenCalledTimes(1);
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(booked);
   });
 
@@ -546,9 +634,17 @@ describe('a bid whose post failed', () => {
     expect(postBid).toHaveBeenCalledTimes(1);
   });
 
-  it.each<[string, (all: Awaited<ReturnType<typeof failedOnce>>) => void, number]>([
-    ['another price', () => undefined, 31_000],
-    ['another unlock', ({ unlock }) => void (unlock.id = 'the next unlock'), 30_000],
+  it.each<
+    [string, (all: Awaited<ReturnType<typeof failedOnce>>) => void, ReturnType<typeof bidOf>]
+  >([
+    ['another price', () => undefined, bidOf(31_000)],
+    ['another fee rate', () => undefined, bidOf(30_000, { feeRate: 3 })],
+    [
+      'another seller',
+      () => undefined,
+      bidOf(30_000, { sellerPaymentAddress: BIP84_FIRST_ADDRESS }),
+    ],
+    ['another unlock', ({ unlock }) => void (unlock.id = 'the next unlock'), bidOf(30_000)],
     [
       'a cat that moved',
       ({ wires }) =>
@@ -557,12 +653,12 @@ describe('a bid whose post failed', () => {
           address: BIP84_SECOND_ADDRESS,
           satpoint: `${'ee'.repeat(32)}:0:0`,
         }),
-      30_000,
+      bidOf(30_000),
     ],
-  ])('is another one with %s, and pays with another coin', async (_label, change, bidSats) => {
+  ])('is another one with %s, and pays with another coin', async (_label, change, bid) => {
     const all = await failedOnce();
     change(all);
-    expect(await runAutonomousCat21Call(bidOf(bidSats), all.wires)).toMatchObject({ ok: true });
+    expect(await runAutonomousCat21Call(bid, all.wires)).toMatchObject({ ok: true });
     expect(posted(all.postBid).map(fundingOf)).toEqual([
       `${FUNDING.txid}:${FUNDING.vout}`,
       `${SECOND.txid}:${SECOND.vout}`,
@@ -1114,7 +1210,9 @@ describe('a coin another transaction of this wallet holds', () => {
       ok: false,
       value: {
         reason: 'intent-invariant-violated',
-        detail: expect.stringMatching(/^funding-pick-failed: .*\(coin-already-spent: This coin /u),
+        detail: expect.stringMatching(
+          /^funding-pick-failed: coin-already-spent: Some of your coins are used by /u
+        ),
       },
     });
     expect(broadcast).not.toHaveBeenCalled();

@@ -1,40 +1,54 @@
 import { SendRefusedError } from './send-refusals';
 
+/** The signed bids that are not posted yet, by the request each was signed for (`bidRequestOf`). */
+type KeptBids<Bid> = Map<string, Bid>;
+
 /**
- * The bids whose post failed after their coins were noted. The seller could have one of
- * them all the same, so the same request posts the same signed bid again: it needs no
- * other coin and no second signature. In memory only, and of one unlock at a time.
+ * The bids an agent had signed and that are not posted yet, or not surely. The same
+ * request posts the same signed bid again: it needs no other coin, no second signature
+ * and no second booking. In memory only.
  */
 export function createKeptBids<Bid>() {
-  let ofUnlock: string | null = null;
-  const bids = new Map<string, Bid>();
+  let current: KeptBids<Bid> = new Map();
   return {
-    /** The bid of this very request, or null. */
-    find(unlockId: string | null, request: string): Bid | null {
-      return (unlockId === ofUnlock && bids.get(request)) || null;
+    /** For one call. What a call keeps after `forgetAll` is of no use to a later one. */
+    forCall(): KeptBids<Bid> {
+      return current;
     },
-    keep(unlockId: string | null, request: string, bid: Bid): void {
-      if (unlockId !== ofUnlock) bids.clear();
-      ofUnlock = unlockId;
-      bids.set(request, bid);
-    },
-    forget(request: string): void {
-      bids.delete(request);
+    forgetAll(): void {
+      current = new Map();
     },
   };
 }
 
-/** One request to bid: who asks on which network, and every value of the bid. */
-export function bidRequestOf(accountId: string, network: string, intent: object): string {
-  const values = Object.entries(intent).sort(([one], [other]) => (one < other ? -1 : 1));
-  return JSON.stringify([accountId, network, values]);
+interface AskedFor {
+  /** The unlock the bid is signed in; null in a window, whose bids go with it. */
+  unlockId: string | null;
+  accountId: string;
+  /** The id of the network, since several test networks share one label. */
+  networkId: string;
+  /** The coin the cat is on, `txid:vout`. */
+  catCoin: string;
 }
 
-/** Whether a bid that could not be noted can be on the next try: only its notes were not read. */
+/** One request to bid: who asks, for which coin, and every value of the bid. */
+export function bidRequestOf(
+  { unlockId, accountId, networkId, catCoin }: AskedFor,
+  intent: object
+): string {
+  const values = Object.entries(intent).sort(([one], [other]) => (one < other ? -1 : 1));
+  return JSON.stringify([unlockId, accountId, networkId, catCoin, values]);
+}
+
+/** Whether a bid that could not be noted can be on the next try: the wallet only could not read its state. */
 export function canBeNotedLater(err: unknown): boolean {
   const refusal = err instanceof Error && !(err instanceof SendRefusedError) ? err.cause : err;
-  return refusal instanceof SendRefusedError && refusal.reason === 'spent-coins-unreadable';
+  return (
+    refusal instanceof SendRefusedError &&
+    ['spent-coins-unreadable', 'storage-failed'].includes(refusal.reason)
+  );
 }
 
-/** Added to why a post failed while the signed bid is kept. */
-export const BID_IS_KEPT = 'the same request posts the same signed bid again';
+/** Added to why a post failed: nobody knows whether the bid arrived, and the signed bid is kept. */
+export const BID_IS_KEPT =
+  'The orderbook did not confirm the bid, so it may or may not be posted (the same request posts the same signed bid again).';

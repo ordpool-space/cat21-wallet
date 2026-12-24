@@ -14,6 +14,8 @@ interface AgentCheckSignalsArgs {
   };
   /** Of the coin checks of this worker (`classify-coin.ts`). */
   forgetCoinOrder(): void;
+  /** Of the agent's signed bids (`createKeptBids`). */
+  forgetKeptBids(): void;
 }
 
 /**
@@ -21,20 +23,26 @@ interface AgentCheckSignalsArgs {
  * signal of a call that starts now; it is aborted when the wallet is locked or
  * another account becomes the active one, so no check of the call starts
  * afterwards. A later call gets a new signal. With both, and with another network,
- * the coins of the next call are checked in their own order again.
+ * the coins of the next call are checked in their own order again, and no signed bid of
+ * before is posted.
  */
 export function createAgentCheckSignals({
   onChanged,
   walletState,
   forgetCoinOrder,
+  forgetKeptBids,
 }: AgentCheckSignalsArgs) {
   let current = new AbortController();
   let accountId = walletState.read().accountId;
   let networkId = walletState.read().networkConfiguration.id;
 
+  function forget() {
+    forgetCoinOrder();
+    forgetKeptBids();
+  }
   function abortCalls() {
     current.abort();
-    forgetCoinOrder();
+    forget();
     current = new AbortController();
   }
 
@@ -44,7 +52,7 @@ export function createAgentCheckSignals({
   });
   walletState.subscribe(() => {
     const { accountId: next, networkConfiguration } = walletState.read();
-    if (networkConfiguration.id !== networkId) forgetCoinOrder();
+    if (networkConfiguration.id !== networkId) forget();
     networkId = networkConfiguration.id;
     if (next === accountId) return;
     // The first read of the stored state is no change of account.

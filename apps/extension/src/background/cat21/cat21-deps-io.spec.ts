@@ -116,9 +116,13 @@ describe('postBidWithSession: what can fail comes before the coins are noted', (
   /** Posts the bid; every step in the order it ran. */
   function poster({
     serverMs = NOW,
+    storedMs = serverMs,
     cachedUntilMs,
   }: {
-    serverMs?: number;
+    /** The orderbook's clock; null for an answer without a `Date`. */
+    serverMs?: number | null;
+    /** The `Date` of the answer a cache has. */
+    storedMs?: number | null;
     cachedUntilMs?: number;
   }) {
     vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
@@ -134,11 +138,11 @@ describe('postBidWithSession: what can fail comes before the coins are noted', (
         })
       );
     }
-    const fetched = vi.fn((url: string) => {
+    const fetched = vi.fn((url: string, init?: RequestInit) => {
       steps.push(`read ${url}`);
-      return Promise.resolve(
-        new Response('[]', { headers: { Date: new Date(serverMs).toUTCString() } })
-      );
+      const dateMs = init?.cache === 'no-store' ? serverMs : storedMs;
+      const headers = dateMs === null ? undefined : { Date: new Date(dateMs).toUTCString() };
+      return Promise.resolve(new Response('[]', { headers }));
     });
     vi.stubGlobal('fetch', fetched);
     const post = vi.mocked(postBidToCat21Orderbook).mockReset();
@@ -164,7 +168,8 @@ describe('postBidWithSession: what can fail comes before the coins are noted', (
     }
     return { run, steps, fetched, post, signBip322, beforePosting };
   }
-  const read = `read https://backend2.cat21.space/api/v1/bids/outpoint/${bid.catTxid}/3`;
+  // It names neither the coin of the cat nor an address.
+  const read = 'read https://backend2.cat21.space/api/v1/asks/1/1';
 
   it('signs in, reads the clock of the orderbook, notes the coins, posts', async () => {
     const { run, steps, beforePosting } = poster({});
@@ -184,19 +189,67 @@ describe('postBidWithSession: what can fail comes before the coins are noted', (
     ['weeks ahead', NOW - 14 * DAY],
   ])('notes and posts nothing with a clock that is %s, and says so', async (_label, serverMs) => {
     const { run, post, beforePosting } = poster({ serverMs });
-    await expect(run()).rejects.toThrow(/^clock-wrong: The clock of this computer is wrong/u);
+    await expect(run()).rejects.toThrow(
+      /^clock-wrong: The clock of this computer seems to be wrong/u
+    );
     expect(beforePosting).not.toHaveBeenCalled();
     expect(post).not.toHaveBeenCalled();
   });
 
-  it.each(['the sign-in', 'the orderbook'])('notes nothing when %s fails', async which => {
-    const { run, post, signBip322, fetched, beforePosting } = poster({});
-    if (which === 'the sign-in') signBip322.mockRejectedValue(new Error('locked'));
-    else fetched.mockRejectedValue(new Error('offline'));
-    const failure = await run().catch((err: unknown) => String(err));
-    expect(failure).toMatch(/locked$|could not be reached: try again later\.$/u);
+  it('reads the clock past every cache, so that an old answer does not count', async () => {
+    const { run, steps } = poster({ storedMs: NOW - 14 * DAY });
+    await run();
+    expect(steps).toEqual(['sign in', read, 'note', 'post fresh']);
+  });
+
+  it('notes nothing when the sign-in fails', async () => {
+    const { run, post, signBip322, beforePosting } = poster({});
+    signBip322.mockRejectedValue(new Error('locked'));
+    await expect(run()).rejects.toThrow(/^locked$/u);
     expect(beforePosting).not.toHaveBeenCalled();
     expect(post).not.toHaveBeenCalled();
+  });
+
+  it('does not judge by the clock of this computer when the orderbook’s is not known', async () => {
+    const { run, post, signBip322 } = poster({ serverMs: null });
+    // The clock of this computer jumps past the session while the person signs in.
+    signBip322.mockImplementation(() => {
+      vi.setSystemTime(NOW + 14 * DAY);
+      return Promise.resolve('fresh');
+    });
+    await run();
+    expect(signBip322).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, (fetched: ReturnType<typeof poster>['fetched']) => void]>([
+    ['has no date', () => undefined],
+    ['is an error', fetched => void fetched.mockResolvedValue(new Response('', { status: 503 }))],
+    ['does not come', fetched => void fetched.mockRejectedValue(new Error('offline'))],
+  ])('goes on when the answer of the orderbook %s', async (_label, prepare) => {
+    const { run, steps, fetched, beforePosting } = poster({ serverMs: null });
+    prepare(fetched);
+    await run();
+    expect(beforePosting).toHaveBeenCalledTimes(1);
+    expect(steps.at(-1)).toBe('post fresh');
+  });
+
+  it('goes on after 10 seconds without an answer', async () => {
+    const { run, post, fetched, beforePosting } = poster({});
+    vi.useRealTimers();
+    vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    fetched.mockImplementation(
+      (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        })
+    );
+    const running = run();
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(beforePosting).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await running;
+    expect(post).toHaveBeenCalledTimes(1);
   });
 
   it('posts nothing when the coins cannot be noted, and does not call the bid kept', async () => {
@@ -206,11 +259,11 @@ describe('postBidWithSession: what can fail comes before the coins are noted', (
     expect(post).not.toHaveBeenCalled();
   });
 
-  it('says after a failed post that the same request posts the same bid', async () => {
+  it('says after a failed post that the outcome is unknown and the bid is kept', async () => {
     const { run, post } = poster({});
     post.mockResolvedValue({ ok: false, error: { code: 'network-error', detail: 'timeout' } });
     await expect(run()).rejects.toThrow(
-      'network-error: timeout (the same request posts the same signed bid again)'
+      'network-error: timeout. The orderbook did not confirm the bid, so it may or may not be posted (the same request posts the same signed bid again).'
     );
   });
 });

@@ -11,7 +11,7 @@ import { getCat21OrdApiClient } from '@leather.io/services';
 import { askCat21Spend, askOverCat21SpendPort, bookOrRefuse } from '@shared/cat21-spend-messages';
 import { bidToNote } from '@shared/cat21/bid-to-note';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
-import { bidRequestOf, canBeNotedLater, createKeptBids } from '@shared/cat21/kept-bids';
+import { bidRequestOf, canBeNotedLater } from '@shared/cat21/kept-bids';
 import { readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
 
 import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
@@ -199,9 +199,14 @@ export function useCat21RpcDeps(
   const readFreshUtxosRef = useRef(utxoQuery.readFreshUtxos);
   readFreshUtxosRef.current = utxoQuery.readFreshUtxos;
 
-  // The bid of this dialog whose post failed, with the coins it pays with: the next
-  // click posts it again. It goes with the dialog.
-  const keptBidsRef = useRef(createKeptBids<KeptBidOfDialog>());
+  // The signed bids of this dialog that are not posted yet, or not surely, with the coins
+  // they pay with: the next click posts the same one. They go with the dialog, which a
+  // lock closes, and with its account and network.
+  const bidsOwner = `${accountKey} ${network.id}`;
+  const keptBids = useMemo(
+    () => ({ owner: bidsOwner, bids: new Map<string, KeptBidOfDialog>() }),
+    [bidsOwner]
+  );
   // The coins of the last read, which names the ones a bid pays with.
   const readCoinsRef = useRef<WalletFundingUtxo[]>([]);
 
@@ -248,11 +253,24 @@ export function useCat21RpcDeps(
 
   return useMemo<Cat21RpcDeps>(() => {
     const contentPorts = ordContentPorts(networkMode, checksSignal);
-    function bidRequest(): string {
-      return bidRequestOf(accountKey, networkLabel, shownRef.current?.intent ?? {});
+    /** The bid on the screen as a request, or null while there is none or its cat is not known. */
+    function bidRequest(): string | null {
+      const shown = shownRef.current;
+      if (shown?.kind !== 'place_bid' || !catQuery.data) return null;
+      const { txid, vout } = resolveCatUtxo(shown.intent.catId);
+      return bidRequestOf(
+        {
+          unlockId: null,
+          accountId: accountKey,
+          networkId: network.id,
+          catCoin: `${txid}:${vout}`,
+        },
+        shown.intent
+      );
     }
     function findKeptBid(): KeptBidOfDialog | null {
-      return keptBidsRef.current.find(null, bidRequest());
+      const request = bidRequest();
+      return (request !== null && keptBids.bids.get(request)) || null;
     }
     const agentPolicy = makeAgentPolicyDeps({
       getState: () => store.getState(),
@@ -436,26 +454,30 @@ export function useCat21RpcDeps(
       keptBid: () => findKeptBid()?.bid ?? null,
       postBid: async bid => {
         const request = bidRequest();
+        const note = bidToNote(bid.psbtBase64);
+        // It is signed and booked, so whatever fails from here on, the next click posts it.
+        if (request !== null && !keptBids.bids.has(request)) {
+          const coins = readCoinsRef.current.filter(({ txid, vout }) =>
+            note.outpoints.includes(`${txid}:${vout}`)
+          );
+          keptBids.bids.set(request, { bid, coins });
+        }
+        function forget() {
+          if (request !== null) keptBids.bids.delete(request);
+        }
         await postBidWithSession({
           signBip322: message => signBip322Ref.current(message),
           async beforePosting() {
-            const note = bidToNote(bid.psbtBase64);
-            const coins =
-              findKeptBid()?.coins ??
-              readCoinsRef.current.filter(({ txid, vout }) =>
-                note.outpoints.includes(`${txid}:${vout}`)
-              );
             try {
               await noteTransaction(note);
             } catch (err) {
               // Else it is of no use any more, and the next click signs a new one.
-              if (!canBeNotedLater(err)) keptBidsRef.current.forget(request);
+              if (!canBeNotedLater(err)) forget();
               throw err;
             }
-            keptBidsRef.current.keep(null, request, { bid, coins });
           },
         })(bid);
-        keptBidsRef.current.forget(request);
+        forget();
       },
       // An ask an agent asks for in manual mode is published here, after
       // the person confirms it, through the same pipeline as the sell form.
@@ -479,6 +501,8 @@ export function useCat21RpcDeps(
     ordinalsPublicKey,
     networkLabel,
     networkMode,
+    network.id,
+    keptBids,
     accountKey,
     checksSignal,
     sendTransaction,

@@ -190,10 +190,14 @@ const cat21ProbeStateCache = makeBackgroundProbeStateCache({
 cat21ProbeStateCache.bootstrap().catch(e => {
   logger.error('cat21 probe-state bootstrap failed: ', e);
 });
+// HACK -- Cat21: the agent's signed bids that are not posted, or not surely. The port of the
+// native host keeps this worker alive while an agent is connected.
+const agentKeptBids = createKeptBids<Cat21PostBidArgs>();
 // HACK -- Cat21: an agent call's coin checks end with a lock or a change of account.
 const agentCheckSignals = createAgentCheckSignals({
   onChanged: chrome.storage.onChanged,
   walletState: cat21ProbeStateCache,
+  forgetKeptBids: () => agentKeptBids.forgetAll(),
   forgetCoinOrder,
 });
 // HACK -- Cat21: the services the agent surface reads through (cat21-ord, and
@@ -224,9 +228,6 @@ lockOldSession(chrome.storage.session).catch((err: unknown) => {
 });
 // HACK -- Cat21: a locked wallet stores no answer for a site.
 askLockWith(() => keyAccess.isUnlocked());
-// HACK -- Cat21: the agent's bids whose post failed. The port of the native host keeps this
-// worker alive while an agent is connected.
-const agentKeptBids = createKeptBids<Cat21PostBidArgs>();
 // HACK -- Cat21: orderbook session tokens of the agent's bids, kept in this
 // worker's memory (a token is a bearer capability for the orderbook, no key).
 const orderbookSessions = new Map<string, string>();

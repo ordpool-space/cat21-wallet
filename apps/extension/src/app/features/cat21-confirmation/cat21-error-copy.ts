@@ -188,10 +188,10 @@ export function humanizeCat21Error(
       return 'Your ask could not be published to the orderbook. Nothing was sent. Try again in a moment.';
     }
     if (has('clock-wrong')) {
-      return 'The clock of this computer is wrong, so your bid was not posted. Set it and try again.';
+      return "Your computer's clock seems to be wrong, so your bid was not posted. Set the clock and try again.";
     }
-    if (has(BID_IS_KEPT)) {
-      return 'The orderbook did not confirm your bid. Approve again to post the same bid.';
+    if (has(BID_IS_KEPT.toLowerCase())) {
+      return 'The orderbook did not confirm your bid, so it may or may not be posted. Approve again to post the same bid.';
     }
     if (has('bid-post-failed')) {
       return 'Your bid could not be posted to the orderbook. Nothing was sent. Try again in a moment.';
