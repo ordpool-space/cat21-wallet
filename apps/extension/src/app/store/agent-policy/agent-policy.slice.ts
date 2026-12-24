@@ -67,7 +67,3 @@ export const agentPolicySlice = createSlice({
     },
   },
 });
-
-// `setPolicyForAccount` + `clearPolicyForAccount` reach the wizard
-// hooks via the normal import graph, no @knipignore needed.
-export const { setPolicyForAccount, clearPolicyForAccount } = agentPolicySlice.actions;

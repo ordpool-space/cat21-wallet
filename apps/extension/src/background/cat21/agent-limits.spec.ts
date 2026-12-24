@@ -394,6 +394,34 @@ describe('turning agent mode off without the limits', () => {
     expect(await limits.readFor(ACCOUNT)).toEqual(OFF);
   });
 
+  it('while the entry for off cannot be read, no limits are answered', async () => {
+    const { local, limits } = setUp(moved({ [ACCOUNT]: LIMITS }));
+    const get = local.get.getMockImplementation();
+    local.get.mockImplementation(keys =>
+      [keys].flat().includes(OFF_BESIDE)
+        ? Promise.reject(new Error('no answer'))
+        : (get?.(keys) ?? Promise.resolve({}))
+    );
+    await expect(limits.readFor(ACCOUNT)).rejects.toThrow('no answer');
+  });
+
+  it('a turning on that breaks off between its two writes leaves it off', async () => {
+    const { local, limits, worker } = setUp(moved({ [ACCOUNT]: LIMITS }));
+    await limits.turnOff(ACCOUNT);
+    const set = local.set.getMockImplementation();
+    let isBrokenOff = false;
+    local.set.mockImplementation(items => {
+      if (!(OFF_BESIDE in items)) return set?.(items) ?? Promise.resolve();
+      // The service worker ends here: its last write never reaches storage.
+      isBrokenOff = true;
+      return new Promise(() => undefined);
+    });
+    void limits.save(ACCOUNT, TIGHTER, OFF);
+    await vi.waitFor(() => expect(isBrokenOff).toBe(true));
+    expect(local.store.get(AGENT_LIMITS_KEY)).toMatchObject({ accounts: { [ACCOUNT]: TIGHTER } });
+    expect(await worker().readFor(ACCOUNT)).toEqual({ ...TIGHTER, enabled: false });
+  });
+
   it('a write that fails: off is held while the browser is open, and that is said', async () => {
     const { local, session, limits, worker } = setUp(moved({ [ACCOUNT]: LIMITS }));
     local.set.mockRejectedValue(new Error('full'));

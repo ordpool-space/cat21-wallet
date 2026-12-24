@@ -3,9 +3,10 @@ import { describe, expect, it } from 'vitest';
 
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
 
-import { agentPolicySlice, clearPolicyForAccount, setPolicyForAccount } from './agent-policy.slice';
+import { agentPolicySlice } from './agent-policy.slice';
 
 const reducer = agentPolicySlice.reducer;
+const { clearPolicyForAccount, setPolicyForAccount } = agentPolicySlice.actions;
 
 function policy(overrides: Partial<AgentPolicy> = {}): AgentPolicy {
   return {

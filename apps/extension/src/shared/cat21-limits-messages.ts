@@ -18,7 +18,7 @@ import { within } from './storage/within';
 
 export const CAT21_LIMITS_PORT = 'cat21-limits';
 
-export type Cat21LimitsRequest =
+type Cat21LimitsRequest =
   | { kind: 'read' }
   | { kind: 'checked'; accountId: string }
   | { kind: 'turn-off'; accountId: string }
