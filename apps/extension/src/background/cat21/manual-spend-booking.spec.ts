@@ -10,6 +10,7 @@ import {
   storedRoot,
   unreadableRoots,
 } from '@tests/unit/key-access-fixtures';
+import { limitsInStorage } from '@tests/unit/limits-in-storage';
 import type { AgentPolicy } from 'ordpool-sdk/core';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -21,6 +22,7 @@ import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
 
 import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './background-signer';
 import { answerCat21SpendPort, answerCat21SpendRequest } from './manual-spend-booking';
+import { createOneAtATime } from './one-at-a-time';
 import { createSpendLedger } from './spend-ledger';
 
 const ACCOUNT_ID = `${FINGERPRINT}:0`;
@@ -51,13 +53,7 @@ function manualSendHex(): string {
 }
 
 async function harness(opts: { policy?: unknown; walletType?: 'software' | 'ledger' } = {}) {
-  const root = {
-    ...(await storedRoot({ walletType: opts.walletType })),
-    agentPolicy: {
-      policies: opts.policy === undefined ? {} : { [ACCOUNT_ID]: opts.policy },
-      spentToday: {},
-    },
-  };
+  const root = await storedRoot({ walletType: opts.walletType });
   const keyAccess = keyAccessOn(areas(root));
   const store = new Map<string, unknown>();
   const ledger = createSpendLedger({
@@ -69,10 +65,12 @@ async function harness(opts: { policy?: unknown; walletType?: 'software' | 'ledg
       },
     },
     now: () => new Date('2026-12-13T12:00:00Z'),
+    oneAtATime: createOneAtATime(),
   });
   const wires = {
     isOwnPage: (sender: unknown) => sender === OWN_PAGE,
     readRoot: vi.fn(() => Promise.resolve(root)),
+    readLimits: limitsInStorage(() => ({ [ACCOUNT_ID]: opts.policy })),
     signerFor: (
       expected: ExpectedAccount,
       readPolicy: () => Promise<AgentPolicy | undefined>,

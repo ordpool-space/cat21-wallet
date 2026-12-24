@@ -3,12 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
 
-import {
-  agentPolicySlice,
-  clearPolicyForAccount,
-  setPolicyForAccount,
-  takeOverStoredPolicy,
-} from './agent-policy.slice';
+import { agentPolicySlice, clearPolicyForAccount, setPolicyForAccount } from './agent-policy.slice';
 
 const reducer = agentPolicySlice.reducer;
 
@@ -26,31 +21,6 @@ function policy(overrides: Partial<AgentPolicy> = {}): AgentPolicy {
 }
 
 describe('agentPolicySlice', () => {
-  describe('takeOverStoredPolicy', () => {
-    const before = {
-      policies: { 'acct-a': policy(), 'acct-b': policy() },
-      spentToday: { 'acct-a': { sats: 7, dayKey: '2026-12-24' } },
-    };
-
-    it.each([
-      ['limits', policy({ dailyCapSats: 5 })],
-      ['an entry that cannot be read', { enabled: true }],
-    ])("puts %s in the place of one account's policy, just as they are", (_, entry) => {
-      const next = reducer(before, takeOverStoredPolicy({ accountId: 'acct-a', entry }));
-      expect(next).toEqual({ ...before, policies: { ...before.policies, 'acct-a': entry } });
-    });
-
-    it('no entry leaves the account without a policy; its total stays', () => {
-      const next = reducer(before, takeOverStoredPolicy({ accountId: 'acct-a', entry: undefined }));
-      expect(next).toEqual({ ...before, policies: { 'acct-b': policy() } });
-    });
-
-    it('an account without a policy gets none', () => {
-      const taken = takeOverStoredPolicy({ accountId: 'acct-c', entry: policy() });
-      expect(reducer(before, taken)).toEqual(before);
-    });
-  });
-
   describe('setPolicyForAccount', () => {
     it('stores the policy keyed by accountId', () => {
       const next = reducer(

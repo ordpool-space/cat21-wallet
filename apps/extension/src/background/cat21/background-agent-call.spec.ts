@@ -12,6 +12,7 @@ import {
   storedRoot,
   unreadableRoots,
 } from '@tests/unit/key-access-fixtures';
+import { limitsInStorage } from '@tests/unit/limits-in-storage';
 import {
   type AgentActionKind,
   type AgentPolicy,
@@ -127,13 +128,9 @@ async function harness(
     cat?: Cat21OrdCat;
   } = {}
 ) {
-  const base = opts.root ?? (await storedRoot());
-  const root = {
-    ...base,
-    agentPolicy: {
-      policies: { [ACCOUNT_ID]: 'policy' in opts ? opts.policy : POLICY },
-      spentToday: {},
-    },
+  const root = opts.root ?? (await storedRoot());
+  const policies: Record<string, unknown> = {
+    [ACCOUNT_ID]: 'policy' in opts ? opts.policy : POLICY,
   };
   const keyAccess = keyAccessOn(areas(root, { unlocked: opts.unlocked }));
   const { local: store, session, full } = opts.on ?? browserAreas();
@@ -147,6 +144,7 @@ async function harness(
       },
     },
     now: () => today.now,
+    oneAtATime: createOneAtATime(),
   });
   const broadcast = vi.fn((rawHex: string) =>
     opts.broadcastOutcomeUnknown
@@ -202,8 +200,9 @@ async function harness(
     readUnlockId: () => Promise.resolve(unlock.id),
     readWalletId: () => Promise.resolve(storedWallet.id),
     readRoot: vi.fn(() => Promise.resolve(root)),
-    // The harness changes the stored wallet in place.
-    changeMark: () => JSON.stringify([root, unlock.id, storedWallet.id]),
+    readLimits: limitsInStorage(() => policies),
+    // The harness changes the stored wallet and its limits in place.
+    changeMark: () => JSON.stringify([root, policies, unlock.id, storedWallet.id]),
     signerFor: (expected: ExpectedAccount, readPolicy, checkedPolicy) =>
       createBackgroundSigner({
         keyAccess,
@@ -243,11 +242,11 @@ async function harness(
   };
   /** Switches agent mode off in the stored policy, as the settings screen would. */
   function switchAgentModeOff() {
-    root.agentPolicy.policies[ACCOUNT_ID] = { ...POLICY, enabled: false };
+    policies[ACCOUNT_ID] = { ...POLICY, enabled: false };
   }
   /** Stores another policy, as the settings screen would. */
   function storePolicy(policy: AgentPolicy) {
-    root.agentPolicy.policies[ACCOUNT_ID] = policy;
+    policies[ACCOUNT_ID] = policy;
   }
   return {
     wires,
@@ -262,6 +261,7 @@ async function harness(
     clock,
     storage,
     root,
+    policies,
     session,
     unlock,
     sendTransaction,
@@ -392,6 +392,30 @@ describe('an autonomous call runs in the background: the real service, signer, k
     expect(result).toMatchObject({ ok: false, value: { reason: 'policy-denied' } });
     expect(broadcast).not.toHaveBeenCalled();
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+});
+
+describe('two calls at once', () => {
+  it('that fit the daily limit only singly: exactly one is signed and booked', async () => {
+    const mint = {
+      type: 'cat21_mint',
+      payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' as const },
+    };
+    const alone = await harness();
+    await runAutonomousCat21Call(mint, alone.wires);
+    const spend = await alone.ledger.spentToday(ACCOUNT_ID);
+    expect(spend).toBeGreaterThan(0);
+
+    const { wires, ledger, broadcast } = await harness({
+      policy: { ...POLICY, dailyCapSats: spend * 2 - 1 },
+    });
+    const results = await Promise.all([
+      runAutonomousCat21Call(mint, wires),
+      runAutonomousCat21Call(mint, wires),
+    ]);
+    expect(results.filter(result => result.ok)).toHaveLength(1);
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(spend);
   });
 });
 
@@ -1025,6 +1049,84 @@ describe('agent mode switched off while a call runs', () => {
     });
     expect(broadcast).not.toHaveBeenCalled();
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+});
+
+describe('the account and the network an agent call started with', () => {
+  const NOT_SIGNED =
+    'sign-failed: account-changed. The account or the network of the wallet changed, so nothing was signed.';
+  const mint = {
+    type: 'cat21_mint',
+    payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' as const },
+  };
+  /** A mint whose stored root is `change` of the first one by the time the coins are read. */
+  async function mintWhile(change: (root: Record<string, unknown>) => unknown) {
+    const root = await storedRoot();
+    const call = await harness({ root });
+    vi.mocked(call.wires.availableUtxos).mockImplementationOnce(() => {
+      vi.mocked(call.wires.readRoot).mockImplementation(() => Promise.resolve(change(root)));
+      return Promise.resolve([FUNDING]);
+    });
+    return { ...call, result: await runAutonomousCat21Call(mint, call.wires) };
+  }
+
+  it.each([
+    [
+      'another account',
+      (root: Record<string, unknown>) => ({
+        ...root,
+        active: { account: { fingerprint: FINGERPRINT, accountIndex: 1 } },
+      }),
+    ],
+    [
+      'another network',
+      (root: Record<string, unknown>) => ({
+        ...root,
+        networks: { currentNetworkId: 'testnet4', ids: [], entities: {} },
+      }),
+    ],
+  ])('%s chosen meanwhile: nothing signed, booked or sent', async (_, change) => {
+    const { result, broadcast, ledger } = await mintWhile(change);
+    expect(result).toEqual({
+      ok: false,
+      value: { reason: 'broadcast-failed', detail: NOT_SIGNED },
+    });
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+
+  it.each([
+    ['account', { accountIndex: 1 }],
+    ['network', { networkId: 'testnet4' }],
+  ])(
+    'another %s chosen between the booking and the signature: not signed, and it stays booked',
+    async (_, change) => {
+      const { wires, ledger, broadcast } = await harness();
+      const book = ledger.bookIfAllowed;
+      vi.spyOn(ledger, 'bookIfAllowed').mockImplementation(async (...args) => {
+        const total = await book(...args);
+        vi.mocked(wires.readRoot).mockResolvedValue(await storedRoot(change));
+        return total;
+      });
+      expect(await runAutonomousCat21Call(mint, wires)).toEqual({
+        ok: false,
+        value: { reason: 'broadcast-failed', detail: NOT_SIGNED },
+      });
+      expect(broadcast).not.toHaveBeenCalled();
+      expect(await ledger.spentToday(ACCOUNT_ID)).toBeGreaterThan(0);
+    }
+  );
+
+  it('neither changed, other parts of the stored state did: signed, booked and sent', async () => {
+    const { result, broadcast, ledger } = await mintWhile(root => ({
+      ...structuredClone(root),
+      settings: { userSelectedTheme: 'dark' },
+    }));
+    expect(result).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(
+      spendOf(broadcast.mock.calls[0][0], FUNDING.value)
+    );
   });
 });
 
@@ -1853,7 +1955,7 @@ describe('the limits are read once more right before what the agent signed leave
   it.each(changes)('%s: a send stays here, and its coin is free', async (_label, stored) => {
     const all = await account();
     all.duringTheCoinQuestion(() => {
-      Object.assign(all.root.agentPolicy.policies, { [ACCOUNT_ID]: stored });
+      Object.assign(all.policies, { [ACCOUNT_ID]: stored });
     });
     const result = await runAutonomousCat21Call(mint, all.wires);
     expect(result).toEqual({
@@ -1868,7 +1970,7 @@ describe('the limits are read once more right before what the agent signed leave
   it.each(changes)('%s: a bid stays here, and its coin is free', async (_label, stored) => {
     const all = await account();
     all.duringTheCoinQuestion(() => {
-      Object.assign(all.root.agentPolicy.policies, { [ACCOUNT_ID]: stored });
+      Object.assign(all.policies, { [ACCOUNT_ID]: stored });
     });
     expect(await runAutonomousCat21Call(bid, all.wires)).toEqual({
       ok: false,
@@ -1898,7 +2000,7 @@ describe('the limits are read once more right before what the agent signed leave
         touchedAmong: () => Promise.resolve({ held: new Map(), freed: new Set() }),
       });
       await all.signed;
-      Object.assign(all.root.agentPolicy.policies, { [ACCOUNT_ID]: stored });
+      Object.assign(all.policies, { [ACCOUNT_ID]: stored });
       other.resolve();
       await first;
       expect(await call).toMatchObject({

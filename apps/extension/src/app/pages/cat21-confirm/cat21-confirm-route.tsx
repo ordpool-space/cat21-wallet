@@ -11,6 +11,12 @@ import { Button } from '@leather.io/ui';
 
 import { catThumbnailSrc, fetchCatById } from '@shared/cat21/cat21-ord-cats';
 import { type OwnerChange, ownerChange } from '@shared/cat21/signed-for';
+import {
+  CHECKING_LIMITS,
+  LIMITS_NOT_READ,
+  LIMITS_UNREADABLE,
+  withLimitsSentence,
+} from '@shared/cat21/stored-agent-policy';
 import { RouteUrls } from '@shared/route-urls';
 import { readUnlock } from '@shared/storage/goes-with-wallet';
 
@@ -80,6 +86,8 @@ import { Cat21ProceedsLine } from '@app/features/cat21-confirmation/cat21-procee
 import { useIsMovedByMessage } from '@app/features/toasts/use-is-moved-by-message';
 import { useSignedBefore } from '@app/query/bitcoin/utxos/use-signed-before';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
+import { useCurrentAgentPolicyAccountKey } from '@app/store/agent-policy/agent-policy.hooks';
+import { useAgentLimits } from '@app/store/agent-policy/use-agent-limits';
 import { useHasActiveInMemoryWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
 import { useCurrentNetworkState } from '@app/store/networks/networks.hooks';
 import { postCat21Result } from '@background/cat21/cat21-result-bus';
@@ -105,6 +113,12 @@ import { useCat21RpcDeps, useCat21SpentToday } from './use-cat21-rpc-deps';
 import { useFreshFundingUtxos } from './use-fresh-funding-utxos';
 import { useHeldForShortfall } from './use-held-for-shortfall';
 import { withShownCoinNames } from './with-shown-coin-names';
+
+/** Why Approve waits while the spending limits are not read. */
+const LIMITS_MISSING = {
+  checking: CHECKING_LIMITS,
+  'not-read': LIMITS_NOT_READ,
+};
 
 /**
  * Generic container for the five Cat21 confirmation popups
@@ -266,6 +280,11 @@ function Cat21ConfirmRoute() {
   const fundingUtxos = useFreshFundingUtxos();
   // Today's booked spend, which the caps check reads; the autoconfirm waits for it.
   const spentToday = useCat21SpentToday();
+  // The account's limits, which the caps check reads; Approve and the autoconfirm
+  // wait for them.
+  const { shown: shownLimits, readAgain: readLimitsAgain } = useAgentLimits(
+    useCurrentAgentPolicyAccountKey()
+  );
   // What an inbound bid pays and the seller input it pays back, as
   // acceptBid validates it (null for every other action, or an offer it
   // would refuse).
@@ -708,6 +727,16 @@ function Cat21ConfirmRoute() {
       });
       return;
     }
+    // So do the limits themselves. A failed read is a terminal answer too.
+    if (shownLimits.state === 'checking') return;
+    if (shownLimits.state === 'not-read') {
+      autoConfirmedRef.current = true;
+      void finalisePath3(urlRequest.requestId, {
+        ok: false,
+        value: { reason: 'agent-disabled', detail: withLimitsSentence(LIMITS_UNREADABLE) },
+      });
+      return;
+    }
     autoConfirmedRef.current = true;
     confirm(declaredRequest);
     // `deps` and `confirm` close over many things that re-render-thrash
@@ -728,6 +757,7 @@ function Cat21ConfirmRoute() {
     spentToday.isFetchedAfterMount,
     spentToday.isFetching,
     spentToday.isError,
+    shownLimits.state,
   ]);
 
   if (urlRequest.status === 'loading') {
@@ -812,7 +842,7 @@ function Cat21ConfirmRoute() {
 
   // Said with the missing funds: a limit refuses the action after they arrive too.
   const limitRefusal =
-    ownDeclared && fundingModel.kind === 'insufficient'
+    ownDeclared && fundingModel.kind === 'insufficient' && shownLimits.state === 'read'
       ? new Cat21RpcService(deps).limitRefusal(ownDeclared, transport)
       : null;
   // What an accept of this bid is refused for, before any click.
@@ -1017,7 +1047,17 @@ function Cat21ConfirmRoute() {
           catReadFailed,
           bidRefusal: bidRefusal && humanizeCat21Error(bidRefusal.reason, bidRefusal.detail),
         });
+  // It also waits for the limits, and says so unless it says the amount already.
+  const limitsMissing =
+    shownLimits.state === 'read' || amountMissing !== null
+      ? null
+      : LIMITS_MISSING[shownLimits.state];
+  function readMissingAgain() {
+    if (amountMissing !== null) return catReadFailed ? rescanFundingCoins : null;
+    return limitsMissing !== null && shownLimits.state === 'not-read' ? readLimitsAgain : null;
+  }
   const approveDisabled =
+    shownLimits.state !== 'read' ||
     isApproveBlocked(fundingModel) ||
     !amountShown ||
     policyRefused ||
@@ -1041,8 +1081,8 @@ function Cat21ConfirmRoute() {
       costLine={renderCostLine()}
       fundingNotice={fundingNotice}
       approveDisabled={approveDisabled}
-      approveHeldReason={otherOwnerReason ?? amountMissing}
-      onTryAgain={amountMissing !== null && catReadFailed ? rescanFundingCoins : null}
+      approveHeldReason={otherOwnerReason ?? amountMissing ?? limitsMissing}
+      onTryAgain={readMissingAgain()}
       isSubmitting={isSubmitting}
       submitError={landingRequestOpen && !outcomeUnknown ? null : shownError}
       submitErrorTitle={errorTitle}

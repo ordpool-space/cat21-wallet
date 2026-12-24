@@ -26,6 +26,7 @@ import {
   readAccountPublic,
   withAccountKeys,
 } from './key-access';
+import { createOneAtATime } from './one-at-a-time';
 import { SpendLedgerError, createSpendLedger } from './spend-ledger';
 
 const ACCOUNT_0 = { accountId: `${FINGERPRINT}:0`, network: 'mainnet' as const };
@@ -130,6 +131,7 @@ async function setup(
   const ledger = createSpendLedger({
     local: ledgerArea,
     now: () => new Date('2026-12-12T12:00:00Z'),
+    oneAtATime: createOneAtATime(),
   });
   const signer = createBackgroundSigner({
     keyAccess,
@@ -1039,6 +1041,34 @@ describe('background signer: agent mode switched off during a call', () => {
       expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
     }
   );
+
+  it('a policy changed while the booking waits for its turn books nothing', async () => {
+    let policy: AgentPolicy = POLICY;
+    const { signer, keyAccess, ledger } = await setup({
+      readPolicy: () => Promise.resolve(policy),
+    });
+    let release: (() => void) | undefined;
+    const before = ledger.bookIfAllowed(
+      `${FINGERPRINT}:1`,
+      1,
+      () => new Promise<boolean>(resolve => void (release = () => resolve(true)))
+    );
+    const signing = signer.signSilently(
+      psbtOf([{ script: PAYMENT, amount: 20_000 }], [{ script: RECIPIENT_SCRIPT, amount: 19_000 }]),
+      'all',
+      NO_CAT
+    );
+    const refused = expect(signing).rejects.toEqual(new SignerError('policy-changed'));
+    // The call has planned with the old limits and stands in the queue.
+    await vi.waitFor(() => expect(keyAccess.readAccountPublic).toHaveBeenCalled());
+    await new Promise(resolve => setTimeout(resolve, 20));
+    policy = { ...POLICY, maxSpendPerActionSats: 40_000 };
+    release?.();
+    await before;
+    await refused;
+    expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(0);
+    expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
+  });
 
   it('a policy changed while the booking waited signs nothing; the booking stays', async () => {
     const reads: AgentPolicy[] = [POLICY, POLICY, { ...POLICY, floorPriceSatsPerCat: 50_000 }];

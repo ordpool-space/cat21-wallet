@@ -8,7 +8,7 @@
  * Only our own extension pages are answered (`isOwnPage`). The account the
  * popup names must be the active account of the stored wallet state; another
  * one is refused, so a popup left open on a switched account cannot book onto
- * the wrong one. The policy is read fresh from the stored state at the booking.
+ * the wrong one. The policy is read fresh in the step that books.
  */
 import { hex } from '@scure/base';
 import type { AgentPolicy } from 'ordpool-sdk/core';
@@ -18,6 +18,7 @@ import {
   type Cat21SpendRequest,
   isCat21SpendRequest,
 } from '@shared/cat21-spend-messages';
+import type { AccountLimits } from '@shared/cat21/agent-limits';
 import { LIMITS_UNREADABLE } from '@shared/cat21/stored-agent-policy';
 
 import { type ExpectedAccount, SignerError } from './background-signer';
@@ -29,6 +30,8 @@ interface Cat21SpendWires {
   isOwnPage(sender: unknown): boolean;
   /** The stored redux root (`persist:root`). */
   readRoot(): Promise<unknown>;
+  /** The limits of an account as they count now (`agent-limits.ts`). */
+  readLimits(accountId: string): Promise<AccountLimits>;
   /** The background signer for `expected`, its policy read by `readPolicy`. */
   signerFor(
     expected: ExpectedAccount,
@@ -56,8 +59,11 @@ export async function answerCat21SpendRequest(
 ): Promise<Cat21SpendReply> {
   if (!wires.isOwnPage(sender)) return refused('sender-refused');
   try {
-    const root = await readKnownRoot(() => wires.readRoot());
-    const stored = storedAgentAccount(root, () => wires.readRoot());
+    const stored = await storedAgentAccount(
+      await readKnownRoot(() => wires.readRoot()),
+      () => wires.readRoot(),
+      id => wires.readLimits(id)
+    );
     if (!stored) return refused('no-active-account');
     const { expected } = stored;
     if (expected.accountId !== request.accountId) return refused('account-changed');

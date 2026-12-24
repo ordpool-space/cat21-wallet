@@ -1,10 +1,8 @@
 import type { AgentPolicy } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
+import { type AccountLimits, asAgentLimits, limitsOf } from '@shared/cat21/agent-limits';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
-
-import type { RootState } from '@app/store';
-import { agentPolicySlice } from '@app/store/agent-policy/agent-policy.slice';
 
 import { makeAgentPolicyDeps } from './agent-policy-deps';
 import type {
@@ -59,39 +57,29 @@ function createAskIntent(overrides: Partial<Cat21CreateAskIntent> = {}): Cat21Cr
   };
 }
 
-function rootWith(state: ReturnType<typeof agentPolicySlice.reducer>): RootState {
-  return { agentPolicy: state, limitsNotStored: {} } as unknown as RootState;
+/** An entry as a page gets it from the service worker. */
+function asSent(entry: unknown): AccountLimits {
+  const limits = asAgentLimits({ accounts: { 'acct-a': entry }, others: 'none', toCheck: [] });
+  if (!limits) throw new Error('no limits');
+  return limitsOf(limits, 'acct-a');
 }
 
 describe('makeAgentPolicyDeps', () => {
   describe('agentMode.enabled', () => {
     it('reflects the stored policy.enabled for the active account', () => {
-      let state = agentPolicySlice.reducer(undefined, { type: 'noop' });
+      let limits: AccountLimits = 'none';
       const deps = makeAgentPolicyDeps({
-        getState: () => rootWith(state),
-        accountId: 'acct-a',
+        limits: () => limits,
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
 
       expect(deps.agentMode.enabled).toBe(false);
 
-      state = agentPolicySlice.reducer(
-        state,
-        agentPolicySlice.actions.setPolicyForAccount({
-          accountId: 'acct-a',
-          policy: policy({ enabled: true }),
-        })
-      );
+      limits = policy({ enabled: true });
       expect(deps.agentMode.enabled).toBe(true);
 
-      state = agentPolicySlice.reducer(
-        state,
-        agentPolicySlice.actions.setPolicyForAccount({
-          accountId: 'acct-a',
-          policy: policy({ enabled: false }),
-        })
-      );
+      limits = policy({ enabled: false });
       expect(deps.agentMode.enabled).toBe(false);
     });
   });
@@ -103,10 +91,9 @@ describe('makeAgentPolicyDeps', () => {
       // resolver's agentMode.enabled guard is false without a policy, so an
       // autonomous request is still rejected; a manual request proceeds to the
       // human-confirm dialog.
-      const state = agentPolicySlice.reducer(undefined, { type: 'noop' });
+      const limits: AccountLimits = 'none';
       const deps = makeAgentPolicyDeps({
-        getState: () => rootWith(state),
-        accountId: 'acct-a',
+        limits: () => limits,
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
@@ -114,10 +101,9 @@ describe('makeAgentPolicyDeps', () => {
     });
 
     it('reads no day total without a policy: an unread ledger blocks nothing', () => {
-      const state = agentPolicySlice.reducer(undefined, { type: 'noop' });
+      const limits: AccountLimits = 'none';
       const deps = makeAgentPolicyDeps({
-        getState: () => rootWith(state),
-        accountId: 'acct-a',
+        limits: () => limits,
         spentToday: () => {
           throw new Error('spend-ledger-not-read');
         },
@@ -127,14 +113,10 @@ describe('makeAgentPolicyDeps', () => {
     });
 
     it("checks the daily cap against the ledger's spend of the day", () => {
-      const state = agentPolicySlice.reducer(
-        undefined,
-        agentPolicySlice.actions.setPolicyForAccount({ accountId: 'acct-a', policy: policy() })
-      );
+      const limits = policy();
       function depsAfter(spentTodaySats: number) {
         return makeAgentPolicyDeps({
-          getState: () => rootWith(state),
-          accountId: 'acct-a',
+          limits: () => limits,
           spentToday: () => spentTodaySats,
           getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
         });
@@ -149,16 +131,9 @@ describe('makeAgentPolicyDeps', () => {
       // A user who configured caps then turned agent mode OFF still has those
       // caps enforced on a manual action. enabled gates silent-sign, not the
       // caps: a 5 sat/vB mint trips a 4 sat/vB ceiling regardless.
-      const state = agentPolicySlice.reducer(
-        undefined,
-        agentPolicySlice.actions.setPolicyForAccount({
-          accountId: 'acct-a',
-          policy: policy({ enabled: false, maxFeeRateSatPerVbyte: 4 }),
-        })
-      );
+      const limits = policy({ enabled: false, maxFeeRateSatPerVbyte: 4 });
       const deps = makeAgentPolicyDeps({
-        getState: () => rootWith(state),
-        accountId: 'acct-a',
+        limits: () => limits,
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
@@ -169,16 +144,9 @@ describe('makeAgentPolicyDeps', () => {
     });
 
     it('allows an in-cap action under an enabled: false policy (enabled does not gate the caps)', () => {
-      const state = agentPolicySlice.reducer(
-        undefined,
-        agentPolicySlice.actions.setPolicyForAccount({
-          accountId: 'acct-a',
-          policy: policy({ enabled: false, maxFeeRateSatPerVbyte: 50 }),
-        })
-      );
+      const limits = policy({ enabled: false, maxFeeRateSatPerVbyte: 50 });
       const deps = makeAgentPolicyDeps({
-        getState: () => rootWith(state),
-        accountId: 'acct-a',
+        limits: () => limits,
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
@@ -186,16 +154,9 @@ describe('makeAgentPolicyDeps', () => {
     });
 
     it('allows a mint when the fee-rate is under the policy ceiling', () => {
-      const state = agentPolicySlice.reducer(
-        undefined,
-        agentPolicySlice.actions.setPolicyForAccount({
-          accountId: 'acct-a',
-          policy: policy({ enabled: true, maxFeeRateSatPerVbyte: 50 }),
-        })
-      );
+      const limits = policy({ enabled: true, maxFeeRateSatPerVbyte: 50 });
       const deps = makeAgentPolicyDeps({
-        getState: () => rootWith(state),
-        accountId: 'acct-a',
+        limits: () => limits,
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
@@ -203,16 +164,9 @@ describe('makeAgentPolicyDeps', () => {
     });
 
     it('denies a mint when the fee-rate exceeds the policy ceiling', () => {
-      const state = agentPolicySlice.reducer(
-        undefined,
-        agentPolicySlice.actions.setPolicyForAccount({
-          accountId: 'acct-a',
-          policy: policy({ enabled: true, maxFeeRateSatPerVbyte: 4 }),
-        })
-      );
+      const limits = policy({ enabled: true, maxFeeRateSatPerVbyte: 4 });
       const deps = makeAgentPolicyDeps({
-        getState: () => rootWith(state),
-        accountId: 'acct-a',
+        limits: () => limits,
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
@@ -223,16 +177,9 @@ describe('makeAgentPolicyDeps', () => {
     });
 
     it('denies a create-ask when the listed price is below the floor', () => {
-      const state = agentPolicySlice.reducer(
-        undefined,
-        agentPolicySlice.actions.setPolicyForAccount({
-          accountId: 'acct-a',
-          policy: policy({ enabled: true, floorPriceSatsPerCat: 50_000 }),
-        })
-      );
+      const limits = policy({ enabled: true, floorPriceSatsPerCat: 50_000 });
       const deps = makeAgentPolicyDeps({
-        getState: () => rootWith(state),
-        accountId: 'acct-a',
+        limits: () => limits,
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
@@ -243,16 +190,9 @@ describe('makeAgentPolicyDeps', () => {
     });
 
     it('allows a create-ask at or above the floor', () => {
-      const state = agentPolicySlice.reducer(
-        undefined,
-        agentPolicySlice.actions.setPolicyForAccount({
-          accountId: 'acct-a',
-          policy: policy({ enabled: true, floorPriceSatsPerCat: 50_000 }),
-        })
-      );
+      const limits = policy({ enabled: true, floorPriceSatsPerCat: 50_000 });
       const deps = makeAgentPolicyDeps({
-        getState: () => rootWith(state),
-        accountId: 'acct-a',
+        limits: () => limits,
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
@@ -262,16 +202,9 @@ describe('makeAgentPolicyDeps', () => {
     });
 
     it('uses spendSatsOverride as the transfer spend (a large cat trips the per-action cap)', () => {
-      const state = agentPolicySlice.reducer(
-        undefined,
-        agentPolicySlice.actions.setPolicyForAccount({
-          accountId: 'acct-a',
-          policy: policy({ enabled: true, maxSpendPerActionSats: 100_000 }),
-        })
-      );
+      const limits = policy({ enabled: true, maxSpendPerActionSats: 100_000 });
       const deps = makeAgentPolicyDeps({
-        getState: () => rootWith(state),
-        accountId: 'acct-a',
+        limits: () => limits,
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
@@ -293,16 +226,9 @@ describe('makeAgentPolicyDeps', () => {
     });
 
     it('fails closed on a transfer with no spendSatsOverride (never undercounts)', () => {
-      const state = agentPolicySlice.reducer(
-        undefined,
-        agentPolicySlice.actions.setPolicyForAccount({
-          accountId: 'acct-a',
-          policy: policy({ enabled: true }),
-        })
-      );
+      const limits = policy({ enabled: true });
       const deps = makeAgentPolicyDeps({
-        getState: () => rootWith(state),
-        accountId: 'acct-a',
+        limits: () => limits,
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
@@ -315,16 +241,9 @@ describe('makeAgentPolicyDeps', () => {
     });
 
     it('checks accept_bid floor against intent.expectedPriceSats (not a 0 stub)', () => {
-      const state = agentPolicySlice.reducer(
-        undefined,
-        agentPolicySlice.actions.setPolicyForAccount({
-          accountId: 'acct-a',
-          policy: policy({ enabled: true, floorPriceSatsPerCat: 50_000 }),
-        })
-      );
+      const limits = policy({ enabled: true, floorPriceSatsPerCat: 50_000 });
       const deps = makeAgentPolicyDeps({
-        getState: () => rootWith(state),
-        accountId: 'acct-a',
+        limits: () => limits,
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
@@ -351,20 +270,26 @@ describe('makeAgentPolicyDeps', () => {
 
   describe('evaluateAgentPolicy: counterparty allowlist', () => {
     function depsWithAllowlist() {
-      const state = agentPolicySlice.reducer(
-        undefined,
-        agentPolicySlice.actions.setPolicyForAccount({
-          accountId: 'acct-a',
-          policy: policy({ enabled: true, allowedCounterparties: [LISTED] }),
-        })
-      );
+      const limits = policy({ enabled: true, allowedCounterparties: [LISTED] });
       return makeAgentPolicyDeps({
-        getState: () => rootWith(state),
-        accountId: 'acct-a',
+        limits: () => limits,
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
     }
+
+    it('an empty list allows every address', () => {
+      const limits = policy({ enabled: true, allowedCounterparties: [] });
+      const { evaluateAgentPolicy } = makeAgentPolicyDeps({
+        limits: () => limits,
+        spentToday: () => 0,
+        getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+      });
+      const tip = { address: FOREIGN, value: 1_000 };
+      for (const recipient of [FOREIGN, LISTED, OWN_ORDINALS]) {
+        expect(evaluateAgentPolicy(mintIntent({ recipient, tip }))).toEqual({ allowed: true });
+      }
+    });
 
     it("allows a mint to the account's own ordinals address, which is not on the list", () => {
       expect(
@@ -456,8 +381,7 @@ describe('makeAgentPolicyDeps', () => {
     it('limits that cannot be read allow nothing, in either mode', () => {
       const damaged = JSON.parse(JSON.stringify({ ...policy(), dailyCapSats: '100' }));
       const deps = makeAgentPolicyDeps({
-        getState: () => rootWith({ policies: { 'acct-a': damaged }, spentToday: {} }),
-        accountId: 'acct-a',
+        limits: () => asSent(damaged),
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
@@ -474,8 +398,7 @@ describe('makeAgentPolicyDeps', () => {
         maxSpendPerActionSats: 600,
       });
       const deps = makeAgentPolicyDeps({
-        getState: () => rootWith({ policies: { 'acct-a': entry }, spentToday: {} }),
-        accountId: 'acct-a',
+        limits: () => asSent(entry),
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
@@ -491,17 +414,10 @@ describe('makeAgentPolicyDeps', () => {
     });
 
     it('reads the own addresses at decision time', () => {
-      const state = agentPolicySlice.reducer(
-        undefined,
-        agentPolicySlice.actions.setPolicyForAccount({
-          accountId: 'acct-a',
-          policy: policy({ enabled: true, allowedCounterparties: [LISTED] }),
-        })
-      );
+      const limits = policy({ enabled: true, allowedCounterparties: [LISTED] });
       let own = [OWN_PAYMENT];
       const deps = makeAgentPolicyDeps({
-        getState: () => rootWith(state),
-        accountId: 'acct-a',
+        limits: () => limits,
         spentToday: () => 0,
         getOwnAddresses: () => own,
       });
@@ -515,16 +431,9 @@ describe('makeAgentPolicyDeps', () => {
     });
 
     it('an empty own address never makes an empty recipient pass', () => {
-      const state = agentPolicySlice.reducer(
-        undefined,
-        agentPolicySlice.actions.setPolicyForAccount({
-          accountId: 'acct-a',
-          policy: policy({ enabled: true, allowedCounterparties: [LISTED] }),
-        })
-      );
+      const limits = policy({ enabled: true, allowedCounterparties: [LISTED] });
       const deps = makeAgentPolicyDeps({
-        getState: () => rootWith(state),
-        accountId: 'acct-a',
+        limits: () => limits,
         spentToday: () => 0,
         // The popup passes `paymentAddress ?? ''` before the account loads.
         getOwnAddresses: () => ['', OWN_ORDINALS],

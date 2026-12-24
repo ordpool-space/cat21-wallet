@@ -37,6 +37,7 @@
  *   - `agentModeEnabled`: `agentPolicy.policies[accountId].enabled`
  *     from
  *     `apps/extension/src/app/store/agent-policy/agent-policy.slice.ts`.
+ *     It decides nothing: whether agent mode is on says `agent-limits.ts`.
  *   - `activeAccountAddress`: native-segwit address at index 0 for
  *     the active account. Currently NOT picked from the slice: the
  *     wallet's native-segwit address derivation runs in popup-tied

@@ -109,7 +109,7 @@ interface BackgroundSignerDeps {
       run: (account: AccountSigning) => Promise<T>
     ): Promise<T>;
   };
-  ledger: Pick<SpendLedger, 'bookIfAllowed' | 'book'>;
+  ledger: Pick<SpendLedger, 'bookIfAllowed'>;
   /** The account and network the pipeline checked mode and policy for. */
   expected(): ExpectedAccount;
   /**
@@ -433,6 +433,10 @@ interface SigningPlan {
   policy: AgentPolicy;
 }
 
+function isWithinCaps(policy: AgentPolicy, spentToday: number, sats: number): boolean {
+  return sats <= policy.maxSpendPerActionSats && spentToday + sats <= policy.dailyCapSats;
+}
+
 export function createBackgroundSigner(deps: BackgroundSignerDeps) {
   async function plan(
     psbt: Uint8Array,
@@ -473,14 +477,16 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
     // Read again right before the booking and the keys: agent mode switched off
     // while the call built its transaction stops it here, and so does any other
     // change (limits, floor, allowlist), since the pipeline checked the old values.
-    const policy = await activePolicy(p.expected.accountId);
+    // A spend reads it in the step that books, so it holds until it is booked.
     if (p.spendSats > 0) {
       const { accountId } = p.expected;
-      function allow(spentToday: number, sats: number) {
-        return sats <= policy.maxSpendPerActionSats && spentToday + sats <= policy.dailyCapSats;
+      async function allow(spentToday: number, sats: number) {
+        return isWithinCaps(await activePolicy(accountId), spentToday, sats);
       }
       if (bookingId === undefined) await deps.ledger.bookIfAllowed(accountId, p.spendSats, allow);
       else await deps.ledger.bookIfAllowed(accountId, p.spendSats, allow, bookingId);
+    } else {
+      await activePolicy(p.expected.accountId);
     }
     return deps.keyAccess.withAccountKeys(p.expected, async keys => {
       if (
@@ -580,17 +586,11 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
         const { ownSats, backSats } = ownSpend(readPsbt(psbt), inputIndexes, account);
         const spendSats = ownSats - backSats;
         if (spendSats <= 0) return 0;
-        const policy = await deps.policy(expected.accountId);
-        if (policy) {
-          await deps.ledger.bookIfAllowed(
-            expected.accountId,
-            spendSats,
-            (spentToday, sats) =>
-              sats <= policy.maxSpendPerActionSats && spentToday + sats <= policy.dailyCapSats
-          );
-        } else {
-          await deps.ledger.book(expected.accountId, spendSats);
-        }
+        // The policy is read in the step that books, so it holds until it is booked.
+        await deps.ledger.bookIfAllowed(expected.accountId, spendSats, async (spentToday, sats) => {
+          const policy = await deps.policy(expected.accountId);
+          return !policy || isWithinCaps(policy, spentToday, sats);
+        });
         return spendSats;
       });
     },

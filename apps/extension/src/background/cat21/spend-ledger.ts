@@ -8,8 +8,8 @@
  * background (pinned by the architecture spec). The popup persists its whole
  * redux root at every change, so a total kept there would be overwritten by any
  * open popup with its older copy; the popup books through the service worker
- * and only reads. Sign-out (`clearChromeStorage`) removes every other key and
- * never writes this one.
+ * and only reads. Sign-out (`clearChromeStorage`) removes or empties every other
+ * key and never writes this one.
  *
  * The API can only add: `book` and `bookIfAllowed` take a whole number of sats
  * above zero and at most the 21 million bitcoin there can be; nothing lowers,
@@ -42,6 +42,8 @@
  * already passed), and records that it carried over.
  */
 import { SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
+
+import type { OneAtATime } from './one-at-a-time';
 
 const ROOT_KEY = 'persist:root';
 /** 21 million bitcoin in sats: no booking or total can exceed what exists. */
@@ -134,21 +136,21 @@ function laterDay(a: string, b: string): string {
   return a > b ? a : b;
 }
 
-export function createSpendLedger(deps: { local: LocalAreaLike; now(): Date }) {
-  let queue: Promise<unknown> = Promise.resolve();
+/** The accounts with a booking of any day. It carries nothing over. */
+export async function accountsWithSpend(local: Pick<LocalAreaLike, 'get'>): Promise<string[]> {
+  const stored = (await local.get(SPEND_LEDGER_KEY))[SPEND_LEDGER_KEY];
+  return isRecord(stored) && isRecord(stored.accounts) ? Object.keys(stored.accounts) : [];
+}
+
+export function createSpendLedger(deps: {
+  local: LocalAreaLike;
+  now(): Date;
+  /** The order the bookings run in, shared with the saves of the limits they are checked against. */
+  oneAtATime: OneAtATime;
+}) {
+  const { oneAtATime } = deps;
   /** The bookings that were given an id, in memory only: without one everything counts. */
   const named = new Map<string, LedgerEntry & { accountId: string }>();
-
-  /** Runs `step` after every earlier one; its result and failure go to its caller. */
-  function oneAtATime<T>(step: () => Promise<T>): Promise<T> {
-    const result = queue.then(step);
-    // The queue only orders the steps; each caller gets its own outcome.
-    queue = result.then(
-      () => undefined,
-      () => undefined
-    );
-    return result;
-  }
 
   async function readKey(key: string): Promise<unknown> {
     try {
@@ -240,7 +242,7 @@ export function createSpendLedger(deps: { local: LocalAreaLike; now(): Date }) {
   function bookIfAllowed(
     accountId: string,
     sats: unknown,
-    allow: (spentToday: number, sats: number) => boolean,
+    allow: (spentToday: number, sats: number) => Promise<boolean>,
     bookingId?: string
   ): Promise<number> {
     if (!ACCOUNT_ID.test(accountId)) {
@@ -250,7 +252,7 @@ export function createSpendLedger(deps: { local: LocalAreaLike; now(): Date }) {
     return oneAtATime(async () => {
       const today = utcDayKey(deps.now());
       const ledger = await read(today);
-      if (!allow(totalOn(ledger.accounts.get(accountId), today), sats)) {
+      if (!(await allow(totalOn(ledger.accounts.get(accountId), today), sats))) {
         throw new SpendLedgerError('over-limit');
       }
       return addTo(ledger, accountId, sats, today, bookingId);
@@ -291,7 +293,7 @@ export function createSpendLedger(deps: { local: LocalAreaLike; now(): Date }) {
 
     /** Adds `sats` to today's total of `accountId` and returns the new total. */
     book(accountId: string, sats: unknown): Promise<number> {
-      return bookIfAllowed(accountId, sats, () => true);
+      return bookIfAllowed(accountId, sats, () => Promise.resolve(true));
     },
 
     /**

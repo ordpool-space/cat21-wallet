@@ -22,6 +22,7 @@ import { BroadcastOutcomeUnknownError, parseCatId } from 'ordpool-sdk/core';
 import { REHYDRATE } from 'redux-persist';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { CAT21_LIMITS_PORT } from '@shared/cat21-limits-messages';
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
 import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
@@ -88,6 +89,10 @@ interface RouteMocks {
   signSession: ReturnType<typeof vi.fn>;
   sendMessage: ReturnType<typeof vi.fn>;
   policy: Record<string, unknown>;
+  /** What the service worker answers a read of the limits, or nothing while it reads. */
+  limits(): Promise<unknown>;
+  /** The page's listeners on a change of the storage. */
+  changed: Set<(changes: Record<string, unknown>, area: string) => void>;
   /** The stashed request: the agent's autonomous mint, or a manual one. */
   request: {
     mode: 'autonomous' | 'manual';
@@ -137,6 +142,8 @@ const mocks = vi.hoisted(
     signSession: vi.fn(),
     sendMessage: vi.fn(() => Promise.resolve()),
     policy: {},
+    limits: () => Promise.resolve(null),
+    changed: new Set(),
     request: { mode: 'autonomous', transport: 'mcp-nmh' },
     fetchCat21: () => Promise.reject(new Error('no cat to read')),
     fundingRead: () => Promise.resolve(),
@@ -168,9 +175,7 @@ vi.mock('@app/features/cat21-confirmation/cat21-cost-line.model', async importOr
 });
 vi.mock('react-redux', async importOriginal => ({
   ...(await importOriginal<object>()),
-  useStore: () => ({
-    getState: () => ({ agentPolicy: { policies: mocks.policy }, limitsNotStored: {} }),
-  }),
+  useStore: () => ({ getState: () => ({}) }),
 }));
 vi.mock('@app/store/accounts/account', () => ({
   useCurrentAccountId: () => ({
@@ -277,6 +282,8 @@ beforeEach(async () => {
   mocks.ledger = null;
   mocks.connects = 0;
   mocks.request = { mode: 'autonomous', transport: 'mcp-nmh' };
+  mocks.limits = () => Promise.resolve({ accounts: mocks.policy, others: 'none', toCheck: [] });
+  mocks.changed.clear();
   mocks.fundingRead = () => Promise.resolve();
   mocks.coins = [];
   mocks.inUse = null;
@@ -292,7 +299,12 @@ beforeEach(async () => {
   mocks.sendMessage.mockClear();
   vi.stubGlobal('chrome', {
     storage: {
-      onChanged: { addListener: () => undefined },
+      onChanged: {
+        addListener: (tell: (changes: Record<string, unknown>, area: string) => void) =>
+          void mocks.changed.add(tell),
+        removeListener: (tell: (changes: Record<string, unknown>, area: string) => void) =>
+          void mocks.changed.delete(tell),
+      },
       // The wallet the window was opened with, on the account and the network that are set.
       local: {
         get: () =>
@@ -331,11 +343,15 @@ beforeEach(async () => {
       // The service worker's side of the ledger's port: it keeps the page's
       // question and answers when the test says so.
       connect: ({ name }: { name: string }) => {
-        mocks.connects += 1;
         const listeners: ((message: unknown) => void)[] = [];
         const closeListeners: (() => void)[] = [];
+        if (name === CAT21_SPEND_PORT) mocks.connects += 1;
         return {
           postMessage(message: unknown) {
+            if (name === CAT21_LIMITS_PORT) {
+              void mocks.limits().then(answer => listeners.forEach(listener => listener(answer)));
+              return;
+            }
             mocks.ledger = {
               name,
               request: message,
@@ -587,6 +603,158 @@ describe('the Path-3 autoconfirm and today’s booked spend', () => {
       },
     });
     expect(mocks.sign).not.toHaveBeenCalled();
+  });
+});
+
+describe('the spending limits, read for this dialog', () => {
+  const HELD = 'cat21-confirmation-held';
+  const COIN = { txid: 'aa'.repeat(32), vout: 0, value: 100_000, address: PAYMENT };
+
+  function noAnswer() {
+    return new Promise<never>(() => undefined);
+  }
+  function refused() {
+    return Promise.resolve({ refused: 'limits-failed' });
+  }
+
+  it('the autoconfirm waits for them, and goes by what is read', async () => {
+    policy({ maxSpendPerActionSats: 200 });
+    let answer: ((limits: unknown) => void) | undefined;
+    mocks.limits = () => new Promise(resolve => void (answer = resolve));
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await everythingButTheLedgerIn();
+    expect(answers()).toEqual([]);
+    await act(async () => {
+      answer?.({ accounts: mocks.policy, others: 'none', toCheck: [] });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toMatchObject({
+      result: { ok: false, value: { reason: 'policy-denied' } },
+    });
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['are off', () => policy({ enabled: false })],
+    ['are missing', () => void (mocks.policy = {})],
+  ])('an agent is refused while they %s', async (_, set) => {
+    set();
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toMatchObject({
+      result: { ok: false, value: { reason: 'agent-disabled' } },
+    });
+  });
+
+  it('an agent is told once that they could not be read', async () => {
+    policy();
+    mocks.limits = refused;
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toMatchObject({
+      result: {
+        ok: false,
+        value: {
+          reason: 'agent-disabled',
+          detail:
+            'policy-unreadable. Your spending limits could not be read, so nothing was signed. Open the limit settings and save them again.',
+        },
+      },
+    });
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  describe('a mint the person makes', () => {
+    function approve() {
+      return screen.getByTestId('cat21-confirmation-approve');
+    }
+    async function openMint() {
+      const output = {
+        indexed: true,
+        sat_ranges: [[1953000000001000, 1953000000001000 + COIN.value]] satisfies [
+          number,
+          number,
+        ][],
+        address: PAYMENT,
+      };
+      vi.stubGlobal(
+        'fetch',
+        ordOutputFetch({
+          [`${COIN.txid}:${COIN.vout}`]: {
+            ord: { ...output, inscriptions: [], runes: {} },
+            cat21Ord: { ...output, cats: [], runes: null },
+          },
+        })
+      );
+      mocks.request = { mode: 'manual', transport: 'popup' };
+      mocks.coins = [COIN];
+      renderRoute();
+      await ledgerAsked();
+      await answerLedger({ ok: true, sats: 0 });
+    }
+
+    it('Approve waits while they are read, and the window says so', async () => {
+      policy();
+      mocks.limits = noAnswer;
+      await openMint();
+      await waitFor(
+        () => expect(screen.getByTestId(HELD).textContent).toBe('Checking your spending limits…'),
+        { timeout: 4_000 }
+      );
+      expect(approve().hasAttribute('disabled')).toBe(true);
+      expect(screen.queryByTestId('cat21-confirmation-try-again')).toBeNull();
+    });
+
+    it('limits that could not be read hold Approve until "Try again" has read them', async () => {
+      policy();
+      const read = mocks.limits;
+      mocks.limits = refused;
+      await openMint();
+      await waitFor(
+        () =>
+          expect(screen.getByTestId(HELD).textContent).toBe(
+            'Your spending limits could not be read. Try again.'
+          ),
+        { timeout: 4_000 }
+      );
+      expect(approve().hasAttribute('disabled')).toBe(true);
+      mocks.limits = read;
+      fireEvent.click(screen.getByTestId('cat21-confirmation-try-again'));
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), {
+        timeout: 4_000,
+      });
+      expect(screen.queryByTestId(HELD)).toBeNull();
+    });
+
+    it('limits changed while the window is open are the ones that count', async () => {
+      policy();
+      await openMint();
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), {
+        timeout: 4_000,
+      });
+      policy({ maxSpendPerActionSats: 200 });
+      const read = vi.fn(mocks.limits);
+      mocks.limits = read;
+      await act(async () => {
+        mocks.changed.forEach(tell => tell({ 'cat21:agent-limits': {} }, 'local'));
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+      expect(read).toHaveBeenCalled();
+      fireEvent.click(approve());
+      await waitFor(
+        () =>
+          expect(screen.getByTestId('cat21-confirmation-error').textContent).toMatch(/per-action/u),
+        { timeout: 4_000 }
+      );
+      expect(mocks.sign).not.toHaveBeenCalled();
+    });
   });
 });
 

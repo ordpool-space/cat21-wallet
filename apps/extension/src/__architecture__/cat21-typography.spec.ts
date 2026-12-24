@@ -20,7 +20,11 @@ const SRC = join(fileURLToPath(import.meta.url), '../..');
  * architecture specs, and the files in `OWNED_FILES`. The wallet's code
  * outside `src` (the MCP host in tools/, the e2e specs) is not scanned.
  */
-const OWNED_FOLDERS = ['app/store/agent-policy', '__architecture__'];
+const OWNED_FOLDERS = [
+  'app/features/agent-limits-notice',
+  'app/store/agent-policy',
+  '__architecture__',
+];
 
 /**
  * Files the wallet wrote outside those paths: the Ledger descriptor signing,
@@ -50,6 +54,7 @@ const OWNED_FILES = [
   'shared/install-stacks-switch-off.ts',
   'shared/stacks-switched-off.spec.ts',
   'shared/stacks-switched-off.ts',
+  'shared/storage/agent-limits-keys.ts',
   'shared/telemetry-stubs/launchdarkly.tsx',
   'shared/telemetry-stubs/mixpanel.ts',
   'shared/telemetry-stubs/sentry.ts',

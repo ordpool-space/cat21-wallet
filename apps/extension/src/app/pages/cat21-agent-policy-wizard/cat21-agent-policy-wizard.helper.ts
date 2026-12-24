@@ -1,5 +1,6 @@
 import type { AgentActionKind, AgentPolicy } from 'ordpool-sdk/core';
 
+import { type AccountLimits, isSameLimits } from '@shared/cat21/agent-limits';
 import { AGENT_OPERATION_KINDS, readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
 
 import { SAT_AMOUNT_INPUT_ERROR, parseSatAmountInput } from '@app/common/sat-amount-input';
@@ -90,10 +91,8 @@ function tickedOnly(allowed: readonly AgentActionKind[]): Record<AgentActionKind
  * entry that cannot be read the numbers are the proposal's, agent mode is off
  * and no action is ticked: the person chooses anew.
  */
-export function wizardValuesOf(
-  stored: AgentPolicy | 'unreadable' | undefined
-): AgentPolicyWizardValues {
-  if (stored === undefined) return DEFAULT_WIZARD_VALUES;
+export function wizardValuesOf(stored: AccountLimits): AgentPolicyWizardValues {
+  if (stored === 'none') return DEFAULT_WIZARD_VALUES;
   const policy = readStoredAgentPolicy(stored);
   if (policy === null) {
     return { ...DEFAULT_WIZARD_VALUES, enabled: false, allowedOperations: tickedOnly([]) };
@@ -107,6 +106,13 @@ export function wizardValuesOf(
     allowedCounterpartiesRaw: policy.allowedCounterparties.join('\n'),
     allowedOperations: tickedOnly(policy.allowedOperations),
   };
+}
+
+function splitAddresses(raw: string): string[] {
+  return raw
+    .split(/[,\n]+/u)
+    .map(addr => addr.trim())
+    .filter(addr => addr.length > 0);
 }
 
 /**
@@ -163,10 +169,7 @@ export function validateAndCoerceWizardValues(
   if (!maxFeeRate.ok) errors.errors.maxFeeRateSatPerVbyte = maxFeeRate.error;
   const floorPriceSatsPerCat = coerceLimit('floorPriceSatsPerCat', 'Floor price per cat');
 
-  const allowedCounterparties = values.allowedCounterpartiesRaw
-    .split(/[,\n]+/u)
-    .map(addr => addr.trim())
-    .filter(addr => addr.length > 0);
+  const allowedCounterparties = splitAddresses(values.allowedCounterpartiesRaw);
 
   const allowedOperations = AGENT_OPERATION_KINDS.filter(kind => values.allowedOperations[kind]);
   if (values.enabled && allowedOperations.length === 0) {
@@ -209,4 +212,62 @@ export function validateAndCoerceWizardValues(
       allowedOperations,
     },
   };
+}
+
+/** What a form has asked to save so far, and the limits it goes by. */
+interface FormSaves {
+  openedWith: AccountLimits;
+  /** Every save of this form, the one just answered included. */
+  tried: readonly AgentPolicy[];
+}
+
+/**
+ * Whether `stored`, which the form did not expect, comes from the form itself: an
+ * earlier save whose answer never came, or agent mode turned off by one.
+ */
+export function isFromThisForm(stored: AccountLimits, { openedWith, tried }: FormSaves): boolean {
+  if (tried.some(limits => isSameLimits(stored, limits))) return true;
+  // Turning off keeps the limits that are there: the form's first or one it saved.
+  if (!tried.some(limits => !limits.enabled)) return false;
+  return [openedWith, ...tried].some(
+    limits => typeof limits === 'object' && isSameLimits(stored, { ...limits, enabled: false })
+  );
+}
+
+/** What an empty list of counterparties allows (`evaluateCat21Caps`). */
+const ANY_ADDRESS = 'any address';
+
+/** What each field says about the stored limits, where they differ from the typed ones. */
+export function storedBeside(
+  stored: AccountLimits,
+  typed: AgentPolicyWizardValues
+): Partial<Record<keyof AgentPolicyWizardValues | AgentActionKind, string>> {
+  if (typeof stored === 'string') return {};
+  const now = wizardValuesOf(stored);
+  function onOrOff(isOn: boolean) {
+    return isOn ? 'on' : 'off';
+  }
+  function addresses(raw: string) {
+    return splitAddresses(raw).join(', ');
+  }
+  const beside: Partial<Record<keyof AgentPolicyWizardValues | AgentActionKind, string>> = {};
+  if (now.enabled !== typed.enabled) beside.enabled = onOrOff(now.enabled);
+  for (const field of [
+    'maxSpendPerActionSats',
+    'dailyCapSats',
+    'maxFeeRateSatPerVbyte',
+    'floorPriceSatsPerCat',
+  ] as const) {
+    if (now[field] !== typed[field].trim()) beside[field] = now[field];
+  }
+  const list = addresses(now.allowedCounterpartiesRaw);
+  if (list !== addresses(typed.allowedCounterpartiesRaw)) {
+    beside.allowedCounterpartiesRaw = list || ANY_ADDRESS;
+  }
+  for (const kind of AGENT_OPERATION_KINDS) {
+    if (now.allowedOperations[kind] !== typed.allowedOperations[kind]) {
+      beside[kind] = onOrOff(now.allowedOperations[kind]);
+    }
+  }
+  return beside;
 }

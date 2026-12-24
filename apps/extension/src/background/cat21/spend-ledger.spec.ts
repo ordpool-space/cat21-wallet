@@ -2,11 +2,22 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
 
-import { SpendLedgerError, createSpendLedger, utcDayKey } from './spend-ledger';
+import { createOneAtATime } from './one-at-a-time';
+import {
+  SpendLedgerError,
+  accountsWithSpend,
+  createSpendLedger as createLedger,
+  utcDayKey,
+} from './spend-ledger';
 
 const ACCOUNT = 'e87a850b:0';
 const OTHER = 'e87a850b:1';
 const MAX_MONEY_SATS = 2_100_000_000_000_000;
+
+/** A ledger with an order of its own. */
+function createSpendLedger(deps: Omit<Parameters<typeof createLedger>[0], 'oneAtATime'>) {
+  return createLedger({ ...deps, oneAtATime: createOneAtATime() });
+}
 
 /**
  * An in-memory chrome.storage.local. `sortKeys` returns objects with their keys
@@ -57,6 +68,18 @@ function carried(accounts: Record<string, { dayKey: string; sats: number }> = {}
 
 const AT_NOON = '2026-12-12T12:00:00Z';
 
+it('the accounts with a booking of any day, for one who only reads', async () => {
+  const local = memoryArea(
+    carried({
+      [ACCOUNT]: { dayKey: '2026-12-01', sats: 1 },
+      [OTHER]: { dayKey: '2026-12-12', sats: 2 },
+    })
+  );
+  expect(await accountsWithSpend(local)).toEqual([ACCOUNT, OTHER]);
+  expect(await accountsWithSpend(memoryArea())).toEqual([]);
+  expect(local.set).not.toHaveBeenCalled();
+});
+
 describe('utcDayKey', () => {
   it('names the UTC day, not the local one', () => {
     expect(utcDayKey(new Date('2026-12-12T23:30:00-05:00'))).toBe('2026-12-13');
@@ -95,9 +118,9 @@ describe('spend ledger: booking', () => {
     await expect(ledger.book(ACCOUNT, amount)).rejects.toEqual(
       new SpendLedgerError('invalid-amount')
     );
-    await expect(ledger.bookIfAllowed(ACCOUNT, amount, () => true)).rejects.toEqual(
-      new SpendLedgerError('invalid-amount')
-    );
+    await expect(
+      ledger.bookIfAllowed(ACCOUNT, amount, () => Promise.resolve(true))
+    ).rejects.toEqual(new SpendLedgerError('invalid-amount'));
     expect(await ledger.spentToday(ACCOUNT)).toBe(0);
   });
 
@@ -117,9 +140,9 @@ describe('spend ledger: booking', () => {
       await expect(ledger.book(accountId, 100)).rejects.toEqual(
         new SpendLedgerError('invalid-account')
       );
-      await expect(ledger.bookIfAllowed(accountId, 100, () => true)).rejects.toEqual(
-        new SpendLedgerError('invalid-account')
-      );
+      await expect(
+        ledger.bookIfAllowed(accountId, 100, () => Promise.resolve(true))
+      ).rejects.toEqual(new SpendLedgerError('invalid-account'));
       await expect(ledger.spentToday(accountId)).rejects.toEqual(
         new SpendLedgerError('invalid-account')
       );
@@ -139,8 +162,13 @@ describe('spend ledger: booking', () => {
   it('finds a booking by its id, and says what the others are', async () => {
     const ledger = createSpendLedger({ local: memoryArea(), now: clockAt(AT_NOON).now });
     await ledger.book(ACCOUNT, 500);
-    await ledger.bookIfAllowed(ACCOUNT, 1_000, () => true, 'mine');
-    await ledger.bookIfAllowed(ACCOUNT, 1_000, () => true, 'another of the same amount');
+    await ledger.bookIfAllowed(ACCOUNT, 1_000, () => Promise.resolve(true), 'mine');
+    await ledger.bookIfAllowed(
+      ACCOUNT,
+      1_000,
+      () => Promise.resolve(true),
+      'another of the same amount'
+    );
     expect(await ledger.spentBeside(ACCOUNT, 'mine')).toEqual({ others: 1_500, own: 1_000 });
     expect(await ledger.spentToday(ACCOUNT)).toBe(2_500);
   });
@@ -150,7 +178,7 @@ describe('spend ledger: booking', () => {
     ['a booking of another account', OTHER, 'mine'],
   ])('counts everything for %s', async (_label, accountId, bookingId) => {
     const ledger = createSpendLedger({ local: memoryArea(), now: clockAt(AT_NOON).now });
-    await ledger.bookIfAllowed(ACCOUNT, 1_000, () => true, 'mine');
+    await ledger.bookIfAllowed(ACCOUNT, 1_000, () => Promise.resolve(true), 'mine');
     await ledger.book(OTHER, 1_000);
     expect(await ledger.spentBeside(accountId, bookingId)).toEqual({ others: 1_000, own: null });
   });
@@ -158,7 +186,7 @@ describe('spend ledger: booking', () => {
   it('counts everything for a booking of another day, also when the clock goes back', async () => {
     const clock = clockAt('2026-12-12T23:59:00Z');
     const ledger = createSpendLedger({ local: memoryArea(), now: clock.now });
-    await ledger.bookIfAllowed(ACCOUNT, 1_000, () => true, 'mine');
+    await ledger.bookIfAllowed(ACCOUNT, 1_000, () => Promise.resolve(true), 'mine');
     clock.set('2026-12-13T00:01:00Z');
     expect(await ledger.spentBeside(ACCOUNT, 'mine')).toEqual({ others: 0, own: 1_000 });
     await ledger.book(ACCOUNT, 3_000);
@@ -171,9 +199,9 @@ describe('spend ledger: booking', () => {
     const local = memoryArea(carried());
     const ledger = createSpendLedger({ local, now: clockAt(AT_NOON).now });
     local.set.mockRejectedValueOnce(new Error('QUOTA_BYTES'));
-    await expect(ledger.bookIfAllowed(ACCOUNT, 1_000, () => true, 'mine')).rejects.toEqual(
-      new SpendLedgerError('persist-failed')
-    );
+    await expect(
+      ledger.bookIfAllowed(ACCOUNT, 1_000, () => Promise.resolve(true), 'mine')
+    ).rejects.toEqual(new SpendLedgerError('persist-failed'));
     expect(await ledger.spentBeside(ACCOUNT, 'mine')).toEqual({ others: 0, own: null });
   });
 
@@ -196,7 +224,7 @@ describe('spend ledger: booking', () => {
     const seen: number[] = [];
     await ledger.bookIfAllowed(ACCOUNT, 50, spent => {
       seen.push(spent);
-      return true;
+      return Promise.resolve(true);
     });
     expect(seen).toEqual([4_100]);
   });
@@ -213,7 +241,7 @@ describe('spend ledger: one booking at a time, checked before it counts', () => 
   it('of two concurrent bookings just under the remaining limit, exactly one passes', async () => {
     const ledger = createSpendLedger({ local: memoryArea(), now: clockAt(AT_NOON).now });
     function allow(spent: number, sats: number) {
-      return spent + sats <= 10_000;
+      return Promise.resolve(spent + sats <= 10_000);
     }
     const results = await Promise.allSettled([
       ledger.bookIfAllowed(ACCOUNT, 6_000, allow),
@@ -231,7 +259,7 @@ describe('spend ledger: one booking at a time, checked before it counts', () => 
       local: memoryArea(carried({ [ACCOUNT]: { dayKey: '2026-12-12', sats: 700 } })),
       now: clockAt(AT_NOON).now,
     });
-    const allow = vi.fn(() => false);
+    const allow = vi.fn(() => Promise.resolve(false));
     await expect(ledger.bookIfAllowed(ACCOUNT, 500, allow)).rejects.toEqual(
       new SpendLedgerError('over-limit')
     );

@@ -12,16 +12,15 @@ import type { AgentPolicy } from 'ordpool-sdk/core';
  * policy so a single wallet can have one strict account, one permissive
  * account, etc.
  *
- * The daily spend of the caps is the service worker's spend ledger
- * (`background/cat21/spend-ledger.ts`), not this slice. Nothing writes
- * `spentToday` here; the ledger reads it once, to carry a total of today
- * over when it starts.
+ * The limits that count live in a key of their own, which only the service
+ * worker writes (`background/cat21/agent-limits.ts`), and the daily spend in the
+ * service worker's spend ledger (`background/cat21/spend-ledger.ts`), not in this
+ * slice. Nothing writes here. Both read it once: the limits stored here move to
+ * their key, and the ledger carries a `spentToday` of today over when it starts.
+ * The slice stays in the store and on redux-persist's list, so that what an
+ * account has here is still there when they read it.
  *
- * Policy is OPT-IN: an account with no entry in `policies` is considered
- * to have agent mode disabled. The dispatcher's `evaluateAgentPolicy`
- * returns `{ allowed: false, reason: 'agent-disabled' }` in that case.
- * The first-run wizard sets the initial entry; afterwards the settings
- * page lets the user adjust it.
+ * Policy is OPT-IN: an account without limits has agent mode disabled.
  */
 // HACK -- Cat21: removed `export` keyword (consumed by iter 11 wizard UI + future settings page). HARD RULE #5: restore on wire-up.
 interface AgentPolicyState {
@@ -57,18 +56,6 @@ export const agentPolicySlice = createSlice({
     },
 
     /**
-     * HACK -- Cat21: put what was read from storage in the place of one account's
-     * policy, just as it was read: an entry that cannot be read stays one, and
-     * `undefined` is no entry. An account without a policy here gets none.
-     */
-    takeOverStoredPolicy(state, action: PayloadAction<{ accountId: string; entry: unknown }>) {
-      const { accountId, entry } = action.payload;
-      if (!Object.hasOwn(state.policies, accountId)) return;
-      if (entry === undefined) delete state.policies[accountId];
-      else Reflect.set(state.policies, accountId, entry);
-    },
-
-    /**
      * Remove an account's policy. Used when a user "turns off agent mode
      * for this account", distinct from setting `enabled: false` because
      * it tears down the whole policy struct rather than leaving stale
@@ -83,5 +70,4 @@ export const agentPolicySlice = createSlice({
 
 // `setPolicyForAccount` + `clearPolicyForAccount` reach the wizard
 // hooks via the normal import graph, no @knipignore needed.
-export const { setPolicyForAccount, takeOverStoredPolicy, clearPolicyForAccount } =
-  agentPolicySlice.actions;
+export const { setPolicyForAccount, clearPolicyForAccount } = agentPolicySlice.actions;

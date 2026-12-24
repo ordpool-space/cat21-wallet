@@ -34,6 +34,7 @@ import {
 
 import type { BitcoinNetworkModes } from '@leather.io/models';
 
+import type { AccountLimits } from '@shared/cat21/agent-limits';
 import { staysKept } from '@shared/cat21/bid-refusals';
 import { bidToNote } from '@shared/cat21/bid-to-note';
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
@@ -63,7 +64,7 @@ import { evaluateCat21Caps } from './agent-policy-deps';
 import { type AccountPublic, type ExpectedAccount, SignerError } from './background-signer';
 import { validateBidPsbtWithSdk } from './builders/validate-bid-psbt';
 import { type Cat21PostBidArgs, type Cat21RpcDeps, Cat21RpcService } from './cat21-rpc.service';
-import { storedAgentAccount } from './decode-agent-policy';
+import { storedAccount, storedAgentAccount } from './decode-agent-policy';
 import { assertOrderInUse } from './order-in-use';
 import type { Cat21ActionKind } from './popup-bridge';
 import type { SpentBeside } from './spend-ledger';
@@ -98,6 +99,8 @@ export interface AgentCallWires {
   readWalletId(): Promise<string | null>;
   /** The stored redux root (`persist:root`), as redux-persist stores it. */
   readRoot(): Promise<unknown>;
+  /** The limits of an account as they count now (`agent-limits.ts`). */
+  readLimits(accountId: string): Promise<AccountLimits>;
   /**
    * The background signer for this call's account; `readPolicy` reads the
    * account's stored policy fresh, and the signer refuses unless it equals
@@ -176,6 +179,21 @@ const ACTION_OF_TYPE: Record<string, Cat21ActionKind> = {
 /** The call ends before a key is read. */
 const STATE_NOT_READ =
   'storage-failed: The wallet could not read its own state, so nothing was signed. Try again.';
+/** A signer's refusal, in words an agent reads. */
+const ACCOUNT_CHANGED =
+  'account-changed. The account or the network of the wallet changed, so nothing was signed.';
+
+/** Runs one signature of a transaction; a refusal before it says that nothing was signed. */
+async function signing<T>(sign: () => Promise<T>): Promise<T> {
+  try {
+    return await sign();
+  } catch (err) {
+    if (err instanceof SignerError && err.reason === 'account-changed') {
+      throw new Error(ACCOUNT_CHANGED);
+    }
+    throw err;
+  }
+}
 
 function denied(reason: Cat21RpcDenyReason, detail: string): Cat21RpcResult {
   return { ok: false, value: { reason, detail } };
@@ -188,7 +206,7 @@ function catIdOf(intent: Cat21Intent): string | null {
   return null;
 }
 
-type StoredAccount = NonNullable<ReturnType<typeof storedAgentAccount>>;
+type StoredAccount = NonNullable<ReturnType<typeof storedAccount>>;
 
 function outpointOf({ txid, vout }: { txid: string; vout: number }): string {
   return `${txid}:${vout}`;
@@ -263,7 +281,7 @@ async function assertAsBegun(
     }
   );
   const [root] = await reads;
-  const now = storedAgentAccount(root, () => Promise.resolve(root));
+  const now = storedAccount(root);
   if (now?.expected.accountId !== accountId) throw new SendRefusedError('account-changed');
 }
 
@@ -281,7 +299,7 @@ function handOver<T>(
   const { accountId } = expected;
   return asAgentReads(async () => {
     const root = await readStateToSend(wires);
-    const now = storedAgentAccount(root, () => wires.readRoot());
+    const now = storedAccount(root);
     if (now?.expected.accountId !== accountId) throw new SendRefusedError('account-changed');
     return take({
       rawTx,
@@ -329,7 +347,11 @@ export async function runAutonomousCat21Call(
   }
   if (isRootUnreadable(root)) return denied('agent-disabled', STATE_NOT_READ);
   const { unlockId } = signedIn;
-  const stored = storedAgentAccount(root, () => wires.readRoot());
+  const stored = await storedAgentAccount(
+    root,
+    () => wires.readRoot(),
+    id => wires.readLimits(id)
+  );
   if (!stored) return denied('agent-disabled', 'no-active-account');
   const { expected, policy } = stored;
   if (stored.policyDamaged) return denied('agent-disabled', withLimitsSentence(LIMITS_UNREADABLE));
@@ -405,7 +427,13 @@ export async function runAutonomousCat21Call(
       isWalletRead = false;
       const limits = signer.confirmPolicy().then(
         () => null,
-        (cause: unknown) => new SendRefusedError('limits-changed', { cause })
+        (cause: unknown) =>
+          new SendRefusedError(
+            cause instanceof SignerError && cause.reason === 'account-changed'
+              ? 'account-changed'
+              : 'limits-changed',
+            { cause }
+          )
       );
       const wallet = await assertAsBegun(signedIn, { expected, networkConfiguration }, wires).then(
         () => null,
@@ -498,8 +526,10 @@ export async function runAutonomousCat21Call(
     confirmAskPublication: () => Promise.reject(new Error('manual confirmation runs in the popup')),
     validateBidPsbt: args => validateBidPsbtWithSdk(args),
     signWithConfirmation: () => Promise.reject(new Error('manual signing runs in the popup')),
-    signSilently: (psbt, inputIndexes, purpose) => signer.signSilently(psbt, inputIndexes, purpose),
-    signBidInputs: (psbt, inputIndexes) => signer.signBidInputs(psbt, inputIndexes, bookingId),
+    signSilently: (psbt, inputIndexes, purpose) =>
+      signing(() => signer.signSilently(psbt, inputIndexes, purpose)),
+    signBidInputs: (psbt, inputIndexes) =>
+      signing(() => signer.signBidInputs(psbt, inputIndexes, bookingId)),
     keptBid: () => keptBid?.bid ?? null,
     postBid: async bid => {
       // It is signed and booked, so whatever fails from here on, the next try posts it.

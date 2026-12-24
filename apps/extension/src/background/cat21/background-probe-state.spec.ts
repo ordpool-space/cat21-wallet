@@ -126,7 +126,6 @@ describe('makeBackgroundProbeStateCache', () => {
       expect(cache.read()).toMatchObject({
         bitcoinNetwork: null,
         accountId: '',
-        agentModeEnabled: false,
       });
     }
   });

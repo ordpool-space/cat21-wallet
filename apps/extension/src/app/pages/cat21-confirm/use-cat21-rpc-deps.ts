@@ -1,5 +1,4 @@
 import { type RefObject, useMemo, useRef } from 'react';
-import { useStore } from 'react-redux';
 
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
@@ -9,6 +8,7 @@ import { type CatId } from 'ordpool-sdk/core';
 import { getCat21OrdApiClient } from '@leather.io/services';
 
 import { askCat21Spend, askOverCat21SpendPort, bookOrRefuse } from '@shared/cat21-spend-messages';
+import type { AccountLimits } from '@shared/cat21/agent-limits';
 import { staysKept } from '@shared/cat21/bid-refusals';
 import { bidToNote } from '@shared/cat21/bid-to-note';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
@@ -24,7 +24,6 @@ import {
   useSendTransaction,
 } from '@app/query/bitcoin/transaction/use-send-transaction';
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
-import { type RootState } from '@app/store';
 import { useCurrentAccountId } from '@app/store/accounts/account';
 import {
   useAddTapInternalKeysIfMissing,
@@ -37,7 +36,7 @@ import {
 } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 import { useCurrentAccountTaprootPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
 import { accountIdToSliceKey } from '@app/store/agent-policy/agent-policy.hooks';
-import { selectAgentPolicyForAccount } from '@app/store/agent-policy/agent-policy.selectors';
+import { useAgentLimits } from '@app/store/agent-policy/use-agent-limits';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 import { makeAgentPolicyDeps } from '@background/cat21/agent-policy-deps';
 import { validateBidPsbtWithSdk } from '@background/cat21/builders/validate-bid-psbt';
@@ -108,7 +107,8 @@ export function useCat21SpentToday() {
  * Wired deps:
  *   - `getAccountContext()`: current account's native-segwit address
  *     (index 0) and the active network's mainnet/testnet flag
- *   - `agentMode.enabled`: reads the per-account policy from the store
+ *   - `agentMode.enabled`: reads the per-account limits as the service worker
+ *     read them from storage (`useAgentLimits`)
  *   - `evaluateAgentPolicy(intent)`: `makeAgentPolicyDeps` factory, the
  *     day's spend from the service worker's spend ledger
  *   - every signer books what it is about to spend in that ledger first
@@ -147,10 +147,9 @@ export function useCat21SpentToday() {
  *     handed back as `{ hex, weight }`.
  *
  * Hooks are read at render time; the returned deps object is memoised
- * so `service.mint()` etc. see a stable reference. `getState` reads
- * the latest store snapshot on every dep call (not via React subscription)
- * so an account switch / policy edit that happens *during* a long
- * sign-then-broadcast roundtrip is reflected by the next dep invocation.
+ * so `service.mint()` etc. see a stable reference. The limits are read
+ * from a ref on every dep call, so limits that change *during* a long
+ * sign-then-broadcast roundtrip are reflected by the next dep invocation.
  *
  * `catIdHint` is the cat id the popup is about to act on, taken from
  * the intent (`catId` for transfer / createAsk, `expectedCatId` for
@@ -167,7 +166,6 @@ export function useCat21RpcDeps(
   shownRef: RefObject<DeclaredCat21Intent | null>,
   shownFeeRef: RefObject<ShownFee>
 ): Cat21RpcDeps {
-  const store = useStore<RootState>();
   const currentAccount = useCurrentAccountId();
   const paymentAddress = useNativeSegwitAccountIndexAddressIndexZero(currentAccount);
   // Ordinals (taproot) address: where a bought cat lands (buy flow).
@@ -244,6 +242,11 @@ export function useCat21RpcDeps(
   const spentTodayQuery = useCat21SpentToday();
   const spentTodayRef = useRef(spentTodayQuery.data);
   spentTodayRef.current = spentTodayQuery.data;
+  // The account's limits, held in a ref for the same reason. Until they are
+  // read nothing is allowed.
+  const { shown: shownLimits } = useAgentLimits(accountKey);
+  const limitsRef = useRef<AccountLimits>('unreadable');
+  limitsRef.current = shownLimits.state === 'read' ? shownLimits.limits : 'unreadable';
   const catQuery = useQuery({
     queryKey: ['cat21-ord-cat', catIdHint],
     queryFn: () =>
@@ -280,8 +283,7 @@ export function useCat21RpcDeps(
       return (request !== null && keptBids.bids.get(request)) || null;
     }
     const agentPolicy = makeAgentPolicyDeps({
-      getState: () => store.getState(),
-      accountId: accountKey,
+      limits: () => limitsRef.current,
       // The day's spend from the spend ledger, read when the dialog opened; a
       // dialog whose read has not answered refuses rather than count from 0.
       // The booking before signing checks the limits again, in one step.
@@ -340,9 +342,7 @@ export function useCat21RpcDeps(
     return {
       // ---- Real wires ----
       getAccountContext: () => {
-        const policy = readStoredAgentPolicy(
-          selectAgentPolicyForAccount(store.getState(), accountKey)
-        );
+        const policy = readStoredAgentPolicy(limitsRef.current);
         return {
           paymentAddress: paymentAddress ?? '',
           paymentPublicKey,
@@ -511,7 +511,6 @@ export function useCat21RpcDeps(
     // (data + isLoading) so a stable query-result identity-change
     // doesn't rebuild the deps and re-create the agent-policy gate.
   }, [
-    store,
     paymentAddress,
     paymentPublicKey,
     ordinalsAddress,

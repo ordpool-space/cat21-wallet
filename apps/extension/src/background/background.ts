@@ -17,6 +17,7 @@ import {
 } from '@leather.io/services';
 
 import { listenForSessionDurationPort } from '@shared/analytics/session-duration-tracking';
+import { CAT21_LIMITS_PORT } from '@shared/cat21-limits-messages';
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
 import { createKeptBids } from '@shared/cat21/kept-bids';
@@ -35,7 +36,9 @@ import { catFundingCoins, toBidNetwork } from '@app/pages/cat21-confirm/cat21-rp
 import { queueAnalyticsRequest } from './background-analytics';
 import { resolveAcceptBid } from './cat21/accept-bid-resolver';
 import { createAgentCheckSignals } from './cat21/agent-check-signals';
+import { createAgentLimits } from './cat21/agent-limits';
 import { createAgentUtxoCache } from './cat21/agent-utxo-cache';
+import { answerCat21LimitsPort } from './cat21/answer-limits-port';
 import { type AgentKeptBid, runAutonomousCat21Call } from './cat21/background-agent-call';
 import { makeBackgroundProbeStateCache } from './cat21/background-probe-state';
 import {
@@ -63,7 +66,7 @@ import { readCoinSpend } from './cat21/outspend-read';
 import { postTransaction } from './cat21/post-transaction';
 import { answerSendPort } from './cat21/send-port';
 import { createNoteTransaction, createSendTransaction } from './cat21/send-transaction';
-import { createSpendLedger } from './cat21/spend-ledger';
+import { accountsWithSpend, createSpendLedger } from './cat21/spend-ledger';
 import { createSpentCoins } from './cat21/spent-coins';
 import { readKnownRoot } from './cat21/stored-root';
 import { createWalletChangeMark } from './cat21/wallet-change-mark';
@@ -141,6 +144,7 @@ chrome.runtime.onConnect.addListener(port => {
   answerCat21SpendPort(port, {
     isOwnPage: s => isOwnExtensionPageSender(isSenderLike(s) ? s : undefined, chrome.runtime),
     readRoot: readPersistedRoot,
+    readLimits: accountId => agentLimits.readFor(accountId),
     signerFor: signerOnLedger,
     spentToday: accountId => spendLedger.spentToday(accountId),
   });
@@ -155,6 +159,16 @@ chrome.runtime.onConnect.addListener(port => {
     sendTransaction,
     noteTransaction,
     coins: spentCoins,
+  });
+});
+
+// HACK -- Cat21: the pages read and save the spending limits over a port of their own,
+// answered here and only to our own extension pages.
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name !== CAT21_LIMITS_PORT) return;
+  answerCat21LimitsPort(port, {
+    isOwnPage: s => isOwnExtensionPageSender(isSenderLike(s) ? s : undefined, chrome.runtime),
+    limits: agentLimits,
   });
 });
 
@@ -215,7 +229,20 @@ const agentCheckSignals = createAgentCheckSignals({
 initBackgroundServices(() => cat21ProbeStateCache.read().networkConfiguration);
 // HACK -- Cat21: the agent's spend ledger, one per service worker, so every
 // booking of every call goes through its one queue.
-const spendLedger = createSpendLedger({ local: chrome.storage.local, now: () => new Date() });
+// The saves of the limits run in the same order, so limits hold while a spend is booked.
+const limitsAndSpendInTurn = createOneAtATime();
+const spendLedger = createSpendLedger({
+  local: chrome.storage.local,
+  now: () => new Date(),
+  oneAtATime: limitsAndSpendInTurn,
+});
+// HACK -- Cat21: the spending limits, one writer per service worker.
+const agentLimits = createAgentLimits({
+  local: chrome.storage.local,
+  session: chrome.storage.session,
+  oneAtATime: limitsAndSpendInTurn,
+  accountsWithSpend: () => accountsWithSpend(chrome.storage.local),
+});
 // HACK -- Cat21: the one queue of the session records that are written together.
 const sessionRecordsInTurn = createOneAtATime();
 // HACK -- Cat21: the coins this wallet's transactions spend, one per service
@@ -336,6 +363,7 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
     readWalletId: storedWalletId,
     readRoot: readPersistedRoot,
     changeMark: walletChangeMark,
+    readLimits: accountId => agentLimits.readFor(accountId),
     signerFor: signerOnLedger,
     spentToday: accountId => spendLedger.spentToday(accountId),
     spentBeside: (accountId, bookingId) => spendLedger.spentBeside(accountId, bookingId),
@@ -396,6 +424,7 @@ setTimeout(() => {
     readOnlyProbes: makeReadOnlyProbeWires({
       isUnlocked: () => keyAccess.isUnlocked(),
       readRoot: readPersistedRoot,
+      readLimits: accountId => agentLimits.readFor(accountId),
       readAccount: expected => readPublicAccount(keyAccess, expected),
       spentToday: accountId => spendLedger.spentToday(accountId),
       accountCoins: async (fingerprint, descriptor) => {

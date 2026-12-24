@@ -142,6 +142,9 @@ const CAT21_PRIVACY_LEAK_KEY_PREFIXES = [
   // Today's booked spend: a stored figure would stand in for the fresh read
   // the caps check and the autoconfirm wait for.
   'cat21-spent-today',
+  // The spending limits of every account: a stored answer would stand in for what
+  // the service worker reads, and its accounts name the wallet.
+  'cat21-agent-limits',
 ];
 
 function isPrivacyLeakingQueryKey(queryKey: readonly unknown[]): boolean {

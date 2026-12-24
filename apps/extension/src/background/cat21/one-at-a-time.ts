@@ -1,10 +1,12 @@
+export type OneAtATime = <T>(step: () => Promise<T>) => Promise<T>;
+
 /**
  * Runs steps strictly one after another, for a read and a write of one storage
  * key that belong together. A step starts once every earlier one is over; its
  * result and its failure go to its own caller, and a failure holds up no later step.
  * It is not reentrant: a step that waits for another one of the same queue never ends.
  */
-export function createOneAtATime(): <T>(step: () => Promise<T>) => Promise<T> {
+export function createOneAtATime(): OneAtATime {
   let queue: Promise<unknown> = Promise.resolve();
   return step => {
     const result = queue.then(step);

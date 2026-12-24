@@ -1,3 +1,4 @@
+import type { AgentPolicy } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
@@ -6,6 +7,8 @@ import { SAT_AMOUNT_INPUT_ERROR } from '@app/common/sat-amount-input';
 
 import {
   DEFAULT_WIZARD_VALUES,
+  isFromThisForm,
+  storedBeside,
   validateAndCoerceWizardValues,
   wizardValuesOf,
 } from './cat21-agent-policy-wizard.helper';
@@ -321,6 +324,80 @@ describe('wizardValuesOf: the form of what is stored', () => {
   });
 
   it('an account without limits gets the proposal', () => {
-    expect(wizardValuesOf(undefined)).toEqual(DEFAULT_WIZARD_VALUES);
+    expect(wizardValuesOf('none')).toEqual(DEFAULT_WIZARD_VALUES);
+  });
+});
+
+const OPENED: AgentPolicy = {
+  enabled: true,
+  maxSpendPerActionSats: 1_000,
+  dailyCapSats: 5_000,
+  maxFeeRateSatPerVbyte: 2.5,
+  floorPriceSatsPerCat: 21_000,
+  allowedCounterparties: ['bc1qa', 'bc1qb'],
+  allowedOperations: ['cat21_transfer'],
+};
+
+describe('isFromThisForm: stored limits the form did not expect', () => {
+  const tighter = { ...OPENED, dailyCapSats: 2_000 };
+  const off = { ...tighter, enabled: false };
+
+  it.each([
+    ['an earlier save of the form', tighter, OPENED, [tighter, off], true],
+    [
+      'the opened limits turned off by the form',
+      { ...OPENED, enabled: false },
+      OPENED,
+      [off],
+      true,
+    ],
+    ['the same without a try to turn off', { ...OPENED, enabled: false }, OPENED, [tighter], false],
+    ['limits nobody here typed', { ...OPENED, dailyCapSats: 9_000 }, OPENED, [tighter, off], false],
+    ['no limits any more', 'none' as const, OPENED, [tighter, off], false],
+    ['an entry that cannot be read', 'unreadable' as const, 'none' as const, [off], false],
+  ])('%s', (_name, stored, openedWith, tried, expected) => {
+    expect(isFromThisForm(stored, { openedWith, tried })).toBe(expected);
+  });
+});
+
+describe('storedBeside: what the fields say about the stored limits', () => {
+  const typed = wizardValuesOf(OPENED);
+
+  it('nothing where they are the same, also with other spaces and line breaks', () => {
+    const spaced = { ...typed, dailyCapSats: ' 5000 ', allowedCounterpartiesRaw: 'bc1qa, bc1qb,' };
+    expect(storedBeside(OPENED, spaced)).toEqual({});
+  });
+
+  it('names every field that differs', () => {
+    const stored: AgentPolicy = {
+      enabled: false,
+      maxSpendPerActionSats: 900,
+      dailyCapSats: 4_000,
+      maxFeeRateSatPerVbyte: 3,
+      floorPriceSatsPerCat: 30_000,
+      allowedCounterparties: ['bc1qc', 'bc1qd'],
+      allowedOperations: ['cat21_mint'],
+    };
+    expect(storedBeside(stored, typed)).toEqual({
+      enabled: 'off',
+      maxSpendPerActionSats: '900',
+      dailyCapSats: '4000',
+      maxFeeRateSatPerVbyte: '3',
+      floorPriceSatsPerCat: '30000',
+      allowedCounterpartiesRaw: 'bc1qc, bc1qd',
+      cat21_mint: 'on',
+      cat21_transfer: 'off',
+    });
+  });
+
+  it('an empty list of addresses means any address', () => {
+    expect(storedBeside({ ...OPENED, allowedCounterparties: [] }, typed)).toEqual({
+      allowedCounterpartiesRaw: 'any address',
+    });
+  });
+
+  it('nothing without limits that can be read', () => {
+    expect(storedBeside('none', typed)).toEqual({});
+    expect(storedBeside('unreadable', typed)).toEqual({});
   });
 });
