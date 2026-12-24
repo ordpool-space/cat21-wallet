@@ -94,6 +94,15 @@ describe('what is noted of a transaction a site gets', () => {
     expect(transactionToNote(tx, keys)?.outpoints).toEqual([coinOf(tx, 0), coinOf(tx, 1)]);
   });
 
+  it('is the same while a signature of somebody else is missing', () => {
+    const [first, second] = inputs();
+    const tx = psbtOf([{ ...first, sighashType: ask }, second, sellers.segwit]);
+    tx.signIdx(segwitKey.privateKey, 0, [ask]);
+    expect(transactionToNote(tx, keys)).toBeNull();
+    tx.signIdx(taprootKey.privateKey, 1);
+    expect(transactionToNote(tx, keys)?.outpoints).toEqual([coinOf(tx, 0), coinOf(tx, 1)]);
+  });
+
   it('is the coin of an ask the buyer has signed for already', () => {
     const buyer = { txid, index: 7, witnessUtxo: { script: sellerKey.script, amount } };
     const tx = psbtOf([...inputs(ask).slice(0, 1), buyer]);

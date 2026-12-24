@@ -148,7 +148,9 @@ async function toldWithEarlierTries(
     });
   }
   return isOut
-    ? new BroadcastOutcomeUnknownError('it was signed before and may be out', { cause: err })
+    ? new BroadcastOutcomeUnknownError('it was signed before and may already be on its way', {
+        cause: err,
+      })
     : err;
 }
 

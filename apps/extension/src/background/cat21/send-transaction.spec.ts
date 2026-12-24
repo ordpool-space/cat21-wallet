@@ -683,7 +683,7 @@ describe('a transaction whose earlier try may have been sent', () => {
     expect(told).toMatch(maybeSent);
     expect(told).not.toMatch(/nothing was sent|Start again/iu);
     // True also of one that only a site got.
-    expect(told).toContain('it was signed before and may be out');
+    expect(told).toContain('it was signed before and may already be on its way');
     // Another one over the same coin was never sent.
     await expect(worker.send(order(TX_B))).rejects.toMatchObject({ reason });
     expect(post).toHaveBeenCalledTimes(1);
