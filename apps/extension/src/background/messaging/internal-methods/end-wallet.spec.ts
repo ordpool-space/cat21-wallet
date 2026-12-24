@@ -134,6 +134,17 @@ describe('the end of a use', () => {
   });
 });
 
+describe('the end of a use that a window asks for', () => {
+  it.each(['another', null])('ends nothing for one that names %s', async walletId => {
+    collaborators.watched.mockClear();
+    const answer = await send({ method: 'EndWalletUse', payload: { walletId } });
+    expect(answer).toEqual({ result: 'refused', refusal: 'changed' });
+    expect(collaborators.drop).not.toHaveBeenCalled();
+    expect(collaborators.watched).not.toHaveBeenCalled();
+    expect(isForgotten()).toBe(false);
+  });
+});
+
 describe('the addresses to watch', () => {
   it.each([
     ['one', ['new']],

@@ -300,6 +300,17 @@ describe('a window that was opened before there was a wallet', () => {
     expect(browser.local.writes).toEqual([{ [ROOT]: ledger, [ID]: page.ownWalletId() }]);
     expect(page.oldWindow()).toBeNull();
   });
+
+  it('stores also the state that follows while the first Ledger is being stored', async () => {
+    start();
+    const page = await openWindow();
+    const wallets = { ids: ['a'], entities: { a: { type: 'ledger' } } };
+    await Promise.all([
+      page.writeOwnState({ wallets }),
+      page.writeOwnState({ wallets, settings: { theme: 'dark' } }),
+    ]);
+    expect(browser.local.all()[ROOT]).toEqual({ wallets, settings: { theme: 'dark' } });
+  });
 });
 
 describe('a change while the window opens', () => {
@@ -575,6 +586,22 @@ describe('a wallet in place of the stored one', () => {
     expect(JSON.stringify(browser.local.all())).toBe(before);
     expect(page.ownWalletId()).toBe('one');
     await page.assertOwnWallet();
+  });
+
+  it('that nobody could read back is not written over with the state before it', async () => {
+    start({ [ROOT]: walletRoot('first'), [ID]: 'one' });
+    const page = await openWindow();
+    browser.local.before.set('set', () => {
+      browser.local.before.set('get', () => Promise.reject(new Error('IO error')));
+    });
+    await expect(
+      page.replaceStoredWallet(walletRoot('second'), { replacedId: 'one', other: null })
+    ).rejects.toMatchObject({ refusal: 'unknown' });
+    browser.local.before.clear();
+    const refused = { refusal: 'unreadable' };
+    await expect(page.writeOwnState(walletRoot('first', 'dark'))).rejects.toMatchObject(refused);
+    await expect(page.assertOwnWallet()).rejects.toMatchObject(refused);
+    expect(browser.local.all()[ROOT]).toEqual(walletRoot('second'));
   });
 });
 

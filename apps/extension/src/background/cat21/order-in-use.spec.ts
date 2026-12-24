@@ -83,6 +83,19 @@ describe('an order is sent only while the wallet stands behind it', () => {
     await expect(check(root)).rejects.toMatchObject({ reason: 'account-changed' });
   });
 
+  it('not when another wallet is stored while the order is looked at', async () => {
+    let storedId = 'this wallet';
+    const checking = assertOrderInUse(ORDER, {
+      readRoot: () => Promise.resolve(rootWith()),
+      readUnlockId() {
+        storedId = 'another wallet';
+        return Promise.resolve('first');
+      },
+      readWalletId: () => Promise.resolve(storedId),
+    });
+    await expect(checking).rejects.toMatchObject({ reason: 'wallet-changed' });
+  });
+
   it('not while the wallet is locked, unless all of it is on a Ledger', async () => {
     await expect(check(rootWith(), null)).rejects.toMatchObject({ reason: 'locked' });
     await expect(check(rootWith({ types: ['ledger', 'software'] }), null)).rejects.toMatchObject({

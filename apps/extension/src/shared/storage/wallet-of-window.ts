@@ -417,15 +417,12 @@ export async function lookAtStoredWallet(): Promise<{ root: unknown; id: string 
  */
 export async function writeOwnState(root: unknown): Promise<void> {
   assertLoaded();
-  const wasOwn = own;
   if (isChanging) {
     heldBack = { root };
     return;
   }
   await inTurn(async () => {
     const stored = await readStored();
-    // The window's wallet changed since: this is the state before, and the one after follows.
-    if (own !== wasOwn) return;
     if (isChanging) {
       heldBack = { root };
       return;
