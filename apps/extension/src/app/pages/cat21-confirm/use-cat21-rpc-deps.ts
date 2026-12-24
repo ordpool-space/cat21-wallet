@@ -9,9 +9,10 @@ import { type CatId } from 'ordpool-sdk/core';
 import { getCat21OrdApiClient } from '@leather.io/services';
 
 import { askCat21Spend, askOverCat21SpendPort, bookOrRefuse } from '@shared/cat21-spend-messages';
+import { staysKept } from '@shared/cat21/bid-refusals';
 import { bidToNote } from '@shared/cat21/bid-to-note';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
-import { bidRequestOf, canBeNotedLater } from '@shared/cat21/kept-bids';
+import { type KeptBid, bidRequestOf, canBeNotedLater } from '@shared/cat21/kept-bids';
 import { readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
 
 import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
@@ -60,8 +61,7 @@ import { finalizeRemainingInputs } from './finalize-remaining-inputs';
 import { resolveCatFundingUtxo } from './resolve-cat-funding-utxo';
 import { type ShownFee, assertAskAsShown, assertSignedAsShown } from './signed-as-shown';
 
-interface KeptBidOfDialog {
-  bid: Cat21PostBidArgs;
+interface KeptBidOfDialog extends KeptBid<Cat21PostBidArgs> {
   coins: WalletFundingUtxo[];
 }
 
@@ -268,6 +268,10 @@ export function useCat21RpcDeps(
         shown.intent
       );
     }
+    /** The coins of the last read that a bid pays with. */
+    function coinsOf({ outpoints }: ReturnType<typeof bidToNote>) {
+      return readCoinsRef.current.filter(({ txid, vout }) => outpoints.includes(`${txid}:${vout}`));
+    }
     function findKeptBid(): KeptBidOfDialog | null {
       const request = bidRequest();
       return (request !== null && keptBids.bids.get(request)) || null;
@@ -456,16 +460,15 @@ export function useCat21RpcDeps(
         const request = bidRequest();
         const note = bidToNote(bid.psbtBase64);
         // It is signed and booked, so whatever fails from here on, the next click posts it.
-        if (request !== null && !keptBids.bids.has(request)) {
-          const coins = readCoinsRef.current.filter(({ txid, vout }) =>
-            note.outpoints.includes(`${txid}:${vout}`)
-          );
-          keptBids.bids.set(request, { bid, coins });
-        }
+        const before = findKeptBid();
+        const kept =
+          before?.bid === bid ? before : { bid, mayBePosted: false, coins: coinsOf(note) };
+        if (request !== null) keptBids.bids.set(request, kept);
         function forget() {
           if (request !== null) keptBids.bids.delete(request);
         }
-        await postBidWithSession({
+        const post = postBidWithSession({
+          earlierMayBePosted: kept.mayBePosted,
           signBip322: message => signBip322Ref.current(message),
           async beforePosting() {
             try {
@@ -476,7 +479,13 @@ export function useCat21RpcDeps(
               throw err;
             }
           },
-        })(bid);
+        });
+        try {
+          await post(bid);
+        } catch (err) {
+          if (!staysKept(err, kept)) forget();
+          throw err;
+        }
         forget();
       },
       // An ask an agent asks for in manual mode is published here, after

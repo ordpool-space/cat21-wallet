@@ -19,7 +19,7 @@ import {
 import { listenForSessionDurationPort } from '@shared/analytics/session-duration-tracking';
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
-import { createKeptBids } from '@shared/cat21/kept-bids';
+import { type KeptBid, createKeptBids } from '@shared/cat21/kept-bids';
 import { SEND_PORT } from '@shared/cat21/send-messages';
 import type { SendOrder } from '@shared/cat21/send-order';
 import { logger } from '@shared/logger';
@@ -192,7 +192,7 @@ cat21ProbeStateCache.bootstrap().catch(e => {
 });
 // HACK -- Cat21: the agent's signed bids that are not posted, or not surely. The port of the
 // native host keeps this worker alive while an agent is connected.
-const agentKeptBids = createKeptBids<Cat21PostBidArgs>();
+const agentKeptBids = createKeptBids<KeptBid<Cat21PostBidArgs>>();
 // HACK -- Cat21: an agent call's coin checks end with a lock or a change of account.
 const agentCheckSignals = createAgentCheckSignals({
   onChanged: chrome.storage.onChanged,
@@ -332,8 +332,7 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
     contentPorts: network => ordContentPorts(network, () => checksSignal),
     sendTransaction,
     noteTransaction,
-    bidPoster: (signBip322, beforePosting) =>
-      postBidWithSession({ signBip322, storage: orderbookSessionStorage, beforePosting }),
+    bidPoster: session => postBidWithSession({ ...session, storage: orderbookSessionStorage }),
     keptBids: agentKeptBids,
     askPublisher: signBip322 =>
       publishAskWithSession({

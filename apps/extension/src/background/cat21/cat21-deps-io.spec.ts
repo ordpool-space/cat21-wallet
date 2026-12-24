@@ -118,12 +118,14 @@ describe('postBidWithSession: what can fail comes before the coins are noted', (
     serverMs = NOW,
     storedMs = serverMs,
     cachedUntilMs,
+    earlierMayBePosted = false,
   }: {
     /** The orderbook's clock; null for an answer without a `Date`. */
     serverMs?: number | null;
     /** The `Date` of the answer a cache has. */
     storedMs?: number | null;
     cachedUntilMs?: number;
+    earlierMayBePosted?: boolean;
   }) {
     vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
     const steps: string[] = [];
@@ -164,7 +166,7 @@ describe('postBidWithSession: what can fail comes before the coins are noted', (
       removeItem: (key: string) => void items.delete(key),
     };
     function run() {
-      return postBidWithSession({ signBip322, storage, beforePosting })(bid);
+      return postBidWithSession({ signBip322, storage, beforePosting, earlierMayBePosted })(bid);
     }
     return { run, steps, fetched, post, signBip322, beforePosting };
   }
@@ -263,8 +265,49 @@ describe('postBidWithSession: what can fail comes before the coins are noted', (
     const { run, post } = poster({});
     post.mockResolvedValue({ ok: false, error: { code: 'network-error', detail: 'timeout' } });
     await expect(run()).rejects.toThrow(
-      'network-error: timeout. The orderbook did not confirm the bid, so it may or may not be posted (the same request posts the same signed bid again).'
+      /^network-error\. The orderbook did not confirm the bid, so it may or may not be posted \(the same request posts the same signed bid again\)\.$/u
     );
+  });
+
+  it('says after a clear refusal that the bid is not posted, unless an earlier try ended open', async () => {
+    const refused = { ok: false, error: { code: 'cat-not-found' } } as const;
+    const first = poster({});
+    first.post.mockResolvedValue(refused);
+    await expect(first.run()).rejects.toThrow('so it is not posted.');
+    const later = poster({ earlierMayBePosted: true });
+    later.post.mockResolvedValue(refused);
+    await expect(later.run()).rejects.toThrow('this time; an earlier try may be posted.');
+  });
+
+  it.each(['session-expired', 'session-rejected'] as const)(
+    'signs in once more after a 401 (%s), and posts the same bid',
+    async code => {
+      const { run, steps, post } = poster({});
+      post.mockResolvedValueOnce({ ok: false, error: { code } });
+      await run();
+      expect(steps).toEqual(['sign in', read, 'note', 'sign in', 'post fresh']);
+      const [[first], [second]] = post.mock.calls;
+      expect(second.request).toEqual(first.request);
+    }
+  );
+
+  it.each([
+    ['session-expired', 'so it is not posted. The orderbook did not accept your sign-in.'],
+    ['session-rejected', 'so it may or may not be posted'],
+  ] as const)('tells the first answer when it cannot sign in again: %s', async (code, text) => {
+    const { run, post, signBip322 } = poster({});
+    post.mockResolvedValue({ ok: false, error: { code } });
+    signBip322.mockResolvedValueOnce('fresh').mockRejectedValue(new Error('locked'));
+    await expect(run()).rejects.toThrow(text);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('a clear refusal after a 401 without a code leaves the outcome open', async () => {
+    const { run, post } = poster({});
+    post
+      .mockResolvedValueOnce({ ok: false, error: { code: 'session-rejected' } })
+      .mockResolvedValueOnce({ ok: false, error: { code: 'rate-limited' } });
+    await expect(run()).rejects.toThrow('an earlier try may be posted.');
   });
 });
 

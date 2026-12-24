@@ -1367,6 +1367,33 @@ describe('a bid by hand, which the seller finishes and sends', () => {
     expect(limits()).toMatchObject({ allowed: false });
   });
 
+  it('is posted again as it is after a clear refusal, which an open try before it outlasts', async () => {
+    const open = await dialog();
+    const tx = signedBid();
+    /** The next click, which posts the kept bid as it is. */
+    async function click(code: 'cats-bundle-drift' | 'network-error') {
+      vi.mocked(postBidToCat21Orderbook).mockResolvedValue({ ok: false, error: { code } });
+      const kept = open.deps.keptBid();
+      const failure = await (kept ? open.deps.postBid(kept) : postBid(tx, open)).catch(String);
+      expect(open.deps.keptBid()?.psbtBase64).toBe(base64.encode(tx.toPSBT()));
+      return failure;
+    }
+    expect(await click('cats-bundle-drift')).toContain('so it is not posted.');
+    expect(await click('network-error')).toContain('may or may not be posted');
+    expect(await click('cats-bundle-drift')).toContain('an earlier try may be posted.');
+  });
+
+  it('is not kept once a coin that pays for it is gone', async () => {
+    vi.mocked(postBidToCat21Orderbook).mockResolvedValue({
+      ok: false,
+      error: { code: 'psbt-buyer-input-unspendable' },
+    });
+    const open = await dialog();
+    await expect(postBid(signedBid(), open)).rejects.toThrow('bids with another coin.');
+    expect(mocks.note).toHaveBeenCalledTimes(1);
+    expect(open.deps.keptBid()).toBeNull();
+  });
+
   it.each<[string, () => void]>([
     ['account', () => void (mocks.accountIndex = 1)],
     ['network', () => void (mocks.networkId = 'testnet4')],

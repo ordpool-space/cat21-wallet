@@ -249,14 +249,14 @@ describe('postBidToCat21Orderbook', () => {
     );
   });
 
-  it('401 → session-rejected (caller clears the token and retries)', async () => {
+  it('401 without a code → session-rejected (caller clears the token and retries)', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(401));
     const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
     expect(res).toEqual({ ok: false, error: { code: 'session-rejected' } });
   });
 
-  it('403 session-address-mismatch → rejected, NOT retried', async () => {
+  it('403 session-address-mismatch → mapped verbatim, NOT retried', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(
       axiosError(403, { code: 'session-address-mismatch' })
@@ -264,17 +264,17 @@ describe('postBidToCat21Orderbook', () => {
     const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
     expect(res).toEqual({
       ok: false,
-      error: { code: 'rejected', detail: 'session-address-mismatch' },
+      error: { code: 'session-address-mismatch' },
     });
   });
 
-  it('400 psbt-price-mismatch → mapped verbatim', async () => {
+  it('400 psbt-wrong-price-exact → mapped verbatim', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(
-      axiosError(400, { message: 'psbt-price-mismatch' })
+      axiosError(400, { code: 'psbt-wrong-price-exact' })
     );
     const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
-    expect(res).toEqual({ ok: false, error: { code: 'psbt-price-mismatch' } });
+    expect(res).toEqual({ ok: false, error: { code: 'psbt-wrong-price-exact' } });
   });
 
   it('400 cats-bundle-drift → mapped verbatim (buyer must re-observe)', async () => {
@@ -284,11 +284,11 @@ describe('postBidToCat21Orderbook', () => {
     expect(res).toEqual({ ok: false, error: { code: 'cats-bundle-drift' } });
   });
 
-  it('400 with an unknown backend code → rejected with the code in detail', async () => {
+  it('400 with an unknown backend code → rejected with the status in detail', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
-    vi.mocked(axios.post).mockRejectedValueOnce(axiosError(400, { message: 'some-new-code' }));
+    vi.mocked(axios.post).mockRejectedValueOnce(axiosError(400, { code: 'some-new-code' }));
     const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
-    expect(res).toEqual({ ok: false, error: { code: 'rejected', detail: 'some-new-code' } });
+    expect(res).toEqual({ ok: false, error: { code: 'rejected', detail: 'http-400' } });
   });
 
   it('429 → rate-limited', async () => {
@@ -306,7 +306,7 @@ describe('postBidToCat21Orderbook', () => {
     if (!res.ok) expect(res.error.code).toBe('network-error');
   });
 
-  it('maps a NestJS validation array body to rejected with the first message as detail', async () => {
+  it('maps a NestJS validation array body to rejected', async () => {
     // The real 400 shape from POST /api/v1/bids with a bad body: message is a
     // string[] of class-validator failures (captured live from the backend).
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
@@ -320,7 +320,7 @@ describe('postBidToCat21Orderbook', () => {
     const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
     expect(res).toEqual({
       ok: false,
-      error: { code: 'rejected', detail: 'catTxid must be 64-char lowercase hex' },
+      error: { code: 'rejected', detail: 'http-400' },
     });
   });
 
@@ -330,11 +330,13 @@ describe('postBidToCat21Orderbook', () => {
     'bid-below-orderbook-floor',
     'psbt-malformed',
     'psbt-shape-invalid',
-    'psbt-input0-mismatch',
-    'psbt-output0-mismatch',
-    'psbt-output1-mismatch',
-    'psbt-output2-mismatch',
-    'psbt-price-mismatch',
+    'psbt-missing-seller-input',
+    'psbt-cat-output-wrong-address',
+    'psbt-payment-output-wrong-address',
+    'psbt-change-output-wrong-address',
+    'psbt-wrong-price-exact',
+    'psbt-buyer-input-unspendable',
+    'prevout-fetch-failed',
     'ord-lookup-failed',
     'cat-not-found',
     'cats-bundle-drift',
@@ -343,6 +345,13 @@ describe('postBidToCat21Orderbook', () => {
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(400, { code }));
     const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
     expect(res).toEqual({ ok: false, error: { code } });
+  });
+
+  it('a known code in a 5xx → rejected: the bid may be stored', async () => {
+    vi.mocked(axios.isAxiosError).mockReturnValue(true);
+    vi.mocked(axios.post).mockRejectedValueOnce(axiosError(502, { code: 'cats-bundle-drift' }));
+    const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
+    expect(res).toEqual({ ok: false, error: { code: 'rejected', detail: 'http-502' } });
   });
 
   it('falls back to http-<status> when the bid error body is empty', async () => {

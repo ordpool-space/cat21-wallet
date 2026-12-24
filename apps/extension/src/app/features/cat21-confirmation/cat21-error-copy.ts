@@ -7,7 +7,7 @@ import {
   describeTxFailure,
 } from 'ordpool-sdk/core';
 
-import { BID_IS_KEPT } from '@shared/cat21/kept-bids';
+import { bidPostSentence } from '@shared/cat21/bid-refusals';
 import {
   ACTION_NOT_ALLOWED_SENTENCE,
   limitsRefusalSentence,
@@ -190,10 +190,9 @@ export function humanizeCat21Error(
     if (has('clock-wrong')) {
       return "Your computer's clock seems to be wrong, so your bid was not posted. Set the clock and try again.";
     }
-    if (has(BID_IS_KEPT.toLowerCase())) {
-      return 'The orderbook did not confirm your bid, so it may or may not be posted. Approve again to post the same bid.';
-    }
     if (has('bid-post-failed')) {
+      const sentence = bidPostSentence(detail ?? '');
+      if (sentence !== null) return sentence;
       return 'Your bid could not be posted to the orderbook. Nothing was sent. Try again in a moment.';
     }
     // The signed settle did not match the bid: nothing was sent, and the

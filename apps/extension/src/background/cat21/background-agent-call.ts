@@ -34,9 +34,15 @@ import {
 
 import type { BitcoinNetworkModes } from '@leather.io/models';
 
+import { staysKept } from '@shared/cat21/bid-refusals';
 import { bidToNote } from '@shared/cat21/bid-to-note';
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
-import { bidRequestOf, canBeNotedLater, type createKeptBids } from '@shared/cat21/kept-bids';
+import {
+  type KeptBid,
+  bidRequestOf,
+  canBeNotedLater,
+  type createKeptBids,
+} from '@shared/cat21/kept-bids';
 import type { SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { LEFT_TO_THE_PERSON, refusalOf, spentCoinText } from '@shared/cat21/spent-coin-refusals';
@@ -110,14 +116,15 @@ export interface AgentCallWires {
   noteTransaction(order: SendOrder, outpoints: readonly string[]): Promise<void>;
   /**
    * The bid post, its session signed by `signBip322`; `beforePosting` runs right before
-   * the bid leaves, and the bid stays here when it rejects.
+   * the bid leaves, and the bid stays here when it rejects (`postBidWithSession`).
    */
-  bidPoster(
-    signBip322: (message: string) => Promise<string>,
-    beforePosting: (bid: Cat21PostBidArgs) => Promise<void>
-  ): Cat21RpcDeps['postBid'];
+  bidPoster(session: {
+    signBip322(message: string): Promise<string>;
+    beforePosting(bid: Cat21PostBidArgs): Promise<void>;
+    earlierMayBePosted: boolean;
+  }): Cat21RpcDeps['postBid'];
   /** The signed bids of this service worker's calls that are not posted, or not surely. */
-  keptBids: ReturnType<typeof createKeptBids<Cat21PostBidArgs>>;
+  keptBids: ReturnType<typeof createKeptBids<KeptBid<Cat21PostBidArgs>>>;
   /** The ask publish, its orderbook session signed with the given BIP-322 signer. */
   askPublisher(signBip322: (message: string) => Promise<string>): Cat21RpcDeps['publishAsk'];
 }
@@ -286,13 +293,13 @@ export async function runAutonomousCat21Call(
         )
       : '';
   const keptBid = keptBids.get(bidRequest) ?? null;
-  const postBid = wires.bidPoster(
-    message => signer.signOrderbookSessionMessage(message),
+  const bidSession = {
+    signBip322: (message: string) => signer.signOrderbookSessionMessage(message),
     // The signed bid leaves only while the policy still holds: agent mode
     // switched off or the policy changed after the signature posts nothing
     // (the booking stays).
     // The seller finishes and sends a bid, so its coins are noted before it leaves.
-    async bid => {
+    beforePosting: async (bid: Cat21PostBidArgs) => {
       await signer.confirmPolicy();
       const { rawTx, outpoints } = bidToNote(bid.psbtBase64);
       try {
@@ -304,8 +311,8 @@ export async function runAutonomousCat21Call(
         if (!canBeNotedLater(err)) keptBids.delete(bidRequest);
         throw err;
       }
-    }
-  );
+    },
+  };
   const publishAsk = wires.askPublisher(message => signer.signOrderbookSessionMessage(message));
   const deps: Cat21RpcDeps = {
     getAccountContext: () => ({
@@ -358,11 +365,17 @@ export async function runAutonomousCat21Call(
     signWithConfirmation: () => Promise.reject(new Error('manual signing runs in the popup')),
     signSilently: (psbt, inputIndexes, purpose) => signer.signSilently(psbt, inputIndexes, purpose),
     signBidInputs: (psbt, inputIndexes) => signer.signBidInputs(psbt, inputIndexes),
-    keptBid: () => keptBid,
+    keptBid: () => keptBid?.bid ?? null,
     postBid: async bid => {
       // It is signed and booked, so whatever fails from here on, the next try posts it.
-      keptBids.set(bidRequest, bid);
-      await postBid(bid);
+      const kept = keptBid?.bid === bid ? keptBid : { bid, mayBePosted: false };
+      keptBids.set(bidRequest, kept);
+      try {
+        await wires.bidPoster({ ...bidSession, earlierMayBePosted: kept.mayBePosted })(bid);
+      } catch (err) {
+        if (!staysKept(err, kept)) keptBids.delete(bidRequest);
+        throw err;
+      }
       keptBids.delete(bidRequest);
     },
     // An ask leaves only while the policy still holds, like a bid.

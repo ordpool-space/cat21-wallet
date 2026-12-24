@@ -3,6 +3,12 @@ import { SendRefusedError } from './send-refusals';
 /** The signed bids that are not posted yet, by the request each was signed for (`bidRequestOf`). */
 type KeptBids<Bid> = Map<string, Bid>;
 
+/** A signed bid, and whether a try to post it ended open: it may be posted then. */
+export interface KeptBid<Bid> {
+  bid: Bid;
+  mayBePosted: boolean;
+}
+
 /**
  * The bids an agent had signed and that are not posted yet, or not surely. The same
  * request posts the same signed bid again: it needs no other coin, no second signature

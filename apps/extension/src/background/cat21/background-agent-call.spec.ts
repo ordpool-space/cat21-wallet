@@ -22,6 +22,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { WalletDefaultNetworkConfigurationIds, defaultNetworksKeyedById } from '@leather.io/models';
 
+import { BidPostError } from '@shared/cat21/bid-refusals';
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
 import { bidRequestOf, createKeptBids } from '@shared/cat21/kept-bids';
 import type { SendOrder } from '@shared/cat21/send-order';
@@ -193,10 +194,12 @@ async function harness(
     }),
     sendTransaction,
     noteTransaction: createNoteTransaction(sendDeps),
-    bidPoster: (_signBip322, beforePosting) => async bid => {
-      await beforePosting(bid);
-      await postBid(bid);
-    },
+    bidPoster:
+      ({ beforePosting }) =>
+      async bid => {
+        await beforePosting(bid);
+        await postBid(bid);
+      },
     keptBids: createKeptBids(),
     askPublisher: signBip322 => {
       sessionSigners.push(signBip322);
@@ -526,6 +529,10 @@ describe('a bid whose post failed', () => {
     return `${hex.encode(txid ?? new Uint8Array())}:${index}`;
   }
 
+  function outpointOf({ txid, vout }: typeof FUNDING): string {
+    return `${txid}:${vout}`;
+  }
+
   function fundingOf(psbtBase64: string): string {
     return inputOf(psbtBase64, 1);
   }
@@ -570,7 +577,7 @@ describe('a bid whose post failed', () => {
     expect(booked).toBeGreaterThan(30_000);
     const [kept] = all.wires.keptBids.forCall().values();
     expect(await runAutonomousCat21Call(bidOf(30_000), all.wires)).toMatchObject({ ok: true });
-    expect(posted(all.postBid)).toEqual([kept.psbtBase64]);
+    expect(posted(all.postBid)).toEqual([kept.bid.psbtBase64]);
     expect(await all.ledger.spentToday(ACCOUNT_ID)).toBe(booked);
     expect(signed).toHaveBeenCalledTimes(2);
   });
@@ -686,6 +693,65 @@ describe('a bid whose post failed', () => {
     expect(postBid).toHaveBeenCalledTimes(1);
     expect(await runAutonomousCat21Call(bidOf(30_000), wires)).toMatchObject({ ok: true });
     expect(posted(postBid).map(fundingOf)[1]).toBe(`${SECOND.txid}:${SECOND.vout}`);
+  });
+
+  /** The account whose orderbook answers every bid with these codes, one after the other. */
+  async function refusedWith(...codes: string[]) {
+    const all = await buyer();
+    all.wires.bidPoster =
+      ({ beforePosting, earlierMayBePosted }) =>
+      async bid => {
+        await beforePosting(bid);
+        await all.postBid(bid);
+        const code = codes.shift();
+        if (code !== undefined) throw new BidPostError(code, earlierMayBePosted);
+      };
+    async function bid() {
+      const { ok, value } = await runAutonomousCat21Call(bidOf(30_000), all.wires);
+      if (ok) return 'posted';
+      return 'detail' in value ? value.detail : null;
+    }
+    return { ...all, bid };
+  }
+
+  it('repeated ten times after a clear refusal books once and holds no further coin', async () => {
+    const times = 10;
+    const { bid, postBid, ledger, wires } = await refusedWith(
+      ...Array.from({ length: times }, () => 'bid-below-orderbook-floor')
+    );
+    expect(await bid()).toContain('The orderbook did not take the bid, so it is not posted.');
+    const booked = await ledger.spentToday(ACCOUNT_ID);
+    for (let time = 1; time < times; time += 1) await bid();
+    const all = posted(postBid);
+    expect(all).toEqual(Array.from({ length: times }, () => all[0]));
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(booked);
+    const { held } = await wires.touchedAmong([FUNDING, SECOND].map(outpointOf));
+    expect([...held.keys()]).toEqual([outpointOf(FUNDING)]);
+  });
+
+  it('remembers a try that ended open when a later one is refused', async () => {
+    const { bid } = await refusedWith('network-error', 'cats-bundle-drift', 'cats-bundle-drift');
+    expect(await bid()).toContain('may or may not be posted');
+    expect(await bid()).toContain('this time; an earlier try may be posted.');
+    expect(await bid()).toContain('this time; an earlier try may be posted.');
+    expect(await bid()).toBe('posted');
+  });
+
+  it('is signed anew when a coin that pays for it is not known, and that coin stays held', async () => {
+    const { bid, postBid, ledger, wires, clock } = await refusedWith(
+      'psbt-buyer-input-unspendable'
+    );
+    expect(await bid()).toContain('The same request bids with another coin.');
+    const booked = await ledger.spentToday(ACCOUNT_ID);
+    expect(await bid()).toBe('posted');
+    expect(posted(postBid).map(fundingOf)).toEqual([outpointOf(FUNDING), outpointOf(SECOND)]);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(2 * booked);
+    clock.ms += 9 * 60_000;
+    expect(await runAutonomousCat21Call(bidOf(31_000), wires)).toMatchObject({
+      ok: false,
+      value: { detail: expect.stringContaining('Some of your coins may already be used') },
+    });
+    expect(postBid).toHaveBeenCalledTimes(2);
   });
 
   it('is kept while only its notes cannot be read', async () => {

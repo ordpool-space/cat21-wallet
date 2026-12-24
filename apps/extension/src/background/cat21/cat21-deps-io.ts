@@ -12,7 +12,7 @@ import {
 
 import type { BitcoinNetworkModes } from '@leather.io/models';
 
-import { BID_IS_KEPT } from '@shared/cat21/kept-bids';
+import { BidPostError, isSignInRefusal } from '@shared/cat21/bid-refusals';
 
 import { buildCreateAskRequest } from '@app/common/cat21-orderbook/build-create-ask-request';
 import {
@@ -96,12 +96,14 @@ type SessionStorage = Parameters<typeof clearCat21Session>[1];
  *
  * `beforePosting` runs once the session is signed and holds by the orderbook's clock, right
  * before the bid leaves; when it rejects, the bid stays here. A post that fails after it
- * says that the outcome is unknown and the signed bid is kept (`createKeptBids`).
+ * rejects with a `BidPostError`, which says whether the bid may be posted, also by an earlier
+ * try of the same signed bid (`earlierMayBePosted`).
  */
 export function postBidWithSession(session: {
   signBip322(message: string): Promise<string>;
   storage?: SessionStorage;
   beforePosting(bid: PostBidArgs): Promise<void>;
+  earlierMayBePosted: boolean;
 }): Cat21RpcDeps['postBid'] {
   return async postArgs => {
     const request = {
@@ -131,28 +133,28 @@ export function postBidWithSession(session: {
       if (!holdsAt(headers, now)) throw new Error(CLOCK_IS_WRONG);
     }
     await session.beforePosting(postArgs);
+    let mayBePosted = session.earlierMayBePosted;
+    /** One try. It rejects unless the orderbook took the bid. */
+    async function post() {
+      const result = await postBidToCat21Orderbook({ request, headers });
+      if (result.ok) return;
+      const failure = new BidPostError(result.error.code, mayBePosted, { cause: result.error });
+      mayBePosted = failure.mayBePosted;
+      throw failure;
+    }
     try {
       await post();
     } catch (err) {
-      throw new Error(`${err instanceof Error ? err.message : String(err)}. ${BID_IS_KEPT}`, {
-        cause: err,
-      });
-    }
-
-    async function post() {
-      let result = await postBidToCat21Orderbook({ request, headers });
+      if (!(err instanceof BidPostError) || !isSignInRefusal(err.code)) throw err;
       // A cached token the backend rejects (expired, rotated): clear it, sign
       // a fresh one once, retry. Same recovery the ask flow uses.
-      if (!result.ok && result.error.code === 'session-rejected') {
-        clearCat21Session(address, session.storage);
+      clearCat21Session(address, session.storage);
+      try {
         headers = await signIn();
-        result = await postBidToCat21Orderbook({ request, headers });
+      } catch {
+        throw err;
       }
-      if (!result.ok) {
-        throw new Error(
-          result.error.detail ? `${result.error.code}: ${result.error.detail}` : result.error.code
-        );
-      }
+      await post();
     }
   };
 }
