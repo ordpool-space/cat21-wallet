@@ -126,6 +126,13 @@ export interface HighFee {
   token: string;
 }
 
+/** The rate of a fast confirmation. */
+export interface FastestRate {
+  satsPerVbyte: number;
+  /** Otherwise it is the last one known, and too old to be called the present one. */
+  isPresent: boolean;
+}
+
 /** What the dialog put on screen: the very values its parts were given. */
 export interface ShownRequest {
   inputs: ShownInput[];
@@ -136,8 +143,8 @@ export interface ShownRequest {
   unknownFee: UnknownFee | null;
   /** `null` when the fee is not very high, or can be another one because it is not checked. */
   highFee: HighFee | null;
-  /** The rate of a fast confirmation the fee was compared with, in sat/vB, or `null` without one. */
-  fastestRate: number | null;
+  /** The rate the fee was compared with, or `null` without one. */
+  fastestRate: FastestRate | null;
   /** The tokens of the boxes that were ticked. */
   ticked: string[];
 }

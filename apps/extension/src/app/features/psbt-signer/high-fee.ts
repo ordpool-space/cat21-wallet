@@ -2,16 +2,35 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 import { FEE_RATE_INPUT_MAX_SAT_PER_VBYTE } from 'ordpool-sdk/core';
 
-import type { HighFee } from './psbt-signing.types';
+import type { FastestRate, HighFee } from './psbt-signing.types';
 
-/** A fee is very high above both: this many times the fastest present rate, and from this amount on. */
-export const highFeeFrom = { timesFastestRate: 10, sats: 20_000n };
+/**
+ * A fee is very high from this amount on, when its rate is also above this many
+ * times the fastest one or, while none is known, above this one in sat/vB.
+ */
+export const highFeeFrom = { timesFastestRate: 10, satsPerVbyteWithoutRate: 200, sats: 20_000n };
+
+/**
+ * What a fee is compared with in words: how many times the fastest present rate
+ * it is, that one is being read, or that none could be.
+ */
+export type HighFeeComparison = number | 'reading' | 'no-rate';
+
+const comparisonCopy = {
+  reading: '.',
+  'no-rate': '. The current fee rate could not be read.',
+};
 
 export const highFeeCopy = {
-  warning: (amount: string, times: number | null) =>
-    times === null
-      ? `The fee is very high: ${amount}.`
-      : `The fee is very high: ${amount}, about ${times.toLocaleString('en-US')} times what a fast confirmation costs right now.`,
+  /** `isNamed`: only the request says how high the fee is. */
+  warning(amount: string, isNamed: boolean, comparison: HighFeeComparison) {
+    const fee = isNamed ? 'The fee the request names' : 'The fee';
+    const end =
+      typeof comparison === 'number'
+        ? `, about ${comparison.toLocaleString('en-US')} times what a fast confirmation costs right now.`
+        : comparisonCopy[comparison];
+    return `${fee} is very high: ${amount}${end}`;
+  },
   consent: 'I want to pay this fee.',
 };
 
@@ -19,17 +38,22 @@ interface PaidFee {
   /** The whole fee of the transaction, whoever pays it. */
   fee: bigint;
   vsize: number;
-  /** In sat/vB, or `null` when no present one is known. */
-  fastestRate: number | null;
+  /** `null` when none is known. */
+  fastestRate: FastestRate | null;
 }
 
-/** Without a present rate the highest rate a person can enter in this wallet is the limit. */
+/**
+ * The rate above which a fee is very high, in sat/vB. With a rate that is not the
+ * present one it is at most the highest one a person can enter in this wallet.
+ */
+function limitFor(fastestRate: FastestRate | null): number {
+  if (fastestRate === null) return highFeeFrom.satsPerVbyteWithoutRate;
+  const limit = highFeeFrom.timesFastestRate * fastestRate.satsPerVbyte;
+  return fastestRate.isPresent ? limit : Math.min(limit, FEE_RATE_INPUT_MAX_SAT_PER_VBYTE);
+}
+
 export function isVeryHigh({ fee, vsize, fastestRate }: PaidFee): boolean {
-  const limit =
-    fastestRate === null
-      ? FEE_RATE_INPUT_MAX_SAT_PER_VBYTE
-      : highFeeFrom.timesFastestRate * fastestRate;
-  return fee >= highFeeFrom.sats && Number(fee) / vsize > limit;
+  return fee >= highFeeFrom.sats && Number(fee) / vsize > limitFor(fastestRate);
 }
 
 /** The box for a very high fee of this very request, or `null` when it is not very high. */
@@ -42,7 +66,11 @@ export function highFeeOf(psbtHex: string, paid: PaidFee): HighFee | null {
   };
 }
 
-/** How many times the fastest present rate a fee is, or `null` without one. */
-export function timesFastest({ fee, vsize, fastestRate }: PaidFee): number | null {
-  return fastestRate === null ? null : Math.round(Number(fee) / vsize / fastestRate);
+/** `isReading`: the present rate is still asked for. */
+export function compareWithFastest(
+  { fee, vsize, fastestRate }: PaidFee,
+  isReading: boolean
+): HighFeeComparison {
+  if (fastestRate?.isPresent) return Math.round(Number(fee) / vsize / fastestRate.satsPerVbyte);
+  return isReading ? 'reading' : 'no-rate';
 }

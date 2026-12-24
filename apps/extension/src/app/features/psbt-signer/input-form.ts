@@ -16,10 +16,10 @@ export interface InputForm {
   coversAmount: boolean;
 }
 
-function isSame(a: Uint8Array | undefined, b: Uint8Array): boolean {
+export function isSame(a: Uint8Array | undefined, b: Uint8Array): boolean {
   return a !== undefined && bytesToHex(a) === bytesToHex(b);
 }
-function hash160(bytes: Uint8Array) {
+export function hash160(bytes: Uint8Array) {
   return ripemd160(sha256(bytes));
 }
 
@@ -47,7 +47,7 @@ function merkleRootOf([{ merklePath }, leaf]: TapLeaf): Uint8Array {
  * leaf to the root, and the root with the internal key to the output key (BIP
  * 341, "Script validation rules").
  */
-function isLeafOf(outputKey: Uint8Array, leaf: TapLeaf) {
+export function isLeafOf(outputKey: Uint8Array, leaf: TapLeaf) {
   const [{ version, internalKey }, script] = leaf;
   const leafVersion = script[script.length - 1];
   const [tweaked, parity] = btc.utils.taprootTweakPubkey(internalKey, merkleRootOf(leaf));

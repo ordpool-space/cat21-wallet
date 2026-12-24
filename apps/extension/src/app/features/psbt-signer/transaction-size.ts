@@ -1,5 +1,8 @@
+import { sha256 } from '@noble/hashes/sha256';
 import * as btc from '@scure/btc-signer';
 import type { TransactionInput } from '@scure/btc-signer/psbt';
+
+import { hash160, isLeafOf, isSame } from './input-form';
 
 /**
  * Bytes of a signature with its sighash type, where the finished one can be a
@@ -8,6 +11,8 @@ import type { TransactionInput } from '@scure/btc-signer/psbt';
 const ecdsaBytes = 71;
 const schnorrBytes = 64;
 const publicKeyBytes = 33;
+/** The control block of a leaf that is alone in its tree (BIP 341). */
+const controlBlockBytes = 33;
 /** Version, lock time, and the outpoint, script length and sequence of an input. */
 const versionAndLockTimeBytes = 8;
 const inputBytes = 32 + 4 + 4;
@@ -41,84 +46,74 @@ function sum(numbers: number[]): number {
   return numbers.reduce((total, number) => total + number, 0);
 }
 
-/** How many ECDSA signatures a script takes at least, as far as it or the input shows. */
-function signaturesFor(script: Uint8Array, { partialSig = [] }: TransactionInput): number {
-  const output = btc.OutScript.decode(script);
-  return output.type === 'ms' ? output.m : partialSig.length;
-}
-
-/** The items before a multisig script start with an empty one (BIP 147). */
-function multisigDummy(script: Uint8Array): number[] {
-  return btc.OutScript.decode(script).type === 'ms' ? [0] : [];
-}
-
 /**
- * The shortest spend of a taproot coin. A signature over a leaf shows that the
- * leaf is revealed; without one the key path is possible, which is shorter.
+ * The items before a script that it takes at least: the signatures of a multisig
+ * script after an empty item (BIP 147). What another script takes is not known.
  */
-function taprootSpend(input: TransactionInput, isByLeaf: boolean): Spend {
-  const { tapKeySig, tapLeafScript = [], tapScriptSig = [] } = input;
-  const isLeafSigned = tapScriptSig.length > 0 && !tapKeySig;
-  if (tapLeafScript.length === 0 || !(isByLeaf || isLeafSigned)) {
-    return { scriptSig: 0, witness: [schnorrBytes] };
-  }
-  const leaves = tapLeafScript.map(([{ merklePath }, script]) => [
-    schnorrBytes,
-    // The last byte is the leaf version, which stands in the control block.
-    script.length - 1,
-    33 + 32 * merklePath.length,
-  ]);
-  return {
-    scriptSig: 0,
-    witness: leaves.reduce((least, leaf) => (sum(leaf) < sum(least) ? leaf : least)),
-  };
+function itemsFor(script: Uint8Array): number[] {
+  const output = btc.OutScript.decode(script);
+  return output.type === 'ms' ? [0, ...times(output.m, ecdsaBytes)] : [];
 }
 
-function hashedSpend(script: Uint8Array, input: TransactionInput, isByLeaf: boolean): Spend {
-  const { type } = btc.OutScript.decode(script);
-  const { redeemScript, witnessScript } = input;
-  if (type === 'pkh') {
-    return { scriptSig: pushed(ecdsaBytes) + pushed(publicKeyBytes), witness: [] };
-  }
-  if (type === 'wpkh') return { scriptSig: 0, witness: [ecdsaBytes, publicKeyBytes] };
-  if (type === 'tr') return taprootSpend(input, isByLeaf);
-  if (type === 'wsh' && witnessScript) {
-    return {
-      scriptSig: 0,
-      witness: [
-        ...multisigDummy(witnessScript),
-        ...times(signaturesFor(witnessScript, input), ecdsaBytes),
-        witnessScript.length,
-      ],
-    };
-  }
-  if (type !== 'sh' || !redeemScript) return notShown;
-  const wrapped = btc.OutScript.decode(redeemScript).type;
-  if (wrapped === 'wpkh' || wrapped === 'wsh') {
-    const { witness } = hashedSpend(redeemScript, { ...input, redeemScript: undefined }, isByLeaf);
-    return { scriptSig: pushed(redeemScript.length), witness };
-  }
-  return {
-    scriptSig:
-      multisigDummy(redeemScript).length +
-      signaturesFor(redeemScript, input) * pushed(ecdsaBytes) +
-      pushed(redeemScript.length),
-    witness: [],
-  };
+/** The leaf a taproot coin has to be spent through: no key can spend it, and it has no other leaf. */
+function onlyLeafOf(outputKey: Uint8Array, { tapLeafScript = [] }: TransactionInput) {
+  return tapLeafScript.find(
+    leaf =>
+      leaf[0].merklePath.length === 0 &&
+      isSame(leaf[0].internalKey, btc.TAPROOT_UNSPENDABLE_KEY) &&
+      isLeafOf(outputKey, leaf)
+  );
 }
 
-function spendOf(input: TransactionInput, isByLeaf: boolean): Spend {
-  const { finalScriptSig, finalScriptWitness, index = 0, nonWitnessUtxo, witnessUtxo } = input;
-  if (finalScriptSig?.length || finalScriptWitness?.length) {
-    return {
-      scriptSig: finalScriptSig?.length ?? 0,
-      witness: (finalScriptWitness ?? []).map(item => item.length),
-    };
+function taprootSpend(outputKey: Uint8Array, input: TransactionInput): Spend {
+  const leaf = onlyLeafOf(outputKey, input);
+  if (!leaf) return { scriptSig: 0, witness: [schnorrBytes] };
+  // The last byte is the leaf version, which stands in the control block.
+  return { scriptSig: 0, witness: [leaf[1].length - 1, controlBlockBytes] };
+}
+
+function witnessScriptSpend(hash: Uint8Array, { witnessScript }: TransactionInput): Spend {
+  if (!witnessScript || !isSame(sha256(witnessScript), hash)) return notShown;
+  return { scriptSig: 0, witness: [...itemsFor(witnessScript), witnessScript.length] };
+}
+
+function redeemScriptSpend(hash: Uint8Array, input: TransactionInput): Spend {
+  const { redeemScript } = input;
+  if (!redeemScript || !isSame(hash160(redeemScript), hash)) return notShown;
+  const wrapped = btc.OutScript.decode(redeemScript);
+  const scriptSig = pushed(redeemScript.length);
+  if (wrapped.type === 'wpkh') return { scriptSig, witness: [ecdsaBytes, publicKeyBytes] };
+  if (wrapped.type === 'wsh') {
+    return { scriptSig, witness: witnessScriptSpend(wrapped.hash, input).witness };
   }
+  return { scriptSig: sum(itemsFor(redeemScript).map(pushed)) + scriptSig, witness: [] };
+}
+
+/** The shortest spend of a coin with this script; a script the input names counts when it is the coin's. */
+function shortestSpend(script: Uint8Array, input: TransactionInput): Spend {
+  const output = btc.OutScript.decode(script);
+  switch (output.type) {
+    case 'pkh':
+      return { scriptSig: pushed(ecdsaBytes) + pushed(publicKeyBytes), witness: [] };
+    case 'wpkh':
+      return { scriptSig: 0, witness: [ecdsaBytes, publicKeyBytes] };
+    case 'tr':
+      return taprootSpend(output.pubkey, input);
+    case 'wsh':
+      return witnessScriptSpend(output.hash, input);
+    case 'sh':
+      return redeemScriptSpend(output.hash, input);
+    default:
+      return notShown;
+  }
+}
+
+function spendOf(input: TransactionInput): Spend {
+  const { index = 0, nonWitnessUtxo, witnessUtxo } = input;
   const script = (nonWitnessUtxo?.outputs[index] ?? witnessUtxo)?.script;
   if (!script) return notShown;
   try {
-    return hashedSpend(script, input, isByLeaf);
+    return shortestSpend(script, input);
   } catch {
     // A script that cannot be read says nothing about what spends it.
     return notShown;
@@ -126,20 +121,20 @@ function spendOf(input: TransactionInput, isByLeaf: boolean): Spend {
 }
 
 /**
- * The size of the finished transaction in vbytes, or less: a signature that is
- * still missing counts with the shortest form its coin allows, and what the
- * request does not show counts nothing. A rate worked out with it is never too
- * low, whatever the signers do, except for a signature shorter than usual.
+ * The size of the finished transaction in vbytes, or less, from its outputs and
+ * its coins alone. An input counts with the shortest usual spend of its coin: a
+ * taproot coin with one signature, unless a leaf is the only way to spend it, and
+ * a script with the signatures it cannot do without. Signatures and final scripts
+ * the request carries do not count, because others can replace them, and a script
+ * counts only when the coin commits to it. An input whose coin is not proven
+ * counts as if nothing spent it.
  *
- * `isByLeaf` says that our key signs the taproot coin at that position through
- * a leaf, which the request cannot show before the signature.
+ * `isProven` says whether the coin at that position has the script the
+ * transaction gives it.
  */
-export function leastVsize(
-  tx: btc.Transaction,
-  isByLeaf: (position: number) => boolean = () => false
-): number {
+export function leastVsize(tx: btc.Transaction, isProven: (position: number) => boolean): number {
   const spends = Array.from({ length: tx.inputsLength }, (_, position) =>
-    spendOf(tx.getInput(position), isByLeaf(position))
+    isProven(position) ? spendOf(tx.getInput(position)) : notShown
   );
   const outputs = Array.from(
     { length: tx.outputsLength },

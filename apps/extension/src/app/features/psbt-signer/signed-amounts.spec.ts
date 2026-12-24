@@ -1,4 +1,5 @@
 import * as btc from '@scure/btc-signer';
+import { largeScriptCoin, oversizedInputs } from '@tests/unit/oversized-inputs';
 import { carriesOwnSignature } from '@tests/unit/own-signature';
 import {
   foreignKey,
@@ -347,6 +348,9 @@ const contentsToFind: SignedInputContent[] = [
 ];
 
 describe('a very high fee', () => {
+  function present(satsPerVbyte: number) {
+    return { satsPerVbyte, isPresent: true };
+  }
   const paid = [{ script: payment, amount: 1_000n }];
   function check(seen: Partial<ShownRequest>, { fee = 50_000n, isKnown = true } = {}) {
     const spent = [spend(ordinals, 1_000n + fee, DEFAULT)];
@@ -356,7 +360,7 @@ describe('a very high fee', () => {
       assertSignedAsShown(
         request.tx,
         sign(request),
-        { ...shown, fastestRate: 1, ...seen, ticked },
+        { ...shown, fastestRate: present(1), ...seen, ticked },
         oursWith(isKnown ? network : new Map())
       )
     );
@@ -374,9 +378,97 @@ describe('a very high fee', () => {
 
   it('needs none when it is not very high', () => {
     check({}, { fee: 900n }).not.toThrow();
-    check({ fastestRate: 100 }).not.toThrow();
-    check({ fastestRate: null }).not.toThrow();
-    check({ fastestRate: null }, { fee: 500_000n }).toThrow(signedAsShownCopy.differs);
+    check({ fastestRate: present(100) }).not.toThrow();
+  });
+
+  it('needs its box above 200 sat/vB without any rate', () => {
+    // One taproot coin and one P2WPKH output.
+    const paid = [
+      { script: payment, amount: 500n },
+      { script: payment, amount: 500n },
+    ];
+    const size = 130n;
+    for (const [fee, isAbove] of [
+      [200n * size, false],
+      [200n * size + 1n, true],
+    ] as const) {
+      const spent = [spend(ordinals, 1_000n + fee, DEFAULT)];
+      const { network, shown, ...request } = requestOf(spent, paid, [0]);
+      const result = expect(() =>
+        assertSignedAsShown(request.tx, sign(request), shown, oursWith(network))
+      );
+      if (isAbove) result.toThrow(signedAsShownCopy.differs);
+      else result.not.toThrow();
+    }
+  });
+
+  it('needs its box above the lower limit when the rate is the last known one', () => {
+    function last(satsPerVbyte: number) {
+      return { satsPerVbyte, isPresent: false };
+    }
+    check({ fastestRate: last(1) }).toThrow(signedAsShownCopy.differs);
+    check({ fastestRate: last(200) }).not.toThrow();
+    check({ fastestRate: last(200) }, { fee: 150_000n }).toThrow(signedAsShownCopy.differs);
+    check({ fastestRate: present(200) }, { fee: 150_000n }).not.toThrow();
+  });
+
+  describe('next to the coin of somebody else', () => {
+    /** Our coin and theirs pay 60,000 sats; the present rate is 2 sat/vB. */
+    function checkNextTo(script: Uint8Array, extra: Input, isKnown = true) {
+      const { txid, coins: known } = parentWith([
+        { script: ordinals, amount: 5_000n },
+        { script, amount: 65_000n },
+      ]);
+      const witnessUtxo = { script: ordinals, amount: 5_000n };
+      const tx = psbtOf(
+        [
+          {
+            txid,
+            index: 0,
+            witnessUtxo,
+            sighashType: DEFAULT,
+            tapInternalKey: keys.taproot.slice(1),
+          },
+          { txid, index: 1, witnessUtxo: { script, amount: 65_000n }, ...extra },
+        ],
+        [{ script: payment, amount: 10_000n }]
+      );
+      const request = signingRequestOf([0]);
+      const { plan, shown } = shownRequest({ tx, keys, wallet, request, isFeeKnown: isKnown });
+      const network = new Map(
+        [...known].filter(([outpoint]) => isKnown || outpoint.endsWith(':0'))
+      );
+      const after = sign({ tx, plan });
+      return (seen: Partial<ShownRequest>) =>
+        expect(() =>
+          assertSignedAsShown(
+            tx,
+            after,
+            {
+              ...shown,
+              fastestRate: present(2),
+              ...seen,
+              ticked: [...shown.ticked, ...(seen.ticked ?? [])],
+            },
+            oursWith(network)
+          )
+        );
+    }
+    const ticked = { highFee: { fee: 60_000n, token: 'high' }, ticked: ['high'] };
+
+    it.each(oversizedInputs)('needs its box with a $name', ({ script, extra }) => {
+      const check = checkNextTo(script, extra);
+      check({}).toThrow(signedAsShownCopy.differs);
+      check(ticked).not.toThrow();
+    });
+
+    it('needs its box when that coin is not known', () => {
+      const { script, witnessScript } = largeScriptCoin;
+      checkNextTo(script, { witnessScript })({}).not.toThrow();
+      const check = checkNextTo(script, { witnessScript }, false);
+      check({}).toThrow(signedAsShownCopy.differs);
+      check(ticked).not.toThrow();
+    });
   });
 
   it('is agreed to when the signed transaction is larger than the dialog could tell', () => {

@@ -2,15 +2,12 @@ import { useMemo } from 'react';
 
 import type { Transaction } from '@scure/btc-signer';
 import type { TransactionInput, TransactionOutput } from '@scure/btc-signer/psbt';
-import { compareBytes } from '@scure/btc-signer/utils';
-
-import { ecdsaPublicKeyToSchnorr } from '@leather.io/bitcoin';
 
 import { useContentsOfCoins } from '@app/features/plain-send-coins/psbt-signed-inputs-content';
 
 import { inputsOnNetwork, isFeeKnownBy, mayReadAgain, refusalAfterRead } from '../coin-on-network';
 import { refusalOfExistingSignatures } from '../existing-signature';
-import { highFeeFrom, highFeeOf, timesFastest } from '../high-fee';
+import { type HighFeeComparison, compareWithFastest, highFeeFrom, highFeeOf } from '../high-fee';
 import { planPsbtSigning, signingRequestOf } from '../psbt-signing-plan';
 import type { ApprovedCoin, InputOnNetwork, ShownRequest } from '../psbt-signing.types';
 import { areCoinsFixedFor, signedAmounts, unsignedPositions } from '../signed-amounts';
@@ -74,8 +71,8 @@ interface PsbtSigningReview {
   approvedCoins: ApprovedCoin[];
   /** The rate of a fast confirmation, read only for a fee that can be very high. */
   fastestRate: ReturnType<typeof useFastestFeeRate>;
-  /** How many times that rate the fee is, or `null` without one. */
-  timesFastestRate: number | null;
+  /** What a very high fee is compared with, in the sentence about it. */
+  highFeeComparison: HighFeeComparison;
   /** What the dialog shows of the plan; the rest comes from the parts that show it. */
   shown: Omit<ShownRequest, 'contents' | 'fastestRate' | 'ticked'>;
 }
@@ -159,13 +156,9 @@ export function usePsbtSigningReview({
           unsigned,
         })
       : null;
-  /** Whether our key signs a taproot coin through a leaf only: it is not the coin's internal key. */
-  function isSignedByLeaf(position: number): boolean {
-    const target = plan.targets.find(signed => signed.position === position);
-    const { tapInternalKey } = inputs[position];
-    if (!target || !tapInternalKey) return false;
-    const publicKey = { segwit, taproot }[target.key];
-    return compareBytes(tapInternalKey, ecdsaPublicKeyToSchnorr(publicKey)) !== 0;
+  function isCoinProven(position: number): boolean {
+    const { isProven, outpoint } = plan.coins[position];
+    return isProven || coins.coinOf(outpoint)?.state === 'found';
   }
   function feeLeft(): bigint | null {
     if (refusal !== null || networkInputs === null) return null;
@@ -176,13 +169,9 @@ export function usePsbtSigningReview({
   const fee = feeLeft();
   const fastestRate = useFastestFeeRate({ enabled: fee !== null && fee >= highFeeFrom.sats });
   const paidFee =
-    fee === null || fastestRate.isReading
+    fee === null || (fastestRate.isReading && fastestRate.rate === null)
       ? null
-      : {
-          fee,
-          vsize: leastVsize(tx, isSignedByLeaf),
-          fastestRate: fastestRate.rate,
-        };
+      : { fee, vsize: leastVsize(tx, isCoinProven), fastestRate: fastestRate.rate };
   function feeKnowledge(): FeeKnowledge {
     if (refusal !== null) return 'none';
     if (networkInputs === null) return 'reading';
@@ -214,7 +203,7 @@ export function usePsbtSigningReview({
     networkInputs,
     approvedCoins,
     fastestRate,
-    timesFastestRate: paidFee && timesFastest(paidFee),
+    highFeeComparison: paidFee ? compareWithFastest(paidFee, fastestRate.isReading) : 'reading',
     shown: {
       inputs: plan.targets.map(({ position, outpoint, amount, sighashType }) => ({
         position,

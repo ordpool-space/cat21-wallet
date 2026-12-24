@@ -4,27 +4,33 @@ import { secondsInMs } from '@leather.io/utils';
 
 import { useCurrentFeeRates } from '@app/query/bitcoin/fees/current-fee-rates';
 
-/** How long the dialog waits for the first rates. */
+import type { FastestRate } from '../psbt-signing.types';
+
+/** How long the dialog waits for a present rate, each time it has none. */
 const maxWait = secondsInMs(10);
 
 interface FastestFeeRate {
-  /** In sat/vB, or `null` while no present one is known. */
-  rate: number | null;
+  /** The present one, else the last one known, or `null` without any. */
+  rate: FastestRate | null;
   isReading: boolean;
 }
 
-/** The present rate of a fast confirmation. Confirm waits for it, but not without an end. */
+/** The rate of a fast confirmation. Confirm waits for the present one, but not without an end. */
 export function useFastestFeeRate({ enabled }: { enabled: boolean }): FastestFeeRate {
-  const { rates, isLoading } = useCurrentFeeRates({ enabled });
+  const { rates, lastRates, isLoading } = useCurrentFeeRates({ enabled });
+  const isPresent = rates !== undefined;
   const [isWaitOver, setIsWaitOver] = useState(false);
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || isPresent) return;
     const timer = setTimeout(() => setIsWaitOver(true), maxWait);
     return () => {
       clearTimeout(timer);
       setIsWaitOver(false);
     };
-  }, [enabled]);
-  const rate = enabled && rates && rates.high.rate > 0 ? rates.high.rate : null;
-  return { rate, isReading: isLoading && !isWaitOver };
+  }, [enabled, isPresent]);
+  const satsPerVbyte = (rates ?? lastRates)?.high.rate ?? 0;
+  return {
+    rate: enabled && satsPerVbyte > 0 ? { satsPerVbyte, isPresent } : null,
+    isReading: isLoading && !isWaitOver,
+  };
 }

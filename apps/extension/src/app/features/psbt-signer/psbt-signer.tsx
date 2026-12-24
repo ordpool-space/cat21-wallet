@@ -469,7 +469,8 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
           {highFee ? (
             <Psbt.PsbtHighFee
               fee={highFee}
-              times={review.timesFastestRate}
+              isNamed={unknownFee !== null}
+              comparison={review.highFeeComparison}
               given={feeConsents}
               onChange={given => onBoxClick(() => setFeeConsents(given))}
               isOff={signing.isRunning}

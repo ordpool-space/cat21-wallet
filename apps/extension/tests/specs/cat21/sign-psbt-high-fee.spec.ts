@@ -31,7 +31,8 @@ for (const { name, areRatesKnown, warning } of [
   {
     name: 'without them',
     areRatesKnown: false,
-    warning: /^The fee is very high: 0\.01234567\sBTC[^,]*\.$/u,
+    warning:
+      /^The fee is very high: 0\.01234567\sBTC[^,]*\. The current fee rate could not be read\.$/u,
   },
 ]) {
   test(`a signPsbt request with a very high fee is signed with a tick, ${name}`, async ({

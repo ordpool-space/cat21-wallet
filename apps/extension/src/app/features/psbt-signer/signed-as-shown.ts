@@ -314,6 +314,7 @@ function toBeShown(
     feeNamed,
     needsFeeTick: feeNamed === null || ![...signed, ...unsigned].every(({ isProven }) => isProven),
     fee: isFeeKnown ? left : feeNamed,
+    vsize: leastVsize(after, position => inputs[position].isProven),
     change: { open: open(), assets: signed.flatMap(atRisk) },
     amounts: {
       groups: [...(uncounted.length > 0 ? [cardOf([], uncounted, [], null)] : []), ...cards],
@@ -344,11 +345,11 @@ function inOneOrder(amounts: SignedAmounts): SignedAmounts {
  * coins and protected output, each line about a coin, what stays open, and each
  * box, which has to be ticked. A fee that rests on a coin nobody proved has a
  * box too, unless the signatures fix the one the request names and every coin of
- * ours is proven. So has a very high one, by the size of the transaction with its
- * signatures. Every coin has to be proven once more by the transaction it comes
- * from, unless each signature is invalid for any other coin. The wallet makes no
- * final scripts here, so new ones are refused, and so is an answer without a
- * transaction.
+ * ours is proven. So has a very high one, by the size its proven coins and its
+ * outputs give the transaction. Every coin has to be proven once more by the
+ * transaction it comes from, unless each signature is invalid for any other coin.
+ * The wallet makes no final scripts here, so new ones are refused, and so is an
+ * answer without a transaction.
  *
  * Which addresses are ours comes from `wallet`, not from the dialog. What a coin
  * carries is not checked, but that it was looked up for the very coin the input
@@ -365,7 +366,7 @@ export function assertSignedAsShown(
   }
   const expected = toBeShown(before, after, shown.contents, ours);
   if (expected === null) throw new SignatureDiffersError(signedAsShownCopy.differs);
-  const { signed, amounts, change, fee, feeNamed, isFeeKnown, needsFeeTick } = expected;
+  const { signed, amounts, change, fee, feeNamed, isFeeKnown, needsFeeTick, vsize } = expected;
 
   const areInputsShown =
     shown.inputs.length === signed.length &&
@@ -389,11 +390,11 @@ export function assertSignedAsShown(
       ? isFeeKnown
       : unknownFee.named === feeNamed &&
         (unknownFee.token === null ? !needsFeeTick : shown.ticked.includes(unknownFee.token));
-  // With the signatures the size is the one of the dialog or above it, so the fee can only be less
-  // high than it said.
+  // The size is the one of the dialog, or above it where a coin has been proven since, so the fee
+  // can only be less high than it said.
   const isHighFeeAgreed =
     highFee === null
-      ? fee === null || !isVeryHigh({ fee, vsize: leastVsize(after), fastestRate })
+      ? fee === null || !isVeryHigh({ fee, vsize, fastestRate })
       : highFee.fee === fee && shown.ticked.includes(highFee.token);
   const boxes = shown.change.assets.map(({ token: _, ...box }) => box);
   if (
