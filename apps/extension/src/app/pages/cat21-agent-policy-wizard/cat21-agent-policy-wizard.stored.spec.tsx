@@ -12,7 +12,7 @@ import { field, renderCatForm, type, wentOnTo } from '@tests/unit/cat-form-page'
 import '@tests/unit/jsdom-bytes';
 
 import type { AgentPolicy } from 'ordpool-sdk/core';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { resetWallet } from '@leather.io/state';
 
@@ -957,6 +957,16 @@ describe('agent mode turned off while the limits cannot be read', () => {
     await waitFor(() => expect(notTurnedOff()).toBe(MODE_NOT_CHECKED));
   });
 
+  it('the service worker cannot be reached: the page says that it is not known', async () => {
+    await openUnread();
+    const connect = vi.spyOn(chrome.runtime, 'connect').mockImplementation(() => {
+      throw new Error('no service worker');
+    });
+    onTestFinished(() => connect.mockRestore());
+    await click('cat21-agent-policy-turn-off');
+    await waitFor(() => expect(notTurnedOff()).toBe(MODE_NOT_CHECKED));
+  });
+
   it('read again, but neither held nor stored: the page says that it is still on', async () => {
     await openUnread();
     local.read = null;
@@ -1189,7 +1199,12 @@ describe('two windows', () => {
       allowedCounterparties: ['bc1qone', 'bc1qtwo'],
       allowedOperations: ['cat21_transfer'],
     };
+    const { asked } = worker;
     expect(await saveElsewhere(elsewhere, old)).toEqual({ outcome: 'stored' });
+    // The save, and then the page and the request on it read again. The form keeps
+    // what it was opened with.
+    await waitFor(() => expect(worker.asked).toBe(asked + 3));
+    await act(() => inAPage());
     await save();
     await waitFor(() => expect(notSaved()).toBe(CHANGED));
     expect(await agentCall()).toEqual(elsewhere);

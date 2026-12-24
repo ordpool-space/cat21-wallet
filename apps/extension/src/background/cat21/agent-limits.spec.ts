@@ -486,6 +486,17 @@ describe('turning agent mode off without the limits', () => {
     expect(await turningOff).toEqual({ outcome: 'stored' });
   });
 
+  it('the end of off is written but not there afterwards: not said to be stored', async () => {
+    const { local, limits } = setUp(moved({ [ACCOUNT]: LIMITS }));
+    await limits.turnOff(ACCOUNT);
+    const set = local.set.getMockImplementation();
+    local.set.mockImplementation(items =>
+      OFF_BESIDE in items ? Promise.resolve() : (set?.(items) ?? Promise.resolve())
+    );
+    expect(await limits.save(ACCOUNT, TIGHTER, OFF)).toEqual({ outcome: 'agent-mode-stays-off' });
+    expect(await limits.readFor(ACCOUNT)).toEqual({ ...TIGHTER, enabled: false });
+  });
+
   it.each([
     ['the limits', 0],
     ['the end of off', 1],

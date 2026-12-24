@@ -4,7 +4,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { askForLimits } from '@shared/cat21-limits-messages';
 import { type AccountLimits, limitsOf } from '@shared/cat21/agent-limits';
-import { AGENT_LIMITS_KEY, AGENT_MODE_OFF_KEY } from '@shared/storage/agent-limits-keys';
+import {
+  AGENT_LIMITS_KEY,
+  AGENT_MODE_OFF_KEY,
+  agentModeOffKey,
+} from '@shared/storage/agent-limits-keys';
 
 const LIMITS_QUERY = ['cat21-agent-limits'];
 
@@ -48,13 +52,16 @@ export function useAgentLimits(accountId: string): {
   useEffect(() => {
     function onChanged(changes: Record<string, unknown>, area: string) {
       const isLimits =
-        (area === 'local' && Object.hasOwn(changes, AGENT_LIMITS_KEY)) ||
+        (area === 'local' &&
+          [AGENT_LIMITS_KEY, agentModeOffKey(accountId)].some(key =>
+            Object.hasOwn(changes, key)
+          )) ||
         (area === 'session' && Object.hasOwn(changes, AGENT_MODE_OFF_KEY));
       if (isLimits) void queryClient.invalidateQueries({ queryKey: LIMITS_QUERY });
     }
     chrome.storage.onChanged.addListener(onChanged);
     return () => chrome.storage.onChanged.removeListener(onChanged);
-  }, [queryClient]);
+  }, [queryClient, accountId]);
 
   const { data, isError, isFetching, isFetchedAfterMount, refetch } = query;
   const readAgain = useCallback(() => void refetch(), [refetch]);

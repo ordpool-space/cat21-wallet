@@ -101,6 +101,18 @@ describe('storedAgentAccount: a policy that may be there but cannot be read', ()
     active: { account: { fingerprint: 'a1b2c3d4', accountIndex: 0 } },
     networks: { currentNetworkId: 'mainnet', ids: [], entities: {} },
   };
+  /** A network the person added, whose bitcoin API is at `bitcoinUrl`. */
+  function ownNetwork(bitcoinUrl: string) {
+    const own = {
+      id: 'own',
+      name: 'Own',
+      url: 'http://localhost:3999',
+      chainId: 2147483648,
+      bitcoinNetwork: 'regtest',
+      bitcoinUrl,
+    };
+    return { currentNetworkId: 'own', ids: ['own'], entities: { own } };
+  }
 
   it.each([
     [
@@ -153,6 +165,11 @@ describe('storedAgentAccount: a policy that may be there but cannot be read', ()
       'another network of the same kind',
       { ...ACTIVE, networks: { ...ACTIVE.networks, currentNetworkId: 'testnet4' } },
       { ...ACTIVE, networks: { ...ACTIVE.networks, currentNetworkId: 'testnet' } },
+    ],
+    [
+      'another server of the same network',
+      { ...ACTIVE, networks: ownNetwork('http://localhost:2') },
+      { ...ACTIVE, networks: ownNetwork('http://localhost:1') },
     ],
     ['no account', { ...ACTIVE, active: {} }],
     ['no wallet', undefined],

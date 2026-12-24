@@ -1,6 +1,10 @@
 /* `chrome` as the limits pages need it: two storage areas, and a service worker that
    answers on the limits port with the real reader and writer behind it. */
-import { AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY } from '@shared/storage/agent-limits-keys';
+import {
+  AGENT_LIMITS_KEY,
+  AGENT_LIMITS_MOVED_KEY,
+  noAgentLimits,
+} from '@shared/storage/agent-limits-keys';
 
 import { createAgentLimits } from '@background/cat21/agent-limits';
 import { answerCat21LimitsPort } from '@background/cat21/answer-limits-port';
@@ -102,11 +106,13 @@ export function createLimitsWorker() {
     },
     /** The accounts' limits as they lie in storage, after the move. */
     storeLimits(accounts: Record<string, unknown>, toCheck: string[] = []) {
+      // The mark stays: other limits, but the wallet was not removed.
+      const mark = local.data[AGENT_LIMITS_MOVED_KEY];
       for (const key of Object.keys(local.data)) {
         if (key.startsWith('cat21:agent-')) delete local.data[key];
       }
-      local.data[AGENT_LIMITS_KEY] = { accounts, toCheck };
-      local.data[AGENT_LIMITS_MOVED_KEY] = 'moved';
+      Object.assign(local.data, noAgentLimits(), { [AGENT_LIMITS_KEY]: { accounts, toCheck } });
+      if (mark !== undefined) local.data[AGENT_LIMITS_MOVED_KEY] = mark;
     },
     connect({ name }: { name: string }) {
       const toPage: ((message: unknown) => void)[] = [];
