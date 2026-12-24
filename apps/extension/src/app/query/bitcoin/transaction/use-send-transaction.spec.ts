@@ -375,12 +375,12 @@ describe('a coin of somebody else, noted for a transaction nobody knows of', () 
 
 describe('the network a window sends on', () => {
   it('is the one the site named', async () => {
-    shown.networkId = 'testnet4';
-    shown.namedBySite = 'testnet4';
+    shown.networkId = 'regtest';
+    shown.namedBySite = 'regtest';
     const window = await openWindow();
     const { rawTx, txid } = window.sign();
     expect(await window.send(rawTx)).toBe(txid);
-    expect(posted).toEqual(['https://mempool.space/testnet4/api']);
+    expect(posted).toEqual(['http://localhost:3010']);
   });
 
   it('is no other than the one that is set when no site named it', async () => {
