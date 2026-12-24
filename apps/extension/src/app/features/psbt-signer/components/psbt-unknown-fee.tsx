@@ -33,13 +33,15 @@ interface PsbtUnknownFeeProps {
   fee: UnknownFee;
   given: readonly AssetConsent[];
   onChange(consents: AssetConsent[]): void;
+  /** Confirm was pressed, so the boxes take no click. */
+  isOff: boolean;
 }
 
 /**
  * Stands where the fee is shown when a coin of the transaction is not known:
  * why, what the request itself says where that holds, and the box to tick.
  */
-export function PsbtUnknownFee({ fee, given, onChange }: PsbtUnknownFeeProps) {
+export function PsbtUnknownFee({ fee, given, onChange, isOff }: PsbtUnknownFeeProps) {
   const calculateBitcoinFiatValue = useCalculateBitcoinFiatValue();
   const { named, token, why } = fee;
 
@@ -71,6 +73,7 @@ export function PsbtUnknownFee({ fee, given, onChange }: PsbtUnknownFeeProps) {
               request={{ token, statements: [unknownFeeCopy.consent] }}
               consents={given}
               onChange={onChange}
+              isOff={isOff}
             />
           </Stack>
         </Callout>

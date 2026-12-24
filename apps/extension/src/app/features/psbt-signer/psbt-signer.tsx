@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useMemo, useState } from 'react';
+import { type ReactNode, useId, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 
 import { PsbtSelectors } from '@tests/selectors/requests.selectors';
@@ -22,6 +22,7 @@ import {
   inputsTheWalletNames,
   useNamedContents,
 } from '@app/features/plain-send-coins/psbt-signed-inputs-content';
+import { useDeliberatePress } from '@app/features/shown-fee/use-deliberate-press';
 import { useBreakOnNonCompliantEntity } from '@app/query/common/compliance-checker/compliance-checker.query';
 import { useOnOriginTabClose } from '@app/routes/hooks/use-on-tab-closed';
 import { useCurrentAccountNativeSegwitIndexZeroPayer } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
@@ -33,6 +34,7 @@ import { useIsInDescriptor } from './hooks/use-is-in-descriptor';
 import { usePsbtDetails } from './hooks/use-psbt-details';
 import { usePsbtSigner } from './hooks/use-psbt-signer';
 import { usePsbtSigningReview } from './hooks/use-psbt-signing-review';
+import { useReadBeforeSigning } from './hooks/use-read-before-signing';
 import { useRunOnce } from './hooks/use-run-once';
 import { useSeen } from './hooks/use-seen';
 import { useTellRefusal } from './hooks/use-tell-refusal';
@@ -112,6 +114,8 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
 
   // HACK -- Cat21: busy from the click until the request is answered.
   const signing = useRunOnce();
+  // HACK -- Cat21: the reads for an unchecked fee come before the signing, and Cancel ends them.
+  const feeRead = useReadBeforeSigning();
 
   useOnOriginTabClose(() => closeWindow());
 
@@ -178,6 +182,10 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
   const isEveryBoxTicked = ticked.length === boxes.length;
   // HACK -- Cat21: the read after Confirm made the fee known, so it is shown before anything is signed.
   const [isFeeNew, setIsFeeNew] = useState(false);
+  // HACK -- Cat21: a press that was meant for the window before does not approve that fee.
+  const { isHeld, pressProps } = useDeliberatePress(isFeeNew ? 'new-fee' : 'request');
+  // HACK -- Cat21: whether a box was clicked since Confirm, known before the next render.
+  const isBoxClicked = useRef(false);
   const isRefused = review.refusal !== null;
   // HACK -- Cat21: Confirm waits until the end of the request was in the window, as the request is
   // now: anything else on screen starts unseen, a refusal that is gone too. What is folded is not
@@ -187,6 +195,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     review.coins.isReadingAgain ||
     review.standing.isReading ||
     review.standing.isReadingAgain ||
+    feeRead.isReading ||
     review.isReadingAddresses ||
     named.isChecking;
   const { setEnd, isSeen } = useSeen(
@@ -228,32 +237,67 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
 
   /**
    * The coins of the request, or what they carry, are read again, which only a
-   * press starts: what was ticked before counts for nothing, whatever comes.
+   * press starts: what was ticked before counts for nothing, whatever comes. After
+   * Confirm the ticks are the ones that were approved.
    */
   function onReadAgain(read: () => void) {
+    if (signing.isStarted()) return;
     setConsents([]);
     setFeeConsents([]);
     setIsFeeNew(false);
     read();
   }
 
-  /** Signs what is on screen. An unchecked fee that can be checked by now is shown first. */
-  async function onConfirm() {
+  function onBoxClick(change: () => void) {
+    isBoxClicked.current = true;
+    change();
+  }
+
+  /**
+   * Nothing to cancel once the signing started: the signature may be made and
+   * the transaction sent. The reads before it are ended.
+   */
+  function onCancelClick() {
+    if (!feeRead.end() && signing.isStarted()) return;
+    onCancel({ isRefused });
+  }
+
+  function sign(approved: Pick<SignPsbtArgs, 'approvedCoins' | 'wait'>) {
+    return onSignPsbt({
+      amountSent: createMoney(Number(amounts.sent), 'BTC'),
+      fee,
+      inputs: psbtTxInputs,
+      // HACK -- Cat21: the coins of this dialog, for the signer.
+      ...approved,
+      shown: {
+        ...review.shown,
+        contents: named.contents,
+        ticked,
+      },
+    });
+  }
+
+  /**
+   * Signs what is on screen. An unchecked fee that can be checked by now is shown
+   * first, and one whose box was clicked in the meantime is not signed.
+   */
+  async function onConfirm(): Promise<void> {
     setIsFeeNew(false);
+    isBoxClicked.current = false;
     await signing.run(async () => {
-      if (unknownFee && (await review.readsFeeNow())) return setIsFeeNew(true);
-      await onSignPsbt({
-        amountSent: createMoney(Number(amounts.sent), 'BTC'),
-        fee,
-        inputs: psbtTxInputs,
-        // HACK -- Cat21: the coins of this dialog, for the signer.
-        approvedCoins: review.approvedCoins,
-        shown: {
-          ...review.shown,
-          contents: named.contents,
-          ticked,
-        },
-      });
+      if (!unknownFee) {
+        await sign({ approvedCoins: review.approvedCoins });
+        return;
+      }
+      const wait = feeRead.start();
+      try {
+        const { approvedCoins, isKnown } = await review.readFeeNow(wait.signal);
+        if (wait.isEnded() || isBoxClicked.current) return;
+        if (isKnown) setIsFeeNew(true);
+        else await sign({ approvedCoins, wait });
+      } finally {
+        wait.over();
+      }
     });
   }
 
@@ -310,12 +354,9 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
                 the signPsbt Deny/Confirm buttons by id, not a role+name regex. */}
             <Button
               flexGrow={1}
-              // HACK -- Cat21: nothing to cancel once the signing started: the signature
-              // may be made and the transaction sent. Upstream: onClick={onCancel}
-              onClick={() => {
-                if (!signing.isStarted()) onCancel({ isRefused });
-              }}
-              disabled={signing.isRunning || isBroadcasting}
+              // HACK -- Cat21: free until the signing starts. Upstream: onClick={onCancel}
+              onClick={onCancelClick}
+              disabled={(signing.isRunning && !feeRead.isReading) || isBroadcasting}
               variant="outline"
               data-testid="sign-psbt-deny-button"
             >
@@ -337,9 +378,11 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
                 requestEnd.isReading ||
                 requestEnd.reason !== null ||
                 !isEveryBoxTicked ||
-                !isSeen
+                !isSeen ||
+                (isFeeNew && isHeld)
               }
-              onClick={onConfirm}
+              // HACK -- Cat21: a new fee takes a press of its own.
+              {...(isFeeNew ? pressProps(onConfirm) : { onClick: onConfirm })}
             >
               Confirm
             </Button>
@@ -385,7 +428,12 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
           {/* HACK -- Cat21: the coins signed for, also with a descriptor. Upstream shows the
               totals only without one. */}
           <Psbt.PsbtInputsOutputsTotals />
-          <Psbt.PsbtWhatCanChange change={change} given={consents} onChange={setConsents} />
+          <Psbt.PsbtWhatCanChange
+            change={change}
+            given={consents}
+            onChange={given => onBoxClick(() => setConsents(given))}
+            isOff={signing.isRunning}
+          />
           {/* HACK -- Cat21: what each input the wallet signs carries, always
           shown, with or without broadcast; it names and does not block. */}
           <PsbtSignedInputsContent
@@ -400,7 +448,12 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
           {review.fee === 'known' ? <Psbt.PsbtRequestFee fee={fee} /> : null}
           {review.fee === 'reading' ? <Psbt.PsbtFeeReading /> : null}
           {unknownFee ? (
-            <Psbt.PsbtUnknownFee fee={unknownFee} given={feeConsents} onChange={setFeeConsents} />
+            <Psbt.PsbtUnknownFee
+              fee={unknownFee}
+              given={feeConsents}
+              onChange={given => onBoxClick(() => setFeeConsents(given))}
+              isOff={signing.isRunning}
+            />
           ) : null}
           {/* HACK -- Cat21: the end of the request, for useSeen. */}
           <Box position="relative">

@@ -57,8 +57,11 @@ interface PsbtSigningReview {
   /** Whether another read of the coins may lift the refusal. */
   canReadAgain: boolean;
   fee: FeeKnowledge;
-  /** Reads every coin once more; whether the network has each one the fee waits for. */
-  readsFeeNow(): Promise<boolean>;
+  /**
+   * Reads every coin once more, until `wait` at the latest: whether the network has each one
+   * the fee waits for, and the coins to approve, with what it contradicts now.
+   */
+  readFeeNow(wait: AbortSignal): Promise<{ isKnown: boolean; approvedCoins: ApprovedCoin[] }>;
   /** Every input with its coin as the network answered it; `null` until all are read. */
   networkInputs: InputOnNetwork[] | null;
   /** The coins of the request with what is known about each: what Confirm approves. */
@@ -150,8 +153,18 @@ export function usePsbtSigningReview({
     if (networkInputs === null) return 'reading';
     return unknownFee === null ? 'known' : 'unknown';
   }
-  async function readsFeeNow(): Promise<boolean> {
-    return isFeeKnownBy(plan.coins, await coins.readNow());
+  const approvedCoins: ApprovedCoin[] = read.map(({ outpoint, state }) => ({
+    outpoint,
+    shown: state,
+  }));
+  async function readFeeNow(wait: AbortSignal) {
+    const coinOf = await coins.readNow(wait);
+    return {
+      isKnown: isFeeKnownBy(plan.coins, coinOf),
+      approvedCoins: approvedCoins.map(coin =>
+        coinOf(coin.outpoint)?.state === 'mismatch' ? { ...coin, shown: 'mismatch' as const } : coin
+      ),
+    };
   }
 
   return {
@@ -162,9 +175,9 @@ export function usePsbtSigningReview({
     canReadAgain: mayReadAgain(refusal) || (standing.canReadAgain && refusal === standing.refusal),
     standing,
     fee: feeKnowledge(),
-    readsFeeNow,
+    readFeeNow,
     networkInputs,
-    approvedCoins: read.map(({ outpoint, state }) => ({ outpoint, shown: state })),
+    approvedCoins,
     shown: {
       inputs: plan.targets.map(({ position, outpoint, amount, sighashType }) => ({
         position,

@@ -89,6 +89,7 @@ export interface SigningNetwork {
 /** A coin of the request on screen, with what the network said about it. */
 export interface ApprovedCoin {
   outpoint: string;
+  /** `mismatch` when the network contradicted the request after Confirm. */
   shown: CoinOnNetwork['state'];
 }
 
@@ -128,10 +129,20 @@ export interface ShownRequest {
   ticked: string[];
 }
 
+/** The time between Confirm and the signature for a request whose fee could not be checked. */
+export interface SigningWait {
+  /** Ends every read before the signature: at the one limit they share, or with Cancel. */
+  signal: AbortSignal;
+  /** The signature is made next, so nothing can be cancelled any more. */
+  over(): void;
+}
+
 /** What the person approved with Confirm, while their dialog is open. */
 export interface RequestApproval {
   coins: ApprovedCoin[];
   /** What the dialog showed; the signer hands out no other signature. */
   shown: ShownRequest;
   isOpen(): boolean;
+  /** Only for a fee that could not be checked; without it each read has a limit of its own. */
+  wait?: SigningWait;
 }

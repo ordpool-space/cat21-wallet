@@ -36,13 +36,17 @@ export const coinOnNetworkCopy = {
   changedSinceShown:
     'A coin in this request could no longer be checked on the network, so nothing was signed. Start the request again from the site.',
   feeKnownAfterConfirm:
-    'The fee of this request is known now, and it was not shown, so nothing was signed. Start the request again from the site.',
+    'The fee of this request is known now, and you have not seen it yet, so nothing was signed. Start the request again from the site.',
   pickedCoinUnknown:
     'The network does not know a coin this transaction would spend, so nothing was signed.',
 };
 
 const readTimeoutMs = 15_000;
 const parallelReads = 4;
+/** From Confirm to the signature when the fee could not be checked, all reads together. */
+export const signingWaitMs = 15_000;
+/** The part of it for the read of the dialog; the signer reads the coins again in the rest. */
+export const dialogReadMs = 10_000;
 
 const transactionSchema = z
   .object({
@@ -106,13 +110,18 @@ function parentOf({ locktime, version, vin, vout }: ListedTransaction): ParentTr
  * failed read. The txid is worked out from the answer, so the server is not
  * believed for the script or the amount of an output.
  */
-async function readTransaction(bitcoinUrl: string, txid: string): Promise<TransactionRead> {
+async function readTransaction(
+  bitcoinUrl: string,
+  txid: string,
+  ended?: AbortSignal
+): Promise<TransactionRead> {
+  const limit = AbortSignal.timeout(readTimeoutMs);
   try {
     const response = await fetch(`${bitcoinUrl.replace(/\/+$/u, '')}/tx/${txid}`, {
       cache: 'no-store',
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
-      signal: AbortSignal.timeout(readTimeoutMs),
+      signal: ended ? AbortSignal.any([limit, ended]) : limit,
     });
     if (response.status === 404) return { state: 'not-found' };
     if (!response.ok) return readFailed(`HTTP ${response.status}`);
@@ -173,17 +182,22 @@ function compareSafely(...args: Parameters<typeof compareCoin>): CoinOnNetwork {
   }
 }
 
-/** Reads each coin from the network's own bitcoin API, one request per transaction. */
+/**
+ * Reads each coin from the network's own bitcoin API, one request per
+ * transaction. `ended` stops the read: what has no answer by then is a failed
+ * read, and every answer that came counts.
+ */
 export async function readCoinsOnNetwork(
   coins: SpentCoin[],
-  network: SigningNetwork
+  network: SigningNetwork,
+  ended?: AbortSignal
 ): Promise<Map<string, CoinOnNetwork>> {
   const txids = [...new Set(coins.map(coin => coin.txid))];
   const reads = new Map<string, TransactionRead>();
   async function readNext(): Promise<void> {
     const txid = txids.shift();
-    if (txid === undefined) return;
-    reads.set(txid, await readTransaction(network.bitcoinUrl, txid));
+    if (txid === undefined || ended?.aborted) return;
+    reads.set(txid, await readTransaction(network.bitcoinUrl, txid, ended));
     return readNext();
   }
   await Promise.all(Array.from({ length: parallelReads }, readNext));
@@ -193,6 +207,22 @@ export async function readCoinsOnNetwork(
       return [coin.outpoint, read.state === 'read' ? compareSafely(coin, read, network) : read];
     })
   );
+}
+
+const answersFirst = { found: 0, mismatch: 0, 'not-found': 1, 'read-failed': 2 };
+
+/**
+ * The coins in the order to read them again: those that had an answer first, so
+ * that a server that says nothing about the others does not hold them up.
+ */
+export function answeredFirst(
+  coins: SpentCoin[],
+  stateOf: (outpoint: string) => CoinOnNetwork['state'] | undefined
+): SpentCoin[] {
+  function rankOf({ outpoint }: SpentCoin) {
+    return answersFirst[stateOf(outpoint) ?? 'read-failed'];
+  }
+  return [...coins].sort((a, b) => rankOf(a) - rankOf(b));
 }
 
 interface CoinStanding {
@@ -283,19 +313,23 @@ function sentenceAfterConfirm(refusal: string): string {
 /**
  * Throws unless every coin of the request was on screen and, read afresh, does
  * not refuse it. One the dialog showed as found has to be there still, and a fee
- * it showed as not checked has to be so still: a known one was not shown. Answers
- * what was read, for the check of the finished signatures.
+ * it showed as not checked has to be so still: a known one was not shown. A coin
+ * the network contradicted before refuses, whatever is read now. Answers what was
+ * read until `ended`, for the check of the finished signatures.
  */
 export async function assertCoinsApproved(
   plan: PsbtSigningPlan,
   approved: ApprovedCoin[],
-  network: SigningNetwork
+  network: SigningNetwork,
+  ended?: AbortSignal
 ): Promise<ReadonlyMap<string, CoinOnNetwork>> {
   const shown = new Map(approved.map(coin => [coin.outpoint, coin.shown]));
   if (plan.coins.some(coin => !shown.has(coin.outpoint))) {
     throw new Error(coinOnNetworkCopy.notApproved);
   }
-  const read = await readCoinsOnNetwork(plan.coins, network);
+  if (approved.some(coin => coin.shown === 'mismatch')) throw new Error(coinOnNetworkCopy.mismatch);
+  const inOrder = answeredFirst(plan.coins, outpoint => shown.get(outpoint));
+  const read = await readCoinsOnNetwork(inOrder, network, ended);
   const refusal = refusalAfterRead(plan, outpoint => read.get(outpoint), network);
   if (refusal) throw new Error(sentenceAfterConfirm(refusal));
   for (const [outpoint, coin] of read) {

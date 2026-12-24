@@ -95,9 +95,14 @@ async function scrollToEnd(popup: Page) {
     .evaluate(region => region.scrollTo({ top: region.scrollHeight }));
 }
 
+function atOnce() {
+  return Promise.resolve();
+}
+
 test.describe('a signPsbt request whose fee could not be checked', () => {
   let isOtherKnown = false;
   let whenUnknown = 404;
+  let beforeAnswer = atOnce;
 
   async function signIn(
     { context, page }: { context: BrowserContext; page: Page },
@@ -106,15 +111,17 @@ test.describe('a signPsbt request whose fee could not be checked', () => {
     inscribed: boolean
   ) {
     isOtherKnown = false;
+    beforeAnswer = atOnce;
     const { value } = ours;
     const address = TEST_ACCOUNT_1_TAPROOT_ADDRESS;
     const coin = { txid: ownTxid, vout: 0, value, height: 850_000, address, inscribed };
     await mockPlainSendAccount(context, [coin]);
-    await context.route(`**/api/tx/${otherTxid}`, route =>
-      isOtherKnown
+    await context.route(`**/api/tx/${otherTxid}`, async route => {
+      await beforeAnswer();
+      return isOtherKnown
         ? route.fulfill({ json: esploraTransaction(otherTxid, [theirs]) })
-        : route.fulfill({ status: whenUnknown, body: '' })
-    );
+        : route.fulfill({ status: whenUnknown, body: '' });
+    });
     await page.goto(`chrome-extension://${extensionId}/index.html`);
     await signInWithTestAccount(extensionId);
     await page.goto('localhost:3000', { waitUntil: 'networkidle' });
@@ -165,6 +172,52 @@ test.describe('a signPsbt request whose fee could not be checked', () => {
     await capture(popup, 'sign-fee-known-now');
     await confirm.click();
     expect(await answer).toHaveProperty('result.hex');
+    await closeOnceAnswered(popup);
+  });
+
+  test('can be cancelled while it is read again, and ends when the fee is known at the last read', async ({
+    context,
+    extensionId,
+    onboardingPage,
+    page,
+  }) => {
+    whenUnknown = 404;
+    await signIn(
+      { context, page },
+      extensionId,
+      id => onboardingPage.signInWithTestAccount(id),
+      false
+    );
+    const { popup, answer } = await openRequest(context, page, {
+      inscribed: false,
+      sighashType: btc.SigHash.ALL,
+    });
+    const box = popup.getByRole('checkbox');
+    await scrollToEnd(popup);
+    await box.check();
+    const held = Promise.withResolvers<void>();
+    let reads = 0;
+    beforeAnswer = async () => {
+      reads += 1;
+      await held.promise;
+      // The window reads the coin first, and the signer after it.
+      isOtherKnown = reads === 2;
+    };
+    await popup.getByTestId('sign-psbt-confirm-button').click();
+    await expect.poll(() => reads).toBe(1);
+    await expect(box).toBeChecked();
+    await expect(box).toBeDisabled();
+    await expect(popup.getByTestId('sign-psbt-deny-button')).toBeEnabled();
+    await capture(popup, 'sign-fee-read-again');
+    held.resolve();
+    await expect(
+      popup.getByText(
+        'The fee of this request is known now, and you have not seen it yet, so nothing was signed. Start the request again from the site.'
+      )
+    ).toBeVisible();
+    await capture(popup, 'sign-fee-known-at-the-last-read');
+    expect(reads).toBe(2);
+    expect(await answer).toHaveProperty('error');
     await closeOnceAnswered(popup);
   });
 

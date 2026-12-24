@@ -73,9 +73,20 @@ export function usePsbtSigningGate() {
         allowedSighash
       );
       if (plan.refusal) throw new Error(plan.refusal);
-      const coins = await assertCoinsApproved(plan, approval.coins, network);
+      async function readApproved() {
+        const { coins, isOpen, wait } = approval;
+        try {
+          return await assertCoinsApproved(plan, coins, network, wait?.signal);
+        } catch (e) {
+          // Cancel ended the read, so its result says nothing about the coins.
+          if (wait && !isOpen()) throw new RequestClosedError();
+          throw e;
+        }
+      }
+      const coins = await readApproved();
       await assertSigningOwnWallet(signedFor);
       if (!approval.isOpen()) throw new RequestClosedError();
+      approval.wait?.over();
       const refusal = refusalOfExistingSignatures(tx, plan.signedBefore, keys);
       if (refusal) throw new Error(refusal);
       // What the person approves here is sent only within this unlock, also when

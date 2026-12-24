@@ -6,6 +6,8 @@ interface Cat21AssetConsentProps {
   /** The confirmations the dialog holds; the box is ticked only when this request's token is among them. */
   consents: readonly AssetConsent[];
   onChange(consents: AssetConsent[]): void;
+  /** The box stays as it is and takes no click. */
+  isOff?: boolean;
 }
 
 /**
@@ -16,7 +18,12 @@ interface Cat21AssetConsentProps {
  * fee or the coin changed what is built) shows unticked again. Ticking adds
  * the request's token, unticking removes it.
  */
-export function Cat21AssetConsent({ request, consents, onChange }: Cat21AssetConsentProps) {
+export function Cat21AssetConsent({
+  request,
+  consents,
+  onChange,
+  isOff = false,
+}: Cat21AssetConsentProps) {
   const checked = consentGiven(request, consents);
   const id = `cat21-asset-consent-${request.token}`;
   function toggle(next: boolean) {
@@ -29,6 +36,7 @@ export function Cat21AssetConsent({ request, consents, onChange }: Cat21AssetCon
         type="checkbox"
         id={id}
         checked={checked}
+        disabled={isOff}
         onChange={event => toggle(event.target.checked)}
         mt="space.01"
         cursor="pointer"

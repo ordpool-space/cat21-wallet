@@ -288,9 +288,9 @@ function toBeShown(
   }
 
   if (![...signed, ...unsigned].every(contentOf)) return null;
-  const scoped = signed.flatMap(({ position, type }) => {
+  const scoped = signed.flatMap(({ position, script, type }) => {
     const scope = signatureScopeOf(type);
-    return scope ? [{ position, scope }] : [];
+    return scope ? [{ position, scope, script }] : [];
   });
   return {
     signed,

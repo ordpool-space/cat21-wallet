@@ -2,7 +2,7 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 
 import type { InputOnNetwork, PsbtSigningPlan, UnknownFee } from './psbt-signing.types';
-import { type ScopedInput, isTransactionFixed } from './signature-scope';
+import { type ScopedInput, isEveryCoinFixed, isTransactionFixed } from './signature-scope';
 
 export const unknownFeeCopy = {
   consent: 'I confirm although the fee could not be checked.',
@@ -21,11 +21,13 @@ export const unknownFeeCopy = {
  * the inputs leave no fee.
  */
 export function feeNamedByRequest(
-  signed: ScopedInput[],
+  signed: (ScopedInput & { script: Uint8Array })[],
   inputAmounts: bigint[],
   outputAmounts: bigint[]
 ): bigint | null {
-  const isFixed = signed.length > 0 && signed.every(isTransactionFixed);
+  const isFixed =
+    signed.length > 0 &&
+    signed.every(input => isEveryCoinFixed(input) && isTransactionFixed(input));
   const spent = inputAmounts.reduce((sum, amount) => sum + amount, 0n);
   const paid = outputAmounts.reduce((sum, amount) => sum + amount, 0n);
   return isFixed && spent >= paid ? spent - paid : null;

@@ -8,18 +8,18 @@ import {
   taprootPayment,
 } from '@tests/unit/psbt-signing-wallet';
 
-import { type ScopedInput, signatureScopeOf } from './signature-scope';
+import { signatureScopeOf } from './signature-scope';
 import { feeNamedByRequest } from './unknown-fee';
 
 const { ALL, ALL_ANYONECANPAY, DEFAULT, SINGLE, SINGLE_ANYONECANPAY } = btc.SigHash;
 const xOnly = taprootKey.publicKey.slice(1);
 const foreign = btc.p2wpkh(foreignKey.publicKey).script;
 
-function signedWith(...types: number[]): ScopedInput[] {
+function signedWith(...types: number[]) {
   return types.map((type, position) => {
     const scope = signatureScopeOf(type);
     if (!scope) throw new Error(`No scope for type ${type}`);
-    return { position, scope };
+    return { position, scope, script: taprootPayment().script };
   });
 }
 
@@ -35,6 +35,15 @@ describe('the fee a request names', () => {
     ['no signature', [], null],
   ])('with %s', (_, types, fee) => {
     expect(feeNamedByRequest(signedWith(...types), [700n, 400n], [600n, 400n])).toBe(fee);
+  });
+
+  it.each([DEFAULT, ALL])('is none when a signature of type %i is no taproot one', type => {
+    const [first, second] = signedWith(type, type);
+    const other = { ...second, script: segwitPayment().script };
+    const amounts: [bigint[], bigint[]] = [[700n, 400n], [1_000n]];
+    expect(feeNamedByRequest([first, second], ...amounts)).toBe(100n);
+    expect(feeNamedByRequest([first, other], ...amounts)).toBeNull();
+    expect(feeNamedByRequest([other], ...amounts)).toBeNull();
   });
 
   it('is zero at least, or there is none', () => {

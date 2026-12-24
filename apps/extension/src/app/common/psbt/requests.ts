@@ -5,7 +5,11 @@ import { decodeToken } from 'jsontokens';
 import type { Money } from '@leather.io/models';
 import { isString } from '@leather.io/utils';
 
-import type { ApprovedCoin, ShownRequest } from '@app/features/psbt-signer/psbt-signing.types';
+import type {
+  ApprovedCoin,
+  ShownRequest,
+  SigningWait,
+} from '@app/features/psbt-signer/psbt-signing.types';
 
 export interface SignPsbtArgs {
   /* HACK -- Cat21: what the person gives, net of what comes back. Upstream: the totals
@@ -17,6 +21,8 @@ export interface SignPsbtArgs {
   approvedCoins?: ApprovedCoin[];
   /** HACK -- Cat21: what the dialog showed; no other signature is handed out. */
   shown?: ShownRequest;
+  /** HACK -- Cat21: the limit of the reads before the signature, for a fee that could not be checked. */
+  wait?: SigningWait;
 }
 
 export function getPsbtPayloadFromToken(requestToken: string): PsbtPayload {
