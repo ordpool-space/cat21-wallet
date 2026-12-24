@@ -742,12 +742,13 @@ describe('a bid whose post failed', () => {
 
   it('is counted as a try while its answer is out', async () => {
     const { bid, postBid } = await refusedWith('cats-bundle-drift');
-    const answers: (() => void)[] = [];
-    postBid.mockImplementationOnce(() => new Promise(resolve => void answers.push(resolve)));
+    const asked = Promise.withResolvers<() => void>();
+    postBid.mockImplementationOnce(() => new Promise(resolve => asked.resolve(resolve)));
     const first = bid();
-    await vi.waitFor(() => expect(postBid).toHaveBeenCalledTimes(1));
+    const answer = await asked.promise;
+    expect(postBid).toHaveBeenCalledTimes(1);
     expect(await bid()).toContain('this time; an earlier try may be posted.');
-    for (const answer of answers) answer();
+    answer();
     expect(await first).toBe('posted');
     const [one, two] = posted(postBid);
     expect(two).toBe(one);
@@ -755,9 +756,14 @@ describe('a bid whose post failed', () => {
 
   it('is gone with its tries after a restart of the worker, and its coin stays held', async () => {
     const { bid, postBid, wires } = await refusedWith('cats-bundle-drift');
-    postBid.mockImplementationOnce(() => new Promise(() => undefined));
+    const asked = Promise.withResolvers<void>();
+    postBid.mockImplementationOnce(() => {
+      asked.resolve();
+      return new Promise(() => undefined);
+    });
     void bid();
-    await vi.waitFor(() => expect(postBid).toHaveBeenCalledTimes(1));
+    await asked.promise;
+    expect(postBid).toHaveBeenCalledTimes(1);
     wires.keptBids = createKeptBids();
     // Another bid, on another coin, so the sentence is about that one.
     expect(await bid()).toContain('so it is not posted.');
