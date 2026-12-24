@@ -443,6 +443,18 @@ describe('transactions that replace one another', () => {
     expect(await add(TX_B, [COIN])).toBeNull();
   });
 
+  it('a replaced one holds nothing any more once its late answer is a refusal', async () => {
+    const { add, worker, tryOf } = line();
+    const first = tryOf(TX_A, [COIN, OTHER]);
+    await worker.hold(first);
+    await add(TX_B, [COIN, THIRD], TX_A);
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'sent', [OTHER]: 'sent' });
+    await worker.settle(first, 'refused');
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'sent' });
+    // The next one need not share a coin with it.
+    expect(await add(TX_C, [THIRD], TX_B)).toBeNull();
+  });
+
   it('a name nobody noted says nothing, also later', async () => {
     const { add } = line();
     expect(await add(TX_D, [THIRD], TX_A)).toBeNull();
