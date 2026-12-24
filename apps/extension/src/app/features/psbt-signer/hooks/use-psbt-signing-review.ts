@@ -156,6 +156,7 @@ export function usePsbtSigningReview({
           plan,
           networkInputs,
           outputAmounts: requestOutputs.map(output => output.amount),
+          unsigned,
         })
       : null;
   /** Whether our key signs a taproot coin through a leaf only: it is not the coin's internal key. */

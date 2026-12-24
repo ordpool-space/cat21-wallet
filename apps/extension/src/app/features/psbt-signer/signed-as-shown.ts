@@ -312,6 +312,7 @@ function toBeShown(
     signed,
     isFeeKnown,
     feeNamed,
+    needsFeeTick: feeNamed === null || ![...signed, ...unsigned].every(({ isProven }) => isProven),
     fee: isFeeKnown ? left : feeNamed,
     change: { open: open(), assets: signed.flatMap(atRisk) },
     amounts: {
@@ -342,7 +343,8 @@ function inOneOrder(amounts: SignedAmounts): SignedAmounts {
  * shown, and compares it as a whole: the inputs, each card with its amounts,
  * coins and protected output, each line about a coin, what stays open, and each
  * box, which has to be ticked. A fee that rests on a coin nobody proved has a
- * box too, and so has a very high one, by the size of the transaction with its
+ * box too, unless the signatures fix the one the request names and every coin of
+ * ours is proven. So has a very high one, by the size of the transaction with its
  * signatures. Every coin has to be proven once more by the transaction it comes
  * from, unless each signature is invalid for any other coin. The wallet makes no
  * final scripts here, so new ones are refused, and so is an answer without a
@@ -363,7 +365,7 @@ export function assertSignedAsShown(
   }
   const expected = toBeShown(before, after, shown.contents, ours);
   if (expected === null) throw new SignatureDiffersError(signedAsShownCopy.differs);
-  const { signed, amounts, change, fee, feeNamed, isFeeKnown } = expected;
+  const { signed, amounts, change, fee, feeNamed, isFeeKnown, needsFeeTick } = expected;
 
   const areInputsShown =
     shown.inputs.length === signed.length &&
@@ -385,7 +387,8 @@ export function assertSignedAsShown(
   const isFeeAgreed =
     unknownFee === null
       ? isFeeKnown
-      : unknownFee.named === feeNamed && shown.ticked.includes(unknownFee.token);
+      : unknownFee.named === feeNamed &&
+        (unknownFee.token === null ? !needsFeeTick : shown.ticked.includes(unknownFee.token));
   // With the signatures the size is the one of the dialog or above it, so the fee can only be less
   // high than it said.
   const isHighFeeAgreed =

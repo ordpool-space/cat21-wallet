@@ -39,35 +39,43 @@ interface UnknownFeeArgs {
   plan: PsbtSigningPlan;
   networkInputs: InputOnNetwork[];
   outputAmounts: bigint[];
+  /** Positions of the coins of ours, or that a key of ours signs for, which the request leaves unsigned. */
+  unsigned: number[];
 }
 
 /**
  * Why the fee of a request is not checked, or `null` when it is: every coin is
  * known to the network, or proven by the transaction the request carries. The
  * token names this very request, reason and coins, so that a tick is for them
- * only.
+ * only. No tick is needed when the signatures are invalid for any other fee than
+ * the one the request names, and every coin of ours is known, signed here or not.
  */
 export function unknownFeeOf({
   psbtHex,
   plan: { coins, targets },
   networkInputs,
   outputAmounts,
+  unsigned,
 }: UnknownFeeArgs): UnknownFee | null {
   const unknown = networkInputs.flatMap(({ coin, index, outpoint }) =>
-    typeof coin === 'string' && !coins[index].isProven ? [{ outpoint, coin }] : []
+    typeof coin === 'string' && !coins[index].isProven ? [{ index, outpoint, coin }] : []
   );
   if (unknown.length === 0) return null;
   const why = unknown.some(({ coin }) => coin === 'not-checked')
     ? 'coin-not-checked'
     : 'coin-unknown';
   const signed = targets.map(({ outpoint, position }) => [position, outpoint]);
+  const named = feeNamedByRequest(
+    targets,
+    coins.map(({ amount }) => amount),
+    outputAmounts
+  );
+  const ours = [...targets.map(({ position }) => position), ...unsigned];
+  const isOursUnknown = unknown.some(({ index }) => ours.includes(index));
+  const statement = JSON.stringify(['fee', psbtHex, signed, why, unknown]);
   return {
     why,
-    named: feeNamedByRequest(
-      targets,
-      coins.map(({ amount }) => amount),
-      outputAmounts
-    ),
-    token: bytesToHex(sha256(utf8ToBytes(JSON.stringify(['fee', psbtHex, signed, why, unknown])))),
+    named,
+    token: named !== null && !isOursUnknown ? null : bytesToHex(sha256(utf8ToBytes(statement))),
   };
 }

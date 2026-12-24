@@ -113,8 +113,11 @@ export interface UnknownFee {
   why: 'coin-unknown' | 'coin-not-checked';
   /** The fee by the amounts of the request, or `null` where it can be another one in the end. */
   named: bigint | null;
-  /** Names the box for this very request, reason and coins; anything else has another one. */
-  token: string;
+  /**
+   * Names the box for this very request, reason and coins; anything else has another one. `null`
+   * where none is needed: the request names the fee, and every coin of ours is known.
+   */
+  token: string | null;
 }
 
 /** A fee far above what the transaction needs: its amount, and the box for this very request. */

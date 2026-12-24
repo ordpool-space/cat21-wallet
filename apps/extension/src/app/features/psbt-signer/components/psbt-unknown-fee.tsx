@@ -36,7 +36,8 @@ interface PsbtUnknownFeeProps {
 
 /**
  * Stands where the fee is shown when a coin of the transaction is not known:
- * why, what the request itself says where that holds, and the box to tick.
+ * why, what the request itself says where that holds, and the box to tick
+ * where one is needed.
  */
 export function PsbtUnknownFee({ fee, given, onChange, isOff }: PsbtUnknownFeeProps) {
   const amountText = useAmountText();
@@ -61,12 +62,14 @@ export function PsbtUnknownFee({ fee, given, onChange, isOff }: PsbtUnknownFeePr
                 {unknownFeeCopy.named(amountText(named))}
               </styled.span>
             )}
-            <Cat21AssetConsent
-              request={{ token, statements: [unknownFeeCopy.consent] }}
-              consents={given}
-              onChange={onChange}
-              isOff={isOff}
-            />
+            {token === null ? null : (
+              <Cat21AssetConsent
+                request={{ token, statements: [unknownFeeCopy.consent] }}
+                consents={given}
+                onChange={onChange}
+                isOff={isOff}
+              />
+            )}
           </Stack>
         </Callout>
       </Stack>

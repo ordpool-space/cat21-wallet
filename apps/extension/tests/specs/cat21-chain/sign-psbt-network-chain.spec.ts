@@ -19,7 +19,7 @@ import {
   followRequests,
   waitForOpenRequests,
 } from '../../fixtures/close-once-answered';
-import { confirmSignature, confirmWithoutCheckedFee } from '../../fixtures/confirm-signature';
+import { confirmSignature } from '../../fixtures/confirm-signature';
 import { test } from '../../fixtures/fixtures';
 import { startLoopbackBitcoinApi } from '../../fixtures/loopback-bitcoin-api';
 import {
@@ -517,7 +517,9 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     await expect(
       revealRequest.popup.getByTestId(SendCryptoAssetSelectors.PsbtFeeNamed)
     ).toContainText('Fee according to the request:');
-    await confirmWithoutCheckedFee(revealRequest.popup);
+    // The signature of the parent fixes that fee, and the coin nobody knows yet is not the wallet's.
+    await expect(revealRequest.popup.getByRole('checkbox')).toHaveCount(0);
+    await confirmSignature(revealRequest.popup);
     const signedReveal = btc.Transaction.fromPSBT(
       hexToBytes(signedHexOf(await revealRequest.response))
     );

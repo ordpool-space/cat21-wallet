@@ -169,11 +169,11 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
   // statement (its token), so another request or another content shows an unticked box.
   const [consents, setConsents] = useState<AssetConsent[]>([]);
   const { amounts, change, highFee, unknownFee } = review.shown;
-  // HACK -- Cat21: a fee that could not be checked has a box of its own, a very high one too, and
-  // one tick stands for no other. A tick is dropped as soon as its box is gone or is about another
+  // HACK -- Cat21: a fee that could not be checked has a box of its own, unless the signatures fix
+  // the one the request names. A very high one has a box too, and one tick stands for no other. A tick is dropped as soon as its box is gone or is about another
   // request, reason or amount, so it does not count either when the earlier one comes back.
   const [feeConsents, setFeeConsents] = useState<AssetConsent[]>([]);
-  const feeBoxes = [unknownFee, highFee].flatMap(fee => (fee ? [{ token: fee.token }] : []));
+  const feeBoxes = [unknownFee, highFee].flatMap(fee => (fee?.token ? [{ token: fee.token }] : []));
   function isOfFeeBox({ token }: AssetConsent) {
     return feeBoxes.some(box => box.token === token);
   }

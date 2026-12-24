@@ -415,6 +415,45 @@ describe('a coin the network does not vouch for', () => {
     checked(positions, type, []).not.toThrow();
   });
 
+  it('needs no tick when the signatures fix the fee the request names, and ours are known', () => {
+    const typed = spent.map((coin, position) => (position === 1 ? { ...coin, type: ALL } : coin));
+    const { network, txid, shown, ...request } = requestOf(typed, paid, [1], undefined, false);
+    const { unknownFee } = shown;
+    if (!unknownFee) throw new Error('The dialog knows no coin');
+    // The dialog knew the coins of ours: positions 0 and 1.
+    const seen = { ...shown, unknownFee: { ...unknownFee, token: null }, ticked: [] };
+    const signed = sign(request);
+    function check(known: number[], screen: ShownRequest = seen) {
+      const has = [...network].filter(([id]) => known.some(at => id === `${txid}:${at}`));
+      return expect(() => assertSignedAsShown(request.tx, signed, screen, oursWith(new Map(has))));
+    }
+    check([0, 1]).not.toThrow();
+    check([0]).toThrow(signedAsShownCopy.differs);
+    check([1]).toThrow(signedAsShownCopy.differs);
+    check([0, 1], { ...seen, unknownFee: { ...seen.unknownFee, named: 1n } }).toThrow(
+      signedAsShownCopy.differs
+    );
+  });
+
+  it('needs a tick when a signature leaves the fee open, also when ours are known', () => {
+    const typed = spent.map((coin, position) =>
+      position === 1 ? { ...coin, type: SINGLE } : coin
+    );
+    const outputs = [...paid, { script: ordinals, amount: 0n }];
+    const { network, txid, shown, ...request } = requestOf(typed, outputs, [1], undefined, false);
+    const { unknownFee } = shown;
+    if (!unknownFee) throw new Error('The dialog knows no coin');
+    const signed = sign(request);
+    const ours = new Map([...network].filter(([id]) => id !== `${txid}:2`));
+    function check(screen: ShownRequest) {
+      return expect(() => assertSignedAsShown(request.tx, signed, screen, oursWith(ours)));
+    }
+    check(shown).not.toThrow();
+    check({ ...shown, unknownFee: { ...unknownFee, token: null }, ticked: [] }).toThrow(
+      signedAsShownCopy.differs
+    );
+  });
+
   it('needs the box of its fee, with a tick and the fee the request names', () => {
     for (const [type, named] of [
       [ALL, 400n],
@@ -432,6 +471,8 @@ describe('a coin the network does not vouch for', () => {
       }
       check(shown).not.toThrow();
       check({ ...shown, ticked: [] }).toThrow(signedAsShownCopy.differs);
+      const withoutBox = { ...shown, unknownFee: { ...unknownFee, token: null }, ticked: [] };
+      check(withoutBox).toThrow(signedAsShownCopy.differs);
       check({ ...shown, unknownFee: null }).toThrow(signedAsShownCopy.differs);
       check({ ...shown, unknownFee: { ...unknownFee, named: 1n } }).toThrow(
         signedAsShownCopy.differs

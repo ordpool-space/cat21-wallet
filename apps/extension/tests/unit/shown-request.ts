@@ -15,7 +15,7 @@ import type {
   ShownRequest,
   WalletAddresses,
 } from '@app/features/psbt-signer/psbt-signing.types';
-import { signedAmounts } from '@app/features/psbt-signer/signed-amounts';
+import { signedAmounts, unsignedPositions } from '@app/features/psbt-signer/signed-amounts';
 import { unknownFeeOf } from '@app/features/psbt-signer/unknown-fee';
 import { assetsCarried, whatCanChange } from '@app/features/psbt-signer/what-can-change';
 
@@ -33,7 +33,7 @@ interface ShownRequestArgs {
   request?: SigningRequest;
   allowed?: number[];
   contentOf?(outpoint: string): SignedInputContent;
-  /** Whether the dialog knew every coin; otherwise the fee has its box. */
+  /** Whether the dialog knew every coin; otherwise the fee is not checked. */
   isFeeKnown?: boolean;
 }
 
@@ -77,6 +77,7 @@ export function shownRequest({
           coin: 'unknown',
         })),
         outputAmounts: outputs.map(({ amount }) => amount),
+        unsigned: unsignedPositions({ plan, inputs, wallet, addressOf: addressOnMainnet }),
       });
   const shown: ShownRequest = {
     inputs: plan.targets,
@@ -97,7 +98,10 @@ export function shownRequest({
     unknownFee,
     highFee: null,
     fastestRate: null,
-    ticked: [...change.assets, ...(unknownFee ? [unknownFee] : [])].map(({ token }) => token),
+    ticked: [
+      ...change.assets.map(({ token }) => token),
+      ...(unknownFee?.token ? [unknownFee.token] : []),
+    ],
   };
   return { plan, shown };
 }

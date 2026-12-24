@@ -16,8 +16,9 @@ import { test } from '../../fixtures/fixtures';
 
 /**
  * A signPsbt request whose fee could not be checked, because the network does
- * not know a coin of it or gave no answer: the window has a box for it, and
- * shows the fee before a signature once it is known.
+ * not know a coin of it or gave no answer: the window has a box for it, unless
+ * the signature fixes the fee the request names, and shows the fee before a
+ * signature once it is known.
  */
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT_DIR =
@@ -142,13 +143,11 @@ test.describe('a signPsbt request whose fee could not be checked', () => {
     );
     const { popup, answer } = await openRequest(context, page, {
       inscribed: false,
-      sighashType: btc.SigHash.ALL,
+      sighashType: btc.SigHash.SINGLE,
     });
     const box = popup.getByRole('checkbox');
     const confirm = popup.getByTestId('sign-psbt-confirm-button');
-    await expect(popup.getByTestId(SendCryptoAssetSelectors.PsbtFeeNamed)).toContainText(
-      'Fee according to the request:'
-    );
+    await expect(popup.getByTestId(SendCryptoAssetSelectors.PsbtFeeNamed)).toHaveCount(0);
     await scrollToEnd(popup);
     await expect(popup.getByTestId(SendCryptoAssetSelectors.PsbtToRead)).toHaveText(
       'Tick the box above before you confirm.'
@@ -190,7 +189,7 @@ test.describe('a signPsbt request whose fee could not be checked', () => {
     );
     const { popup, answer } = await openRequest(context, page, {
       inscribed: false,
-      sighashType: btc.SigHash.ALL,
+      sighashType: btc.SigHash.SINGLE,
     });
     const box = popup.getByRole('checkbox');
     await scrollToEnd(popup);
@@ -220,6 +219,34 @@ test.describe('a signPsbt request whose fee could not be checked', () => {
     await capture(popup, 'sign-fee-known-at-the-last-read');
     expect(reads).toBe(2);
     expect(await answer).toHaveProperty('error');
+    await closeOnceAnswered(popup);
+  });
+
+  test('needs no box when the signature fixes the fee the request names', async ({
+    context,
+    extensionId,
+    onboardingPage,
+    page,
+  }) => {
+    whenUnknown = 404;
+    await signIn(
+      { context, page },
+      extensionId,
+      id => onboardingPage.signInWithTestAccount(id),
+      false
+    );
+    const { popup, answer } = await openRequest(context, page, {
+      inscribed: false,
+      sighashType: btc.SigHash.ALL,
+    });
+    await expect(popup.getByTestId(SendCryptoAssetSelectors.PsbtFeeNamed)).toContainText(
+      'Fee according to the request:'
+    );
+    await readToEnd(popup);
+    await expect(popup.getByRole('checkbox')).toHaveCount(0);
+    await capture(popup, 'sign-fee-not-known-no-box');
+    await popup.getByTestId('sign-psbt-confirm-button').click();
+    expect(await answer).toHaveProperty('result.hex');
     await closeOnceAnswered(popup);
   });
 
