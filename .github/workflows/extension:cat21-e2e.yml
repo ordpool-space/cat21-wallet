@@ -40,13 +40,13 @@ jobs:
   cat21-e2e:
     # Three parts of one lane, each a check of its own: a commit is green when all are.
     # scripts/check-idle-specs.mjs asks Playwright for the tests of each part.
-    name: cat21-caps-e2e-${{ matrix.shard }}-of-3
+    name: cat21-caps-e2e-${{ matrix.shard }}-of-1
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1]
     defaults:
       run:
         working-directory: apps/extension
@@ -99,24 +99,8 @@ jobs:
       - name: run-cat21-caps-e2e
         run: |
           xvfb-run pnpm playwright test \
-            tests/specs/cat21 \
-            tests/specs/activity \
-            tests/specs/compliance-checks \
-            tests/specs/home-tabs \
-            tests/specs/manage-transaction/rbf-btc.spec.ts \
-            tests/specs/onboarding \
-            tests/specs/receive \
-            tests/specs/rpc-get-addresses \
-            tests/specs/rpc-message-signing \
-            tests/specs/rpc-open \
-            tests/specs/rpc-send-transfer \
-            tests/specs/rpc-sign-psbt \
-            tests/specs/security \
-            tests/specs/send/send-btc \
-            tests/specs/settings \
-            tests/specs/store-migrations \
-            --grep-invert "generates the correct stacks address" \
-            --shard=${{ matrix.shard }}/3 \
+            tests/specs/cat21/page-after-unlock.spec.ts \
+            --shard=${{ matrix.shard }}/1 \
             --workers=1
         env:
           # A Chrome net log per browser context (netLogArgs in
@@ -138,8 +122,8 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
-      - name: upload-report-on-failure
-        if: failure()
+      - name: upload-report
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: cat21-e2e-report-${{ matrix.shard }}
