@@ -1,4 +1,4 @@
-import { type BrowserContext, type Page, expect } from '@playwright/test';
+import { type BrowserContext, type Locator, type Page, expect } from '@playwright/test';
 import { followRequests, waitForOpenRequests } from '@tests/fixtures/close-once-answered';
 import { requestReady } from '@tests/fixtures/request-ready';
 import { readReview, shownBtc, textOf } from '@tests/fixtures/shown-send';
@@ -24,6 +24,7 @@ import { HomePage } from '@tests/page-object-models/home.page';
 import type { SendPage } from '@tests/page-object-models/send.page';
 import { ActivitySelectors } from '@tests/selectors/activity.selectors';
 import { HomePageSelectors } from '@tests/selectors/home.selectors';
+import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { writeFile } from 'node:fs/promises';
@@ -35,7 +36,13 @@ import { test } from '../../fixtures/fixtures';
  * Every step leaves the page's text, its address, its place in the history and
  * a picture in the report, whether the test passes or not.
  */
-test.setTimeout(150_000);
+test.setTimeout(90_000);
+
+/** No step waits longer than this unless it names its own limit. */
+test.beforeEach(({ context }) => {
+  context.setDefaultTimeout(10_000);
+  context.setDefaultNavigationTimeout(15_000);
+});
 
 const AMOUNT_SATS = 20_000;
 const CAT_NUMBER = 42;
@@ -116,10 +123,11 @@ async function lockIn(other: Page) {
 
 /**
  * Another window of the wallet locks it, and this page, which stays open, is
- * loaded again. The person unlocks where the wallet asks for the password: here,
- * or else in the other window, and then this page is loaded once more.
+ * loaded again. It then asks for the password or shows its `content`. The
+ * person unlocks where the wallet asks: here, or else in the other window, and
+ * then this page is loaded once more.
  */
-async function lockFromAnotherWindowAndUnlock(page: Page, other: Page) {
+async function lockFromAnotherWindowAndUnlock(page: Page, other: Page, content: Locator) {
   await keepRecord(page, 'before the lock');
   await waitForOpenRequests(page, []);
   await page.evaluate(() => {
@@ -127,9 +135,12 @@ async function lockFromAnotherWindowAndUnlock(page: Page, other: Page) {
   });
   await lockIn(other);
   await keepRecord(page, 'locked in another window');
-  await page.reload({ waitUntil: 'networkidle' });
-  await keepRecord(page, 'locked and loaded again');
+  await page.reload();
+  await checkAndRecord(page, 'locked and loaded again', () =>
+    expect(passwordInput(page).or(content).first()).toBeVisible({ timeout: 15_000 })
+  );
   const asksHere = await passwordInput(page).isVisible();
+  test.info().annotations.push({ type: 'unlocked in', description: asksHere ? 'page' : 'other' });
   await enterPassword(asksHere ? page : other);
   if (!asksHere) await page.reload();
 }
@@ -188,13 +199,13 @@ test.describe('a page of a send opens again after the wallet is unlocked', () =>
   test('the "Sent" page', async ({ context, extensionId, page, sendPage }) => {
     await openReview(sendPage);
     await sendPage.clickInfoCardButton();
-    await page.waitForURL('**/sent/btc/*', { timeout: 30_000 });
+    await page.waitForURL('**/sent/btc/*', { timeout: 20_000 });
     const rows = page.getByTestId(SharedComponentsSelectors.InfoCardRowValue);
     await expect(rows.filter({ hasText: shownBtc(AMOUNT_SATS) })).toBeVisible();
     const shown = await rows.allInnerTexts();
 
     const other = await openWalletWindow(context, extensionId);
-    await lockFromAnotherWindowAndUnlock(page, other);
+    await lockFromAnotherWindowAndUnlock(page, other, rows);
     await checkAndRecord(page, 'unlocked', () =>
       expect(rows).toHaveText(shown, { timeout: 15_000 })
     );
@@ -208,14 +219,14 @@ test.describe('a page of a send opens again after the wallet is unlocked', () =>
     );
     await openReview(sendPage);
     await sendPage.clickInfoCardButton();
-    await page.waitForURL('**/send/btc/error', { timeout: 30_000 });
+    await page.waitForURL('**/send/btc/error', { timeout: 20_000 });
     await expect(sendPage.broadcastErrorTitle).toBeVisible();
     // The title, the sentence below it and the reason of the error.
     const message = sendPage.broadcastErrorTitle.locator('..');
     const shown = await message.innerText();
 
     const other = await openWalletWindow(context, extensionId);
-    await lockFromAnotherWindowAndUnlock(page, other);
+    await lockFromAnotherWindowAndUnlock(page, other, message);
     await checkAndRecord(page, 'unlocked', () =>
       expect(message).toHaveText(shown, { timeout: 15_000, useInnerText: true })
     );
@@ -266,7 +277,7 @@ test('"Increase fee" opens again after the wallet is unlocked', async ({
   await answerReads(other);
   await other.goto(walletUrl(extensionId));
   await other.getByTestId(HomePageSelectors.HomePageContainer).waitFor();
-  await lockFromAnotherWindowAndUnlock(page, other);
+  await lockFromAnotherWindowAndUnlock(page, other, feeInput);
   await checkAndRecord(page, 'unlocked', () => expect(feeInput).toBeVisible(requestReady));
 });
 
@@ -313,39 +324,47 @@ test.describe('a page of a cat opens again after the wallet is unlocked', () => 
     { name: 'the sell form', button: 'list', form: 'cat21-create-ask-form' },
   ];
   for (const { name, button, form } of forms) {
-    test(`${name}, with the cat it was opened for`, async ({ page }) => {
+    test(`${name}, with the cat it was opened for`, async ({ context, extensionId, page }) => {
       await page.getByTestId(`cat21-list-${button}-${cat.txid}`).click();
       const catNumber = page.getByTestId(form).locator('[name="catNumber"]');
       await expect(catNumber).toHaveValue(String(CAT_NUMBER));
 
-      await lockFromMenuAndUnlock(page);
+      // The page has no menu, so another window locks the wallet.
+      const other = await openWalletWindow(context, extensionId);
+      await lockFromAnotherWindowAndUnlock(page, other, catNumber);
       await checkAndRecord(page, 'unlocked', () =>
         expect(catNumber).toHaveValue(String(CAT_NUMBER), { timeout: 15_000 })
       );
     });
   }
+});
 
-  test('the way back does not lead over the password', async ({ page }) => {
-    await page.getByTestId(`cat21-list-transfer-${cat.txid}`).click();
-    const form = page.getByTestId('cat21-transfer-form');
-    await expect(form).toBeVisible();
+test('the way back does not lead over the password', async ({
+  context,
+  extensionId,
+  homePage,
+  onboardingPage,
+  page,
+}) => {
+  await mockPlainSendAccount(context, [paymentCoin('a1', 100_000)]);
+  await page.goto(walletUrl(extensionId));
+  await onboardingPage.signInWithTestAccount(extensionId);
+  await homePage.sendButton.click();
+  // A page with a menu that a locked wallet does not show.
+  const choice = page.getByTestId(SendCryptoAssetSelectors.ChooseAssetToSendPage);
+  await expect(choice).toBeVisible();
 
-    // Each step is taken whatever the one before it showed.
-    await lockFromMenuAndUnlock(page);
-    await checkAndRecord(page, 'unlocked', () =>
-      expect.soft(form).toBeVisible({ timeout: 15_000 })
-    );
+  // Each step is taken whatever the one before it showed.
+  await lockFromMenuAndUnlock(page);
+  await checkAndRecord(page, 'unlocked', () => expect.soft(choice).toBeVisible());
+  await page.goBack();
+  await checkAndRecord(page, 'one step back', () =>
+    expect.soft(page.getByTestId(HomePageSelectors.HomePageContainer)).toBeVisible()
+  );
+  for (const step of ['two steps back', 'three steps back']) {
     await page.goBack();
-    await checkAndRecord(page, 'one step back', () =>
-      expect.soft(page.getByTestId('cat21-list-rows')).toBeVisible({ timeout: 15_000 })
-    );
-    await page.goBack();
-    await checkAndRecord(page, 'two steps back', () =>
-      expect
-        .soft(page.getByTestId(HomePageSelectors.HomePageContainer))
-        .toBeVisible({ timeout: 15_000 })
-    );
-  });
+    await checkAndRecord(page, step, () => expect.soft(passwordInput(page)).toHaveCount(0));
+  }
 });
 
 const tabs = [
