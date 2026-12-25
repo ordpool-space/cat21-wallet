@@ -2,7 +2,7 @@
  * @test-kind unit
  * Real:   the extension store and its redux-persist persistor, the in-memory-key slice,
  *         @stacks/encryption encrypt and decrypt
- * Faked:  chrome.storage.local.get (callback form read by shared/storage/storage-driver.ts,
+ * Faked:  chrome.storage.local.get (read by shared/storage/storage-driver.ts,
  *         answering a persisted root shaped by keySlice's entity state and
  *         persistConfig.version) and chrome.storage.session.get (the
  *         `{ encryptionKey }` record initalizeWalletSession writes); the test chooses when each answers
@@ -44,8 +44,10 @@ function deferredChromeStorage(persistedRoot: unknown, sessionValue: unknown): H
     sessionAnswered: sessionAnswered.promise,
   };
   Object.assign(globalThis.chrome.storage.local, {
-    get(key: string, callback: (items: Record<string, unknown>) => void) {
-      harness.releaseRehydration = () => callback({ [key]: persistedRoot });
+    get(key: string) {
+      return new Promise(resolve => {
+        harness.releaseRehydration = () => resolve({ [key]: persistedRoot });
+      });
     },
   });
   Object.assign(globalThis.chrome.storage, {

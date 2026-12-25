@@ -1,8 +1,9 @@
+import { browserStorage } from '@tests/unit/browser-storage';
 import axios from 'axios';
 
 import { bitcoinClient, bnsV2Client, stacksClient } from '@leather.io/query';
 
-import type { RootState } from '@app/store';
+import { type RootState, store } from '@app/store';
 
 import { getNativeSegwitMainnetAddressFromMnemonic } from '../accounts/blockchain/bitcoin/native-segwit-account.hooks';
 import { getTaprootMainnetAddressFromMnemonic } from '../accounts/blockchain/bitcoin/taproot-account.hooks';
@@ -74,9 +75,11 @@ async function restore(addressesWithHistory: string[]) {
     stxClient: stacksClient('https://api.hiro.so'),
     bnsV2Client: bnsV2Client(),
     btcClient,
+    shown: { secretKey: MNEMONIC, isShown: () => true },
+    restored: null,
   });
   const dispatch = vi.fn<Parameters<typeof thunk>[0]>();
-  const getState = vi.fn<() => RootState>();
+  const getState = vi.fn<() => RootState>(() => store.getState());
   await thunk(dispatch, getState, undefined);
   // The lookup runs after the thunk returns (the user is not kept waiting).
   const restoreType = stxChainSlice.actions.restoreAccountIndex.type;
@@ -94,8 +97,13 @@ async function restore(addressesWithHistory: string[]) {
   return { restored, requestedUrls, probedAddresses };
 }
 
+// The wallet is stored before it is shown, so the browser has to keep it.
+beforeEach(() => {
+  vi.stubGlobal('chrome', { ...chrome, storage: browserStorage().chromeStorage });
+});
 afterEach(() => {
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 // Real key derivation: the native-segwit address of every probed account is a

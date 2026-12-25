@@ -60,34 +60,36 @@ const disk = vi.hoisted(() => {
     root: undefined as unknown,
     /** What the next writes of the root meet instead of being stored at once. */
     writes: [] as Write[],
-    /** What the next read by promise answers instead of the stored root. */
+    /** What the page's next read answers instead of the stored root. */
     read: null as null | (() => Promise<unknown>),
     lastError: undefined as undefined | { message: string },
+    /** Ends the writes nobody answered: until then the next one waits for its turn. */
+    giveUp: [] as (() => void)[],
   };
   const local = {
-    get(_key: unknown, done?: (items: unknown) => void) {
+    get(key: unknown) {
       const items = state.root === undefined ? {} : { 'persist:root': sorted(state.root) };
-      if (done) {
-        queueMicrotask(() => done(items));
-        return;
-      }
+      // The look before a write names the one key, `getRootState` a list: the page waits for that.
+      if (typeof key === 'string') return Promise.resolve(items);
       return state.read ? state.read() : Promise.resolve(items);
     },
-    set(items: Record<string, unknown>, done?: () => void) {
+    set(items: Record<string, unknown>) {
       const root = sorted(items['persist:root']);
       function store() {
         if (items['persist:root'] !== undefined) state.root = root;
       }
-      function answer() {
-        done?.();
-      }
       const write = state.writes.shift();
       if (write) {
-        write(answer, store);
-        return;
+        return new Promise<void>((resolve, reject) => {
+          state.giveUp.push(() => reject(new Error('no answer')));
+          function answer() {
+            if (state.lastError) reject(new Error(state.lastError.message));
+            else resolve();
+          }
+          write(answer, store);
+        });
       }
       store();
-      queueMicrotask(answer);
       return Promise.resolve();
     },
     remove: () => Promise.resolve(),
@@ -95,12 +97,7 @@ const disk = vi.hoisted(() => {
   Object.assign(globalThis, {
     chrome: {
       storage: { local, session: { get: () => Promise.resolve({}) } },
-      runtime: {
-        sendMessage: () => Promise.resolve(),
-        get lastError() {
-          return state.lastError;
-        },
-      },
+      runtime: { sendMessage: () => Promise.resolve() },
     },
   });
   return state;
@@ -257,9 +254,11 @@ beforeEach(() => {
   disk.writes = [];
   disk.read = null;
 });
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
   cleanup();
+  disk.giveUp.splice(0).forEach(end => end());
+  await persistor.flush();
 });
 
 describe('the limits form closes once the limits are stored', () => {

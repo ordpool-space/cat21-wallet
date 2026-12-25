@@ -1,0 +1,177 @@
+import { type BrowserContext, type Page, expect } from '@playwright/test';
+import { TEST_PASSWORD } from '@tests/mocks/constants';
+import { GlobalPage } from '@tests/page-object-models/global.page';
+import { HomePage } from '@tests/page-object-models/home.page';
+import { OnboardingPage } from '@tests/page-object-models/onboarding.page';
+import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
+import { SettingsSelectors } from '@tests/selectors/settings.selectors';
+
+import { RouteUrls } from '@shared/route-urls';
+
+import { test } from '../../fixtures/fixtures';
+
+/**
+ * Two real tabs of the built extension over one storage. The storage is read in the service
+ * worker, which writes none of what is compared.
+ */
+
+/** BIP39 reference vectors, public. */
+const firstWords =
+  'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+const otherWords = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+
+async function worker(context: BrowserContext) {
+  return (
+    context.serviceWorkers().find(({ url }) => url().startsWith('chrome-extension://')) ??
+    (await context.waitForEvent('serviceworker'))
+  );
+}
+async function readStored(context: BrowserContext) {
+  return (await worker(context)).evaluate(async () => {
+    const root = (await chrome.storage.local.get('persist:root'))['persist:root'];
+    return {
+      wallets: root?.softwareKeys?.ids ?? [],
+      keys: JSON.stringify(root?.softwareKeys ?? null),
+    };
+  });
+}
+/** Opened with `chrome.tabs.create`, as the wallet opens its own tabs. */
+async function openTab(context: BrowserContext) {
+  const opened = context.waitForEvent('page');
+  await (
+    await worker(context)
+  ).evaluate(async () => {
+    await chrome.tabs.create({ url: chrome.runtime.getURL('index.html') });
+  });
+  const page = await opened;
+  await new GlobalPage(page).routeApiCalls();
+  await page.waitForLoadState();
+  return { page, home: new HomePage(page), onboarding: new OnboardingPage(page) };
+}
+async function openTabWithoutWallet(context: BrowserContext) {
+  const tab = await openTab(context);
+  await expect(tab.page.getByTestId(OnboardingSelectors.SignUpBtn)).toBeVisible();
+  return tab;
+}
+async function unlock(page: Page) {
+  await page.getByTestId(SettingsSelectors.EnterPasswordInput).fill(TEST_PASSWORD);
+  await page.getByTestId(SettingsSelectors.UnlockWalletBtn).click();
+  await new HomePage(page).waitForHomePageReady();
+}
+async function toPassword(page: Page) {
+  await page.getByTestId(OnboardingSelectors.SignUpBtn).click();
+  await page.getByTestId(OnboardingSelectors.BackUpSecretKeyBtn).click();
+  await page.getByTestId(OnboardingSelectors.NewPasswordInput).fill(TEST_PASSWORD);
+  await expect(page.getByTestId(OnboardingSelectors.SetPasswordBtn)).toBeEnabled();
+}
+
+test.beforeEach(async ({ extensionId, globalPage }) => {
+  test.slow();
+  await globalPage.setupAndUseApiCalls(extensionId);
+});
+
+const ways = {
+  'Create new wallet': async ({ page }: { page: Page }) => {
+    await page.getByTestId(OnboardingSelectors.SignUpBtn).click();
+  },
+  'Use existing key': async ({ page, onboarding }: { page: Page; onboarding: OnboardingPage }) => {
+    await onboarding.signInMnemonicKey(otherWords);
+    await page.getByTestId(OnboardingSelectors.SignInBtn).click();
+  },
+};
+for (const [name, take] of Object.entries(ways)) {
+  test(`a stored wallet stays when a tab opened before it takes "${name}"`, async ({ context }) => {
+    const older = await openTabWithoutWallet(context);
+    const maker = await openTabWithoutWallet(context);
+    await maker.onboarding.signInExistingUser(firstWords);
+    const stored = await readStored(context);
+    expect(stored.wallets).toHaveLength(1);
+
+    await take(older);
+    await expect(older.page.getByText('A wallet is already stored in this browser.')).toBeVisible();
+    expect(await readStored(context)).toEqual(stored);
+    expect([older.page.isClosed(), maker.page.isClosed()]).toEqual([false, false]);
+    await maker.home.lock();
+    await unlock(maker.page);
+  });
+}
+
+test('a stored wallet stays through "Forgot password?" until another one is stored', async ({
+  context,
+}) => {
+  const maker = await openTabWithoutWallet(context);
+  await maker.onboarding.signInExistingUser(firstWords);
+  const other = await openTab(context);
+  await other.home.waitForHomePageReady();
+  const stored = await readStored(context);
+
+  const { page } = maker;
+  await page.evaluate(route => {
+    window.location.hash = `#${route}`;
+  }, RouteUrls.ForgotPassword);
+  await maker.onboarding.enterMnemonicKey(otherWords);
+  await page.getByTestId(OnboardingSelectors.SignInBtn).click();
+  await expect(
+    page.getByText('This Secret Key belongs to a different wallet than the one stored')
+  ).toBeVisible();
+  expect(await readStored(context)).toEqual(stored);
+  for (const box of await page.getByRole('checkbox').all()) await box.check();
+  await page.getByRole('button', { name: 'Remove and restore' }).click();
+  await expect(page.getByTestId(OnboardingSelectors.NewPasswordInput)).toBeVisible();
+  expect(await readStored(context)).toEqual(stored);
+
+  await maker.onboarding.setPassword();
+  await maker.home.waitForHomePageReady();
+  const next = await readStored(context);
+  expect(next.wallets).toHaveLength(1);
+  expect(next.wallets).not.toEqual(stored.wallets);
+  // It may be the last place that shows the wallet before.
+  expect(other.page.isClosed()).toBe(false);
+  await maker.home.lock();
+  await unlock(page);
+  expect(await readStored(context)).toEqual(next);
+});
+
+test('one of two tabs that save in the same moment stores its wallet', async ({ context }) => {
+  const tabs = [await openTabWithoutWallet(context), await openTabWithoutWallet(context)];
+  for (const { page } of tabs) {
+    await page.bringToFront();
+    await toPassword(page);
+  }
+  await Promise.all(
+    tabs.map(({ page }) =>
+      page.getByTestId(OnboardingSelectors.SetPasswordBtn).evaluate(button => {
+        if (!(button instanceof HTMLElement)) throw new Error('The button is no element');
+        button.click();
+      })
+    )
+  );
+  const refused = 'This Secret Key was not saved in this browser.';
+  async function ends() {
+    const found = tabs.map(async ({ page }) => {
+      if (await page.getByText(refused).isVisible()) return 'refused';
+      return page.url().includes(RouteUrls.SetPassword) ? 'open' : 'stored';
+    });
+    return (await Promise.all(found)).sort();
+  }
+  await expect.poll(ends, { timeout: 60_000 }).toEqual(['refused', 'stored']);
+  const stored = await readStored(context);
+  expect(stored.wallets).toHaveLength(1);
+});
+
+test('a tab that closes while it saves leaves no half wallet, and another one can save', async ({
+  context,
+}) => {
+  const leaving = await openTabWithoutWallet(context);
+  await toPassword(leaving.page);
+  const closed = leaving.page.waitForEvent('close');
+  await leaving.page.getByTestId(OnboardingSelectors.SetPasswordBtn).click();
+  await leaving.page.close();
+  await closed;
+  const { wallets } = await readStored(context);
+  expect(wallets).toEqual([]);
+
+  const next = await openTabWithoutWallet(context);
+  await next.onboarding.signInExistingUser(firstWords);
+  expect((await readStored(context)).wallets).toHaveLength(1);
+});

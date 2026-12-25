@@ -48,6 +48,7 @@ it('the welcome page says what the wallet is and leads nowhere else', () => {
       onSelectConnectLedger={vi.fn()}
       onStartOnboarding={vi.fn()}
       onRestoreWallet={vi.fn()}
+      notice={null}
     />
   );
   const headings = screen.getAllByRole('heading').map(heading => heading.textContent);

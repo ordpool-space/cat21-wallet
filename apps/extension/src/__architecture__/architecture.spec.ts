@@ -3624,7 +3624,7 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
       .filter(f => /\bSPEND_LEDGER_KEY\b|cat21:spend-ledger/u.test(liveCode(read(f))))
       .map(rel)
       .filter(f => f !== 'shared/storage/spend-ledger-key.ts');
-    expect(naming).toEqual(['shared/storage/redux-persist.ts']);
+    expect(naming).toEqual(['shared/storage/goes-with-wallet.ts']);
   });
 });
 
@@ -4339,5 +4339,108 @@ describe('a site request reaches the signer only through the signing gate', () =
     expect(senders).toEqual(Object.keys(toldBy));
     for (const file of Object.values(toldBy))
       expect(read(join(app, file)), file).toContain("from '@shared/cat21/outcome-unknown'");
+  });
+});
+
+describe('a stored wallet stays until the person removes it or another one is stored whole', () => {
+  const SRC = join(EXTENSION_ROOT, 'src');
+  const sources = findFiles([SRC], ['.ts', '.tsx'])
+    .filter(file => !file.includes('.spec.'))
+    .map(file => ({ file: relative(SRC, file), code: liveCode(read(file)) }));
+  function filesWith(pattern: RegExp) {
+    return sources
+      .filter(({ code }) => pattern.test(code))
+      .map(({ file }) => file)
+      .sort();
+  }
+  const owner = 'shared/storage/wallet-of-window.ts';
+  const making = 'app/store/software-keys/software-key.actions.ts';
+
+  it('one file writes and removes the stored state, always inside its lock', () => {
+    expect(filesWith(/['"`]cat21-stored-wallet['"`]/u)).toEqual([owner]);
+    // The others write and remove entries of their own beside the wallet.
+    expect(filesWith(/storage\s*\.local\s*\.(?:set|remove|clear)\(/u)).toEqual([
+      'app/common/app-analytics.ts',
+      'app/common/persistence.ts',
+      'background/background-analytics.ts',
+      'background/monitors/address-monitor.ts',
+      owner,
+    ]);
+    expect(filesWith(/\[(?:ROOT_KEY|['"`]persist:root['"`])\]:|remove\(\[ROOT_KEY/u)).toEqual([
+      owner,
+    ]);
+    const code = liveCode(read(join(SRC, owner)));
+    expect(code.match(/navigator\.locks/gu)).toHaveLength(1);
+    expect(code.match(/return inTurn\(async/gu)).toHaveLength(5);
+  });
+
+  it('every place that names the stored state is known, and only the owner writes it', () => {
+    expect(filesWith(/['"`]persist:root['"`]/u)).toEqual([
+      'background/background.ts',
+      'background/cat21/background-probe-state.ts',
+      'background/cat21/key-access.ts',
+      'background/cat21/spend-ledger.ts',
+      'background/cat21/wallet-change-mark.ts',
+      'shared/storage/get-root-state.ts',
+      'shared/storage/migrations/migrate-0-1.ts',
+      owner,
+    ]);
+  });
+
+  it('every way to store, replace and remove a wallet has one caller', () => {
+    expect(filesWith(/\bcreateStoredWallet\(/u)).toEqual([making, owner]);
+    expect(filesWith(/\breplaceStoredWallet\(/u)).toEqual([making, owner]);
+    expect(filesWith(/\bwriteOwnState\(/u)).toEqual(['shared/storage/storage-driver.ts', owner]);
+    expect(filesWith(/\bremoveStoredWallet\(/u)).toEqual([
+      'shared/storage/goes-with-wallet.ts',
+      owner,
+    ]);
+    expect(filesWith(/\bclearChromeStorage\(/u)).toEqual([
+      'app/debug.ts',
+      'background/messaging/internal-methods/end-wallet.ts',
+      'shared/storage/goes-with-wallet.ts',
+    ]);
+    expect(filesWith(/\baskToRemoveWallet\(/u)).toEqual([
+      'app/common/ask-worker.ts',
+      'app/common/hooks/use-key-actions.ts',
+    ]);
+    expect(filesWith(/\bsignOut\(\)/u)).toEqual([
+      'app/common/hooks/use-key-actions.ts',
+      'app/features/settings/sign-out/sign-out-confirm.tsx',
+    ]);
+  });
+
+  it('every action that empties or changes the keys in a window is dispatched in a known place', () => {
+    expect(filesWith(/\bresetWallet\(\)/u)).toEqual([
+      'app/common/hooks/use-key-actions.ts',
+      making,
+    ]);
+    expect(filesWith(/\buserRemovesWallet\(/u)).toEqual([
+      'app/features/ledger/hooks/use-ledger-fingerprint-migration.ts',
+      'app/store/active/active.actions.ts',
+      making,
+    ]);
+    // Without a caller: a page that removes one wallet of several does not exist.
+    expect(filesWith(/\bremoveWalletAndUpdateActive\b/u)).toEqual([
+      'app/store/active/active.actions.ts',
+    ]);
+    expect(filesWith(/\bcreateSoftwareWalletComplete\(/u)).toEqual([
+      making,
+      'app/store/software-keys/software-key.slice.ts',
+    ]);
+    expect(filesWith(/\baddNewWallet\b/u)).toEqual([
+      'app/store/software-keys/software-key.slice.ts',
+    ]);
+  });
+
+  it('no page answers for the service worker, which says whether a wallet is gone', () => {
+    expect(filesWith(/\bsendResponse\(/u)).toEqual([
+      'app/routes/hooks/use-on-tab-closed.ts',
+      'background/messaging/internal-methods/message-handler.ts',
+    ]);
+    // That one answers its own message alone.
+    expect(liveCode(read(join(SRC, 'app/routes/hooks/use-on-tab-closed.ts')))).toMatch(
+      /if \(message\.method !== InternalMethods\.OriginatingTabClosed\) return;/u
+    );
   });
 });

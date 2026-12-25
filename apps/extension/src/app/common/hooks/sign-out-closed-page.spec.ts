@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { renderHook } from '@testing-library/react';
+import { sendToRemovingWorker } from '@tests/unit/removing-worker';
 import { requestWindow } from '@tests/unit/request-window';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
@@ -11,6 +12,9 @@ import { answerClosedRequests } from '@background/messaging/answer-closed-reques
 import { useKeyActions } from './use-key-actions';
 
 const dispatched = vi.hoisted(() => vi.fn());
+const root = vi.hoisted(() => ({
+  softwareKeys: { ids: ['a'], entities: { a: { encryptedSecretKey: 'encrypted seed' } } },
+}));
 vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => undefined } }));
 vi.mock('@app/common/persistence', () => ({ queryClient: { clear: () => undefined } }));
 vi.mock('@app/query/bitcoin/address-scan', () => ({ forgetAddressScanFrontiers: () => undefined }));
@@ -28,7 +32,7 @@ vi.mock('@app/store/software-keys/software-key.selectors', () => ({
 vi.mock('@app/store', () => ({
   useAppDispatch: () => dispatched,
   persistor: {},
-  store: {},
+  store: { getState: () => root },
 }));
 
 const frame = { documentId: 'DOC', tabId: 7 };
@@ -51,21 +55,23 @@ beforeEach(async () => {
   isPageOpen = true;
   browser = requestWindow();
   local = new Map<string, unknown>([
-    ['persist:root', { softwareKeys: 'encrypted seed' }],
+    ['persist:root', root],
     [SPEND_LEDGER_KEY, 'ledger'],
     ['other', 1],
   ]);
-  const { session } = browser.chrome.storage;
   vi.stubGlobal('chrome', {
     ...browser.chrome,
+    runtime: {
+      ...browser.chrome.runtime,
+      // The message leaves at once, and only an open page hears the answer.
+      sendMessage: (message: unknown) =>
+        sendToRemovingWorker(message).then(answer => whileOpen(() => answer)),
+    },
     storage: {
-      session: {
-        ...session,
-        remove: (keys: string | string[]) => whileOpen(() => void session.remove(keys)),
-      },
+      session: browser.chrome.storage.session,
       local: {
-        get: () => whileOpen(() => Object.fromEntries(local)),
-        remove: (keys: string[]) => whileOpen(() => keys.forEach(name => local.delete(name))),
+        get: () => Promise.resolve(Object.fromEntries(local)),
+        remove: (keys: string[]) => Promise.resolve(keys.forEach(name => local.delete(name))),
       },
     },
   });
@@ -90,8 +96,23 @@ test('the wallet is gone also when the page closes right after the click', async
   isPageOpen = false;
   await settle();
   expect([...local.keys()]).not.toContain('persist:root');
-  expect(browser.stored()).not.toContain('key');
+  expect(await browser.chrome.storage.session.get('encryptionKey')).toEqual({});
+});
+
+test('the page shows no wallet once it is removed', async () => {
+  await signOut();
+  expect([...local.keys()]).not.toContain('persist:root');
   expect(dispatched).toHaveBeenCalledTimes(1);
+});
+
+test('a window that shows another wallet leaves the stored one, and says so', async () => {
+  const other = { softwareKeys: { ...root.softwareKeys, salt: 'another' } };
+  local.set('persist:root', other);
+  await expect(signOut()).rejects.toMatchObject({ refusal: 'changed' });
+  expect(local.get('persist:root')).toEqual(other);
+  const session = await browser.chrome.storage.session.get('encryptionKey');
+  expect(Object.keys(session)).toEqual(['encryptionKey']);
+  expect(dispatched).not.toHaveBeenCalled();
 });
 
 test('the wallet is gone while a page that was left has not taken its answer', async () => {
