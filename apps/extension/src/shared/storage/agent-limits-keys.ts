@@ -9,7 +9,7 @@ export const AGENT_LIMITS_KEY = 'cat21:agent-limits';
  * Says that `AGENT_LIMITS_KEY` is the only place the limits are read from. A key of
  * its own, so limits that are gone read as "cannot be read", never as "look
  * elsewhere". Its value is a new one each time the limits begin anew; it names no
- * account.
+ * account. The limits carry the value they belong to (`of`), and are read only under it.
  */
 export const AGENT_LIMITS_MOVED_KEY = 'cat21:agent-limits-moved';
 
@@ -31,8 +31,9 @@ export const AGENT_MODE_OFF_KEY = 'cat21-agent-mode-off';
 
 /** What both keys hold while no account has limits. */
 export function noAgentLimits() {
+  const mark = crypto.randomUUID();
   return {
-    [AGENT_LIMITS_KEY]: { accounts: {}, toCheck: [] },
-    [AGENT_LIMITS_MOVED_KEY]: crypto.randomUUID(),
+    [AGENT_LIMITS_KEY]: { accounts: {}, toCheck: [], of: mark },
+    [AGENT_LIMITS_MOVED_KEY]: mark,
   };
 }

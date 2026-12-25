@@ -35,7 +35,9 @@
  * nothing is signed until the person saves them.
  *
  * Removing the wallet empties the limits and sets a new mark. A write that meets
- * another mark than the one it read empties them again.
+ * another mark than the one it read empties them again. The limits carry the mark they
+ * belong to (`of`), so a write that lands under another one, whenever that is, reads as
+ * limits that cannot be read. Whoever writes a mark writes the limits with it, in one write.
  */
 import type { AgentPolicy } from 'ordpool-sdk/core';
 
@@ -116,8 +118,10 @@ function write(area: AreaLike, items: Record<string, unknown>): Promise<void> {
   return within(STORAGE_LIMIT_MS, 'saving the limits', area.set(items));
 }
 
-function toStored(value: unknown): StoredLimits {
-  if (!isRecord(value) || !isRecord(value.accounts) || !isStringList(value.toCheck)) {
+/** The limits in `value`, which belong to the mark they are stored beside. */
+function toStored(value: unknown, mark: unknown): StoredLimits {
+  const isOfMark = isRecord(value) && typeof value.of === 'string' && value.of === mark;
+  if (!isOfMark || !isRecord(value.accounts) || !isStringList(value.toCheck)) {
     return { accounts: {}, toCheck: [], othersUnreadable: true };
   }
   return {
@@ -125,6 +129,11 @@ function toStored(value: unknown): StoredLimits {
     toCheck: value.toCheck,
     othersUnreadable: value.othersUnreadable === true,
   };
+}
+
+/** The mark limits can be stored under: the one that is there, or a new one when that is no text. */
+function markFor(mark: unknown): string {
+  return typeof mark === 'string' ? mark : crypto.randomUUID();
 }
 
 /** The limits in the redux root, with agent mode off for every account. */
@@ -248,7 +257,7 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
   function asTheyStand(items: Record<string, unknown>): LimitsAndMark {
     const mark = items[AGENT_LIMITS_MOVED_KEY];
     if (asStored === null || !isGivenUp(items[AGENT_LIMITS_KEY])) {
-      return { stored: toStored(items[AGENT_LIMITS_KEY]), mark };
+      return { stored: toStored(items[AGENT_LIMITS_KEY], mark), mark };
     }
     if (mark === asStored.mark || givenUp.has(mark)) return asStored;
     // The wallet was removed since: its limits do not come back.
@@ -296,19 +305,19 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
 
   async function writeLimits(
     limits: StoredLimits,
-    mark: string | null,
+    { mark, isNew }: { mark: string; isNew: boolean },
     putRight: () => Promise<void> = putLimitsRight
   ): Promise<void> {
     const revision = crypto.randomUUID();
     const landing = local.set({
-      [AGENT_LIMITS_KEY]: { ...limits, revision },
-      ...(mark === null ? {} : { [AGENT_LIMITS_MOVED_KEY]: mark }),
+      [AGENT_LIMITS_KEY]: { ...limits, of: mark, revision },
+      ...(isNew ? { [AGENT_LIMITS_MOVED_KEY]: mark } : {}),
     });
     try {
       await within(STORAGE_LIMIT_MS, 'saving the limits', landing);
     } catch (error) {
       givenUp.add(revision);
-      if (mark !== null) givenUp.add(mark);
+      if (isNew) givenUp.add(mark);
       onceLanded(landing, putRight);
       throw error;
     }
@@ -324,8 +333,9 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
     if (asStored === null || !isGivenUp(items[AGENT_LIMITS_KEY])) return;
     const { stored, mark } = asTheyStand(items);
     const isMarkLate = givenUp.has(items[AGENT_LIMITS_MOVED_KEY]);
-    await writeLimits(stored, isMarkLate && typeof mark === 'string' ? mark : null);
-    if ((await readKey(local, AGENT_LIMITS_MOVED_KEY)) !== mark) {
+    const own = markFor(mark);
+    await writeLimits(stored, { mark: own, isNew: isMarkLate });
+    if ((await readKey(local, AGENT_LIMITS_MOVED_KEY)) !== own) {
       await write(local, noAgentLimits());
     }
   }
@@ -344,7 +354,7 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
     }
     // Removing the wallet sets the mark too, perhaps since the first look.
     if ((await readKey(local, AGENT_LIMITS_MOVED_KEY)) !== undefined) return;
-    await writeLimits(limits, crypto.randomUUID(), async () => {
+    await writeLimits(limits, { mark: crypto.randomUUID(), isNew: true }, async () => {
       await putLimitsRight();
       if (asStored === null) await emptyIfRemoved();
     });
@@ -382,9 +392,10 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
   /** Stores `next` in place of `before`, and answers what is there then. */
   async function store(next: StoredLimits, before: MarkedLimits): Promise<MarkedLimits> {
     asStored = { stored: before.stored, mark: before.mark };
-    await writeLimits(next, null);
+    const mark = markFor(before.mark);
+    await writeLimits(next, { mark, isNew: mark !== before.mark });
     const after = await readMarked();
-    if (after.mark === before.mark) {
+    if (after.mark === mark) {
       asStored = { stored: after.stored, mark: after.mark };
       changes += 1;
       return after;

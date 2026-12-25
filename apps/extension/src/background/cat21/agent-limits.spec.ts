@@ -63,7 +63,10 @@ function root(policies: unknown, spentToday: object = {}) {
 }
 /** Limits that have moved in already. */
 function moved(accounts: Record<string, unknown>, toCheck: string[] = []) {
-  return { [AGENT_LIMITS_KEY]: { accounts, toCheck }, [AGENT_LIMITS_MOVED_KEY]: 'first' };
+  return {
+    [AGENT_LIMITS_KEY]: { accounts, toCheck, of: 'first' },
+    [AGENT_LIMITS_MOVED_KEY]: 'first',
+  };
 }
 
 function setUp(initial: Record<string, unknown> = {}, spent: string[] = []) {
@@ -195,16 +198,35 @@ describe('the limits move into their own key', () => {
 
   it.each([
     ['gone', undefined],
-    ['of another shape', { accounts: [] }],
+    ['of another shape', { accounts: [], toCheck: [], of: 'first' }],
+    ['without a mark of their own', { accounts: { [ACCOUNT]: LIMITS }, toCheck: [] }],
+    ['with a mark that is no text', { accounts: { [ACCOUNT]: LIMITS }, toCheck: [], of: true }],
+    ['of another mark', { accounts: { [ACCOUNT]: LIMITS }, toCheck: [], of: 'zero' }],
   ])(
     'limits that are %s with the mark there cannot be read, and the old place is not asked',
     async (_, value) => {
       const { limits } = setUp({
         ...root({ [ACCOUNT]: LIMITS }),
         ...(value ? { [AGENT_LIMITS_KEY]: value } : {}),
-        [AGENT_LIMITS_MOVED_KEY]: true,
+        [AGENT_LIMITS_MOVED_KEY]: 'first',
       });
       expect(await limits.readFor(ACCOUNT)).toBe('unreadable');
+      expect(await limits.readFor(OTHER)).toBe('unreadable');
+    }
+  );
+
+  it.each([true, null, 1])(
+    'beside a mark that is no text (%j) none can be read, and saved ones get their own',
+    async mark => {
+      const { local, limits, worker } = setUp({
+        [AGENT_LIMITS_KEY]: { accounts: { [ACCOUNT]: LIMITS }, toCheck: [], of: mark },
+        [AGENT_LIMITS_MOVED_KEY]: mark,
+      });
+      expect(await limits.readFor(ACCOUNT)).toBe('unreadable');
+      expect(await limits.save(ACCOUNT, TIGHTER, 'unreadable')).toEqual({ outcome: 'stored' });
+      expect(await limits.readFor(ACCOUNT)).toEqual(TIGHTER);
+      expect(await worker().readFor(ACCOUNT)).toEqual(TIGHTER);
+      expect(local.store.get(AGENT_LIMITS_MOVED_KEY)).toEqual(expect.any(String));
     }
   );
 });
@@ -486,7 +508,7 @@ describe('turning agent mode off without the limits', () => {
   });
 
   it.each([
-    ['a damaged entry', { accounts: { [ACCOUNT]: DAMAGED }, toCheck: [] }],
+    ['a damaged entry', { accounts: { [ACCOUNT]: DAMAGED }, toCheck: [], of: 'first' }],
     ['limits of another shape', 'damaged'],
   ])('%s stays as it is, off stands beside it', async (_, damaged) => {
     const { local, limits, worker } = setUp({ ...moved({}), [AGENT_LIMITS_KEY]: damaged });
@@ -495,7 +517,11 @@ describe('turning agent mode off without the limits', () => {
     expect(local.store.get(OFF_BESIDE)).toBe(true);
     expect(await worker().readFor(ACCOUNT)).toBe('unreadable');
     // Could they be read again, agent mode is off.
-    local.store.set(AGENT_LIMITS_KEY, { accounts: { [ACCOUNT]: LIMITS }, toCheck: [] });
+    local.store.set(AGENT_LIMITS_KEY, {
+      accounts: { [ACCOUNT]: LIMITS },
+      toCheck: [],
+      of: 'first',
+    });
     expect(await worker().readFor(ACCOUNT)).toEqual(OFF);
   });
 

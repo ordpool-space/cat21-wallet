@@ -124,8 +124,10 @@ export function createLimitsWorker() {
       for (const key of Object.keys(local.data)) {
         if (key.startsWith('cat21:agent-')) delete local.data[key];
       }
-      Object.assign(local.data, noAgentLimits(), { [AGENT_LIMITS_KEY]: { accounts, toCheck } });
-      if (mark !== undefined) local.data[AGENT_LIMITS_MOVED_KEY] = mark;
+      const none = noAgentLimits();
+      const of = mark ?? none[AGENT_LIMITS_MOVED_KEY];
+      local.data[AGENT_LIMITS_KEY] = { accounts, toCheck, of };
+      local.data[AGENT_LIMITS_MOVED_KEY] = of;
     },
     connect({ name }: { name: string }) {
       const toPage: ((message: unknown) => void)[] = [];

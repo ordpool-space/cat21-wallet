@@ -84,7 +84,10 @@ function area(initial: Items = {}) {
 }
 
 function moved(accounts: Items) {
-  return { [AGENT_LIMITS_KEY]: { accounts, toCheck: [] }, [AGENT_LIMITS_MOVED_KEY]: 'first' };
+  return {
+    [AGENT_LIMITS_KEY]: { accounts, toCheck: [], of: 'first' },
+    [AGENT_LIMITS_MOVED_KEY]: 'first',
+  };
 }
 
 function setUp(initial: Items = moved({ [ACCOUNT]: LIMITS, [OTHER]: LIMITS })) {
@@ -189,7 +192,9 @@ describe('agent mode off counts from the click, before anything that waits', () 
     const first = wallet.ledger.bookIfAllowed(ACCOUNT, 5, () => inTurn.promise);
     const waiting = wallet.bookForAgent(7);
     const turning = wallet.limits.turnOff(ACCOUNT);
-    wallet.local.put({ [AGENT_LIMITS_KEY]: { accounts: { [ACCOUNT]: LIMITS }, toCheck: [] } });
+    wallet.local.put({
+      [AGENT_LIMITS_KEY]: { accounts: { [ACCOUNT]: LIMITS }, toCheck: [], of: 'first' },
+    });
     inTurn.resolve(true);
     const [, second, answer] = await Promise.allSettled([first, waiting, turning]);
     expect(second.status).toBe('rejected');
@@ -282,7 +287,7 @@ describe('storage that does not answer', () => {
     check.resolve(true);
     await vi.advanceTimersByTimeAsync(LONG_MS);
     expect(await ledger.spentToday(ACCOUNT)).toBe(0);
-    expect(local.store.get(SPEND_LEDGER_KEY)).toMatchObject({ accounts: {} });
+    expect(local.store.get(SPEND_LEDGER_KEY)).toEqual({ carriedOver: true, accounts: {} });
   });
 });
 
@@ -348,6 +353,27 @@ describe('a write that lands after its time', () => {
     expect(limitsIn(local.store)).toMatchObject({ accounts: { [ACCOUNT]: LIMITS } });
   });
 
+  it('beside a mark that is no text they still cannot be read, here and in storage', async () => {
+    const wallet = setUp({ ...moved({ [ACCOUNT]: LIMITS }), [AGENT_LIMITS_MOVED_KEY]: true });
+    const { local, session, limits } = wallet;
+    const late = await giveUp(
+      local,
+      items => AGENT_LIMITS_KEY in items,
+      () => limits.save(ACCOUNT, TIGHTER, 'unreadable')
+    );
+    late.land();
+    expect(await limits.readFor(ACCOUNT)).toBe('unreadable');
+    await vi.advanceTimersByTimeAsync(LONG_MS);
+    expect(JSON.stringify(limitsIn(local.store))).not.toContain(ACCOUNT);
+    const next = createAgentLimits({
+      local,
+      session,
+      oneAtATime: createOneAtATime(),
+      accountsWithSpend: () => Promise.resolve([]),
+    });
+    expect(await next.readFor(ACCOUNT)).toBe('unreadable');
+  });
+
   it('limits are put right in their turn, not beside a booking that is being checked', async () => {
     const { local, limits, ledger } = setUp();
     const late = await giveUp(
@@ -378,7 +404,12 @@ describe('a write that lands after its time', () => {
     late.land();
     expect(await limits.readFor(ACCOUNT)).toBe('none');
     await vi.advanceTimersByTimeAsync(LONG_MS);
-    expect(limitsIn(local.store)).toMatchObject(NO_LIMITS);
+    expect(limitsIn(local.store)).toEqual({
+      ...NO_LIMITS,
+      othersUnreadable: false,
+      of: local.store.get(AGENT_LIMITS_MOVED_KEY),
+      revision: expect.any(String),
+    });
     expect(local.store.get(AGENT_LIMITS_MOVED_KEY)).toBe(removed[AGENT_LIMITS_MOVED_KEY]);
   });
 
@@ -669,7 +700,10 @@ describe('a wallet that is removed', () => {
     };
     await limits.read();
     expect(isRemoved).toBe(true);
-    expect(limitsIn(local.store)).toEqual(NO_LIMITS);
+    expect(limitsIn(local.store)).toEqual({
+      ...NO_LIMITS,
+      of: local.store.get(AGENT_LIMITS_MOVED_KEY),
+    });
   });
 
   it('is not a change of the old place by an older window: the limits moved stay', async () => {
@@ -691,8 +725,68 @@ describe('a wallet that is removed', () => {
     local.store.delete(OFF_BESIDE);
     local.put(noAgentLimits());
     expect(await limits.readFor(ACCOUNT)).toBe('none');
-    local.put({ [AGENT_LIMITS_KEY]: { accounts: { [ACCOUNT]: LIMITS }, toCheck: [] } });
+    const of = local.store.get(AGENT_LIMITS_MOVED_KEY);
+    local.put({ [AGENT_LIMITS_KEY]: { accounts: { [ACCOUNT]: LIMITS }, toCheck: [], of } });
     expect(await limits.readFor(ACCOUNT)).toEqual(LIMITS);
+  });
+});
+
+describe('a write that lands after its service worker has ended', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOON });
+  });
+
+  /** The next service worker, which knows nothing of that write. */
+  function next({ local, session }: ReturnType<typeof setUp>) {
+    const oneAtATime = createOneAtATime();
+    const limits = createAgentLimits({
+      local,
+      session,
+      oneAtATime,
+      accountsWithSpend: () => Promise.resolve([]),
+    });
+    const ledger = createSpendLedger({ local, now: () => NOON, oneAtATime });
+    return {
+      limits,
+      bookForAgent: () =>
+        ledger.bookIfAllowed(ACCOUNT, 1, async () => {
+          const now = await limits.readFor(ACCOUNT);
+          return typeof now === 'object' && now.enabled;
+        }),
+    };
+  }
+  /** A save with agent mode on that storage has not answered in time. */
+  async function saveWithoutAnswer(wallet: ReturnType<typeof setUp>) {
+    wallet.local.write.waits = items => AGENT_LIMITS_KEY in items;
+    const saving = wallet.limits.save(ACCOUNT, TIGHTER, LIMITS);
+    await vi.advanceTimersByTimeAsync(LONG_MS);
+    await saving;
+    wallet.local.write.waits = () => false;
+    return wallet.local.waiting[0].items;
+  }
+
+  it.each([
+    ['nobody has saved limits since', false],
+    ['the next wallet has limits of its own', true],
+  ])('after the wallet went, and %s: none of the old ones count', async (_, hasOwn) => {
+    const wallet = setUp();
+    const late = await saveWithoutAnswer(wallet);
+    expect(late).toMatchObject({ [AGENT_LIMITS_KEY]: { accounts: { [ACCOUNT]: TIGHTER } } });
+    wallet.local.put(noAgentLimits());
+    if (hasOwn) {
+      expect(await next(wallet).limits.save(ACCOUNT, TIGHTEST, 'none')).toEqual({
+        outcome: 'stored',
+      });
+      expect(await next(wallet).limits.readFor(ACCOUNT)).toEqual(TIGHTEST);
+    }
+    wallet.local.put(late);
+
+    const { limits, bookForAgent } = next(wallet);
+    // Not as if there never were any: the person is asked to look at them.
+    expect(await limits.readFor(ACCOUNT)).toBe('unreadable');
+    await expect(bookForAgent()).rejects.toMatchObject({ reason: 'over-limit' });
+    expect(await limits.save(ACCOUNT, TIGHTEST, 'unreadable')).toEqual({ outcome: 'stored' });
+    expect(await next(wallet).limits.readFor(ACCOUNT)).toEqual(TIGHTEST);
   });
 });
 
@@ -717,7 +811,7 @@ describe('a hold that cannot be read', () => {
 describe('the request to check the limits', () => {
   it('is only gone when storage took it', async () => {
     const { local, limits } = setUp({
-      [AGENT_LIMITS_KEY]: { accounts: { [ACCOUNT]: LIMITS }, toCheck: [ACCOUNT] },
+      [AGENT_LIMITS_KEY]: { accounts: { [ACCOUNT]: LIMITS }, toCheck: [ACCOUNT], of: 'first' },
       [AGENT_LIMITS_MOVED_KEY]: 'first',
     });
     local.set = () => Promise.resolve();

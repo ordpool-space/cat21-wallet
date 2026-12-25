@@ -16,8 +16,10 @@ export function limitsInStorage(
       get: () =>
         Promise.resolve({
           // As storage gives it back: a copy, without parts that are undefined.
-          [AGENT_LIMITS_KEY]: JSON.parse(JSON.stringify({ accounts: accounts(), toCheck: [] })),
-          [AGENT_LIMITS_MOVED_KEY]: true,
+          [AGENT_LIMITS_KEY]: JSON.parse(
+            JSON.stringify({ accounts: accounts(), toCheck: [], of: 'first' })
+          ),
+          [AGENT_LIMITS_MOVED_KEY]: 'first',
         }),
       set: () => Promise.reject(new Error('nothing is stored here')),
     },

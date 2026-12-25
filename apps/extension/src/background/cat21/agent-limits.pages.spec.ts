@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { askToSaveLimits, askToTurnAgentModeOff } from '@shared/cat21-limits-messages';
 import { type AccountLimits, isAgentModeOn } from '@shared/cat21/agent-limits';
-import { AGENT_LIMITS_KEY } from '@shared/storage/agent-limits-keys';
+import { AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY } from '@shared/storage/agent-limits-keys';
 
 import captured from './fixtures/persist-root.captured.json';
 
@@ -173,7 +173,11 @@ describe(
         await worker.limits.readFor(ACCOUNT);
         expect(await save(LIMITS, OFF)).toEqual({ outcome: 'stored' });
         if (entry === undefined) delete worker.local.data[AGENT_LIMITS_KEY];
-        else worker.local.data[AGENT_LIMITS_KEY] = entry;
+        else {
+          const of = worker.local.data[AGENT_LIMITS_MOVED_KEY];
+          worker.local.data[AGENT_LIMITS_KEY] =
+            typeof entry === 'string' ? entry : { ...entry, of };
+        }
         await page.changeSetting();
         const now = await limitsNow();
         expect(now).toEqual(['unreadable', 'unreadable']);

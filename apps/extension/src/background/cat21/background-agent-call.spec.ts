@@ -1205,7 +1205,7 @@ describe('limits that were stored and could not be read back', () => {
   /** Storage that gives no answer to a read from the first write of `key` on. */
   function silentAfter(key: string, before: AgentPolicy) {
     const store = new Map<string, unknown>([
-      [AGENT_LIMITS_KEY, { accounts: { [ACCOUNT_ID]: before }, toCheck: [] }],
+      [AGENT_LIMITS_KEY, { accounts: { [ACCOUNT_ID]: before }, toCheck: [], of: 'first' }],
       [AGENT_LIMITS_MOVED_KEY, 'first'],
     ]);
     const held = new Map<string, unknown>();
@@ -1302,7 +1302,7 @@ describe('limits that were stored and could not be read back', () => {
         local: {
           get: () =>
             Promise.resolve({
-              [AGENT_LIMITS_KEY]: { accounts: { [ACCOUNT_ID]: POLICY }, toCheck: [] },
+              [AGENT_LIMITS_KEY]: { accounts: { [ACCOUNT_ID]: POLICY }, toCheck: [], of: 'first' },
               [AGENT_LIMITS_MOVED_KEY]: 'first',
             }),
           set: () => Promise.reject(new Error('full')),

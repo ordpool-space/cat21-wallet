@@ -92,7 +92,10 @@ function browser(local: Items, session: Items) {
 }
 
 function moved(accounts: Items) {
-  return { [AGENT_LIMITS_KEY]: { accounts, toCheck: [] }, [AGENT_LIMITS_MOVED_KEY]: 'first' };
+  return {
+    [AGENT_LIMITS_KEY]: { accounts, toCheck: [], of: 'first' },
+    [AGENT_LIMITS_MOVED_KEY]: 'first',
+  };
 }
 
 type Change = [string, AgentPolicy | 'turn off'];

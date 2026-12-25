@@ -498,6 +498,7 @@ describe('limits that are not stored', () => {
       accounts: { [KEY]: { ...old, maxSpendPerActionSats: 1_234 }, [OTHER]: damaged },
       toCheck: [OTHER],
       othersUnreadable: false,
+      of: local.data[AGENT_LIMITS_MOVED_KEY],
       revision: expect.any(String),
     });
     expect(local.data[ROOT]).toEqual(root);
