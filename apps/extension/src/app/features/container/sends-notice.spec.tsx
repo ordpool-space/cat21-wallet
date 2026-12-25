@@ -229,6 +229,48 @@ describe('an old window', () => {
     expect(sendsOfWindow()).toEqual(unclear);
   });
 
+  it.each([
+    ['is refused first', ['first', 'second']],
+    ['is refused last', ['second', 'first']],
+  ])('keeps the note of a send whose twin %s', async (_label, ends) => {
+    const { sendNoted, sendsOfWindow } = await import('@app/common/sends-of-window');
+    const window = await openWindow();
+    const { rawTx, txid } = window.sign();
+    const answers = {
+      first: Promise.withResolvers<string>(),
+      second: Promise.withResolvers<string>(),
+    };
+    const causes = { first: new SendRefusedError('locked'), second: new Error('not foreseen') };
+    const sending = (['first', 'second'] as const).map(name =>
+      sendNoted({ rawTx, replacedTxid: null }, () => answers[name].promise).catch(
+        (error: unknown) => error
+      )
+    );
+    for (const name of ends) {
+      if (name === 'first') answers.first.reject(causes.first);
+      else answers.second.reject(causes.second);
+      await sending[name === 'first' ? 0 : 1];
+      expect(sendsOfWindow()).toEqual([{ txid, replacedTxid: null, outcome: 'unclear' }]);
+    }
+    expect(await Promise.all(sending)).toEqual([causes.first, causes.second]);
+  });
+
+  it('forgets a transaction once each try of it was refused', async () => {
+    const { sendNoted, sendsOfWindow } = await import('@app/common/sends-of-window');
+    const window = await openWindow();
+    const { rawTx } = window.sign();
+    const refused = Promise.withResolvers<string>();
+    const sending = [1, 2].map(() =>
+      sendNoted({ rawTx, replacedTxid: null }, () => refused.promise).catch(
+        (error: unknown) => error
+      )
+    );
+    expect(sendsOfWindow()).toHaveLength(1);
+    refused.reject(new SendRefusedError('locked'));
+    await Promise.all(sending);
+    expect(sendsOfWindow()).toEqual([]);
+  });
+
   it('tells of the one that took the place of the others', async () => {
     const { sendNoted, sendsOfWindow } = await import('@app/common/sends-of-window');
     const window = await openWindow();

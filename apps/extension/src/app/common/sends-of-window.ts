@@ -16,6 +16,8 @@ export interface SendOfWindow {
  * there. One that was surely not sent is not among them.
  */
 let sends: readonly SendOfWindow[] = [];
+/** By txid: how often this window sent it, without the tries that surely did not leave. */
+const tries = new Map<string, number>();
 const listeners = new Set<() => void>();
 
 function keep(next: readonly SendOfWindow[]) {
@@ -51,7 +53,10 @@ function isSurelyNotSent(error: unknown) {
 }
 
 /** Once one of the transactions that spend the same coins is out, the others cannot be. */
-function isOver(other: SendOfWindow, { txid, replacedTxid }: Omit<SendOfWindow, 'outcome'>) {
+function isOver(
+  other: SendOfWindow,
+  { txid, replacedTxid }: Pick<SendOfWindow, 'txid' | 'replacedTxid'>
+) {
   if (other.txid === txid) return true;
   return (
     replacedTxid !== null && (other.txid === replacedTxid || other.replacedTxid === replacedTxid)
@@ -60,25 +65,38 @@ function isOver(other: SendOfWindow, { txid, replacedTxid }: Omit<SendOfWindow, 
 
 /**
  * Sends a transaction through `send` with its note, which is there before anything leaves.
- * What an earlier try of the same transaction left open, a later one that was not sent does
- * not settle.
+ * What one try of the same transaction leaves open, another one that was not sent does not
+ * settle, whichever began or ended first.
  */
 export async function sendNoted(
   { rawTx, replacedTxid }: { rawTx: string; replacedTxid: string | null },
   send: () => Promise<string>
 ): Promise<string> {
   const { txid } = spendOf(rawTx);
-  const isFirstTry = !sends.some(one => one.txid === txid);
-  if (isFirstTry) keep([...sends, { txid, replacedTxid, outcome: 'unclear' }]);
+  tries.set(txid, (tries.get(txid) ?? 0) + 1);
+  if (!sends.some(one => one.txid === txid)) {
+    keep([...sends, { txid, replacedTxid, outcome: 'unclear' }]);
+  }
   try {
     const sentTxid = await send();
+    for (const one of sends) {
+      if (one.txid !== txid && isOver(one, { txid, replacedTxid })) tries.delete(one.txid);
+    }
     keep([
       ...sends.filter(one => !isOver(one, { txid, replacedTxid })),
       { txid, replacedTxid, outcome: 'sent' },
     ]);
     return sentTxid;
   } catch (error) {
-    if (isFirstTry && isSurelyNotSent(error)) keep(sends.filter(one => one.txid !== txid));
+    if (isSurelyNotSent(error)) {
+      const left = (tries.get(txid) ?? 0) - 1;
+      if (left > 0) {
+        tries.set(txid, left);
+      } else {
+        tries.delete(txid);
+        keep(sends.filter(one => one.txid !== txid));
+      }
+    }
     throw error;
   }
 }
