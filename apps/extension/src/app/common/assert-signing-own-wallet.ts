@@ -1,5 +1,5 @@
 import { SendRefusedError } from '@shared/cat21/send-refusals';
-import type { SignedFor } from '@shared/cat21/signed-for';
+import type { OwnerChange, SignedFor } from '@shared/cat21/signed-for';
 import {
   StoredWalletError,
   assertOwnWallet,
@@ -17,11 +17,18 @@ function isChanged(cause: unknown) {
   return cause instanceof StoredWalletError && cause.refusal === 'changed';
 }
 
+/** What of the stored state speaks against a signature for `signedFor`, null for nothing. */
+function changeSince(root: unknown, signedFor: SignedFor): OwnerChange | null {
+  // The account a site's request names counts in place of the active one only while the
+  // wallet has it: its keys could be derived all the same.
+  const isMissing = signedFor.isAccountNamedByRequest && !isAccountInRoot(root, signedFor);
+  return isMissing ? 'account-changed' : changeInRoot(root, signedFor);
+}
+
 /**
  * Right before a signature is made; its message is what the person reads. The account and
  * the network are compared with the stored ones, since a window can miss that another one
- * changed them. The account a site's request names counts in place of the active one only
- * while the wallet has it: its keys could be derived all the same.
+ * changed them.
  */
 export async function assertSigningOwnWallet(signedFor: SignedFor) {
   let root: unknown;
@@ -32,18 +39,22 @@ export async function assertSigningOwnWallet(signedFor: SignedFor) {
     throw new Error(isChanged(cause) ? nothingSignedText : stateUnreadableText, { cause });
   }
   if (isRootUnreadable(root)) throw new Error(stateUnreadableText);
-  const isMissing = signedFor.isAccountNamedByRequest && !isAccountInRoot(root, signedFor);
-  if (isMissing || changeInRoot(root, signedFor)) throw new Error(otherOwnerTextHere());
+  if (changeSince(root, signedFor)) throw new Error(otherOwnerTextHere());
 }
 
 /**
  * Right before a finished signature is handed on, which can be minutes after the check
- * before it. When this rejects, the signature is dropped.
+ * before it. It compares the same: the wallet, the account and the network the signature
+ * was made for. When this rejects, the signature is dropped.
  */
-export async function assertSignedForOwnWallet() {
+export async function assertSignedForOwnWallet(signedFor: SignedFor) {
+  let root: unknown;
   try {
-    await assertOwnWallet();
+    root = await assertOwnWallet();
   } catch (cause) {
     throw new SendRefusedError(isChanged(cause) ? 'wallet-changed' : 'storage-failed', { cause });
   }
+  if (isRootUnreadable(root)) throw new SendRefusedError('storage-failed');
+  const change = changeSince(root, signedFor);
+  if (change) throw new SendRefusedError(change);
 }

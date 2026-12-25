@@ -24,6 +24,7 @@ import { analytics } from '@shared/utils/analytics';
 import { assertSignedForOwnWallet } from '@app/common/assert-signing-own-wallet';
 import { useDefaultRequestParams } from '@app/common/hooks/use-default-request-search-params';
 import { initialSearchParams } from '@app/common/initial-search-params';
+import { useSignedFor } from '@app/common/made-for';
 import { useToast } from '@app/features/toasts/use-toast';
 import { useSignBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 import {
@@ -61,6 +62,8 @@ interface SignBip322MessageFactoryArgs {
 }
 function useSignBip322MessageFactory({ address, signPsbt }: SignBip322MessageFactoryArgs) {
   const network = useCurrentNetwork();
+  // HACK -- Cat21: see its use below.
+  const signedFor = useSignedFor();
 
   const [isLoading, setIsLoading] = useState(false);
   const toast = useToast();
@@ -114,7 +117,7 @@ function useSignBip322MessageFactory({ address, signPsbt }: SignBip322MessageFac
           network: network.chain.bitcoin.mode,
         }));
         await shortPauseBeforeToast();
-        await assertSignedForOwnWallet();
+        await assertSignedForOwnWallet(signedFor);
       } catch (error) {
         logger.error('The message was not signed', { error: String(error) });
         toast.error(signatureNotGiven(error) || String(error));

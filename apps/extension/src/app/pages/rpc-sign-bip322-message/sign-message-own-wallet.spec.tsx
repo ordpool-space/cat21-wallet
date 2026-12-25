@@ -3,7 +3,7 @@
  * @test-kind integration
  * Real:   the hook that signs a site's message, the check of the stored wallet, the message format
  * Faked:  chrome.storage, the lock manager, the signer of the account, the way back to the site
- * Proves: a message is signed for the window's own wallet only, and a request that was not signed
+ * Proves: a message is signed for the window's own wallet, account and network only, and a request that was not signed
  *         stays open and is answered once
  */
 import '@tests/unit/jsdom-bytes';
@@ -16,10 +16,14 @@ import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const ID = 'cat21:wallet-generation';
+const ROOT = 'persist:root';
+const otherAccountText =
+  'The wallet is on another account now, so the website got no signature. Start the request again from the site.';
 const KEY = new Uint8Array(32).fill(1);
 const PAYMENT = btc.p2wpkh(pubECDSA(KEY));
 
 const mocks = vi.hoisted(() => ({
+  isAccountNamedByRequest: false,
   sign: vi.fn<(psbt: Uint8Array) => Promise<unknown>>(),
   answer: vi.fn<(to: unknown, message: { error?: object; result?: object }) => Promise<void>>(),
   closeWindow: vi.fn<() => void>(),
@@ -37,6 +41,14 @@ vi.mock('@shared/messaging/send-message-to-originating-frame', () => ({
 }));
 vi.mock('@app/common/initial-search-params', () => ({
   initialSearchParams: new URLSearchParams({ requestId: 'a request', message: 'I am here' }),
+}));
+vi.mock('@app/common/made-for', () => ({
+  useSignedFor: () => ({
+    accountId: 'aabbccdd:0',
+    isAccountNamedByRequest: mocks.isAccountNamedByRequest,
+    networkId: 'mainnet',
+    isNetworkNamedBySite: false,
+  }),
 }));
 vi.mock('@app/common/hooks/use-default-request-search-params', () => ({
   useDefaultRequestParams: () => ({ origin: 'https://site.example', tabId: 1, documentId: 'd' }),
@@ -67,7 +79,8 @@ beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
   Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
-  browser = browserStorage({ local: { [ID]: 'one' } });
+  mocks.isAccountNamedByRequest = false;
+  browser = browserStorage({ local: { [ID]: 'one', [ROOT]: storedRoot() } });
   vi.stubGlobal('chrome', { ...chrome, storage: browser.chromeStorage });
   mocks.sign.mockImplementation(psbt => {
     const tx = btc.Transaction.fromPSBT(psbt, {
@@ -142,6 +155,21 @@ it.each([
     },
     'The wallet could not read its own state, so the website got no signature.',
   ],
+  [
+    'the stored state is damaged',
+    () => browser.local.put({ [ROOT]: { ...storedRoot(), wallets: null } }),
+    'The wallet could not read its own state, so the website got no signature.',
+  ],
+  [
+    'the wallet is on another account',
+    () => browser.local.put({ [ROOT]: storedRoot({ accountIndex: 1 }) }),
+    otherAccountText,
+  ],
+  [
+    'the wallet is on another network',
+    () => browser.local.put({ [ROOT]: storedRoot({ networkId: 'testnet4' }) }),
+    'The wallet is on another network now, so the website got no signature. Start the request again from the site.',
+  ],
 ])('drops a finished signature everywhere once %s', async (_label, change, sentence) => {
   const { logger } = await import('@shared/logger');
   const logged = (['debug', 'info', 'warn', 'error'] as const).map(level =>
@@ -169,6 +197,23 @@ it.each([
   const said = logged.flatMap(({ mock }) => mock.calls);
   expect(said.length).toBeGreaterThan(0);
   expect(JSON.stringify([kept, said])).not.toContain(signature);
+});
+
+it.each([
+  ['goes out while the wallet has it', { accountIndex: 1 }, []],
+  ['is dropped once it is gone', { fingerprint: '00112233' }, [[otherAccountText]]],
+])('a signature of the account the site named %s', async (_label, now, told) => {
+  mocks.isAccountNamedByRequest = true;
+  const sign = mocks.sign.getMockImplementation();
+  mocks.sign.mockImplementation(async psbt => {
+    const signed = await sign?.(psbt);
+    await browser.local.put({ [ROOT]: storedRoot(now) });
+    return signed;
+  });
+  const { approve } = await openRequest();
+  await approve();
+  expect(mocks.error.mock.calls).toEqual(told);
+  expect(mocks.answer).toHaveBeenCalledTimes(told.length === 0 ? 1 : 0);
 });
 
 it('signs no message while the storage does not take the id of the wallet, and one once it does', async () => {

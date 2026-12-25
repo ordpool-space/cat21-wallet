@@ -4932,7 +4932,7 @@ describe('a window writes only the wallet it was opened with', () => {
       'app/store/accounts/blockchain/bitcoin/bitcoin.hooks.ts',
     ]);
     // The check of a finished signature has sentences of its own.
-    expect(filesWith(/await assertSignedForOwnWallet\(\)/u)).toEqual([
+    expect(filesWith(/await assertSignedForOwnWallet\(signedFor\)/u)).toEqual([
       'app/common/cat21-orderbook/use-cat21-session-signer.ts',
       'app/pages/rpc-sign-bip322-message/use-sign-bip322-message.ts',
       'app/pages/rpc-sign-psbt/descriptor-psbt.hooks.ts',

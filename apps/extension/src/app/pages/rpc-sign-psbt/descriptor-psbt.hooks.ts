@@ -13,6 +13,7 @@ import {
 
 // HACK -- Cat21: see useSignDescriptorPsbt.
 import { assertSignedForOwnWallet } from '@app/common/assert-signing-own-wallet';
+import { useSignedFor } from '@app/common/made-for';
 import { useWalletType } from '@app/common/use-wallet-type';
 import { listenForBitcoinTxLedgerSigning } from '@app/features/ledger/flows/bitcoin-tx-signing/bitcoin-tx-signing-event-listeners';
 import { useLedgerNavigate } from '@app/features/ledger/hooks/use-ledger-navigate';
@@ -91,6 +92,8 @@ export function useSignDescriptorPsbt() {
   const passSigningGate = usePsbtSigningGate();
   const addressOf = useAddressOfScript();
   const readOurAddresses = useCheckAddresses();
+  // HACK -- Cat21: whose keys sign here.
+  const signedFor = useSignedFor();
   const { whenWallet } = useWalletType();
   const ledgerNavigate = useLedgerNavigate();
   const location = useLocation();
@@ -158,7 +161,7 @@ export function useSignDescriptorPsbt() {
         );
         const signed = await listenForBitcoinTxLedgerSigning(bytesToHex(tx.toPSBT()));
         // HACK -- Cat21: asked again, the device can take minutes.
-        await assertSignedForOwnWallet();
+        await assertSignedForOwnWallet(signedFor);
         // An answer without our signature gets the sentence that says so.
         if (signed) assertUserSigned(signed);
         assertSignedAsShown(tx, signed, approval.shown, { coins, wallet, addressOf });

@@ -360,7 +360,7 @@ export function useSignBitcoinTx() {
         return listenForBitcoinTxLedgerSigning(bytesToHex(psbt));
         */
         const signed = await listenForBitcoinTxLedgerSigning(bytesToHex(psbt));
-        await assertSignedForOwnWallet();
+        await assertSignedForOwnWallet(signedFor);
         return signed;
       },
       software() {
