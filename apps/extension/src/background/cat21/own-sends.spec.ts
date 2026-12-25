@@ -8,6 +8,7 @@ import {
   defaultNetworksKeyedById,
 } from '@leather.io/models';
 
+import type { TriesToScript } from '@shared/cat21/own-send-lines';
 import type { SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { spendOf } from '@shared/cat21/spent-outpoints';
@@ -489,6 +490,51 @@ describe('earlier sends to a script', () => {
     expect(await ownSends.triesTo(OWNER, ALICE)).toEqual({ open: [txid], ended: [] });
     expect(await ownSends.linesOf(OWNER)).toEqual([]);
   });
+});
+
+describe('the wallet is locked while a transaction is on its way', () => {
+  const { txid } = spendOf(TO_ALICE);
+  const line = expect.objectContaining({ state: 'unclear', txid, canSendAgain: false });
+
+  it.each<[string, () => Promise<Response>, unknown[], TriesToScript]>([
+    [
+      'sent',
+      () => Promise.resolve(new Response(txid)),
+      [],
+      { open: [], ended: [{ txid, became: 'sent' }] },
+    ],
+    [
+      'turned down',
+      () => Promise.resolve(new Response('dust', { status: 400 })),
+      [],
+      { open: [], ended: [] },
+    ],
+    [
+      'not known',
+      () => Promise.reject(new TypeError('Failed to fetch')),
+      [line],
+      { open: [txid], ended: [] },
+    ],
+  ])(
+    'and comes back as %s: after the unlock the wallet says what is open',
+    async (_, answer, onHome, toAlice) => {
+      const { ownSends, post, send, unlock } = browserSession();
+      const asked = Promise.withResolvers<void>();
+      const answered = Promise.withResolvers<Response>();
+      post.mockImplementationOnce(() => {
+        asked.resolve();
+        return answered.promise;
+      });
+      const sending = send(order(TO_ALICE)).catch(() => undefined);
+      await asked.promise;
+      unlock.id = null;
+      answered.resolve(answer());
+      await sending;
+      unlock.id = 'unlock-2';
+      expect(await ownSends.linesOf(OWNER)).toEqual(onHome);
+      expect(await ownSends.triesTo(OWNER, ALICE)).toEqual(toAlice);
+    }
+  );
 });
 
 describe('whether anything is known of a transaction', () => {
