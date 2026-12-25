@@ -14,6 +14,7 @@ import {
   renderHook,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import { storedRoot } from '@tests/unit/stored-root';
@@ -747,6 +748,7 @@ describe('a tick before the coins are read again', () => {
   const SECOND = `${'ee'.repeat(32)}i0`;
   const INSCRIBED = { txid: 'aa'.repeat(32), vout: 0, value: 100_000, address: PAYMENT };
   const CLEAN = { txid: 'ab'.repeat(32), vout: 0, value: 100_000, address: PAYMENT };
+  const SECOND_CLEAN = { ...CLEAN, txid: '99'.repeat(32) };
   const UNREAD = { txid: 'bb'.repeat(32), vout: 1, value: 50_000, address: PAYMENT };
   const SETTLED = { timeout: 8_000 };
 
@@ -802,6 +804,7 @@ describe('a tick before the coins are read again', () => {
       const outputs = ordOutputFetch({
         [`${INSCRIBED.txid}:0`]: answersFor(INSCRIBED.value, PAYMENT, [INSCRIPTION], []),
         [`${CLEAN.txid}:0`]: answersFor(CLEAN.value, PAYMENT, [], []),
+        [`${SECOND_CLEAN.txid}:0`]: answersFor(SECOND_CLEAN.value, PAYMENT, [], []),
         [`${CAT_ID}:0`]: answersFor(546, ORDINALS, onCatCoin, [`${CAT_ID}i0`], runesOnCatCoin),
       });
       // Where each lies: on the first sat of its coin, beside a cat on another sat.
@@ -1509,6 +1512,126 @@ describe('a tick before the coins are read again', () => {
       expect(held()).toBeUndefined();
       expect(approve().hasAttribute('disabled')).toBe(true);
     }, 30_000);
+
+    describe('after a click', () => {
+      function told() {
+        return screen.queryByTestId('cat21-confirmation-error')?.textContent;
+      }
+      function expectStillTold() {
+        expect(told()).toBe(outcomeUnknownText.line);
+        expect(approve().hasAttribute('disabled')).toBe(true);
+        expect(mocks.send).toHaveBeenCalledTimes(1);
+      }
+      async function openCoins() {
+        const details = screen.getByRole('button', { name: /details/iu });
+        if (!screen.queryByTestId('cat21-cost-change-coin')) fireEvent.click(details);
+        fireEvent.click(await screen.findByTestId('cat21-cost-change-coin'));
+      }
+      async function pick(txid: string) {
+        await openCoins();
+        const row = screen
+          .getAllByTestId('cat21-funding-picker-row')
+          .find(({ textContent }) => textContent?.includes(txid.slice(0, 4)));
+        if (!row) throw new Error('the coin is not listed');
+        fireEvent.click(within(row).getByTestId('cat21-funding-picker-pick'));
+      }
+      /** A mint whose send gets no answer; the function it returns shows the window again. */
+      async function sendWithoutAnswer(coins: RouteMocks['coins'], isTicked = false) {
+        mocks.coins = coins;
+        mocks.sign.mockImplementation(signAnyhow);
+        mocks.send.mockRejectedValue(new BroadcastOutcomeUnknownError('no answer'));
+        const show = openMade(mint);
+        await answerDaysSpend();
+        if (isTicked) fireEvent.click(await box());
+        await approvable();
+        fireEvent.click(approve());
+        await toSign();
+        await answerLedger({ ok: true, sats: 0 });
+        await waitFor(expectStillTold, SETTLED);
+        return show;
+      }
+
+      it('that may have sent it, another coin leaves the sentence and Approve off', async () => {
+        await sendWithoutAnswer([CLEAN, SECOND_CLEAN]);
+        await pick(SECOND_CLEAN.txid);
+        await screen.findByTestId('cat21-cost-line', undefined, SETTLED);
+        expectStillTold();
+        await pick(CLEAN.txid);
+        await screen.findByTestId('cat21-cost-line', undefined, SETTLED);
+        expectStillTold();
+      }, 30_000);
+
+      it('that may have sent it, a coin that asks for a tick leaves both', async () => {
+        await sendWithoutAnswer([CLEAN, INSCRIBED]);
+        await pick(INSCRIBED.txid);
+        expect(await box()).toHaveProperty('checked', false);
+        expectStillTold();
+        fireEvent.click(await box());
+        expect(await box()).toHaveProperty('checked', true);
+        expectStillTold();
+      }, 30_000);
+
+      it('that may have sent it, a tick taken back leaves both', async () => {
+        await sendWithoutAnswer([INSCRIBED], true);
+        fireEvent.click(await box());
+        expect(await box()).toHaveProperty('checked', false);
+        expectStillTold();
+      }, 30_000);
+
+      it('that may have sent it, "Check again" leaves both', async () => {
+        await sendWithoutAnswer([INSCRIBED, UNREAD], true);
+        await openCoins();
+        fireEvent.click(screen.getByTestId('cat21-funding-picker-scan'));
+        expectStillTold();
+        await waitFor(async () => expect(await box()).toHaveProperty('checked', false), SETTLED);
+        expectStillTold();
+      }, 30_000);
+
+      it('that may have sent it, coins that go and come leave both', async () => {
+        const show = await sendWithoutAnswer([CLEAN]);
+        mocks.coins = [];
+        show();
+        await screen.findByTestId('cat21-funding-notice-insufficient', undefined, SETTLED);
+        expectStillTold();
+        mocks.coins = [CLEAN];
+        show();
+        await waitFor(
+          () => expect(screen.queryByTestId('cat21-funding-notice-insufficient')).toBeNull(),
+          SETTLED
+        );
+        expectStillTold();
+      }, 30_000);
+
+      async function failToSign(coins: RouteMocks['coins'], isTicked = false) {
+        mocks.coins = coins;
+        mocks.sign.mockRejectedValue(new Error('no signature'));
+        openMade(mint);
+        await answerDaysSpend();
+        if (isTicked) fireEvent.click(await box());
+        await approvable();
+        fireEvent.click(approve());
+        await toSign();
+        await answerLedger({ ok: true, sats: 0 });
+        await waitFor(() => expect(told()).toEqual(expect.any(String)), SETTLED);
+        expect(told()).not.toBe(outcomeUnknownText.line);
+      }
+
+      it('that sent nothing, its error is not shown beside an open tick', async () => {
+        await failToSign([INSCRIBED], true);
+        fireEvent.click(await box());
+        expect(await box()).toHaveProperty('checked', false);
+        expect(told()).toBeUndefined();
+        expect(approve().hasAttribute('disabled')).toBe(true);
+      }, 30_000);
+
+      it('that sent nothing, another coin ends its error and Approve is back', async () => {
+        await failToSign([CLEAN, SECOND_CLEAN]);
+        await pick(SECOND_CLEAN.txid);
+        await approvable();
+        expect(told()).toBeUndefined();
+        expect(mocks.send).not.toHaveBeenCalled();
+      }, 30_000);
+    });
 
     it.each(changes)('a request window says to close it on another %s', async (_what, change) => {
       mocks.request = { mode: 'manual', transport: 'mcp-nmh' };

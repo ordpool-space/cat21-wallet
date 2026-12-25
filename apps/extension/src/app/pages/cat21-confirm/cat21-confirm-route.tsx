@@ -161,8 +161,9 @@ function Cat21ConfirmRoute() {
   // again, after the limit is changed, or until another coin or new funds change
   // what the action spends.
   const [policyRefused, setPolicyRefused] = useState(false);
-  // The transaction may have gone out: Approve stays held in this dialog, a
-  // coin pick does not release it (outcomeHoldsApprove).
+  // The transaction may have gone out: Approve stays held in this dialog and the
+  // sentence that says so stays, whatever is picked, ticked or read again
+  // (outcomeHoldsApprove).
   const [outcomeUnknown, setOutcomeUnknown] = useState(false);
   // Set on a successful `cat21_place_bid` (Path 2). The service already POSTed
   // the bid to the orderbook; this renders the "bid posted" acknowledgement
@@ -407,7 +408,8 @@ function Cat21ConfirmRoute() {
   // own, a box per request for what leaves it; the same confirmations state.
   const mintLanding = mintLandingOf(fundingState);
   // While one of its requests is open, the landing's sentence above the boxes
-  // is the only refusal the dialog shows.
+  // is the only refusal the dialog shows. That the transaction may have gone out
+  // is none, and is shown beside it.
   const landingRequestOpen = mintLandingHoldsApprove(mintLanding, assetConsents);
   // Rune etching links for the coin cards, resolved for every rune on a listed coin.
   const pickerRuneTxids = useRuneEtchingTxids(
@@ -895,9 +897,10 @@ function Cat21ConfirmRoute() {
       setPickedCoin(coin);
       // Another coin can change the fee and so the spend a limit refused.
       setPolicyRefused(false);
+      setConsentRefusal(null);
+      if (outcomeUnknown) return;
       setError(null);
       setErrorTitle(null);
-      setConsentRefusal(null);
     }
   }
   const catUnitView = describeCatUnit(catUnit, fundingViewContext.linkFor);
@@ -1041,7 +1044,7 @@ function Cat21ConfirmRoute() {
       approveHeldReason={otherOwnerReason ?? amountMissing}
       onTryAgain={amountMissing !== null && catReadFailed ? rescanFundingCoins : null}
       isSubmitting={isSubmitting}
-      submitError={landingRequestOpen ? null : shownError}
+      submitError={landingRequestOpen && !outcomeUnknown ? null : shownError}
       submitErrorTitle={errorTitle}
       onOpenLimits={opensLimits ? () => void navigate(RouteUrls.Cat21AgentPolicy) : null}
       // An intent over the agent bridge: the person did not click it themselves.

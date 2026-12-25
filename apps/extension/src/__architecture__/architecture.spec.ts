@@ -2432,11 +2432,14 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
       /service\.mint\(\s*action\.intent,\s*transport,\s*previewCoin,\s*mintLandingConsents\(mintLanding, assetConsents\)\s*\)/
     );
     // A mint's landing holds Approve while a request is open, and its sentence is
-    // then the only refusal shown.
+    // then the only refusal shown. That a transaction may be out is no refusal and
+    // stays beside it.
     expect(src).toContain(
       'const landingRequestOpen = mintLandingHoldsApprove(mintLanding, assetConsents);'
     );
-    expect(src).toContain('submitError={landingRequestOpen ? null : shownError}');
+    expect(src).toContain(
+      'submitError={landingRequestOpen && !outcomeUnknown ? null : shownError}'
+    );
     expect(src).toMatch(/const isReasonSaid =[^;]*\|\| consentRequestOpen;/);
   });
 });
