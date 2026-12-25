@@ -28,6 +28,7 @@ import {
   switchToTestnet4,
   walletStore,
 } from '@tests/unit/psbt-signing-wallet';
+import { givePagesTime } from '@tests/unit/whole-page';
 import { useField } from 'formik';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -145,6 +146,8 @@ vi.mock('@app/common/assert-signing-own-wallet', () => ({
   },
   assertSignedForOwnWallet: () => Promise.resolve(),
 }));
+
+givePagesTime();
 
 type Listener = (message: unknown) => void;
 let pages: Listener[];
@@ -337,7 +340,7 @@ it.each(
         await Promise.resolve();
       });
     }
-    await waitFor(() => expect(button().disabled).toBe(false), { timeout: 3_000 });
+    await waitFor(() => expect(button().disabled).toBe(false));
 
     vi.setSystemTime(Date.now() + minutes * 60_000);
     act(() => void store.dispatch(change));
@@ -347,7 +350,7 @@ it.each(
     expect(reviewed()).toEqual(before);
 
     act(() => void store.dispatch(switchBack));
-    await waitFor(() => expect(button().disabled).toBe(false), { timeout: 3_000 });
+    await waitFor(() => expect(button().disabled).toBe(false));
     await press();
     await waitFor(() => expect(done.orders).toHaveLength(1));
     const [order] = done.orders;
