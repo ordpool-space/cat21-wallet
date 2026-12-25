@@ -78,7 +78,7 @@ const descendantsState: { current: unknown } = {
 };
 /** Whether the fee may be raised; allowed unless a test sets it. */
 const bumpCheckState: { current: unknown } = { current: { status: 'allowed', inputs: [] } };
-const hasFeeChangedState = { current: false };
+const heldBackState: { current: string | null } = { current: null };
 const submitted = vi.fn();
 vi.mock('./hooks/use-btc-increase-fee', () => ({
   useBtcIncreaseFee: (txid: string) => ({
@@ -97,7 +97,7 @@ vi.mock('./hooks/use-btc-increase-fee', () => ({
       /^[0-9]+$/u.test(rate)
         ? { feeSats: Number(rate) * 600, error: null }
         : { feeSats: null, error: 'the reason' },
-    hasFeeChanged: hasFeeChangedState.current,
+    heldBack: heldBackState.current,
   }),
 }));
 // "Try again" reads the balances and coins again; the query client is the boundary.
@@ -135,7 +135,7 @@ afterEach(() => {
   cleanup();
   descendantsState.current = { status: 'known', descendants: [], feeSats: 0 };
   bumpCheckState.current = { status: 'allowed', inputs: [] };
-  hasFeeChangedState.current = false;
+  heldBackState.current = null;
   routeTxid.current = TXID;
   isReadFromServerState.current = false;
   originalState.current = { ...originalState.current, locktime: 0 };
@@ -385,12 +385,16 @@ describe('IncreaseBtcFeeSheet: the fee of the replacement', () => {
     await waitFor(() => expect(rateField().disabled).toBe(false));
   });
 
-  it('says that the fee changed during the check, beside the fee there is now', () => {
-    hasFeeChangedState.current = true;
+  it.each([
+    ['fee-changed', 'The fee changed while your coins were checked. Check it and try again.'],
+    [
+      'evicts-more',
+      'Another transaction spends this one now, and raising the fee would replace it too. Check the list and try again.',
+    ],
+  ])('says what changed during the check, beside the fee there is now: %s', (heldBack, text) => {
+    heldBackState.current = heldBack;
     renderKnown();
-    expect(screen.getByTestId('increase-fee-changed').textContent).toBe(
-      'The fee changed while your coins were checked. Check it and try again.'
-    );
+    expect(screen.getByTestId('increase-fee-changed').textContent).toBe(text);
     expect(screen.getByTestId('increase-fee-new-fee')).toBeTruthy();
     expect(screen.getByTestId('bump-submit').hasAttribute('disabled')).toBe(false);
   });

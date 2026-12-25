@@ -111,7 +111,7 @@ describe('checkBump: a fee bump needs clean inputs of its own and its change las
       status: 'allowed',
       original,
       originalFeeSats: 1_000,
-      descendantFeeSats: 0,
+      evicted: { status: 'known', descendants: [], feeSats: 0 },
       inputs: [first, second].map(({ txid, vout, value }) => ({
         txid,
         vout,
@@ -437,7 +437,7 @@ describe('checkBump: a fee bump needs clean inputs of its own and its change las
       check(pending(), {
         readDescendants: () => Promise.resolve({ status: 'known', descendants, feeSats: 500 }),
       })
-    ).resolves.toMatchObject({ status: 'allowed' });
+    ).resolves.toMatchObject({ status: 'allowed', evicted: { descendants, feeSats: 500 } });
   });
 
   it('refuses while a transaction that must not be lost spends from it', async () => {

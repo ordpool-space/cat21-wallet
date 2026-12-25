@@ -98,8 +98,8 @@ export type BumpCheck =
       inputs: BumpInput[];
       /** What the original pays: its coins minus its outputs. */
       originalFeeSats: number;
-      /** The summed fee of the descendants the replacement evicts, as read last. */
-      descendantFeeSats: number;
+      /** What the replacement evicts with the original, as read last. */
+      evicted: Extract<ReplacementDescendants, { status: 'known' }>;
     }
   | { status: 'refused'; reason: BumpRefusal; message: string };
 
@@ -276,6 +276,6 @@ export async function checkBump({
     original,
     inputs,
     originalFeeSats: sumOf(inputs) - sumOf(original.outputs),
-    descendantFeeSats: spenders.feeSats,
+    evicted: spenders,
   };
 }

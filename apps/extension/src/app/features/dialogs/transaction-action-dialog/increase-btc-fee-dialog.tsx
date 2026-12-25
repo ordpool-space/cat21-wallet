@@ -118,7 +118,7 @@ function IncreaseFeeOf({ txid }: { txid: string }) {
     descendants,
     bumpCheck,
     quoteFee,
-    hasFeeChanged,
+    heldBack,
   } = useBtcIncreaseFee(txid);
   /* HACK -- Cat21: what the field holds once the check before signing is done. */
   const form = useRef<FormikProps<{ feeRate: string }>>(null);
@@ -266,7 +266,7 @@ function IncreaseFeeOf({ txid }: { txid: string }) {
                           <ReplacementFeeInput
                             originalFeeSats={originalFeeSats}
                             quoteFee={quoteFee}
-                            hasFeeChanged={hasFeeChanged}
+                            heldBack={heldBack}
                             isDisabled={isBroadcasting || isSubmitting}
                           />
                         </Stack>

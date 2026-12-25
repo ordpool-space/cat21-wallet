@@ -50,11 +50,12 @@ import { useCurrentAccountNativeSegwitIndexZeroPayer } from '@app/store/accounts
 // HACK -- Cat21: a fee bump needs clean inputs of the account's own.
 import type { BumpInput } from './cat21-bump-guard';
 // HACK -- Cat21: the replacement pays its unconfirmed descendants' fees too.
-import { replacementDescendantsMessage } from './cat21-rbf-descendants';
+import { evictsUnnamed, replacementDescendantsMessage } from './cat21-rbf-descendants';
 /* HACK -- Cat21: the replacement's fee follows Bitcoin Core's rules through the
  * SDK (fractional rates, fees rounded up in sats, the incremental relay fee),
  * extracted so it is unit-tested on its own. */
 import {
+  type HeldBack,
   type ReplacementQuote,
   checkingInputs,
   minimumReplacementFeeRate,
@@ -193,7 +194,7 @@ export function useBtcIncreaseFee(txid: string) {
   useEffect(() => {
     latestQuoteFee.current = quoteFee;
   });
-  const [hasFeeChanged, setHasFeeChanged] = useState(false);
+  const [heldBack, setHeldBack] = useState<HeldBack | null>(null);
 
   /* HACK -- Cat21: the inputs are the checked ones (`checkBump`), each with its
    * own script and key, the outputs are those of the checked bytes, and the fee is
@@ -368,18 +369,19 @@ export function useBtcIncreaseFee(txid: string) {
 
   /* HACK -- Cat21: the fee shown at the click is the fee signed. `readFeeRate`
    * reads the field after the check; another fee by then signs nothing, and the
-   * dialog shows the new one for a new click. Upstream:
+   * dialog shows the new one for a new click. The same goes for a transaction the
+   * replacement would drop and the dialog did not name. Upstream:
   async function onSubmit(values: { feeRate: string }) {
   */
   async function onSubmit(
     values: { feeRate: string },
     readFeeRate: () => string | undefined
   ): Promise<void> {
+    setHeldBack(null);
     // Read at the click, since the wallet may be locked or switched while it is sent.
     const of = sentFrom();
-    setHasFeeChanged(false);
     const shown = quoteFee(values.feeRate);
-    if (shown.feeSats === null) return;
+    if (shown.feeSats === null || descendants.status !== 'known') return;
     try {
       /* HACK -- Cat21: checked afresh right before signing, not only when the
        * dialog opened; a refusal signs nothing. Upstream:
@@ -388,9 +390,10 @@ export function useBtcIncreaseFee(txid: string) {
       const checked = await bumpCheck.check();
       if (!isOpen.current) return;
       if (checked.status === 'refused') throw new Error(checked.message);
-      const now = latestQuoteFee.current(readFeeRate() ?? '', checked.descendantFeeSats);
-      if (now.feeSats !== shown.feeSats) {
-        setHasFeeChanged(true);
+      const now = latestQuoteFee.current(readFeeRate() ?? '', checked.evicted.feeSats);
+      const evictsMore = evictsUnnamed(checked.evicted, descendants);
+      if (evictsMore || now.feeSats !== shown.feeSats) {
+        setHeldBack(evictsMore ? 'evicts-more' : 'fee-changed');
         // The dialog reads what the replacement evicts again.
         void queryClient.invalidateQueries({ queryKey: [replacementDescendantsKey] });
         return;
@@ -487,7 +490,7 @@ export function useBtcIncreaseFee(txid: string) {
     bumpCheck: bumpCheck.state,
     /* HACK -- Cat21: the fee for the typed rate, as `onSubmit` signs it. */
     quoteFee,
-    /* HACK -- Cat21: the last Submit signed nothing, because the fee changed during its check. */
-    hasFeeChanged,
+    /* HACK -- Cat21: why the last Submit signed nothing, when the dialog has something new. */
+    heldBack,
   };
 }

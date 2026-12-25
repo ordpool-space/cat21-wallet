@@ -140,6 +140,9 @@ function feeRateTextError(typed: string): string | null {
 /** What the dialog says while the inputs of the transaction are checked. */
 export const checkingInputs = 'Checking the coins of this transaction…';
 
+/** Why the last Submit signed nothing although nothing forbids the replacement. */
+export type HeldBack = 'fee-changed' | 'evicts-more';
+
 /** The fee the replacement pays at a typed rate, or why it cannot be replaced at it. */
 export type ReplacementQuote = { feeSats: number; error: null } | { feeSats: null; error: string };
 

@@ -254,6 +254,18 @@ export async function readEvictableDescendants(
 }
 
 /**
+ * Whether the replacement evicts a transaction now that `shown` does not name. One that is
+ * gone since is no reason to stop: the replacement drops less then.
+ */
+export function evictsUnnamed(
+  now: Extract<ReplacementDescendants, { status: 'known' }>,
+  shown: Extract<ReplacementDescendants, { status: 'known' }>
+): boolean {
+  const named = new Set(shown.descendants.map(({ txid }) => txid));
+  return now.descendants.some(({ txid }) => !named.has(txid));
+}
+
+/**
  * Why the dialog offers no replacement while the descendants are being read or
  * cannot be, as the sentence it shows.
  */

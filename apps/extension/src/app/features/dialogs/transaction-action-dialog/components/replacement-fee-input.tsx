@@ -7,9 +7,13 @@ import { Caption, Input } from '@leather.io/ui';
 
 import { ErrorLabel } from '@app/components/error-label';
 
-import type { ReplacementQuote } from '../hooks/cat21-rbf-fee';
+import type { HeldBack, ReplacementQuote } from '../hooks/cat21-rbf-fee';
 
-const FEE_CHANGED = 'The fee changed while your coins were checked. Check it and try again.';
+const heldBackMessages: Record<HeldBack, string> = {
+  'fee-changed': 'The fee changed while your coins were checked. Check it and try again.',
+  'evicts-more':
+    'Another transaction spends this one now, and raising the fee would replace it too. Check the list and try again.',
+};
 
 function inSats(sats: number): string {
   return `${formatSats(sats)}${NBSP}sats`;
@@ -20,8 +24,8 @@ interface ReplacementFeeInputProps {
   originalFeeSats: number;
   /** The fee the replacement pays at a typed rate: the answer the signature uses. */
   quoteFee(feeRate: string): ReplacementQuote;
-  /** The last Submit signed nothing, because the fee was another one after the check. */
-  hasFeeChanged: boolean;
+  /** Why the last Submit signed nothing, when the dialog shows something new to look at. */
+  heldBack: HeldBack | null;
   /** From Submit until the answer, so that the shown fee is the one being signed. */
   isDisabled: boolean;
 }
@@ -30,7 +34,7 @@ interface ReplacementFeeInputProps {
 export function ReplacementFeeInput({
   originalFeeSats,
   quoteFee,
-  hasFeeChanged,
+  heldBack,
   isDisabled,
 }: ReplacementFeeInputProps) {
   const { values, handleChange, submitCount } = useFormikContext<{ feeRate: string }>();
@@ -58,9 +62,9 @@ export function ReplacementFeeInput({
           New fee: {inSats(feeSats)} (before: {inSats(originalFeeSats)})
         </Caption>
       ) : null}
-      {hasFeeChanged ? (
+      {heldBack ? (
         <ErrorLabel role="alert" data-testid="increase-fee-changed">
-          {FEE_CHANGED}
+          {heldBackMessages[heldBack]}
         </ErrorLabel>
       ) : null}
     </Stack>

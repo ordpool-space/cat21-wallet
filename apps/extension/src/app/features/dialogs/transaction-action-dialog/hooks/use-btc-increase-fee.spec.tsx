@@ -62,6 +62,7 @@ const collaborators = vi.hoisted(() => ({
   sentFrom: vi.fn(() => 'the wallet at the click'),
   isOtherAccount: { current: false },
   sentBytes: vi.fn(),
+  named: { current: { descendants: [{ txid: 'e'.repeat(64), feeSats: 0 }], feeSats: 0 } },
   verify: vi.fn(),
 }));
 
@@ -157,7 +158,7 @@ vi.mock('@app/components/bitcoin-custom-fee/hooks/use-bitcoin-custom-fee', () =>
 }));
 vi.mock('./use-replacement-descendants', () => ({
   replacementDescendantsKey: 'cat21-replacement-descendants',
-  useReplacementDescendants: () => ({ status: 'known', feeSats: 0 }),
+  useReplacementDescendants: () => ({ status: 'known', ...collaborators.named.current }),
 }));
 
 /** A transaction of the account as the wallet kept it. */
@@ -478,12 +479,12 @@ describe('useBtcIncreaseFee', () => {
     const { result } = renderBump(original);
     await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
     await act(() => result.current.onSubmit({ feeRate: '10' }, () => '11'));
-    expect(result.current.hasFeeChanged).toBe(true);
+    expect(result.current.heldBack).toBe('fee-changed');
     expect(collaborators.sign).not.toHaveBeenCalled();
     expect(collaborators.broadcast).not.toHaveBeenCalled();
 
     await act(() => result.current.onSubmit({ feeRate: '11' }, () => '11'));
-    expect(result.current.hasFeeChanged).toBe(false);
+    expect(result.current.heldBack).toBeNull();
     expect(paidSats([ORIGINAL_INPUT])).toBe(1_562);
   });
 
@@ -496,11 +497,40 @@ describe('useBtcIncreaseFee', () => {
       feeSats: 900,
     });
     await act(() => result.current.onSubmit({ feeRate: '10' }, () => '10'));
-    expect(result.current.hasFeeChanged).toBe(true);
+    expect(result.current.heldBack).toBe('fee-changed');
     expect(collaborators.sign).not.toHaveBeenCalled();
     expect(collaborators.invalidateQueries).toHaveBeenCalledWith({
       queryKey: ['cat21-replacement-descendants'],
     });
+  });
+
+  it('a transaction the dialog did not name signs nothing at the same fee, and is read anew', async () => {
+    const { result } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+    collaborators.readDescendants.mockResolvedValue({
+      status: 'known',
+      descendants: [
+        { txid: 'e'.repeat(64), feeSats: 0 },
+        { txid: 'f'.repeat(64), feeSats: 0 },
+      ],
+      feeSats: 0,
+    });
+    await act(() => result.current.onSubmit({ feeRate: '10' }, () => '10'));
+    expect(result.current.heldBack).toBe('evicts-more');
+    expect(collaborators.sign).not.toHaveBeenCalled();
+    expect(collaborators.toastError).not.toHaveBeenCalled();
+    expect(collaborators.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ['cat21-replacement-descendants'],
+    });
+  });
+
+  it('a named transaction that is gone since does not stop the replacement', async () => {
+    const { result } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+    // `answerEveryRead` answers that nothing spends it any more.
+    await act(() => result.current.onSubmit({ feeRate: '10' }, () => '10'));
+    expect(result.current.heldBack).toBeNull();
+    expect(paidSats([ORIGINAL_INPUT])).toBe(1_420);
   });
 
   it.each([
