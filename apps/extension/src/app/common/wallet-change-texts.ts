@@ -16,13 +16,17 @@ const saveUnknownText =
 const removalUnknownText =
   'Your wallet could not be removed. It may still be stored in this browser. Try again.';
 
+/** When no key could be derived from the password, so nothing is known about it. */
+export const passwordNotCheckedText = 'The wallet could not check your password. Try again.';
+
 /** After a wrong password, where two wallets are stored under one salt. */
 export const twoWalletsText =
   'Two wallets were saved in this browser at the same time, so your password may not open them. Do not remove or reset anything yet. First find the Secret Key you wrote down. If you wrote down two, keep both: only they can bring your wallets back.';
 
 /** For a wallet that was made or restored and is not known to be stored. */
 export function saveFailedText(error: unknown) {
-  // Every step of the storage fails with its own error, so any other one came before it.
+  // Every step of the storage fails with its own error, so any other one came before it. What
+  // fails after it is no failure of the saving, see `runAndGoOn`.
   if (!(error instanceof StoredWalletError)) return notStoredText;
   return {
     changed: phraseNotSavedText,

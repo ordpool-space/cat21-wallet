@@ -5,6 +5,8 @@ import { getMnemonicRootKeyFingerprint } from '@leather.io/crypto';
 
 import { deriveEncryptionKey } from './generate-encryption-key';
 import { generateRandomHexString } from './generate-random-hex';
+// HACK -- Cat21: see `decryptMnemonic`.
+import { notOpened } from './secret-key-not-opened';
 
 interface EncryptMnemonicArgs {
   secretKey: string;
@@ -12,7 +14,12 @@ interface EncryptMnemonicArgs {
 }
 export async function encryptMnemonic({ secretKey, password }: EncryptMnemonicArgs) {
   const salt = generateRandomHexString();
+  /* HACK -- Cat21: see `decryptMnemonic`. Upstream:
   const encryptionKey = await deriveEncryptionKey({ password, salt });
+  */
+  const encryptionKey = await deriveEncryptionKey({ password, salt }).catch(
+    notOpened('not-checked')
+  );
   const encryptedBuffer = await encrypt(secretKey, encryptionKey);
   return {
     salt,
@@ -43,8 +50,17 @@ export async function decryptMnemonic({
   fingerprint: string;
 }> {
   if (salt) {
+    /* HACK -- Cat21: a password without a derived key was not checked, which is told apart
+       from one whose key does not open the entry. Upstream:
     const encryptionKey = await deriveEncryptionKey({ password, salt });
     const secretKey = await decrypt(encryptedSecretKey, encryptionKey);
+    */
+    const encryptionKey = await deriveEncryptionKey({ password, salt }).catch(
+      notOpened('not-checked')
+    );
+    const secretKey = await decrypt(encryptedSecretKey, encryptionKey).catch(
+      notOpened('not-opened')
+    );
     return {
       secretKey,
       encryptedSecretKey,

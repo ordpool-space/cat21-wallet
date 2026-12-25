@@ -6,13 +6,15 @@ import { Box, Stack, styled } from 'leather-styles/jsx';
 
 import { Button, Input, Link } from '@leather.io/ui';
 
+// HACK -- Cat21: see notOpenedText.
+import { SecretKeyNotOpenedError } from '@shared/crypto/secret-key-not-opened';
 import { RouteUrls } from '@shared/route-urls';
 import { analytics } from '@shared/utils/analytics';
 
 import { useKeyActions } from '@app/common/hooks/use-key-actions';
 import { buildEnterKeyEvent } from '@app/common/hooks/use-modifier-key';
 import { WaitingMessages, useWaitingMessage } from '@app/common/hooks/use-waiting-message';
-import { twoWalletsText } from '@app/common/wallet-change-texts';
+import { passwordNotCheckedText, twoWalletsText } from '@app/common/wallet-change-texts';
 import { Card, Page } from '@app/components/layout';
 import { WalletName } from '@app/components/wallet-name';
 // HACK -- Cat21: see submit.
@@ -28,6 +30,15 @@ const waitingMessages: WaitingMessages = {
 
 const caption =
   'Your password is used to secure your Secret Key and is only used locally on your device.';
+
+/* HACK -- Cat21: a password no key could be derived from was not checked. With two wallets
+   under one salt a right password may fail to open one. */
+function notOpenedText(error: unknown, hasTwoWallets: boolean) {
+  const reason = error instanceof SecretKeyNotOpenedError ? error.reason : null;
+  if (reason === 'not-checked') return passwordNotCheckedText;
+  if (reason === 'not-opened' && hasTwoWallets) return twoWalletsText;
+  return 'The password you entered is invalid';
+}
 
 interface RequestPasswordProps {
   onSuccess(): void;
@@ -52,11 +63,11 @@ export function RequestPassword({ onSuccess, showForgotPassword = false }: Reque
     try {
       await unlockWallet(password);
       onSuccess();
-    } catch {
-      /* HACK -- Cat21: with two wallets under one salt a right password may fail. Upstream:
+    } catch (error) {
+      /* HACK -- Cat21: see notOpenedText. Upstream:
       setError('The password you entered is invalid');
       */
-      setError(hasTwoWallets ? twoWalletsText : 'The password you entered is invalid');
+      setError(notOpenedText(error, hasTwoWallets));
     }
     stopWaitingMessage();
     const unlockSuccessTimeMs = performance.now();
@@ -82,7 +93,9 @@ export function RequestPassword({ onSuccess, showForgotPassword = false }: Reque
         footer={
           <Button
             data-testid={SettingsSelectors.UnlockWalletBtn}
-            disabled={isRunning || !!error}
+            // HACK -- Cat21: a password that was not checked can be sent again as it is. Upstream:
+            // disabled={isRunning || !!error}
+            disabled={isRunning || (!!error && error !== passwordNotCheckedText)}
             aria-busy={isRunning}
             onClick={submit}
             variant="solid"
