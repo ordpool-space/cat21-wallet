@@ -23,13 +23,13 @@ vi.mock('@shared/storage/goes-with-wallet', async importOriginal => {
     },
   };
 });
-vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => undefined } }));
 /** The step after the removal that fails. */
 const failing = vi.hoisted(() => ({ step: '' }));
 function step(name: string) {
   steps.push(name);
   if (failing.step === name) throw new Error('no such step');
 }
+vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => step('analytics') } }));
 vi.mock('@app/common/persistence', () => ({ queryClient: { clear: () => step('queries') } }));
 vi.mock('@app/common/store-utils', () => ({
   partiallyClearLocalStorage: () => step('local storage'),
@@ -119,12 +119,18 @@ test.each([
   expect(browser.stored()).not.toContain('key');
 });
 
-test.each([resetWallet.type, 'local storage', 'queries'])(
+test.each([resetWallet.type, 'local storage', 'analytics', 'queries'])(
   'a removed wallet is told as removed when the step after it fails: %s',
   async name => {
     failing.step = name;
     await keyActions().signOut();
-    expect(steps).toEqual(['storage cleared', resetWallet.type, 'local storage', 'queries']);
+    expect(steps).toEqual([
+      'storage cleared',
+      resetWallet.type,
+      'local storage',
+      'analytics',
+      'queries',
+    ]);
     expect(browser.stored()).toEqual([]);
   }
 );

@@ -158,7 +158,7 @@ async function openApp(address: string) {
       getManifest: () => ({ version: '0.0.0' }),
       onMessage: { addListener: () => undefined, removeListener: () => undefined },
       connect: () => ({
-        postMessage: () => undefined,
+        postMessage: (message: unknown) => void messages.push(JSON.stringify(message)),
         onMessage: { addListener: () => undefined },
         onDisconnect: { addListener: () => undefined },
       }),
