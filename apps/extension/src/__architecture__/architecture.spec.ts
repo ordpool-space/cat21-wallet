@@ -4512,6 +4512,7 @@ describe('a stored wallet stays until the person removes it or another one is st
 describe('the password page (app/routes/to-unlock.tsx)', () => {
   const SRC = join(EXTENSION_ROOT, 'src');
   const toUnlock = 'app/routes/to-unlock.tsx';
+  const lock = 'app/routes/hooks/use-lock.ts';
   const told = 'app/routes/page-after-unlock.ts';
   const sources = findFiles([SRC], ['.ts', '.tsx'])
     .filter(file => !file.includes('.spec.'))
@@ -4523,17 +4524,19 @@ describe('the password page (app/routes/to-unlock.tsx)', () => {
       .sort();
   }
 
-  it('is opened by the gates in the place of the page that was open', () => {
+  it('is opened in two places, each in the place of the page that was open', () => {
     expect(filesWith(/RouteUrls\.Unlock\b|['"`]\/?unlock['"`]/u)).toEqual([
-      'app/features/settings/settings.tsx',
-      'app/pages/settings/sticky-buttons.tsx',
       'app/routes/app-routes.tsx',
+      lock,
       told,
       toUnlock,
       'shared/route-urls.ts',
     ]);
     expect(liveCode(read(join(SRC, toUnlock)))).toMatch(
       /<Navigate to=\{RouteUrls\.Unlock\} replace state=\{state\} \/>/u
+    );
+    expect(liveCode(read(join(SRC, lock)))).toContain(
+      'navigate(RouteUrls.Unlock, { replace: true, state })'
     );
   });
 

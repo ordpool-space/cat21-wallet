@@ -834,6 +834,22 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
       expect(kept.filter(entry => entry.includes(secret))).toEqual([]);
     }, 600_000);
 
+    it('opens the same page again after "Lock", which loads the window anew', async () => {
+      const app = await lockedApp(`/${page}.html#${RouteUrls.Settings}`);
+      await unlock();
+      const entries = window.history.length;
+      fireEvent.click(screen.getByTestId(SettingsSelectors.LockListItem));
+      await expectAsked(app);
+      expect(browser.session.all().encryptionKey).toBeUndefined();
+      await closeApp();
+      const again = await openApp();
+      await expectAsked(again);
+      await unlock();
+      expect(again.router.state.location.pathname).toBe(RouteUrls.Settings);
+      expect(passwordField()).toBeNull();
+      expect(window.history.length).toBe(entries);
+    });
+
     it('asks no more once the wallet is open, by Back and Forward and with more entries', async () => {
       const app = await lockedApp(`/${page}.html#${RouteUrls.Settings}`);
       const { router } = app;
