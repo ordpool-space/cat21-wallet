@@ -32,6 +32,8 @@ import { AppVersion } from '@app/components/app-version';
 import { useToast } from '@app/features/toasts/use-toast';
 import { useToggleNotificationsEnabled } from '@app/store/settings/settings.actions';
 import { useIsNotificationsEnabled } from '@app/store/settings/settings.selectors';
+// HACK -- Cat21: see its use below.
+import { isOwnStateStored } from '@app/store/utils/own-state-stored';
 
 import { SettingsButton } from './components/settings-button';
 
@@ -100,7 +102,18 @@ export function MenuButtons() {
         isEnabled={isNotificationsEnabled}
         onClick={() => {
           toggleNotificationsEnabled();
+          /* HACK -- Cat21: told once it is stored, and taken back when it is not. Upstream:
           toast.info(isNotificationsEnabled ? 'Notifications disabled' : 'Notifications enabled');
+          */
+          void isOwnStateStored().then(isStored => {
+            if (!isStored) {
+              // The switch shows what is stored.
+              toggleNotificationsEnabled();
+              toast.error('This setting was not saved.');
+              return;
+            }
+            toast.info(isNotificationsEnabled ? 'Notifications disabled' : 'Notifications enabled');
+          });
         }}
         icon={isNotificationsEnabled ? <BellAlarmIcon /> : <BellIcon />}
       />

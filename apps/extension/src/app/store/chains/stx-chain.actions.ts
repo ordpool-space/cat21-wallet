@@ -2,7 +2,7 @@ import { stacksRootKeychainToAccountDescriptorV2 } from '@leather.io/stacks';
 
 import { logger } from '@shared/logger';
 
-import { AppThunk } from '@app/store';
+import { AppThunk, type RootState } from '@app/store';
 
 import { userSwitchesAccount } from '../active/active.slice';
 import { selectRootKeychains } from '../in-memory-key/in-memory-key.selectors';
@@ -47,5 +47,21 @@ export function createNewAccount(fingerprint: string): AppThunk {
       fingerprint,
       accountIndex: newAccountIndex,
     });
+  };
+}
+
+/**
+ * HACK -- Cat21: takes back an account that was made but not stored, so that this window shows
+ * no address of it. `before` is the state from before it was made.
+ */
+export function takeBackNewAccount(before: Pick<RootState, 'active' | 'chains'>): AppThunk {
+  return dispatch => {
+    const { account } = before.active;
+    if (!account) return;
+    const accountIndex = before.chains.stx[account.fingerprint]?.highestAccountIndex ?? 0;
+    dispatch(
+      stxChainSlice.actions.restoreAccountIndex({ fingerprint: account.fingerprint, accountIndex })
+    );
+    dispatch(userSwitchesAccount(account));
   };
 }

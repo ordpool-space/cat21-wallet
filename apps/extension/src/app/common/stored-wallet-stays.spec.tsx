@@ -946,6 +946,26 @@ describe('an account switched in another tab', { timeout: 60_000 }, () => {
   });
 });
 
+describe('an account made in a tab with another wallet than the stored one', () => {
+  it('is not told as created, and the tab does not show it', { timeout: 60_000 }, async () => {
+    const { other, words } = await twoTabsWithTwoWallets();
+    goTo(other);
+    // It has the keys for a new account.
+    expect(await viewWords(first)).toBe(words);
+    const before = stored();
+    const { account } = other.store.getState().active;
+    if (!account) throw new Error('The tab has no account');
+    told.length = 0;
+    logged.length = 0;
+    await act(() => other.createAccount());
+    expect(logged.join('\n')).toContain('The state of this window was not stored');
+    expect(told).toEqual(['Error creating account.']);
+    expect(other.store.getState().active.account).toEqual(account);
+    expect(other.store.getState().chains.stx[account.fingerprint].highestAccountIndex).toBe(1);
+    expect(stored()).toEqual(before);
+  });
+});
+
 describe('a wallet whose storing was refused', { timeout: 60_000 }, () => {
   it('is not one of the window either, so its pages stay behind the gate', async () => {
     const older = await openWindow(RouteUrls.Onboarding);
