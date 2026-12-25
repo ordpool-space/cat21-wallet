@@ -329,6 +329,8 @@ const listeners = new Set<() => void>();
 function becomeOld(is: 'removed' | 'changed') {
   if (old !== null) return;
   old = is;
+  // An id of its own helps it no more, and a restarted browser shows the stored wallet.
+  setMissingId(null);
   for (const listener of [...listeners]) listener();
 }
 

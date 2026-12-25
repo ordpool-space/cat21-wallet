@@ -257,6 +257,23 @@ describe('a wallet whose id the storage does not take', () => {
     expect(browser.local.all()).toEqual({ [ROOT]: walletRoot('second'), [ID]: 'two' });
   });
 
+  it.each(['changed', 'removed'])('has no missing id any more once it %s elsewhere', async how => {
+    takeNoWrite();
+    const page = await openWindow();
+    const told = vi.fn<() => void>();
+    page.subscribeToStoredId(told);
+    expect(page.isWithoutStoredId()).toBe(true);
+    if (how === 'changed') {
+      await browser.local.put({ [ROOT]: walletRoot('second'), [ID]: 'two' });
+    } else {
+      await browser.chromeStorage.local.remove(ROOT);
+      await expect(page.assertOwnWallet()).rejects.toMatchObject({ refusal: 'changed' });
+    }
+    expect([page.oldWindow(), page.isWithoutStoredId()]).toEqual([how, false]);
+    expect(told).toHaveBeenCalledTimes(1);
+    await expect(page.assertOwnWallet()).rejects.toMatchObject({ refusal: 'changed' });
+  });
+
   it('is none once it went elsewhere', async () => {
     takeNoWrite();
     const page = await openWindow();

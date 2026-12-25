@@ -35,3 +35,20 @@ it('stands there while the storage takes no write, and goes once it does', async
   expect(screen.queryByRole('alert')).toBeNull();
   expect(browser.local.all()['cat21:wallet-generation']).toEqual(expect.any(String));
 });
+
+it('goes once another wallet is stored', async () => {
+  vi.resetModules();
+  const wallet = await import('@shared/storage/wallet-of-window');
+  const page = await import('./storage-refuses-notice');
+  const browser = browserStorage({ local: { 'persist:root': root } });
+  vi.stubGlobal('chrome', { ...chrome, storage: browser.chromeStorage });
+  browser.local.before.set('set', () => Promise.reject(new Error('QUOTA_BYTES')));
+  await wallet.openStoredWallet();
+  render(<page.StorageRefusesNotice />);
+  expect(screen.getByRole('alert')).toBeTruthy();
+  await act(() =>
+    browser.local.put({ 'persist:root': root, 'cat21:wallet-generation': 'another' })
+  );
+  expect(wallet.oldWindow()).toBe('changed');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
