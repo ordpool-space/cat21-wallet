@@ -457,6 +457,37 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
     expect(wordsOnScreen()).toBe(made);
   });
 
+  it.each([
+    ['one word', () => type('legal')],
+    ['a part of the words', () => enterPart('legal winner thank year')],
+    ['a text that is no Secret Key', () => enterPart('some other text')],
+    [
+      'a word left in its field when the number of words changed',
+      async () => {
+        await type('legal');
+        fireEvent.click(screen.getByText('Have a 12-word Secret Key?'));
+        await ended();
+        expect(fieldOf(1).value).toBe('legal');
+      },
+    ],
+  ])('advises no reload while %s stands in the fields', async (_, enter) => {
+    const another = await walletOfAnotherWindow();
+    const { router } = await openApp('/index.html#/');
+    await act(() => router.navigate(RouteUrls.SignIn));
+    await screen.findByTestId('mnemonic-input-1');
+    await enter();
+    const typed = fieldOf(1).value;
+    expect(typed).not.toBe('');
+    await noticed(() => browser.local.put(another));
+    const notice = screen.getByTestId('old-window');
+    expect(notice.textContent).toBe('Your wallet was changed in another window.');
+    expect(within(notice).queryAllByRole('button')).toEqual([]);
+    expect(document.body.textContent).not.toMatch(/\breload\b/iu);
+    expect(fieldOf(1).value).toBe(typed);
+    expect(fieldOf(1).closest('[inert]')).toBeNull();
+    expect(close).not.toHaveBeenCalled();
+  });
+
   /** The state another window stores with a wallet of its own. */
   async function walletOfAnotherWindow() {
     const app = await openApp('/index.html#/');
@@ -468,6 +499,17 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
     newBrowser();
     localStorage.clear();
     return state;
+  }
+  function fieldOf(word: number) {
+    return screen.getByTestId<HTMLInputElement>(`mnemonic-input-${word}`);
+  }
+  async function type(word: string) {
+    fireEvent.change(fieldOf(1), { target: { value: word } });
+    await ended();
+  }
+  async function enterPart(part: string) {
+    fireEvent.paste(fieldOf(1), { clipboardData: { getData: () => part } });
+    await quiet();
   }
   async function submitPassword() {
     answerAtOnce();

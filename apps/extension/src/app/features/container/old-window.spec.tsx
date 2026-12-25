@@ -173,9 +173,12 @@ describe('a window whose wallet changed in another one', () => {
 });
 
 describe('a Secret Key on the screen', () => {
-  it.each(['unsaved' as const, 'stored' as const])(
-    'stays until the person goes on: %s',
-    async phrase => {
+  it.each([
+    ['unsaved' as const, 'Your wallet was changed in another window.', ['View Secret Key']],
+    ['stored' as const, text, ['View Secret Key', 'Reload']],
+  ])(
+    'stays, and only one that is stored can be left with a reload: %s',
+    async (phrase, sentence, names) => {
       for (const change of [storeAnother, removeWallet]) {
         await browser.local.put({ [ID]: 'one' });
         vi.resetModules();
@@ -185,10 +188,12 @@ describe('a Secret Key on the screen', () => {
         await change();
         expect(screen.getByText('abandon abandon about').closest('[inert]')).toBeNull();
         expect(screen.getByLabelText<HTMLInputElement>('typed').value).toBe('a word');
-        expect(screen.getByRole('alert').textContent).toContain(text);
+        expect(within(screen.getByRole('alert')).getByText(sentence)).toBeTruthy();
+        expect(namesOfButtons()).toEqual(names);
         expectNothingByItself();
-        fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
-        expect(mocks.reload).toHaveBeenCalledTimes(1);
+        const reload = screen.queryByRole('button', { name: 'Reload' });
+        if (reload) fireEvent.click(reload);
+        expect(mocks.reload).toHaveBeenCalledTimes(phrase === 'stored' ? 1 : 0);
         cleanup();
       }
     }
@@ -198,8 +203,10 @@ describe('a Secret Key on the screen', () => {
     mocks.holds = 'nothing';
     await openWindow('unsaved');
     await storeAnother();
-    expect(screen.getByRole('alert').textContent).toContain(text);
-    expect(namesOfButtons()).toEqual(['Reload']);
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Your wallet was changed in another window.'
+    );
+    expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
   });
 
   it('keeps the page from one with a Secret Key to the next, and lets it go after that', async () => {

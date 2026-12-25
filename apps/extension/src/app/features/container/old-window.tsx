@@ -34,10 +34,10 @@ import { UnstoredSecretKey } from './unstored-secret-key';
 
 /** What the person has to know, and to do in this order. */
 function Notice({
-  hasPhraseOnScreen,
+  phrase,
   isRequest,
 }: {
-  hasPhraseOnScreen: boolean;
+  phrase: ReturnType<typeof phraseOnScreen>;
   isRequest: boolean;
 }) {
   const hasSoftwareKey = !!useActiveSoftwareKey();
@@ -45,6 +45,9 @@ function Notice({
   const isLedger = useHasLedgerKeys();
   const [views, setViews] = useState(0);
   const canView = hasSoftwareKey;
+  // Words of the page that are stored nowhere, also a part of them, go with a reload.
+  const isUnsaved = phrase === 'unsaved';
+  const hasPhraseOnScreen = isUnsaved || phrase === 'stored';
   const hasSent = useSendsOfWindow().length > 0;
 
   // It is gone with this window, so nothing here leads out of it.
@@ -60,6 +63,7 @@ function Notice({
   function text() {
     // What this window signed may be sent, so nobody is asked to start again.
     if (isRequest && (hasSignedHere() || hasSent)) return walletChangedText;
+    if (isUnsaved) return walletChangedText;
     if (!canView && !hasPhraseOnScreen) return isRequest ? nothingSignedText : walletChangedText;
     return isRequest ? oldRequestWindowText : oldWindowText;
   }
@@ -79,6 +83,14 @@ function Notice({
       )}
       {/* Each click asks for the password anew. */}
       {views > 0 && <SecretKeyOfWindow key={views} />}
+      {!isUnsaved && <WayOut isRequest={isRequest} />}
+    </>
+  );
+}
+
+function WayOut({ isRequest }: { isRequest: boolean }) {
+  return (
+    <>
       {isRequest ? (
         // Loaded again it would ask the same for the wallet that is stored now.
         <Button fullWidth variant="outline" onClick={closeWindowAsAsked}>
@@ -148,9 +160,7 @@ export function OldWindow({ children }: { children: ReactNode }) {
         >
           <SendsNotice />
           {isLeaving && <NoticeOfLeaving />}
-          {!isLeaving && !isToldBelow && (
-            <Notice hasPhraseOnScreen={hasPhraseOnScreen} isRequest={isRequest} />
-          )}
+          {!isLeaving && !isToldBelow && <Notice phrase={phrase} isRequest={isRequest} />}
         </Stack>
       )}
       {(!isStopped || isRequest) && (

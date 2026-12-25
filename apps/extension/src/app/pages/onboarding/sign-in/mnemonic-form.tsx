@@ -5,6 +5,8 @@ import { Stack } from 'leather-styles/jsx';
 import { Button } from '@leather.io/ui';
 import { createNullArrayOfLength, isEmpty } from '@leather.io/utils';
 
+// HACK -- Cat21: see TypedWords.
+import { usePhraseOnScreen } from '@app/common/phrase-on-screen';
 import { ErrorLabel } from '@app/components/error-label';
 import type { useSignIn } from '@app/pages/onboarding/sign-in/hooks/use-sign-in';
 import { MnemonicWordInput } from '@app/ui/components/secret-key/mnemonic-key/mnemonic-word-input';
@@ -15,6 +17,15 @@ import {
 } from '@app/ui/components/secret-key/mnemonic-key/utils/error-handling';
 import { validationSchema } from '@app/ui/components/secret-key/mnemonic-key/utils/validation';
 import { SecretKeyGrid } from '@app/ui/components/secret-key/secret-key-grid';
+
+/**
+ * HACK -- Cat21: anything in the fields counts as a Secret Key a person is entering. They keep
+ * what was typed when the number of words changes, and the page around them does not know it.
+ */
+function TypedWords({ are }: { are: boolean }) {
+  usePhraseOnScreen('unsaved', are);
+  return null;
+}
 
 interface MnemonicFormProps {
   mnemonic: (string | null)[];
@@ -78,6 +89,8 @@ export function MnemonicForm({
 
         return (
           <Form>
+            {/* HACK -- Cat21 */}
+            <TypedWords are={hasFormValues} />
             <Stack gap="space.05">
               <SecretKeyGrid>
                 {mnemonicFieldArray.map((_, i) => (
