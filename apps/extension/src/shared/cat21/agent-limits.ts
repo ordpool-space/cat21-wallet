@@ -30,7 +30,7 @@ export type SavedLimits =
 export type LimitsNotSaved =
   | 'old-limits-apply'
   | 'agent-mode-stays-off'
-  | 'agent-mode-still-on'
+  | 'saved-agent-mode-stays-off'
   | 'agent-mode-off-for-now'
   | 'limits-not-checked'
   | 'agent-mode-not-checked';

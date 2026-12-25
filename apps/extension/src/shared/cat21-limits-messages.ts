@@ -42,7 +42,7 @@ const READ_LIMIT_MS = 10_000;
 const NOT_SAVED = [
   'old-limits-apply',
   'agent-mode-stays-off',
-  'agent-mode-still-on',
+  'saved-agent-mode-stays-off',
   'agent-mode-off-for-now',
   'limits-not-checked',
   'agent-mode-not-checked',

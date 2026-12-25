@@ -275,6 +275,20 @@ describe('saving', () => {
     expect(await limits.save(ACCOUNT, TIGHTER, LIMITS)).toEqual({ outcome: 'old-limits-apply' });
   });
 
+  it.each<[string, AgentPolicy, AgentPolicy]>([
+    ['looser limits', LIMITS, { ...LIMITS, maxSpendPerActionSats: 400_000 }],
+    ['agent mode off with another floor price', OFF, { ...OFF, floorPriceSatsPerCat: 1 }],
+  ])('%s, stored, and the read right after fails: they are stored', async (_, before, after) => {
+    const { local, limits, worker } = setUp(moved({ [ACCOUNT]: before }));
+    const set = local.set.getMockImplementation();
+    local.set.mockImplementation(items => {
+      if (AGENT_LIMITS_KEY in items) local.get.mockRejectedValueOnce(new Error('no answer'));
+      return set?.(items) ?? Promise.resolve();
+    });
+    expect(await limits.save(ACCOUNT, after, before)).toEqual({ outcome: 'stored' });
+    expect(await worker().readFor(ACCOUNT)).toEqual(after);
+  });
+
   it('storage without an answer: the save ends, and the next one has its turn', async () => {
     const { local, limits } = setUp(moved({ [ACCOUNT]: LIMITS }));
     vi.useFakeTimers();
@@ -321,12 +335,53 @@ describe('agent mode off that cannot be stored', () => {
     expect(await limits.save(ACCOUNT, OFF, LIMITS)).toEqual({ outcome: 'agent-mode-off-for-now' });
   });
 
-  it('nor held: the answer says that it is still on', async () => {
-    const { local, session, limits } = setUp(moved({ [ACCOUNT]: LIMITS }));
+  it('nor held: off in this service worker, and stored once storage takes it', async () => {
+    const { local, session, limits, worker } = setUp(moved({ [ACCOUNT]: LIMITS }));
+    const stores = local.set.getMockImplementation();
     local.set.mockImplementation(full);
     session.set.mockImplementation(full);
-    expect(await limits.save(ACCOUNT, OFF, LIMITS)).toEqual({ outcome: 'agent-mode-still-on' });
-    expect(await limits.readFor(ACCOUNT)).toEqual(LIMITS);
+    expect(await limits.save(ACCOUNT, OFF, LIMITS)).toEqual({ outcome: 'agent-mode-off-for-now' });
+    expect(await limits.readFor(ACCOUNT)).toEqual(OFF);
+
+    if (stores) local.set.mockImplementation(stores);
+    expect(await limits.readFor(ACCOUNT)).toEqual(OFF);
+    await vi.waitFor(() => expect(local.store.get(agentModeOffKey(ACCOUNT))).toBe(true));
+    expect(await worker().readFor(ACCOUNT)).toEqual(OFF);
+  });
+
+  it('is held once the browser takes that, by a read while it still cannot be stored', async () => {
+    const { local, session, limits, worker } = setUp(moved({ [ACCOUNT]: LIMITS }));
+    local.set.mockImplementation(full);
+    session.set.mockImplementationOnce(full);
+    expect(await limits.save(ACCOUNT, OFF, LIMITS)).toEqual({ outcome: 'agent-mode-off-for-now' });
+    expect(session.store.has(AGENT_MODE_OFF_KEY)).toBe(false);
+    await limits.readFor(ACCOUNT);
+    await vi.waitFor(() => expect(session.store.get(AGENT_MODE_OFF_KEY)).toEqual([ACCOUNT]));
+    expect(await worker().readFor(ACCOUNT)).toEqual(OFF);
+  });
+
+  it('is stored by the next service worker, and only then the hold ends', async () => {
+    const { local, session, limits, worker } = setUp(moved({ [ACCOUNT]: LIMITS, [OTHER]: LIMITS }));
+    const stores = local.set.getMockImplementation();
+    local.set.mockImplementation(full);
+    await limits.turnOff(ACCOUNT);
+    await limits.turnOff(OTHER);
+    const next = worker();
+    const tries = local.set.mock.calls.length;
+    expect(await next.readFor(ACCOUNT)).toEqual(OFF);
+    await vi.waitFor(() => expect(local.set.mock.calls.length).toBeGreaterThan(tries + 1));
+    expect(session.store.get(AGENT_MODE_OFF_KEY)).toEqual([ACCOUNT, OTHER]);
+
+    if (stores) local.set.mockImplementation(stores);
+    expect(await next.readFor(ACCOUNT)).toEqual(OFF);
+    await vi.waitFor(() => expect(session.store.get(AGENT_MODE_OFF_KEY)).toEqual([]));
+    expect(local.store.get(agentModeOffKey(ACCOUNT))).toBe(true);
+    expect(local.store.get(agentModeOffKey(OTHER))).toBe(true);
+    expect(await worker().readFor(ACCOUNT)).toEqual(OFF);
+    // Turned on again by the person.
+    expect(await next.save(ACCOUNT, LIMITS, OFF)).toEqual({ outcome: 'stored' });
+    expect(await worker().readFor(ACCOUNT)).toEqual(LIMITS);
+    expect(await worker().readFor(OTHER)).toEqual(OFF);
   });
 
   it('is stored although it cannot be held', async () => {
@@ -434,8 +489,8 @@ describe('turning agent mode off without the limits', () => {
     const { local, session, limits } = setUp(moved({ [ACCOUNT]: LIMITS }));
     local.set.mockResolvedValue(undefined);
     session.set.mockRejectedValue(new Error('full'));
-    expect(await limits.turnOff(ACCOUNT)).toEqual({ outcome: 'agent-mode-still-on' });
-    expect(await limits.readFor(ACCOUNT)).toEqual(LIMITS);
+    expect(await limits.turnOff(ACCOUNT)).toEqual({ outcome: 'agent-mode-off-for-now' });
+    expect(await limits.readFor(ACCOUNT)).toEqual(OFF);
   });
 
   it('a save asked for before it, which ends later, does not bring agent mode on', async () => {
@@ -493,7 +548,9 @@ describe('turning agent mode off without the limits', () => {
     local.set.mockImplementation(items =>
       OFF_BESIDE in items ? Promise.resolve() : (set?.(items) ?? Promise.resolve())
     );
-    expect(await limits.save(ACCOUNT, TIGHTER, OFF)).toEqual({ outcome: 'agent-mode-stays-off' });
+    expect(await limits.save(ACCOUNT, TIGHTER, OFF)).toEqual({
+      outcome: 'saved-agent-mode-stays-off',
+    });
     expect(await limits.readFor(ACCOUNT)).toEqual({ ...TIGHTER, enabled: false });
   });
 
@@ -520,6 +577,59 @@ describe('turning agent mode off without the limits', () => {
     expect(await worker().readFor(ACCOUNT)).toEqual(OFF);
   });
 
+  /** A click on off that could be neither stored nor read back; storage answers again since. */
+  async function clickedOffUnchecked() {
+    const { local, session, limits, worker } = setUp(moved({ [ACCOUNT]: LIMITS }));
+    const get = local.get.getMockImplementation();
+    const set = local.set.getMockImplementation();
+    if (!get || !set) throw new Error('no storage');
+    local.set.mockImplementation(full);
+    local.get.mockImplementation(() => Promise.reject(new Error('no answer')));
+    session.get.mockImplementationOnce(() => Promise.reject(new Error('no answer')));
+    expect(await limits.turnOff(ACCOUNT)).toEqual({ outcome: 'agent-mode-not-checked' });
+    await expect(limits.readFor(ACCOUNT)).rejects.toThrow('no answer');
+    local.get.mockImplementation(get);
+    local.set.mockImplementation(set);
+    return { local, limits, worker };
+  }
+
+  it('nothing can be read after the click: off all the same, and stored once it can', async () => {
+    const { local, limits, worker } = await clickedOffUnchecked();
+    expect(await limits.readFor(ACCOUNT)).toEqual(OFF);
+    await vi.waitFor(() => expect(local.store.get(OFF_BESIDE)).toBe(true));
+    expect(await worker().readFor(ACCOUNT)).toEqual(OFF);
+    expect(await limits.save(ACCOUNT, TIGHTER, OFF)).toEqual({ outcome: 'stored' });
+    expect(await worker().readFor(ACCOUNT)).toEqual(TIGHTER);
+  });
+
+  it('such an off that a save ends is not stored again by a read beside it', async () => {
+    const { limits, worker } = await clickedOffUnchecked();
+    const [saved, read] = await Promise.all([
+      limits.save(ACCOUNT, TIGHTER, OFF),
+      limits.readFor(ACCOUNT),
+    ]);
+    expect(saved).toEqual({ outcome: 'stored' });
+    expect(read).toEqual(OFF);
+    // Closing the request has its turn after everything that was waiting.
+    await limits.checked(ACCOUNT);
+    expect(await worker().readFor(ACCOUNT)).toEqual(TIGHTER);
+  });
+
+  it('the end of off is stored, and the read right after fails: off is stored once more', async () => {
+    const { local, limits, worker } = setUp(moved({ [ACCOUNT]: LIMITS }));
+    await limits.turnOff(ACCOUNT);
+    const set = local.set.getMockImplementation();
+    local.set.mockImplementation(items => {
+      if (items[OFF_BESIDE] === false) local.get.mockRejectedValueOnce(new Error('no answer'));
+      return set?.(items) ?? Promise.resolve();
+    });
+    expect(await limits.save(ACCOUNT, TIGHTER, OFF)).toEqual({
+      outcome: 'saved-agent-mode-stays-off',
+    });
+    expect(local.store.get(OFF_BESIDE)).toBe(true);
+    expect(await worker().readFor(ACCOUNT)).toEqual({ ...TIGHTER, enabled: false });
+  });
+
   it('new limits saved beside a damaged entry replace it and end off', async () => {
     const { local, limits, worker } = setUp(moved({ [ACCOUNT]: DAMAGED }));
     await limits.turnOff(ACCOUNT);
@@ -532,7 +642,9 @@ describe('turning agent mode off without the limits', () => {
     const { local, limits, worker } = setUp(moved({ [ACCOUNT]: LIMITS }));
     await limits.turnOff(ACCOUNT);
     local.set.mockRejectedValueOnce(new Error('full'));
-    expect(await limits.save(ACCOUNT, LIMITS, OFF)).toEqual({ outcome: 'agent-mode-stays-off' });
+    expect(await limits.save(ACCOUNT, LIMITS, OFF)).toEqual({
+      outcome: 'saved-agent-mode-stays-off',
+    });
     expect(await worker().readFor(ACCOUNT)).toEqual(OFF);
     // A form opened while agent mode was on.
     expect(await limits.save(ACCOUNT, TIGHTER, LIMITS)).toEqual({

@@ -31,6 +31,8 @@ const TIGHTER = { ...LIMITS, maxSpendPerActionSats: 5 };
 const TIGHTEST = { ...LIMITS, maxSpendPerActionSats: 1 };
 const OFF_BESIDE = agentModeOffKey(ACCOUNT);
 const NO_LIMITS = { accounts: {}, toCheck: [] };
+/** One day for every booking, however late the test runs. */
+const NOON = new Date('2026-12-12T12:00:00Z');
 /** Longer than any call to storage may take. */
 const LONG_MS = 600_000;
 
@@ -96,7 +98,7 @@ function setUp(initial: Items = moved({ [ACCOUNT]: LIMITS, [OTHER]: LIMITS })) {
     oneAtATime,
     accountsWithSpend: () => spent.answer(),
   });
-  const ledger = createSpendLedger({ local, now: () => new Date(), oneAtATime });
+  const ledger = createSpendLedger({ local, now: () => NOON, oneAtATime });
   /** A booking of an agent: it needs agent mode on in its turn. */
   function bookForAgent(sats = 1) {
     return ledger.bookIfAllowed(ACCOUNT, sats, async () => {
@@ -259,6 +261,18 @@ describe('storage that does not answer', () => {
     expect(await limits.readFor(ACCOUNT)).toEqual(off(LIMITS));
   });
 
+  it.each(['local', 'session'] as const)('a read of the limits (%s) ends', async name => {
+    const { [name]: storage, limits } = setUp();
+    storage.answer.after = noAnswer;
+    const read = isEnded(limits.readFor(ACCOUNT));
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(read.is).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(read.is).toBe(true);
+    storage.answer.after = () => undefined;
+    expect(await limits.readFor(ACCOUNT)).toEqual(LIMITS);
+  });
+
   it('a check that says yes after its time books nothing', async () => {
     const { local, ledger } = setUp();
     const check = Promise.withResolvers<boolean>();
@@ -402,6 +416,40 @@ describe('a write that lands after its time', () => {
     expect(local.store.get(OFF_BESIDE)).toBe(true);
   });
 
+  it('the end of off: put right in storage although no page and no agent reads', async () => {
+    const { local, limits } = setUp();
+    await limits.turnOff(ACCOUNT);
+    const late = await giveUp(
+      local,
+      items => items[OFF_BESIDE] === false,
+      () => limits.save(ACCOUNT, TIGHTER, off(LIMITS))
+    );
+    expect(await limits.turnOff(ACCOUNT)).toEqual({ outcome: 'stored' });
+    late.land();
+    expect(local.store.get(OFF_BESIDE)).toBe(false);
+    await vi.advanceTimersByTimeAsync(LONG_MS);
+    expect(local.store.get(OFF_BESIDE)).toBe(true);
+  });
+
+  it('the hold for the time the browser is open: put right without a read too', async () => {
+    const { local, session, limits } = setUp();
+    const stored = local.set;
+    local.set = () => Promise.reject(new Error('full'));
+    await limits.turnOff(ACCOUNT);
+    local.set = stored;
+    const late = await giveUp(
+      session,
+      () => true,
+      () => limits.save(ACCOUNT, TIGHTER, off(LIMITS))
+    );
+    local.set = () => Promise.reject(new Error('full'));
+    expect(await limits.turnOff(ACCOUNT)).toEqual({ outcome: 'agent-mode-off-for-now' });
+    late.land();
+    expect(session.store.get(AGENT_MODE_OFF_KEY)).toEqual([]);
+    await vi.advanceTimersByTimeAsync(LONG_MS);
+    expect(session.store.get(AGENT_MODE_OFF_KEY)).toEqual([ACCOUNT]);
+  });
+
   it('the hold for the time the browser is open: the newer one stays', async () => {
     const { local, session, limits } = setUp();
     const stored = local.set;
@@ -435,6 +483,24 @@ describe('a write that lands after its time', () => {
     late.land();
     await vi.advanceTimersByTimeAsync(0);
     expect(await ledger.book(ACCOUNT, 5)).toBe(12);
+  });
+
+  it('a booking that lands while the next one is checked is not written over', async () => {
+    const { local, ledger, bookForAgent } = setUp();
+    const late = await giveUp(
+      local,
+      items => JSON.stringify(items[SPEND_LEDGER_KEY] ?? {}).includes(ACCOUNT),
+      () => bookForAgent(7)
+    );
+    const next = ledger.bookIfAllowed(ACCOUNT, 5, async () => {
+      late.land();
+      await vi.advanceTimersByTimeAsync(0);
+      return true;
+    });
+    await expect(next).rejects.toMatchObject({ reason: 'persist-failed' });
+    late.land();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await ledger.spentToday(ACCOUNT)).toBe(7);
   });
 });
 

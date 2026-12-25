@@ -30,9 +30,15 @@ import { BID_IS_KEPT, bidRequestOf, createKeptBids } from '@shared/cat21/kept-bi
 import type { SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
+import {
+  AGENT_LIMITS_KEY,
+  AGENT_LIMITS_MOVED_KEY,
+  agentModeOffKey,
+} from '@shared/storage/agent-limits-keys';
 
 import { postBidToCat21Orderbook } from '@app/common/cat21-orderbook/cat21-orderbook-client';
 
+import { createAgentLimits } from './agent-limits';
 import { type AgentCallWires, runAutonomousCat21Call } from './background-agent-call';
 import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './background-signer';
 import { ordContentPorts, postBidWithSession } from './cat21-deps-io';
@@ -1127,6 +1133,164 @@ describe('the account and the network an agent call started with', () => {
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(
       spendOf(broadcast.mock.calls[0][0], FUNDING.value)
     );
+  });
+});
+
+describe('limits that were stored and could not be read back', () => {
+  const mint = {
+    type: 'cat21_mint',
+    payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' as const },
+  };
+  const LOW = { ...POLICY, maxSpendPerActionSats: 500 };
+  const OFF = { ...POLICY, enabled: false };
+  const UNREADABLE = { ok: false, value: { reason: 'agent-disabled' } };
+
+  /** Storage that gives no answer to a read from the first write of `key` on. */
+  function silentAfter(key: string, before: AgentPolicy) {
+    const store = new Map<string, unknown>([
+      [AGENT_LIMITS_KEY, { accounts: { [ACCOUNT_ID]: before }, toCheck: [] }],
+      [AGENT_LIMITS_MOVED_KEY, 'first'],
+    ]);
+    const held = new Map<string, unknown>();
+    let isSilent = false;
+    function read(keys: string | string[]) {
+      if (isSilent) return Promise.reject(new Error('no answer'));
+      const found = [keys].flat().filter(name => store.has(name));
+      return Promise.resolve(
+        Object.fromEntries(found.map(name => [name, structuredClone(store.get(name))]))
+      );
+    }
+    function worker() {
+      return createAgentLimits({
+        local: {
+          get: read,
+          set(items) {
+            for (const [name, value] of Object.entries(items)) store.set(name, value);
+            if (key in items) isSilent = true;
+            return Promise.resolve();
+          },
+        },
+        session: {
+          get: () => Promise.resolve(Object.fromEntries(held)),
+          set(items) {
+            for (const [name, value] of Object.entries(items)) held.set(name, value);
+            return Promise.resolve();
+          },
+        },
+        oneAtATime: createOneAtATime(),
+        accountsWithSpend: () => Promise.resolve([]),
+      });
+    }
+    return {
+      worker,
+      answerAgain() {
+        isSilent = false;
+        key = '';
+      },
+    };
+  }
+
+  const beside = agentModeOffKey(ACCOUNT_ID);
+  it.each([
+    { name: 'raised', key: AGENT_LIMITS_KEY, before: LOW, after: POLICY, then: { ok: true } },
+    {
+      name: 'lowered',
+      key: AGENT_LIMITS_KEY,
+      before: POLICY,
+      after: LOW,
+      then: { ok: false, value: { reason: 'policy-denied' } },
+    },
+    { name: 'turned on', key: AGENT_LIMITS_KEY, before: OFF, after: POLICY, then: { ok: true } },
+    {
+      name: 'turned off',
+      key: beside,
+      before: POLICY,
+      after: OFF,
+      then: { ok: false, value: { reason: 'agent-disabled', detail: 'agent mode is off' } },
+    },
+  ])(
+    '$name: an agent gets no signature until they are read, in a new service worker too',
+    async ({ key, before, after, then }) => {
+      const storage = silentAfter(key, before);
+      const here = storage.worker();
+      const next = storage.worker();
+      const answer = await here.save(ACCOUNT_ID, after, before);
+      expect(answer.outcome).toBe(after.enabled ? 'limits-not-checked' : 'agent-mode-off-for-now');
+
+      for (const limits of [here, next]) {
+        const { wires, broadcast, ledger } = await harness();
+        wires.readLimits = id => limits.readFor(id);
+        const refused = await runAutonomousCat21Call(mint, wires);
+        expect(refused).toMatchObject(UNREADABLE);
+        expect(JSON.stringify(refused)).toContain('policy-unreadable');
+        expect(broadcast).not.toHaveBeenCalled();
+        expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+      }
+
+      storage.answerAgain();
+      for (const limits of [here, next]) {
+        const { wires, broadcast } = await harness();
+        wires.readLimits = id => limits.readFor(id);
+        expect(await runAutonomousCat21Call(mint, wires)).toMatchObject(then);
+        expect(broadcast).toHaveBeenCalledTimes(then.ok ? 1 : 0);
+      }
+    }
+  );
+
+  it('turned off and not stored: held for every call, in a new service worker too', async () => {
+    const session = new Map<string, unknown>();
+    let isAnswering = true;
+    function worker() {
+      return createAgentLimits({
+        local: {
+          get: () =>
+            Promise.resolve({
+              [AGENT_LIMITS_KEY]: { accounts: { [ACCOUNT_ID]: POLICY }, toCheck: [] },
+              [AGENT_LIMITS_MOVED_KEY]: 'first',
+            }),
+          set: () => Promise.reject(new Error('full')),
+        },
+        session: {
+          get: () =>
+            isAnswering
+              ? Promise.resolve(Object.fromEntries(session))
+              : Promise.reject(new Error('no answer')),
+          set(items) {
+            for (const [name, value] of Object.entries(items)) session.set(name, value);
+            return Promise.resolve();
+          },
+        },
+        oneAtATime: createOneAtATime(),
+        accountsWithSpend: () => Promise.resolve([]),
+      });
+    }
+    const here = worker();
+    expect(await here.turnOff(ACCOUNT_ID)).toEqual({ outcome: 'agent-mode-off-for-now' });
+    for (const limits of [here, worker()]) {
+      const { wires, broadcast } = await harness();
+      wires.readLimits = id => limits.readFor(id);
+      expect(await runAutonomousCat21Call(mint, wires)).toEqual({
+        ok: false,
+        value: { reason: 'agent-disabled', detail: 'agent mode is off' },
+      });
+      // What is held cannot be read: no signature either.
+      isAnswering = false;
+      expect(await runAutonomousCat21Call(mint, wires)).toMatchObject(UNREADABLE);
+      isAnswering = true;
+      expect(broadcast).not.toHaveBeenCalled();
+    }
+  });
+
+  it('read for the call and not for its booking: nothing signed, booked or sent', async () => {
+    const { wires, broadcast, ledger } = await harness();
+    const read = vi.fn(() => Promise.resolve(POLICY));
+    read.mockResolvedValueOnce(POLICY);
+    read.mockRejectedValue(new Error('no answer'));
+    wires.readLimits = read;
+    expect(await runAutonomousCat21Call(mint, wires)).toMatchObject({ ok: false });
+    expect(read.mock.calls.length).toBeGreaterThan(1);
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
   });
 });
 

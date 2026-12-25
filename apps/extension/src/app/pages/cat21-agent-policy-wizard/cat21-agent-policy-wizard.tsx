@@ -52,13 +52,12 @@ const OPERATION_LABELS: Record<AgentActionKind, string> = {
 const SWITCHED_ACCOUNT =
   'You switched to another account, so nothing was saved. Check the limits of this account.';
 
-/** What the page says when the limits are not stored: what applies now. */
+/** What the page says when a change is not stored as asked: what applies now. */
 const NOT_SAVED: Record<LimitsNotSaved | 'changed', string> = {
   'old-limits-apply': 'Your limits could not be saved, so your old limits still apply. Try again.',
   'agent-mode-stays-off': 'Your limits could not be saved, so agent mode stays off. Try again.',
-  'agent-mode-still-on': 'Agent mode could not be turned off. Try again.',
-  'agent-mode-off-for-now':
-    'Agent mode is off for now, but this could not be saved. It may be on again after you close the browser. Try again.',
+  'saved-agent-mode-stays-off': 'Your limits were saved, but agent mode stays off. Try again.',
+  'agent-mode-off-for-now': 'Agent mode is off for now, but this could not be saved. Try again.',
   changed: 'The limits were changed in another window. Check them and save again.',
   'limits-not-checked': 'The wallet could not check whether your limits were saved. Try again.',
   'agent-mode-not-checked': 'The wallet could not check whether agent mode is off. Try again.',
@@ -297,6 +296,10 @@ function AgentPolicyForm({
         if (saved.outcome === 'changed') {
           setStoredNow(saved.stored);
           onStoredNow(saved.stored);
+        }
+        // The next try goes by what this one has stored.
+        if (saved.outcome === 'saved-agent-mode-stays-off') {
+          onStoredNow({ ...result.policy, enabled: false });
         }
         setNotSaved(NOT_SAVED[saved.outcome]);
         setSubmitting(false);

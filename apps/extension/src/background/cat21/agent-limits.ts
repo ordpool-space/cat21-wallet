@@ -9,8 +9,10 @@
  * carries them. Turning agent mode off never waits for any of that, whether a form saves
  * it or a button asks for it: `turningOffAtOnce` is the one way. It writes off beside the
  * limits (`agentModeOffKey`) at once and without a read, off counts from that moment, and
- * it stays until limits with agent mode on were saved and read back. `AGENT_MODE_OFF_KEY`
- * holds it while the browser is open when it cannot be stored. Limits that name no action
+ * it stays until limits with agent mode on were saved and read back. When it cannot be
+ * stored, this service worker keeps it, `AGENT_MODE_OFF_KEY` holds it for the next one
+ * while the browser is open, and every read tries again to store it: the hold ends once
+ * off is stored and read back. Limits that name no action
  * are saved as off: to the SDK an empty list means every action.
  *
  * A save shares its order with the spend ledger's bookings (`oneAtATime`), so the
@@ -39,7 +41,6 @@ import type { AgentPolicy } from 'ordpool-sdk/core';
 import {
   type AccountLimits,
   type AgentLimits,
-  type LimitsNotSaved,
   type SavedLimits,
   isAgentModeOn,
   isSameLimits,
@@ -182,8 +183,13 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
   let moving: Promise<void> | null = null;
   /** One entry for every turning off that is under way. */
   const turningOff: string[] = [];
-  /** Per account, whether `agentModeOffKey` was last read back as set. */
+  /**
+   * Per account, whether `agentModeOffKey` was last read back as set. A click on off that
+   * could not be read back counts as set too, and the next read has it stored.
+   */
   const offAsStored = new Map<string, boolean>();
+  /** The accounts whose off waits for its turn to be stored again. */
+  const storingOffAgain = new Set<string>();
   /** `AGENT_MODE_OFF_KEY` as it was last read back. */
   let heldAsStored: string[] | null = null;
   /** The limits as they were last read back, with their mark. */
@@ -246,6 +252,20 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
     if (mark === asStored.mark || givenUp.has(mark)) return asStored;
     // The wallet was removed since: its limits do not come back.
     return { stored: { accounts: {}, toCheck: [], othersUnreadable: false }, mark };
+  }
+
+  /** Stores off again for an account that storage does not say it of, in its turn. */
+  function storeOffAgain(accountId: string): void {
+    if (storingOffAgain.has(accountId)) return;
+    storingOffAgain.add(accountId);
+    oneAtATime(async () => {
+      storingOffAgain.delete(accountId);
+      const isHeld = (await readOff())(accountId);
+      if (!isHeld && offAsStored.get(accountId) !== true) return;
+      const isStored = await storeOff(accountId);
+      if (isStored && isHeld) await endHold(accountId, await readMarked());
+      if (!isStored && !isHeld) await tryToHoldOff(accountId);
+    }).catch((error: unknown) => logger.error('Storing agent mode off again', error));
   }
 
   /** What was turned off belongs to the wallet that is gone, once the limits began anew. */
@@ -397,6 +417,10 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
     const marked = await readMarked();
     if (ending !== null) await ending;
     if (changes !== before) return readAll();
+    for (const accountId of Object.keys(marked.stored.accounts)) {
+      const isOff = isHeldOff(accountId) || offAsStored.get(accountId) === true;
+      if (isOff && isAgentModeOn(storedFor(marked, accountId))) storeOffAgain(accountId);
+    }
     return asTheyCount(marked, id => isHeldOff(id) || isOffHere(id));
   }
 
@@ -464,24 +488,58 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
     }
   }
 
-  /** What applies now that a change is not stored, read from storage. */
-  async function whatApplies(
+  /**
+   * What a change that broke off has come to, read from storage. Only that is said, so it
+   * holds for the next service worker too: what was given up is put right before the read,
+   * and off that only this one knows of is stored again.
+   */
+  async function whatIsStored(
     accountId: string,
-    asked: { isOn: boolean; isTurningOff: boolean; isHeldOff: boolean }
-  ): Promise<LimitsNotSaved> {
-    let now: AccountLimits;
+    asked: { limits: AgentPolicy | null; openedWith: AccountLimits; isHeldOff: boolean }
+  ): Promise<SavedLimits> {
+    const { limits, openedWith } = asked;
+    const isTurningOn = limits?.enabled === true;
+    let { isHeldOff } = asked;
+    if (isTurningOn) {
+      if (offAsStored.get(accountId) === true) await storeOff(accountId);
+      if (isHeldOff) isHeldOff = await tryToHoldOff(accountId);
+    } else {
+      // Off counts from the click, whatever became of storing it.
+      offAsStored.set(accountId, true);
+    }
+    const isTurningOff =
+      !isTurningOn && (limits === null || (typeof openedWith === 'object' && openedWith.enabled));
+    const notChecked = isTurningOff ? 'agent-mode-not-checked' : 'limits-not-checked';
+    let marked: MarkedLimits;
     try {
-      now = storedFor(await readMarked(), accountId);
+      await putLimitsRight();
+      marked = await readMarked();
+      isHeldOff = (await readOff())(accountId);
     } catch (error) {
       logger.error('Reading the limits', error);
-      if (asked.isHeldOff) return 'agent-mode-off-for-now';
-      return asked.isTurningOff ? 'agent-mode-not-checked' : 'limits-not-checked';
+      return { outcome: isHeldOff ? 'agent-mode-off-for-now' : notChecked };
     }
-    if (typeof now === 'string' || !now.enabled || offAsStored.get(accountId) === true) {
-      return 'agent-mode-stays-off';
+    if (marked.off.includes(accountId)) offAsStored.set(accountId, true);
+    const now = storedFor(marked, accountId);
+    const isOff = typeof now === 'string' || !now.enabled;
+    if (limits === null ? isOff && now !== 'unreadable' : isSameLimits(now, limits)) {
+      if (isOff || !(isHeldOff || isOffHere(accountId))) {
+        asStored = { stored: marked.stored, mark: marked.mark };
+        changes += 1;
+        return { outcome: 'stored' };
+      }
     }
-    if (asked.isHeldOff) return 'agent-mode-off-for-now';
-    return asked.isOn ? 'old-limits-apply' : 'agent-mode-still-on';
+    const areSaved =
+      limits !== null && isSameLimits(storedFor({ ...marked, off: [] }, accountId), limits);
+    if (areSaved && (isOff || isHeldOff)) return { outcome: 'saved-agent-mode-stays-off' };
+    if (isOff && limits !== null) return { outcome: 'agent-mode-stays-off' };
+    if (isHeldOff || (!isTurningOn && !isOff)) return { outcome: 'agent-mode-off-for-now' };
+    if (isOff) return { outcome: notChecked };
+    // Another click turns it off right now.
+    if (turningOff.includes(accountId)) return { outcome: 'changed', stored: asOff(now) };
+    if (isOffHere(accountId)) return { outcome: notChecked };
+    if (isSameLimits(now, openedWith)) return { outcome: 'old-limits-apply' };
+    return { outcome: 'changed', stored: now };
   }
 
   /** Saves limits with agent mode on. */
@@ -493,7 +551,7 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
     let isHeldOff = false;
     try {
       const wasOff = await readOff();
-      isHeldOff = wasOff(accountId);
+      isHeldOff = wasOff(accountId) || heldAsStored?.includes(accountId) === true;
       const before = await readMarked();
       const shown = limitsOf(
         asTheyCount(before, id => wasOff(id) || isOffHere(id)),
@@ -511,8 +569,7 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
       return { outcome: 'stored' };
     } catch (error) {
       logger.error('Saving the limits', error);
-      const asked = { isOn: true, isTurningOff: false, isHeldOff };
-      return { outcome: await whatApplies(accountId, asked) };
+      return whatIsStored(accountId, { limits, openedWith, isHeldOff });
     }
   }
 
@@ -536,8 +593,7 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
   async function confirmOff(accountId: string): Promise<SavedLimits> {
     if (await storeOff(accountId)) return { outcome: 'stored' };
     const isHeldOff = await tryToHoldOff(accountId);
-    const asked = { isOn: false, isTurningOff: true, isHeldOff };
-    return { outcome: await whatApplies(accountId, asked) };
+    return whatIsStored(accountId, { limits: null, openedWith: 'none', isHeldOff });
   }
 
   /** Saves limits with agent mode off, which is stored before they are. */
@@ -560,9 +616,7 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
       return { outcome: 'changed', stored: next };
     } catch (error) {
       logger.error('Saving the limits', error);
-      const isTurningOff = typeof openedWith === 'object' && openedWith.enabled;
-      const asked = { isOn: false, isTurningOff, isHeldOff };
-      return { outcome: await whatApplies(accountId, asked) };
+      return whatIsStored(accountId, { limits, openedWith, isHeldOff });
     }
   }
 

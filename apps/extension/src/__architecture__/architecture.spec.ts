@@ -4948,7 +4948,6 @@ describe('a window writes only the wallet it was opened with', () => {
       'app/common/nothing-signed.ts': 1,
       'app/features/cat21-confirmation/cat21-error-copy.ts': 1,
       'app/features/psbt-signer/request-ended-error.ts': 2,
-      'app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.tsx': 1,
       'app/pages/cat21-confirm/amount-shown.ts': 2,
       'app/pages/cat21-confirm/cat21-orderbook-publish-status.tsx': 2,
       // Each with the windows it is for beside it.
