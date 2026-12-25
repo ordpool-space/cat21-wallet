@@ -3324,6 +3324,18 @@ describe('the coins of this wallet’s transactions have one keeper, the service
     ]);
   });
 
+  it('what it sent is kept beside them, in one queue with the notes, and goes with its wallet', () => {
+    const main = code.find(({ file }) => file === 'background/background.ts')?.text ?? '';
+    expect(main).toMatch(
+      /const sentTransactions = createSentTransactions\(\{\s*area: chrome\.storage\.session,\s*inTurn: sessionRecordsInTurn,\s*readWalletId: storedWalletId,/u
+    );
+    expect(goesWithWallet.isOfSession('cat21:sent-transactions')).toBe(true);
+    expect(goesWithWallet.isOfSession('cat21:spent-coins')).toBe(false);
+    expect(main).toContain('sent: sentTransactions,');
+    const naming = code.filter(({ text }) => text.includes('cat21:sent-transactions'));
+    expect(naming.map(({ file }) => file)).toEqual(['shared/storage/sent-transactions-key.ts']);
+  });
+
   it('only that module names their storage entry', () => {
     const naming = code.filter(({ text }) => text.includes('cat21:spent-coins'));
     expect(naming.map(({ file }) => file)).toEqual(['background/cat21/spent-coins.ts']);
@@ -3463,8 +3475,8 @@ describe('the coins of this wallet’s transactions have one keeper, the service
     expect(main).toMatch(
       /const sendDeps = \{\s*coins: spentCoins,[\s\S]{0,400}?assertOrderInUse\(/u
     );
-    expect(main).toContain(
-      'const sendTransaction = createSendTransaction({ ...sendDeps, post: postTransaction });'
+    expect(main).toMatch(
+      /const sendTransaction = createSendTransaction\(\{\s*\.\.\.sendDeps,\s*post: postTransaction,\s*keepSent: \(attempt, rawTx\) => sentTransactions\.keep\(attempt, rawTx\),\s*\}\);/u
     );
     expect(main).toContain('const noteTransaction = createNoteTransaction(sendDeps);');
   });

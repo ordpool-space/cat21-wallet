@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   SEND_PORT,
+  askSentBytes,
   askStandingOf,
   askTouchedAmong,
   noteOverPort,
@@ -56,6 +57,9 @@ function connected() {
           freed: new Set([OTHER]),
         })
       ),
+    },
+    sent: {
+      bytesOf: vi.fn((_networkId: string, _txid: string) => Promise.resolve<string | null>('0a')),
     },
   };
   const names: string[] = [];
@@ -190,6 +194,23 @@ describe('a window asks whether a site may have coins signed', () => {
   });
 });
 
+describe('a window asks for the bytes of a transaction the wallet sent', () => {
+  it.each(['0a', null])('and gets the answer: %s', async rawTx => {
+    const { wires, connect } = connected();
+    wires.sent.bytesOf.mockResolvedValueOnce(rawTx);
+    expect(await askSentBytes(connect, 'mainnet', TXID)).toBe(rawTx);
+    expect(wires.sent.bytesOf.mock.calls).toEqual([['mainnet', TXID]]);
+  });
+
+  it('and is refused when that cannot be known', async () => {
+    const { wires, connect } = connected();
+    wires.sent.bytesOf.mockRejectedValueOnce(new Error('storage is gone'));
+    await expect(askSentBytes(connect, 'mainnet', TXID)).rejects.toMatchObject({
+      reason: 'spent-coins-unreadable',
+    });
+  });
+});
+
 /** Every question a window has, with what it says when it gets no answer it can use. */
 const questions: [
   string,
@@ -212,6 +233,11 @@ const questions: [
     connect => askTouchedAmong(connect, [COIN]),
     new Error('The wallet could not check which coins are already spent. Try again in a moment.'),
   ],
+  [
+    'sent-bytes',
+    connect => askSentBytes(connect, 'mainnet', TXID),
+    new SendRefusedError('spent-coins-unreadable'),
+  ],
 ];
 
 describe('a window takes no answer of another shape', () => {
@@ -232,6 +258,8 @@ describe('a window takes no answer of another shape', () => {
     { kind: 'touched', held: [[COIN, 'fine']], freed: [] },
     { kind: 'touched', held: [[COIN]], freed: [] },
     { kind: 'touched', freed: [] },
+    { kind: 'sent-bytes' },
+    { kind: 'sent-bytes', rawTx: 1 },
   ];
 
   it.each(questions)('%s', async (_label, askWith, told) => {
@@ -289,6 +317,7 @@ describe('the service worker cuts off, before anything is read or sent', () => {
     ['note', { kind: 'note', order: ORDER, outpoints: [COIN], mayShareUnclear: false }],
     ['standing', { kind: 'standing', outpoints: [COIN], txid: null }],
     ['touched', { kind: 'touched', outpoints: [COIN] }],
+    ['sent-bytes', { kind: 'sent-bytes', networkId: 'mainnet', txid: TXID }],
   ])('any sender but our own pages: %s', async (_label, message) => {
     const { wires, disconnect } = await askedWith(message, false);
     expect(disconnect).toHaveBeenCalledTimes(1);
@@ -296,6 +325,7 @@ describe('the service worker cuts off, before anything is read or sent', () => {
     expect(wires.noteTransaction).not.toHaveBeenCalled();
     expect(wires.coins.standingOf).not.toHaveBeenCalled();
     expect(wires.coins.touchedAmong).not.toHaveBeenCalled();
+    expect(wires.sent.bytesOf).not.toHaveBeenCalled();
     expect((await askedWith(message, true)).postMessage).toHaveBeenCalledTimes(1);
   });
 
@@ -325,6 +355,8 @@ describe('the service worker cuts off, before anything is read or sent', () => {
     ['a note without an order', { kind: 'note', outpoints: [COIN] }],
     ['a note without its coins', { kind: 'note', order: ORDER }],
     ['a txid that is none', { kind: 'standing', outpoints: [COIN], txid: '11' }],
+    ['the bytes of no transaction', { kind: 'sent-bytes', networkId: 'mainnet', txid: '11' }],
+    ['the bytes on no network', { kind: 'sent-bytes', txid: TXID }],
   ])('a question of another shape: %s', async (_label, message) => {
     const { wires, disconnect } = await askedWith(message, true);
     expect(disconnect).toHaveBeenCalledTimes(1);

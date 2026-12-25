@@ -10,7 +10,7 @@ import {
 import type { SendOrder } from '@shared/cat21/send-order';
 import { SEND_REFUSALS, SendRefusedError } from '@shared/cat21/send-refusals';
 import { UNCONFIRMED_ASK_MS } from '@shared/cat21/spent-coin-refusals';
-import { spendOf } from '@shared/cat21/spent-outpoints';
+import { type SpendAttempt, spendOf } from '@shared/cat21/spent-outpoints';
 
 import { createOneAtATime } from './one-at-a-time';
 import {
@@ -74,6 +74,7 @@ function browserSession() {
   const post = vi.fn((_url: string, _rawTx: string, _signal: AbortSignal) =>
     Promise.resolve(new Response('ab'.repeat(32)))
   );
+  const keepSent = vi.fn((_attempt: SpendAttempt, _rawTx: string) => Promise.resolve());
   function startWorker() {
     const coins = createSpentCoins({
       area: {
@@ -95,13 +96,13 @@ function browserSession() {
         Promise.resolve(Object.values(defaultNetworksKeyedById).find(network => network.id === id)),
       conditions: [condition],
     };
-    const send = createSendTransaction({ ...deps, post });
+    const send = createSendTransaction({ ...deps, post, keepSent });
     async function heldNow() {
       return Object.fromEntries((await coins.touchedAmong([COIN])).held);
     }
     return { coins, send, note: createNoteTransaction(deps), heldNow };
   }
-  return { condition, items, post, readSpend, startWorker, storage };
+  return { condition, items, keepSent, post, readSpend, startWorker, storage };
 }
 
 /** A transaction of the wallet's own. */
@@ -154,7 +155,7 @@ describe('a stored state that cannot be read', () => {
       conditions: [],
     };
     const refused = { reason: 'storage-failed' };
-    const send = createSendTransaction({ ...deps, post });
+    const send = createSendTransaction({ ...deps, post, keepSent: () => Promise.resolve() });
     await expect(send(order(TX_A))).rejects.toMatchObject(refused);
     const note = createNoteTransaction(deps);
     await expect(note(order(TX_A), [COIN], OWN)).rejects.toMatchObject(refused);
@@ -175,6 +176,46 @@ describe('a stored state that cannot be read', () => {
     for (const request of [post, readSpend, asked]) expect(request).not.toHaveBeenCalled();
     asked.mockRestore();
     expect(await heldNow()).toEqual({});
+  });
+});
+
+describe('the bytes of a transaction that left are kept', () => {
+  it.each([
+    ['once the server took it', () => new Response('ab'.repeat(32))],
+    ['when the node has it already', () => nodeSays('txn-already-in-mempool')],
+    ['when nobody can tell', () => new Response('', { status: 502 })],
+  ])('%s', async (_label, answer) => {
+    const { keepSent, post, startWorker } = browserSession();
+    const { send, heldNow } = startWorker();
+    const heldThen: unknown[] = [];
+    post.mockImplementationOnce(() => Promise.resolve(answer()));
+    keepSent.mockImplementationOnce(async () => {
+      heldThen.push(await heldNow());
+    });
+    await answerOf(send(order(TX_A)));
+    expect(keepSent.mock.calls).toEqual([
+      [
+        expect.objectContaining({
+          txid: spendOf(TX_A).txid,
+          network: NetworkIds.mainnet,
+          accountId: 'aabbccdd:0',
+        }),
+        TX_A,
+      ],
+    ]);
+    // The outcome is noted by then.
+    expect(heldThen).toEqual([await heldNow()]);
+  });
+
+  it('not when the node turned it down, nor when nothing was sent', async () => {
+    const { condition, keepSent, post, startWorker } = browserSession();
+    const { send } = startWorker();
+    post.mockResolvedValueOnce(nodeSays('min relay fee not met'));
+    expect(await answerOf(send(order(TX_A)))).toMatchObject({ result: 'turned-down' });
+    condition.mockRejectedValueOnce(new SendRefusedError('locked'));
+    expect(await answerOf(send(order(TX_A)))).toMatchObject({ result: 'refused' });
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(keepSent).not.toHaveBeenCalled();
   });
 });
 
@@ -292,6 +333,10 @@ describe('between the note of the coins and the sending', () => {
         steps.push('sent');
         return Promise.resolve(new Response('ab'.repeat(32)));
       },
+      keepSent() {
+        steps.push('kept');
+        return Promise.resolve();
+      },
     });
     await send(order(TX_A));
     expect(steps).toEqual([
@@ -302,6 +347,7 @@ describe('between the note of the coins and the sending', () => {
       'noted',
       'sent',
       'settled',
+      'kept',
     ]);
     vi.unstubAllGlobals();
   });

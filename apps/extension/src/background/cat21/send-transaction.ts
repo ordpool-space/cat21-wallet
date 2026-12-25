@@ -66,6 +66,11 @@ interface SendDeps {
   conditions: readonly ((order: SendOrder) => Promise<void>)[];
   /** `POST <bitcoinUrl>/tx`, given up when `signal` says so. */
   post(bitcoinUrl: string, rawTx: string, signal: AbortSignal): Promise<Response>;
+  /**
+   * Keeps the bytes of a transaction that left or may have left, for the fee dialog
+   * (`SentTransactions.keep`). Called once the outcome is noted; never rejects.
+   */
+  keepSent(attempt: SpendAttempt, rawTx: string): Promise<void>;
 }
 
 /** What a caller adds to the step that notes the coins. */
@@ -225,7 +230,7 @@ async function holdCoins(
  * can change its id, so these coins are held whatever id the network knows. Rejects with a
  * `SendRefusedError`, and then nobody may get it.
  */
-export function createNoteTransaction({ networkOf, ...deps }: Omit<SendDeps, 'post'>) {
+export function createNoteTransaction({ networkOf, ...deps }: Omit<SendDeps, 'post' | 'keepSent'>) {
   return async function noteTransaction(
     order: SendOrder,
     signed: readonly string[],
@@ -241,7 +246,7 @@ export function createNoteTransaction({ networkOf, ...deps }: Omit<SendDeps, 'po
   };
 }
 
-export function createSendTransaction({ coins, networkOf, conditions, post }: SendDeps) {
+export function createSendTransaction({ coins, networkOf, conditions, post, keepSent }: SendDeps) {
   const underway = new Map<string, Underway>();
 
   async function sendOnce(
@@ -277,11 +282,13 @@ export function createSendTransaction({ coins, networkOf, conditions, post }: Se
       const err = isOwnServer(bitcoinUrl) ? failure : withoutPromise(failure);
       const outcome = outcomeOfFailure(err);
       await coins.settle(attempt, outcome, { replacedTxid });
+      if (outcome !== 'refused') await keepSent(attempt, rawTx);
       // The node has this very transaction already.
       if (outcome === 'sent') return spend.txid;
       throw toldAs(err);
     }
     await coins.settle(attempt, 'sent', { replacedTxid });
+    await keepSent(attempt, rawTx);
     return spend.txid;
   }
 

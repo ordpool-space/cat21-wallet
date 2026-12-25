@@ -1,7 +1,7 @@
 /**
  * What a window asks the service worker about sending: to send a finished
  * transaction, to note one somebody else may finish and send, which coins of a list this wallet's transactions
- * touched, and whether a site may have coins signed. One
+ * touched, whether a site may have coins signed, and the bytes of a transaction it sent. One
  * question per connection over a port of its own, so only the service worker
  * answers, and it answers only our own extension pages (`answerSendPort`).
  *
@@ -28,13 +28,15 @@ export type SendRequest =
   | { kind: 'send'; order: SendOrder }
   | ({ kind: 'note'; order: SendOrder; outpoints: string[] } & NoteOptions)
   | { kind: 'standing'; outpoints: string[]; txid: string | null }
-  | { kind: 'touched'; outpoints: string[] };
+  | { kind: 'touched'; outpoints: string[] }
+  | { kind: 'sent-bytes'; networkId: string; txid: string };
 
 export type SendReply =
   | { kind: 'send'; answer: SendAnswer }
   | { kind: 'note'; refusal: SendRefusal | null }
   | { kind: 'standing'; standing: CoinStanding }
-  | { kind: 'touched'; held: [string, HeldAs][]; freed: string[] };
+  | { kind: 'touched'; held: [string, HeldAs][]; freed: string[] }
+  | { kind: 'sent-bytes'; rawTx: string | null };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -65,6 +67,8 @@ export function isSendRequest(message: unknown): message is SendRequest {
       return isOutpoints(message.outpoints);
     case 'standing':
       return isOutpoints(message.outpoints) && (message.txid === null || isTxid(message.txid));
+    case 'sent-bytes':
+      return typeof message.networkId === 'string' && isTxid(message.txid);
     case 'send':
       return isOrder(message.order);
     case 'note':
@@ -108,6 +112,7 @@ function isReply(value: unknown): value is SendReply {
   if (!isRecord(value)) return false;
   if (value.kind === 'send') return isAnswer(value.answer);
   if (value.kind === 'note') return value.refusal === null || isSendRefusal(value.refusal);
+  if (value.kind === 'sent-bytes') return value.rawTx === null || typeof value.rawTx === 'string';
   if (value.kind === 'standing') return COIN_STANDINGS.some(one => one === value.standing);
   return (
     value.kind === 'touched' &&
@@ -232,4 +237,22 @@ export async function askStandingOf(
   const reply = await ask(connect, { kind: 'standing', outpoints, txid }, 'spent-coins-unreadable');
   if (reply?.kind !== 'standing') throw new SendRefusedError('spent-coins-unreadable');
   return reply.standing;
+}
+
+/**
+ * The bytes of a transaction this wallet sent on a network in this browser session; null
+ * when it kept none. Rejects when that cannot be known.
+ */
+export async function askSentBytes(
+  connect: Connect,
+  networkId: string,
+  txid: string
+): Promise<string | null> {
+  const reply = await ask(
+    connect,
+    { kind: 'sent-bytes', networkId, txid },
+    'spent-coins-unreadable'
+  );
+  if (reply?.kind !== 'sent-bytes') throw new SendRefusedError('spent-coins-unreadable');
+  return reply.rawTx;
 }

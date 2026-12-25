@@ -67,6 +67,7 @@ import { fetchCat21Request } from './cat21/popup-bridge';
 import { postTransaction } from './cat21/post-transaction';
 import { answerSendPort } from './cat21/send-port';
 import { createNoteTransaction, createSendTransaction } from './cat21/send-transaction';
+import { createSentTransactions } from './cat21/sent-transactions';
 import { accountsWithSpend, createSpendLedger } from './cat21/spend-ledger';
 import { createSpentCoins } from './cat21/spent-coins';
 import { readKnownRoot } from './cat21/stored-root';
@@ -162,6 +163,7 @@ chrome.runtime.onConnect.addListener(port => {
     sendTransaction,
     noteTransaction,
     coins: spentCoins,
+    sent: sentTransactions,
   });
 });
 
@@ -289,11 +291,26 @@ async function readPersistedRoot(): Promise<unknown> {
   return (await chrome.storage.local.get('persist:root'))['persist:root'];
 }
 
+// HACK -- Cat21: the network the wallet has stored under this id, read per call.
+async function readStoredNetwork(id: string) {
+  return storedNetworkOf(await readPersistedRoot(), id);
+}
+
+// HACK -- Cat21: the bytes of what this wallet sent, for the fee dialog. They go with
+// the wallet that signed them.
+const sentTransactions = createSentTransactions({
+  area: chrome.storage.session,
+  inTurn: sessionRecordsInTurn,
+  readWalletId: storedWalletId,
+  readRoot: readPersistedRoot,
+  networkOf: readStoredNetwork,
+});
+
 // HACK -- Cat21: the one way a bitcoin transaction leaves this worker, one per
 // worker, so the same transaction asked for twice at a time is sent once.
 const sendDeps = {
   coins: spentCoins,
-  networkOf: async (id: string) => storedNetworkOf(await readPersistedRoot(), id),
+  networkOf: readStoredNetwork,
   conditions: [
     (order: SendOrder) =>
       assertOrderInUse(order, {
@@ -303,7 +320,11 @@ const sendDeps = {
       }),
   ],
 };
-const sendTransaction = createSendTransaction({ ...sendDeps, post: postTransaction });
+const sendTransaction = createSendTransaction({
+  ...sendDeps,
+  post: postTransaction,
+  keepSent: (attempt, rawTx) => sentTransactions.keep(attempt, rawTx),
+});
 // HACK -- Cat21: the coins this wallet signed for in a transaction somebody else sends.
 const noteTransaction = createNoteTransaction(sendDeps);
 

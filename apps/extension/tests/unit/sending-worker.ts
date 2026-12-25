@@ -62,6 +62,8 @@ export function sendingWorker(
   const sendTransaction = createSendTransaction({
     ...deps,
     post: (bitcoinUrl, rawTx) => post(rawTx, bitcoinUrl),
+    // No spec asks for the bytes of what was sent.
+    keepSent: () => Promise.resolve(),
   });
   const noteTransaction = createNoteTransaction(deps);
   return {
@@ -83,7 +85,13 @@ export function sendingWorker(
           postMessage: window.hear,
           disconnect: window.hearEnd,
         },
-        { isOwnPage: () => true, sendTransaction, noteTransaction, coins }
+        {
+          isOwnPage: () => true,
+          sendTransaction,
+          noteTransaction,
+          coins,
+          sent: { bytesOf: () => Promise.resolve(null) },
+        }
       );
       return {
         onMessage: window.onMessage,

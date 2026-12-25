@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY, agentModeOffKey } from './agent-limits-keys';
 import { clearChromeStorage, readUnlock, removeLeftOver } from './goes-with-wallet';
+import { SENT_TRANSACTIONS_KEY } from './sent-transactions-key';
 import { SPEND_LEDGER_DAMAGED_KEY, SPEND_LEDGER_KEY } from './spend-ledger-key';
 import { READ_LIMIT_MS, walletIdOf, whileWalletIs } from './wallet-of-window';
 
@@ -166,6 +167,24 @@ describe('the session', () => {
     await browser.session.put(now);
     await removeLeftOver();
     expect(browser.session.all()).toEqual({ ...own, ...now });
+  });
+
+  it('the transactions a wallet sent go in one step with it, the notes of spent coins stay', async () => {
+    const notes = { 'cat21:spent-coins': 'notes' };
+    const sent = { [SENT_TRANSACTIONS_KEY]: { walletId: WALLET_ID, sent: ['a transaction'] } };
+    const browser = start(root, { ...unlock, ...notes, ...sent });
+    await clearChromeStorage(WALLET_ID);
+    expect(browser.session.all()).toEqual(notes);
+  });
+
+  it.each([
+    ['go at the start of a window when they are of another wallet', OTHER_ID, false],
+    ['stay when they are of the stored one', WALLET_ID, true],
+  ])('the transactions a wallet sent %s', async (_label, walletId, isKept) => {
+    const sent = { [SENT_TRANSACTIONS_KEY]: { walletId, sent: ['a transaction'] } };
+    const browser = start(root, sent);
+    await removeLeftOver();
+    expect(browser.session.all()).toEqual(isKept ? sent : {});
   });
 
   it.each([

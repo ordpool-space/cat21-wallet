@@ -1,12 +1,16 @@
 import { logger } from '@shared/logger';
 
 import { AGENT_MODE_OFF_KEY, noAgentLimits } from './agent-limits-keys';
+import { SENT_TRANSACTIONS_KEY } from './sent-transactions-key';
 import { SPEND_LEDGER_DAMAGED_KEY, SPEND_LEDGER_KEY } from './spend-ledger-key';
 import { UNLOCKED_KEY, UNLOCK_ID_KEY, isUnlockOf } from './unlocked-key';
 import { type DAMAGED, removeLeft, removeStoredWallet, storedWalletId } from './wallet-of-window';
 
-/** An unfinished send form and an agent's request that is shown, one entry each. */
-const sessionPrefixes = ['form-state-', 'cat21-request-'];
+/**
+ * Entries that name the wallet they are of: an unfinished send form and an agent's request
+ * that is shown, one entry each, and the transactions the wallet sent, all in one.
+ */
+const sessionPrefixes = ['form-state-', 'cat21-request-', SENT_TRANSACTIONS_KEY];
 const sessionKeys = ['encryptionKey', UNLOCKED_KEY, UNLOCK_ID_KEY];
 
 function isWithPrefix(name: string) {
