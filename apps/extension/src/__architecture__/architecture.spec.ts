@@ -336,6 +336,10 @@ describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
     expect(hook).toContain('const originalRead = useOriginalTransaction(txid);');
     expect(hook).toContain('useBumpCheck(txid, originalRead, currentBitcoinAddress)');
     expect(hook).not.toMatch(/\bbtcTx\b|\bBitcoinTx\b|\bvout\.|scriptpubkey/u);
+    const dialog = liveCode(read(join(EXTENSION_ROOT, dir, '../increase-btc-fee-dialog.tsx')));
+    expect(dialog).toContain("const txid = useLocationStateWithCache('txid');");
+    expect(dialog).toMatch(/<ReplacementOutputs\s*outputs=\{original\.outputs\}/u);
+    expect(dialog).not.toMatch(/\bbtcTx\b|BitcoinTransactionItem/u);
     const check = liveCode(read(join(EXTENSION_ROOT, dir, 'use-bump-check.ts')));
     expect(check).toContain('readParents: coins => readCoinsOnNetwork(coins, signingNetwork),');
     expect(check).not.toMatch(/\bBitcoinTx\b/u);

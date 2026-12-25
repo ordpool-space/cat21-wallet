@@ -8,11 +8,14 @@ import { decryptMnemonic } from '@stacks/encryption';
 
 import type { BitcoinTx } from '@leather.io/models';
 
+import { SENT_TRANSACTIONS_KEY } from '@shared/storage/sent-transactions-key';
+
 import {
   getTestSoftwareAccountDefaultWalletState,
   testAccountSessionKey,
   testFingerprint,
 } from '../page-object-models/onboarding.page';
+import { storedWalletId } from '../stored-wallet-id';
 import { esploraNotFound, esploraTransaction, sentTransaction } from '../unit/esplora-tx-fetch';
 
 /** A key of the test account; regtest keys sit on mainnet's coin type. */
@@ -109,4 +112,23 @@ export async function mockTransactionReads(page: Page, signed: SignedBtcTx[]) {
       ? route.fulfill({ json: esploraTransaction(txid, [input.prevout]) })
       : route.fulfill(esploraNotFound);
   });
+}
+
+/** Leaves the wallet its own copy of a transaction, as if it had sent it in this session. */
+export async function keepCopyOf(page: Page, { hex, tx }: SignedBtcTx) {
+  const kept = {
+    network: 'mainnet',
+    txid: tx.txid,
+    rawTx: hex,
+  };
+  // They count for the stored wallet alone, so they carry its name.
+  await page.evaluate(([key, records]) => chrome.storage.session.set({ [key]: records }), [
+    SENT_TRANSACTIONS_KEY,
+    { walletId: await storedWalletId(page), sent: [kept] },
+  ] as const);
+}
+
+/** Takes the wallet's own copies away, as the end of a browser session does. */
+export async function dropCopies(page: Page) {
+  await page.evaluate(key => chrome.storage.session.remove(key), SENT_TRANSACTIONS_KEY);
 }

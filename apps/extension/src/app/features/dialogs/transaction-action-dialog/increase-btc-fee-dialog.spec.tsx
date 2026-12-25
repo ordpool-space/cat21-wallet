@@ -17,7 +17,7 @@ import { IncreaseBtcFeeSheet } from './increase-btc-fee-dialog';
    balance, never 0, and offers no replacement while its coins are unread
    (they name the keys that sign the replacement). The balance and coin
    queries are mocked at their boundary with the fields `toFetchState` reads;
-   the transaction, the fee hook and the actions are mocked as
+   the fee hook and the actions are mocked as
    the dialog's collaborators. */
 
 const balanceQuery = vi.hoisted(() => {
@@ -53,8 +53,25 @@ vi.mock('@app/services/accounts/use-native-segwit-account-request', () => ({
   useNativeSegwitAccountRequest: () => ({ account: {}, exclusions: { taprootAddresses: true } }),
 }));
 vi.mock('@app/common/hooks/use-location-state', () => ({
-  useLocationStateWithCache: () => ({ txid: 'aa', fee: 200, vin: [], vout: [] }),
+  useLocationStateWithCache: () => routeTxid.current,
 }));
+const TXID = 'aa'.repeat(32);
+/** What the route names as the transaction. */
+const routeTxid: { current: unknown } = { current: TXID };
+const RECIPIENT = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
+const OWN_ADDRESS = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+const originalState = {
+  current: {
+    locktime: 0,
+    outputs: [
+      { address: RECIPIENT, valueSats: 30_000 },
+      { address: RECIPIENT, valueSats: 1_234 },
+      { address: OWN_ADDRESS, valueSats: 49_000 },
+    ],
+  },
+};
+const isReadFromServerState = { current: false };
+const asked = vi.fn();
 /** The unconfirmed descendants the hook read; `known` with none unless a test sets it. */
 const descendantsState: { current: unknown } = {
   current: { status: 'known', descendants: [], feeSats: 0 },
@@ -64,13 +81,16 @@ const bumpCheckState: { current: unknown } = { current: { status: 'allowed', inp
 const hasFeeChangedState = { current: false };
 const submitted = vi.fn();
 vi.mock('./hooks/use-btc-increase-fee', () => ({
-  useBtcIncreaseFee: () => ({
+  useBtcIncreaseFee: (txid: string) => ({
+    asked: asked(txid),
     isBroadcasting: false,
     onSubmit: (...args: unknown[]) => submitted(...args),
     validationSchema: undefined,
     recipients: [],
     minimumFeeRate: 2,
+    original: originalState.current,
     originalFeeSats: 200,
+    isReadFromServer: isReadFromServerState.current,
     descendants: descendantsState.current,
     bumpCheck: bumpCheckState.current,
     quoteFee: (rate: string) =>
@@ -79,9 +99,6 @@ vi.mock('./hooks/use-btc-increase-fee', () => ({
         : { feeSats: null, error: 'the reason' },
     hasFeeChanged: hasFeeChangedState.current,
   }),
-}));
-vi.mock('@app/components/bitcoin-transaction-item/bitcoin-transaction-item', () => ({
-  BitcoinTransactionItem: () => null,
 }));
 // "Try again" reads the balances and coins again; the query client is the boundary.
 const retryBtcReads = vi.hoisted(() => vi.fn());
@@ -119,6 +136,10 @@ afterEach(() => {
   descendantsState.current = { status: 'known', descendants: [], feeSats: 0 };
   bumpCheckState.current = { status: 'allowed', inputs: [] };
   hasFeeChangedState.current = false;
+  routeTxid.current = TXID;
+  isReadFromServerState.current = false;
+  originalState.current = { ...originalState.current, locktime: 0 };
+  asked.mockReset();
   submitted.mockReset();
 });
 
@@ -372,5 +393,79 @@ describe('IncreaseBtcFeeSheet: the fee of the replacement', () => {
     );
     expect(screen.getByTestId('increase-fee-new-fee')).toBeTruthy();
     expect(screen.getByTestId('bump-submit').hasAttribute('disabled')).toBe(false);
+  });
+});
+
+describe('IncreaseBtcFeeSheet: who gets what in the replacement', () => {
+  function renderKnown() {
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    coinQuery.signing = knownCoins;
+    renderSheet();
+  }
+  /** The text without the spaces an address and an amount are set with. */
+  function shownOutputs() {
+    return screen
+      .queryAllByTestId('increase-fee-output')
+      .map(({ textContent }) => (textContent ?? '').replace(/\s/gu, ''));
+  }
+
+  it('names every recipient with the whole address and the amount, in order', () => {
+    renderKnown();
+    expect(shownOutputs()).toEqual([
+      `To30000sats${RECIPIENT}`,
+      `To1234sats${RECIPIENT}`,
+      `Backtoyou48000sats${OWN_ADDRESS}`,
+    ]);
+    expect(screen.getByText('Transaction aaaaaaaa…aaaaaaaa')).toBeTruthy();
+    expect(asked).toHaveBeenCalledWith(TXID);
+  });
+
+  it('the change follows the fee of the typed rate, and has no amount without one', () => {
+    renderKnown();
+    const field = screen.getByTestId(ActivitySelectors.TransactionActionFeeInput);
+    fireEvent.change(field, { target: { value: '3' } });
+    expect(shownOutputs()[2]).toBe(`Backtoyou47400sats${OWN_ADDRESS}`);
+    fireEvent.change(field, { target: { value: '3x' } });
+    expect(shownOutputs()[2]).toBe(`Backtoyou${OWN_ADDRESS}`);
+  });
+
+  it('says that the first output of a mint mints a cat', () => {
+    renderKnown();
+    expect(screen.queryByText('Mints a cat')).toBeNull();
+    cleanup();
+    originalState.current = { ...originalState.current, locktime: 21 };
+    renderKnown();
+    expect(shownOutputs()).toEqual([
+      `To30000sats${RECIPIENT}Mintsacat`,
+      `To1234sats${RECIPIENT}`,
+      `Backtoyou48000sats${OWN_ADDRESS}`,
+    ]);
+  });
+
+  it('says that the transaction was read from the server, and only then', () => {
+    renderKnown();
+    expect(screen.queryByTestId('increase-fee-read-from-server')).toBeNull();
+    cleanup();
+    isReadFromServerState.current = true;
+    renderKnown();
+    expect(screen.getByTestId('increase-fee-read-from-server').textContent).toBe(
+      'This wallet has no copy of its own of this transaction, so it was read from the server. It was signed with your key, but it may be an old transaction that was never sent. Raise the fee only if you know these recipients and amounts.'
+    );
+  });
+
+  it('names none while the fee may not be raised', () => {
+    bumpCheckState.current = { status: 'checking' };
+    isReadFromServerState.current = true;
+    renderKnown();
+    expect(shownOutputs()).toEqual([]);
+    expect(screen.queryByTestId('increase-fee-read-from-server')).toBeNull();
+  });
+
+  it.each([undefined, 'aa', { txid: TXID }])('shows nothing for no txid: %j', state => {
+    routeTxid.current = state;
+    renderKnown();
+    expect(screen.queryByTestId('bump-submit')).toBeNull();
+    expect(asked).not.toHaveBeenCalled();
   });
 });

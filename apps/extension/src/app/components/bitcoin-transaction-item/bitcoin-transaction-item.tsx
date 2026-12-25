@@ -52,7 +52,10 @@ export function BitcoinTransactionItem({ transaction }: BitcoinTransactionItemPr
   if (!transaction) return null;
 
   function onIncreaseFee() {
+    /* HACK -- Cat21: the dialog reads the transaction itself, by its id. Upstream:
     void navigate(RouteUrls.IncreaseBtcFee, { state: { btcTx: transaction } });
+    */
+    void navigate(RouteUrls.IncreaseBtcFee, { state: { txid: transaction.txid } });
   }
 
   function openTxLink() {

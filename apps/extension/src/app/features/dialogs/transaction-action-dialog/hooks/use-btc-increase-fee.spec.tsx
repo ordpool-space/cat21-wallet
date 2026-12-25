@@ -564,6 +564,23 @@ describe('useBtcIncreaseFee', () => {
     expect(collaborators.sign).not.toHaveBeenCalled();
   });
 
+  it('names the bytes it stands behind, and whether a server gave them', async () => {
+    const kept = renderBump(original).result;
+    expect(kept.current.original).toBeNull();
+    await waitFor(() => expect(kept.current.original?.txid).toBe(original.txid));
+    expect(kept.current.isReadFromServer).toBe(false);
+    cleanup();
+    queryClient.clear();
+
+    answerEveryRead(original);
+    collaborators.sentBytes.mockResolvedValue(null);
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(original.rawTx)));
+    const { result } = openBump(original);
+    await waitFor(() => expect(result.current.original?.txid).toBe(original.txid));
+    expect(result.current.isReadFromServer).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
   it('reads the bytes once: what the dialog opened with is what Submit replaces', async () => {
     const { result } = renderBump(original);
     await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));

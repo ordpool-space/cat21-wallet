@@ -471,6 +471,11 @@ export function useBtcIncreaseFee(txid: string) {
     /* HACK -- Cat21: Upstream:
     recipients,
     */
+    /* HACK -- Cat21: the original the replacement is built from; null until the wallet
+     * stands behind it. */
+    original: proven && proven.original,
+    /* HACK -- Cat21: the wallet has no copy of its own, so a server gave the bytes. */
+    isReadFromServer: originalRead.status === 'read' && originalRead.source === 'server',
     /* HACK -- Cat21: what the original pays; null until the wallet stands behind it. */
     originalFeeSats: proven && proven.originalFeeSats,
     /* HACK -- Cat21: the lowest rate that replaces the transaction, the form's start value;

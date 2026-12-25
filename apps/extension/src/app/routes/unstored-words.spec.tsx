@@ -54,20 +54,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { InternalMethods } from '@shared/message-types';
 import { RouteUrls } from '@shared/route-urls';
 
-/** A pending transaction, as the activity list hands it to the page that raises its fee. */
-const btcTx = {
-  txid: waitingTxid,
-  version: 2,
-  locktime: 0,
-  size: 222,
-  weight: 561,
-  fee: 141,
-  status: { confirmed: false },
-  vin: [],
-  vout: [],
-};
 function stateFor(path: string) {
-  return path === RouteUrls.IncreaseBtcFee ? { state: { btcTx } } : undefined;
+  return path === RouteUrls.IncreaseBtcFee ? { state: { txid: waitingTxid } } : undefined;
 }
 async function visitAll({ router }: OpenApp, look: () => void = () => undefined) {
   for (const path of addressesOf(router)) {
