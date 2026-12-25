@@ -99,12 +99,16 @@ export function holdsWallet(stored: unknown): boolean {
   return walletSlices.some(name => hasEntries(root[name]));
 }
 
+function isFilledText(value: unknown) {
+  return typeof value === 'string' && value !== '';
+}
+
 /** The encrypted Secret Keys and their salts, wherever a layout keeps them. */
 function secretsIn(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(secretsIn);
   if (!isRecord(value)) return [];
   return Object.entries(value).flatMap(([name, entry]) =>
-    (name === 'encryptedSecretKey' || name === 'salt') && typeof entry === 'string'
+    (name === 'encryptedSecretKey' || name === 'salt') && isFilledText(entry)
       ? [`${name}:${entry}`]
       : secretsIn(entry)
   );
@@ -123,14 +127,11 @@ export function walletIdOf(stored: unknown): string | null {
   return bytesToHex(sha256(utf8ToBytes(JSON.stringify(secretsIn(slices).sort()))));
 }
 
-function isFilledText(value: unknown) {
-  return typeof value === 'string' && value !== '';
-}
-
 /**
  * Whether a slice holds an encrypted Secret Key that is no text, or its salt is none. The
  * salt stands beside the keys, in older layouts in the key itself, where a Ledger is a key
- * too. A key without any salt can be read: the password alone opens it (`decryptMnemonic`).
+ * too. A key without a salt can be read: `decryptMnemonic` tries the password alone then, also
+ * for an empty salt or `null`.
  */
 function hasUnreadableKey(slice: unknown): boolean {
   if (!hasEntries(slice)) return false;
@@ -141,7 +142,7 @@ function hasUnreadableKey(slice: unknown): boolean {
     keys.some(key => {
       if (!isRecord(key)) return true;
       if (key.type === 'ledger') return false;
-      const salts = [key.salt, slice.salt].filter(salt => salt !== undefined);
+      const salts = [key.salt, slice.salt].filter(Boolean);
       return ![key.encryptedSecretKey, ...salts].every(isFilledText);
     })
   );
