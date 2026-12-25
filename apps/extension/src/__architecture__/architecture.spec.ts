@@ -4420,6 +4420,15 @@ describe('a stored wallet stays until the person removes it or another one is st
       'shared/storage/goes-with-wallet.ts',
     ]);
     expect(filesWith(/\baskToRemoveWallet\(/u)).toEqual(['app/common/ask-worker.ts']);
+    // A damaged wallet has one way out, and the service worker looks for itself.
+    expect(filesWith(/\baskToRemoveDamagedWallet\(/u)).toEqual([
+      'app/common/ask-worker.ts',
+      'app/features/container/damaged-wallet.tsx',
+    ]);
+    expect(filesWith(/\bremoveDamagedWallet\(/u)).toEqual([
+      'background/messaging/internal-methods/end-wallet.ts',
+      'background/messaging/internal-methods/message-handler.ts',
+    ]);
     // It is handed to the step that takes the window's own wallet out.
     expect(filesWith(/\bremoveOwnWallet\(askToRemoveWallet\)/u)).toEqual([
       'app/common/hooks/use-key-actions.ts',
@@ -4797,7 +4806,8 @@ describe('a window writes only the wallet it was opened with', () => {
       'app/common/stored-wallet-notice.tsx': 1,
       // Below "View Secret Key", and not in the window of a request.
       'app/features/container/old-window.tsx': 1,
-      // The window never read a wallet.
+      // The window never opened a wallet.
+      'app/features/container/damaged-wallet.tsx': 1,
       'app/features/container/stored-state.tsx': 1,
       // Below "View Secret Key".
       'app/features/errors/app-error-boundary.tsx': 1,

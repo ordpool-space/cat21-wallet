@@ -15,6 +15,8 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 /** The state redux-persist stores (`persistConfig`). */
 const ROOT_KEY = 'persist:root';
 const LOCK_NAME = 'cat21-stored-wallet';
+/** The layout this build stores the state in: the last of `migrations.ts`. */
+export const STATE_VERSION = 3;
 
 /** How long a window waits for what is stored. Its start has no other limit, see `state-at-start.ts`. */
 export const READ_LIMIT_MS = 4_000;
@@ -42,6 +44,13 @@ export class StoredWalletError extends Error {
   ) {
     super(refusal, options);
     this.name = 'StoredWalletError';
+  }
+}
+
+/** The stored wallet itself is damaged (`isDamaged`), so loading again changes nothing. */
+export class DamagedWalletError extends StoredWalletError {
+  constructor() {
+    super('unreadable');
   }
 }
 
@@ -157,6 +166,16 @@ function idIn(stored: unknown): string | null | undefined {
   return isKeyMissing ? undefined : walletIdOf(stored);
 }
 
+/**
+ * Whether nobody can name the stored wallet although its state has the very layout this build
+ * writes. A state of another layout, or without a version, may hold a wallet another build
+ * or a migration can read, so it never counts as damaged.
+ */
+function isDamaged({ root, id }: StoredWallet) {
+  if (id !== undefined || !isRecord(root) || !isRecord(root._persist)) return false;
+  return root._persist.version === STATE_VERSION;
+}
+
 async function readStored(): Promise<StoredWallet> {
   let stored: Record<string, unknown>;
   try {
@@ -250,15 +269,21 @@ async function entriesOf({ keep, isOfSession, ofUnreadableSession }: Removal) {
   }
 }
 
+/** In place of a name, for the removal of a wallet that has none. */
+export const DAMAGED = Symbol('a damaged wallet');
+
 /**
- * Removes the wallet `id` names, with the rest of the storage. The service worker calls
+ * Removes the wallet `which` names, with the rest of the storage; `DAMAGED` is any wallet
+ * that is damaged when its turn comes, and no other one. The service worker calls
  * it, so the wallet is gone also when the page that asked is closed. The local storage goes
  * first, in one call: while the wallet is stored, all that belongs to it is. What is left of
  * the session counts for no other wallet, so the wallet is gone also when that stays.
  */
-export function removeStoredWallet(id: string | null, removal: Removal) {
+export function removeStoredWallet(which: string | null | typeof DAMAGED, removal: Removal) {
   return inTurnWithin(CHANGE_LIMIT_MS, async begin => {
-    if ((await readStored()).id !== id) throw new StoredWalletError('changed');
+    const stored = await readStored();
+    const isMeant = which === DAMAGED ? isDamaged(stored) : stored.id === which;
+    if (!isMeant) throw new StoredWalletError('changed');
     const names = await entriesOf(removal);
     begin();
     let now: StoredWallet;
@@ -303,7 +328,9 @@ type StateAtStart =
   /** What is stored was read, brought to the layout of today and taken over. */
   | 'loaded'
   /** It was not. The window shows and writes no state until it is loaded again. */
-  | 'failed';
+  | 'failed'
+  /** It was read, and the wallet in it is damaged. The window shows and writes no state either. */
+  | 'damaged';
 
 let start: StateAtStart = 'reading';
 const startListeners = new Set<() => void>();
@@ -440,7 +467,9 @@ export async function openStoredWallet(): Promise<unknown> {
     isFollowing = true;
   }
   return inTurnWithin(READ_LIMIT_MS, async begin => {
-    const { root, id } = await readStored();
+    const stored = await readStored();
+    if (isDamaged(stored)) throw new DamagedWalletError();
+    const { root, id } = stored;
     if (id === undefined) throw new StoredWalletError('unreadable');
     // The start of the window ended meanwhile, so this answer comes too late.
     begin();

@@ -2,7 +2,7 @@ import { logger } from '@shared/logger';
 import type { EndWalletAnswer } from '@shared/messages';
 import { removeAppendedLists } from '@shared/storage/appended-lists';
 import { clearChromeStorage } from '@shared/storage/goes-with-wallet';
-import { StoredWalletError, whileWalletIs } from '@shared/storage/wallet-of-window';
+import { DAMAGED, StoredWalletError, whileWalletIs } from '@shared/storage/wallet-of-window';
 
 import { dropUndelivered } from '@background/messaging/undelivered-answers';
 import { forgetMonitoredAddresses } from '@background/monitors/address-monitor';
@@ -37,19 +37,31 @@ async function answering(step: () => Promise<void>): Promise<EndWalletAnswer> {
   }
 }
 
+function remove(which: string | null | typeof DAMAGED): Promise<EndWalletAnswer> {
+  return answering(async () => {
+    await clearChromeStorage(which);
+    forgetMonitoredAddresses();
+    for (const forget of forgetting) forget();
+    logged(dropUndelivered());
+    logged(removeAppendedLists());
+  });
+}
+
 /**
  * Removes the wallet a window names, while it is the stored one. The service worker does
  * it, so the wallet is gone also when that window closes in the same moment. The answer
  * waits for the storage alone: a site whose page was left takes its last answer when it can.
  */
 export function removeWallet(walletId: string | null): Promise<EndWalletAnswer> {
-  return answering(async () => {
-    await clearChromeStorage(walletId);
-    forgetMonitoredAddresses();
-    for (const forget of forgetting) forget();
-    logged(dropUndelivered());
-    logged(removeAppendedLists());
-  });
+  return remove(walletId);
+}
+
+/**
+ * Removes the stored wallet if it is damaged. A window that asks has no name for it, and what
+ * the window saw does not count: the storage is read again in the step that removes.
+ */
+export function removeDamagedWallet(): Promise<EndWalletAnswer> {
+  return remove(DAMAGED);
 }
 
 /**

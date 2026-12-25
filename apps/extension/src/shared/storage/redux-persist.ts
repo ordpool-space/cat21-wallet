@@ -8,6 +8,7 @@ import { migrations } from './migrations/migrations';
 */
 import { migratedAtStart, readAtStart } from './state-at-start';
 import { storage } from './storage-driver';
+import { STATE_VERSION } from './wallet-of-window';
 
 /* HACK -- Cat21: the service worker removes the wallet a window names, see
    `goes-with-wallet.ts`. Upstream:
@@ -22,7 +23,10 @@ interface HiddenUntypeDeserializeOption {
 export const persistConfig: PersistConfig<LocalRootState> & HiddenUntypeDeserializeOption = {
   key: 'root',
   stateReconciler: autoMergeLevel2,
+  /* HACK -- Cat21: also what a stored state is told by, see `wallet-of-window.ts`. Upstream:
   version: 3,
+  */
+  version: STATE_VERSION,
   storage,
   serialize: false,
   /* HACK -- Cat21: a state that could not be read or migrated is not an empty one, see

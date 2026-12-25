@@ -2,7 +2,7 @@ import { logger } from '@shared/logger';
 
 import { SPEND_LEDGER_KEY } from './spend-ledger-key';
 import { UNLOCKED_KEY, UNLOCK_ID_KEY, isUnlockOf } from './unlocked-key';
-import { removeLeft, removeStoredWallet, storedWalletId } from './wallet-of-window';
+import { type DAMAGED, removeLeft, removeStoredWallet, storedWalletId } from './wallet-of-window';
 
 /** An unfinished send form and an agent's request that is shown, one entry each. */
 const sessionPrefixes = ['form-state-', 'cat21-request-'];
@@ -62,9 +62,9 @@ export function removeLeftOver(): Promise<void> {
   }).catch(goesWithWallet.whenLeft);
 }
 
-/** Removes the wallet `walletId` names. Only the service worker calls it (`end-wallet.ts`). */
-export function clearChromeStorage(walletId: string | null) {
-  return removeStoredWallet(walletId, {
+/** Removes the wallet `which` names. Only the service worker calls it (`end-wallet.ts`). */
+export function clearChromeStorage(which: string | null | typeof DAMAGED) {
+  return removeStoredWallet(which, {
     ...goesWithWallet,
     // The wallet goes all the same, with the key that unlocks it. What may stay names the
     // wallet it is of, and is not used for another one.

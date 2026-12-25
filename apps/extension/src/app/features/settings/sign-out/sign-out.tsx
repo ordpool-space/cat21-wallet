@@ -4,10 +4,15 @@ import { Flex, HStack, styled } from 'leather-styles/jsx';
 
 import { Button, Callout, Sheet, SheetHeader } from '@leather.io/ui';
 
+/* HACK -- Cat21: see `walletType`. Upstream:
 import { useWalletType } from '@app/common/use-wallet-type';
+*/
+import { useWalletType, whenWallet as whenWalletOf } from '@app/common/use-wallet-type';
 // HACK -- Cat21: see `failure`.
 import { ErrorLabel } from '@app/components/error-label';
 import { ButtonRow } from '@app/components/layout';
+// HACK -- Cat21: see `walletType`.
+import type { WalletType } from '@app/store/common/wallet-type.selectors';
 
 interface SignOutSheetProps {
   isShowing: boolean;
@@ -17,6 +22,8 @@ interface SignOutSheetProps {
   isBusy: boolean;
   /** HACK -- Cat21: why it was not. */
   failure: string | null;
+  /** HACK -- Cat21: of a stored wallet that was not opened. Without it, of the opened one. */
+  walletType?: WalletType;
 }
 export function SignOutSheet({
   isShowing,
@@ -24,8 +31,14 @@ export function SignOutSheet({
   onClose,
   isBusy,
   failure,
+  walletType: notOpened,
 }: SignOutSheetProps) {
+  /* HACK -- Cat21: see `walletType`. Upstream:
   const { whenWallet, walletType } = useWalletType();
+  */
+  const { walletType: opened } = useWalletType();
+  const walletType = notOpened ?? opened;
+  const whenWallet = whenWalletOf(walletType);
   const form = useFormik({
     initialValues: {
       confirmBackup: whenWallet({ ledger: true, software: false }),

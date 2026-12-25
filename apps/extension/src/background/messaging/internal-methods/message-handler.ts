@@ -4,8 +4,8 @@ import { BackgroundMessages } from '@shared/messages';
 
 import { syncAddressMonitor } from '@background/monitors/address-monitor';
 
-// HACK -- Cat21: see the two methods below.
-import { endWalletUse, removeWallet } from './end-wallet';
+// HACK -- Cat21: see the three methods below.
+import { endWalletUse, removeDamagedWallet, removeWallet } from './end-wallet';
 
 function validateMessagesAreFromExtension(sender: chrome.runtime.MessageSender) {
   // Only respond to internal messages from our UI, not content scripts in other applications
@@ -57,6 +57,9 @@ export async function internalBackgroundMessageHandler(
     // HACK -- Cat21: the answer says whether the wallet is gone.
     case InternalMethods.RemoveWallet:
       sendResponse(await removeWallet(message.payload.walletId));
+      return;
+    case InternalMethods.RemoveDamagedWallet:
+      sendResponse(await removeDamagedWallet());
       return;
     case InternalMethods.EndWalletUse:
       sendResponse(await endWalletUse(message.payload.walletId));

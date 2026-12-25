@@ -29,9 +29,11 @@ type AddressMonitorUpdated = BackgroundMessage<
 
 /** HACK -- Cat21: names the wallet the window was opened with. */
 type RemoveWallet = BackgroundMessage<InternalMethods.RemoveWallet, { walletId: string | null }>;
+/** HACK -- Cat21: from a window that could not open the stored wallet, so it names none. */
+type RemoveDamagedWallet = BackgroundMessage<InternalMethods.RemoveDamagedWallet>;
 type EndWalletUse = BackgroundMessage<InternalMethods.EndWalletUse, { walletId: string | null }>;
 
-/** HACK -- Cat21: what the service worker answers to the two. */
+/** HACK -- Cat21: what the service worker answers to the three. */
 export type EndWalletAnswer = { result: 'done' } | { result: 'refused'; refusal: string };
 
 export type BackgroundMessages =
@@ -39,6 +41,7 @@ export type BackgroundMessages =
   | AccountChanged
   | AddressMonitorUpdated
   | RemoveWallet
+  | RemoveDamagedWallet
   | EndWalletUse;
 
 export function sendMessage(message: BackgroundMessages) {

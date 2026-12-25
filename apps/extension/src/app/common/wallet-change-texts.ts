@@ -40,6 +40,9 @@ const storageUnreadableText =
 /** In place of every page, while what is stored was not read. */
 export const stateUnreadableText =
   'The wallet could not read what is stored in this browser, so it stopped and deleted nothing. Reload to try again. If this message stays, close the browser completely and open it again. Do not remove the extension: that would delete a wallet stored here.';
+/** In place of every page, while the stored wallet is damaged. Above "Reload" and "Sign out". */
+export const walletDamagedText =
+  "The wallet stored in this browser is damaged and can't be opened. Nothing was deleted. You can sign out to remove it from this browser. You can only get it back with its own Secret Key, the words you wrote down. This window can't show them, so sign out only if you have them.";
 /** Beside a Secret Key that is not stored yet: a window that goes takes it along. */
 const notSavedTryAgainText =
   'The wallet could not be saved. Write down your Secret Key before you close this window, then try again.';
