@@ -364,6 +364,45 @@ describe('a window sends what it signed', () => {
   });
 });
 
+// A plain send, a site's sendTransfer and its signPsbt with broadcast all go out by `broadcastTx`.
+describe('a storage that takes no write', () => {
+  async function sendFrom(window: Awaited<ReturnType<typeof openWindow>>, amount: bigint) {
+    const tx = transaction();
+    tx.updateOutput(0, { amount });
+    const onError = vi.fn();
+    await window.broadcastTx({ tx: window.sign(tx).rawTx, delayTime: 0, onError });
+    return onError.mock.calls.flat().map((error: unknown) => error);
+  }
+  beforeEach(() => {
+    taprootNote.call.mockResolvedValue({ userAcceptedRisk: true });
+    vi.stubGlobal('chrome', {
+      ...chrome,
+      storage: {
+        ...chrome.storage,
+        local: { ...chrome.storage.local, set: () => Promise.reject(new Error('QUOTA_BYTES')) },
+      },
+    });
+  });
+
+  it('sends nothing whose coins it cannot note, also after the window was loaded again', async () => {
+    worker.fillStorage();
+    const refused = [expect.objectContaining({ reason: 'spent-coins-unreadable' })];
+    expect(await sendFrom(await openWindow(), 8_000n)).toEqual(refused);
+    expect(await sendFrom(await openWindow(), 8_000n)).toEqual(refused);
+    expectNothingLeft();
+  });
+
+  it('refuses a second transaction with a noted coin, also after the window was loaded again', async () => {
+    const window = await openWindow();
+    expect(await sendFrom(window, 8_000n)).toEqual([]);
+    worker.fillStorage();
+    const refused = [expect.objectContaining({ reason: 'coin-already-spent' })];
+    expect(await sendFrom(window, 7_000n)).toEqual(refused);
+    expect(await sendFrom(await openWindow(), 7_000n)).toEqual(refused);
+    expect(posted).toHaveLength(1);
+  });
+});
+
 describe('another account or network between the signature and the send', () => {
   const changes = [
     ['another account', () => (stored.account.accountIndex = 0), 'account-changed'],

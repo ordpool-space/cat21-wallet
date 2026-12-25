@@ -107,8 +107,19 @@ function onlyTheCat(outpoint: string): CatUtxoContent {
   };
 }
 
+/** What the browser stores for the service worker, and the areas that take no write. */
+function browserAreas() {
+  return {
+    local: new Map<string, unknown>(),
+    session: new Map<string, unknown>(),
+    full: new Set<'local' | 'session'>(),
+  };
+}
+
 async function harness(
   opts: {
+    /** The areas of a worker before this one. */
+    on?: ReturnType<typeof browserAreas>;
     policy?: unknown;
     unlocked?: boolean;
     root?: Record<string, unknown>;
@@ -125,11 +136,12 @@ async function harness(
     },
   };
   const keyAccess = keyAccessOn(areas(root, { unlocked: opts.unlocked }));
-  const store = new Map<string, unknown>();
+  const { local: store, session, full } = opts.on ?? browserAreas();
   const ledger = createSpendLedger({
     local: {
       get: (key: string) => Promise.resolve(store.has(key) ? { [key]: store.get(key) } : {}),
       set: (items: Record<string, unknown>) => {
+        if (full.has('local')) return Promise.reject(new Error('QUOTA_BYTES'));
         for (const [k, v] of Object.entries(items)) store.set(k, structuredClone(v));
         return Promise.resolve();
       },
@@ -147,7 +159,6 @@ async function harness(
   const postBid = vi.fn((_bid: Parameters<Cat21RpcDeps['postBid']>[0]) => Promise.resolve());
   const publishAsk = vi.fn((_ask: Parameters<Cat21RpcDeps['publishAsk']>[0]) => Promise.resolve());
   const sessionSigners: ((message: string) => Promise<string>)[] = [];
-  const session = new Map<string, unknown>();
   const unlock = { id: await keyAccess.readUnlockId() };
   const storedWallet = { id: 'this wallet' };
   const clock = { ms: Date.parse('2026-12-12T12:00:00Z') };
@@ -160,6 +171,7 @@ async function harness(
           ? Promise.reject(new Error('storage is gone'))
           : Promise.resolve(session.has(key) ? { [key]: structuredClone(session.get(key)) } : {}),
       set: items => {
+        if (full.has('session')) return Promise.reject(new Error('QUOTA_BYTES'));
         for (const [k, v] of Object.entries(items)) session.set(k, structuredClone(v));
         return Promise.resolve();
       },
@@ -1569,6 +1581,100 @@ describe('a coin another transaction of this wallet holds', () => {
     }
     expect(broadcast).not.toHaveBeenCalled();
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+});
+
+describe('while the storage takes no write', () => {
+  const mint = {
+    type: 'cat21_mint',
+    payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' as const },
+  };
+  function byHand(rawTx: string): SendOrder {
+    return {
+      rawTx,
+      accountId: ACCOUNT_ID,
+      isAccountNamedByRequest: false,
+      unlockId: UNLOCK_ID,
+      walletId: 'this wallet',
+      networkId: WalletDefaultNetworkConfigurationIds.mainnet,
+      isNetworkNamedBySite: false,
+      replacedTxid: null,
+    };
+  }
+  /** Pays with the coin of the agent, with another output, so it is another transaction. */
+  function withTheSameCoin() {
+    const key = new Uint8Array(32).fill(9);
+    const { script } = btc.p2wpkh(pubECDSA(key));
+    const tx = new btc.Transaction();
+    tx.addInput({
+      txid: FUNDING.txid,
+      index: FUNDING.vout,
+      witnessUtxo: { script, amount: BigInt(FUNDING.value) },
+    });
+    tx.addOutput({ script, amount: 90_000n });
+    tx.sign(key);
+    tx.finalize();
+    return hex.encode(tx.extract());
+  }
+  const areasFull: { full: ('local' | 'session')[] }[] = [
+    { full: ['local'] },
+    { full: ['session'] },
+    { full: ['local', 'session'] },
+  ];
+
+  it.each(areasFull)(
+    'a payment of the agent is refused, also by the next worker: $full',
+    async ({ full }) => {
+      const on = browserAreas();
+      const first = await harness({ on });
+      await first.ledger.spentToday(ACCOUNT_ID);
+      for (const area of full) on.full.add(area);
+      const next = await harness({ on });
+      for (const { wires, broadcast } of [first, first, next]) {
+        const result = await runAutonomousCat21Call(mint, wires);
+        expect(result.ok).toBe(false);
+        expect(broadcast).not.toHaveBeenCalled();
+      }
+      expect(on.session.size).toBe(0);
+    }
+  );
+
+  it.each(areasFull)(
+    'a second payment with the same coin is refused, also by the next worker: $full',
+    async ({ full }) => {
+      const on = browserAreas();
+      const first = await harness({ on });
+      expect(await runAutonomousCat21Call(mint, first.wires)).toMatchObject({ ok: true });
+      expect(first.broadcast).toHaveBeenCalledTimes(1);
+      const booked = await first.ledger.spentToday(ACCOUNT_ID);
+      for (const area of full) on.full.add(area);
+      const next = await harness({ on });
+      for (const { wires, sendTransaction } of [first, next]) {
+        expect(await runAutonomousCat21Call(mint, wires)).toMatchObject({ ok: false });
+        await expect(sendTransaction(byHand(withTheSameCoin()))).rejects.toMatchObject({
+          reason: 'coin-already-spent',
+        });
+      }
+      expect(first.broadcast).toHaveBeenCalledTimes(1);
+      expect(next.broadcast).not.toHaveBeenCalled();
+      expect(await next.ledger.spentToday(ACCOUNT_ID)).toBe(booked);
+    }
+  );
+
+  it('a payment by hand is refused when its coins cannot be noted, and sent when they can', async () => {
+    const on = browserAreas();
+    const { sendTransaction, broadcast } = await harness({ on });
+    on.full.add('local').add('session');
+    await expect(sendTransaction(byHand(withTheSameCoin()))).rejects.toMatchObject({
+      reason: 'spent-coins-unreadable',
+    });
+    expect(broadcast).not.toHaveBeenCalled();
+    on.full.delete('session');
+    await sendTransaction(byHand(withTheSameCoin()));
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    const next = await harness({ on });
+    expect(await runAutonomousCat21Call(mint, next.wires)).toMatchObject({ ok: false });
+    expect(next.broadcast).not.toHaveBeenCalled();
   });
 });
 
