@@ -1,4 +1,4 @@
-import { Component, type ReactNode, useEffect, useRef, useState } from 'react';
+import { Component, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 
 import { Stack, styled } from 'leather-styles/jsx';
@@ -40,6 +40,7 @@ function AsksPassword({ encryptedSecretKey }: { encryptedSecretKey: string }) {
   const [hasFailed, setHasFailed] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const locks = useRef(0);
+  const fieldId = useId();
 
   useEffect(
     () =>
@@ -74,8 +75,9 @@ function AsksPassword({ encryptedSecretKey }: { encryptedSecretKey: string }) {
     >
       <Stack gap="space.04">
         <Input.Root>
-          <Input.Label>Enter your password</Input.Label>
+          <Input.Label htmlFor={fieldId}>Enter your password</Input.Label>
           <Input.Field
+            id={fieldId}
             autoFocus
             autoCapitalize="off"
             autoComplete="off"

@@ -3109,12 +3109,14 @@ describe('B-31: key access is the one place in the background that reaches the s
   const DECRYPTION =
     /import\s*\{[^}]*\bdecryptMnemonic\b[^}]*\}\s*from '(?:@stacks\/encryption|@shared\/crypto\/mnemonic-encryption)'/u;
 
-  it('only these modules import the seed decryption: the popup unlock and session restore, and key access', () => {
+  it('only these modules import the seed decryption: the popup unlock and session restore, the way to the Secret Key of a window, and key access', () => {
     const importers = files
       .filter(f => DECRYPTION.test(liveCode(read(f))))
       .map(rel)
       .sort();
     expect(importers).toEqual([
+      // For the page alone, with the password asked each time.
+      'app/features/container/secret-key-of-window.tsx',
       'app/store/session-restore.ts',
       'app/store/software-keys/software-key.actions.ts',
       'background/cat21/key-access.ts',
@@ -4794,7 +4796,7 @@ describe('a window writes only the wallet it was opened with', () => {
 
     expect(
       countsOf(
-        /\breload\b(?!\()|\brestart the\b|\bclose (?:this|the) (?:window|tab|browser)\b|\breopen\b/giu
+        /\breload\b(?![(-])|\brestart the\b|\bclose (?:this|the) (?:window|tab|browser)\b|\breopen\b/giu
       )
     ).toEqual({
       // Below: pages of a request or an action, which an old window does not show.
@@ -4809,6 +4811,28 @@ describe('a window writes only the wallet it was opened with', () => {
       'app/features/container/stored-state.tsx': 1,
       'app/features/errors/app-error-boundary.tsx': 1,
     });
+  });
+
+  it('every page that stays below the notice of an old window is known', () => {
+    // It stays for the Secret Key on it, so it shows no address, no QR code and no way to
+    // copy one: nobody pays to a wallet that may be gone.
+    const pages = [
+      'app/common/stored-wallet-notice.tsx',
+      'app/features/errors/app-error-boundary.tsx',
+      'app/pages/onboarding/back-up-secret-key/back-up-secret-key.tsx',
+      'app/pages/onboarding/set-password/set-password.tsx',
+      'app/pages/onboarding/sign-in/enter-mnemonic.tsx',
+      'app/pages/view-secret-key/unlocked-view-secret-key.tsx',
+    ];
+    expect(filesWith(/\busePhraseOnScreen\('(?:unsaved|stored)'/u)).toEqual(pages);
+    for (const page of pages) {
+      expect({
+        page,
+        shown: sources
+          .find(({ file }) => file === page)
+          ?.code.match(/\b\w*(?:Address|Receive|QrCode)\w*\b/gu),
+      }).toEqual({ page, shown: null });
+    }
   });
 
   it('every signature asks for the own wallet', () => {

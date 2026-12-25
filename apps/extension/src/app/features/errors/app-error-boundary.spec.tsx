@@ -22,6 +22,7 @@ vi.mock('@app/store/software-keys/software-key.selectors', () => ({
 vi.mock('@app/store/in-memory-key/in-memory-key.selectors', () => ({
   useActiveWalletSecretKey: () => null,
 }));
+vi.mock('@shared/crypto/mnemonic-encryption', () => ({ decryptMnemonic: vi.fn() }));
 vi.mock('@app/common/after-other-window', () => ({ subscribeToLock: () => () => undefined }));
 vi.mock('react-redux', () => ({ useSelector: (select: () => unknown) => select() }));
 vi.mock('../toasts/use-toast', () => ({ useToast: () => ({ success: () => undefined }) }));
