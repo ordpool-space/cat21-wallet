@@ -654,8 +654,7 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
 
       // The way back leaves them within reach.
       fireEvent.click(screen.getByTestId(SharedComponentsSelectors.HeaderBackBtn));
-      await ended();
-      const notice = within(screen.getByTestId('old-window'));
+      const notice = within(await screen.findByTestId('old-window'));
       fireEvent.click(notice.getByRole('button', { name: 'Show Secret Key' }));
       expect(
         notice
@@ -695,7 +694,7 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
       const { router } = await appWithWallet();
       await act(() => router.navigate(RouteUrls.ForgotPassword));
       await screen.findByTestId('mnemonic-input-1');
-      await pasteWords(lastWords);
+      await paste(lastWords);
       for (const box of await screen.findAllByRole('checkbox')) fireEvent.click(box);
       const answer = screen.getByRole('button', { name: 'Remove and restore' });
       function storeAnother() {
@@ -735,7 +734,7 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
       expect(document.body.textContent).not.toMatch(/\breload\b/iu);
       expect(close).not.toHaveBeenCalled();
 
-      closeApp();
+      await closeApp();
       const next = await cases['and stays'].enter(written);
       await submitPassword();
       // The home page has the last word on the address once a wallet was set up.
@@ -772,18 +771,11 @@ describe('"Forgot password?" in a new window of a locked wallet', { timeout: 180
         '"highestAccountIndex":1'
       )
     );
-    closeApp();
+    await closeApp();
     const app = await openApp(`/index.html#${RouteUrls.Unlock}`);
     fireEvent.click(await screen.findByText('Forgot password?'));
     await screen.findByTestId('mnemonic-input-1');
     return { ...app, fingerprint };
-  }
-  async function enterWords(secretKey: string) {
-    const input = screen.getByTestId('mnemonic-input-1');
-    input.focus();
-    fireEvent.paste(input, { clipboardData: { getData: () => secretKey } });
-    // Longer than the page waits after a Secret Key was entered.
-    await wait(1_000);
   }
   function stored() {
     return JSON.stringify(browser.local.all());
@@ -799,7 +791,7 @@ describe('"Forgot password?" in a new window of a locked wallet', { timeout: 180
   ])('asks nothing for the Secret Key it has, and keeps its accounts with %s', async (_, next) => {
     const { router, store, fingerprint } = await forgotten();
     const before = stored();
-    await enterWords(words);
+    await paste(words);
     expect(router.state.location.pathname).toBe(RouteUrls.SetPassword);
     expect(screen.queryAllByRole('checkbox')).toEqual([]);
     expect(stored()).toBe(before);
@@ -825,7 +817,7 @@ describe('"Forgot password?" in a new window of a locked wallet', { timeout: 180
     expect(store.getState().chains.stx[fingerprint].highestAccountIndex).toBe(1);
 
     // A browser that starts again has the stored wallet alone.
-    closeApp();
+    await closeApp();
     newBrowser(browser.local.all());
     const again = await openApp(`/index.html#${RouteUrls.Unlock}`);
     answerAtOnce();
@@ -844,7 +836,7 @@ describe('"Forgot password?" in a new window of a locked wallet', { timeout: 180
   it('asks for both ticks before another Secret Key, and what is stored stays until then', async () => {
     const { router } = await forgotten();
     const before = stored();
-    await enterWords(otherWords);
+    await paste(otherWords);
     expect(router.state.location.pathname).toBe(RouteUrls.ForgotPassword);
     const goesOn = screen.getByRole<HTMLButtonElement>('button', { name: 'Remove and restore' });
     const ticks = screen.getAllByRole('checkbox');
@@ -856,7 +848,7 @@ describe('"Forgot password?" in a new window of a locked wallet', { timeout: 180
       fireEvent.click(goesOn);
       fireEvent.click(only);
     }
-    await wait(50);
+    await ended();
     expect(router.state.location.pathname).toBe(RouteUrls.ForgotPassword);
     expect(stored()).toBe(before);
 

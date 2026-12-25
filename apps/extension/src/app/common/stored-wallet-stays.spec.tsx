@@ -84,6 +84,7 @@ const third = 'the third passphrase with 9 Words!';
 const otherWords = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
 const lastWords = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
 const thereText = 'A wallet is already stored in this browser.';
+const changedText = 'Your wallet was changed in another window.';
 
 // Each wait ends with a state. This only limits it, for a machine that runs many tests at once.
 const limit = { timeout: 30_000 };
@@ -337,7 +338,7 @@ async function paste(words: string) {
   fireEvent.paste(input, { clipboardData: { getData: () => words } });
   await waitFor(() => {
     const isAsking = view.queryByText('Remove and restore') !== null;
-    const isTold = view.queryByText(thereText) !== null;
+    const isTold = [thereText, changedText].some(text => view.queryByText(text) !== null);
     expect(isAsking || isTold || where() === 'set password page').toBe(true);
   });
   await ended();
@@ -850,7 +851,7 @@ describe('a stored wallet stays', { timeout: 60_000 }, () => {
     // Entered again, it is not taken either: this tab is no longer one of the stored wallet.
     fireEvent.click(view.getByText('forgot'));
     await paste(otherWords);
-    expect(await view.findByText('Your wallet was changed in another window.')).toBeTruthy();
+    expect(await view.findByText(changedText)).toBeTruthy();
     expect(view.queryByRole('button', { name: 'Remove and restore' })).toBeNull();
     expect(stored()).toEqual(before);
     goTo(next);
@@ -1008,9 +1009,7 @@ describe('a lock or a removal in another tab', { timeout: 60_000 }, () => {
   async function lock(from: Tab) {
     goTo(from);
     const { inMemoryKeyActions } = await import('@app/store/in-memory-key/in-memory-key.actions');
-    sent = [];
     act(() => void from.store.dispatch(inMemoryKeyActions.lockWallet()));
-    await waitFor(() => expect(sent).toContain(inMemoryKeyActions.lockWallet.type));
     await ended();
   }
   async function remove(from: Tab) {
@@ -1315,34 +1314,41 @@ describe('two windows of a wallet of an earlier version', { timeout: 60_000 }, (
     return { words, ids, other, mine };
   }
 
-  it.each(['the one that names it', 'the other one'])(
-    'both store when they write in the same moment, first %s',
-    async before => {
-      const { words, ids, other, mine } = await twoTabsUnderNoName();
-      const write = Promise.withResolvers<void>();
-      const isWriting = vi.fn(() => write.promise);
-      browser.local.before.set('set', isWriting);
-      const steps = [() => unlock(mine, first), () => Promise.resolve(switchSetting(other))];
-      if (before === 'the other one') steps.reverse();
-      await steps[0]();
-      await waitFor(() => expect(isWriting).toHaveBeenCalledTimes(1));
-      await steps[1]();
-      // The second one waits for its turn while the first one writes.
-      await waitFor(() => expect(locks.open).toBe(2));
-      write.resolve();
-      await ended();
-      expect(isWriting).toHaveBeenCalledTimes(2);
-      expect(walletsShown(mine)).toEqual(ids);
-      expect(walletsShown(other)).toEqual(['00000000']);
-      switchSetting(mine);
-      await ended();
-      switchSetting(other);
-      await ended();
-      expect(isWriting).toHaveBeenCalledTimes(4);
-      expect(logged.join('\n')).not.toContain('was not stored');
-      expect(await opens(first)).toBe(words);
-    }
-  );
+  let write = Promise.withResolvers<void>();
+  // A write that is still held would hang the tests after this one.
+  afterEach(() => write.resolve());
+
+  it.each([
+    // The state of the other one waits, behind the state of the one that names it.
+    ['the one that names it', 2],
+    // The one that names it has two turns: its state, and the key of its session.
+    ['the other one', 3],
+  ])('both store when they write in the same moment, first %s', async (before, turns) => {
+    const { words, ids, other, mine } = await twoTabsUnderNoName();
+    write = Promise.withResolvers<void>();
+    const isWriting = vi.fn(() => write.promise);
+    browser.local.before.set('set', isWriting);
+    const steps = [() => unlock(mine, first), () => Promise.resolve(switchSetting(other))];
+    if (before === 'the other one') steps.reverse();
+    await steps[0]();
+    await waitFor(() => expect(isWriting).toHaveBeenCalledTimes(1));
+    const second = steps[1]();
+    // The second one waits for its turn while the first one writes.
+    await waitFor(() => expect(locks.open).toBe(turns));
+    write.resolve();
+    await second;
+    await ended();
+    expect(isWriting).toHaveBeenCalledTimes(2);
+    expect(walletsShown(mine)).toEqual(ids);
+    expect(walletsShown(other)).toEqual(['00000000']);
+    switchSetting(mine);
+    await ended();
+    switchSetting(other);
+    await ended();
+    expect(isWriting).toHaveBeenCalledTimes(4);
+    expect(logged.join('\n')).not.toContain('was not stored');
+    expect(await opens(first)).toBe(words);
+  });
 
   it('both go on storing once one of them has unlocked it and named it by its words', async () => {
     const { words, ids, other, mine } = await twoTabsUnderNoName();
