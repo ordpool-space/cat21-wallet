@@ -10,7 +10,7 @@ import { getCat21OrdApiClient, getOrdpoolOrdBasePath } from '@leather.io/service
 import { Button } from '@leather.io/ui';
 
 import { catThumbnailSrc, fetchCatById } from '@shared/cat21/cat21-ord-cats';
-import { agentLockedDetail } from '@shared/cat21/damaged-spend-record';
+import { agentLockedDetail, agentWindowLockedSentence } from '@shared/cat21/damaged-spend-record';
 import { type OwnerChange, ownerChange } from '@shared/cat21/signed-for';
 import {
   CHECKING_LIMITS,
@@ -84,6 +84,7 @@ import {
   mintLandingOf,
 } from '@app/features/cat21-confirmation/cat21-mint-landing';
 import { Cat21ProceedsLine } from '@app/features/cat21-confirmation/cat21-proceeds-line';
+import { Cat21UncheckedDayNotice } from '@app/features/cat21-confirmation/cat21-unchecked-day-notice';
 import { useIsMovedByMessage } from '@app/features/toasts/use-is-moved-by-message';
 import { useSignedBefore } from '@app/query/bitcoin/utxos/use-signed-before';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
@@ -283,11 +284,14 @@ function Cat21ConfirmRoute() {
   const fundingUtxos = useFreshFundingUtxos();
   // Today's booked spend, which the caps check reads; the autoconfirm waits for it.
   const spentToday = useCat21SpentToday();
+  const damagedRecord = typeof spentToday.data === 'object' ? spentToday.data : null;
+  // The tick for a damaged ledger counts for one signature of the account it was set for.
+  const accountKey = useCurrentAgentPolicyAccountKey();
+  const [tickedAccount, setTickedAccount] = useState<string | null>(null);
+  const isDayTicked = tickedAccount === accountKey;
   // The account's limits, which the caps check reads; Approve and the autoconfirm
   // wait for them.
-  const { shown: shownLimits, readAgain: readLimitsAgain } = useAgentLimits(
-    useCurrentAgentPolicyAccountKey()
-  );
+  const { shown: shownLimits, readAgain: readLimitsAgain } = useAgentLimits(accountKey);
   // What an inbound bid pays and the seller input it pays back, as
   // acceptBid validates it (null for every other action, or an offer it
   // would refuse).
@@ -462,6 +466,7 @@ function Cat21ConfirmRoute() {
     setPickerOpen(false);
     setAssetConsents([]);
     setConsentRefusal(null);
+    setTickedAccount(null);
   }
   function changeAssetConsents(next: AssetConsent[]) {
     setConsentRefusal(null);
@@ -556,6 +561,8 @@ function Cat21ConfirmRoute() {
   // published it (`publishAsk`) before the result arrives here.
   function confirm(action: DeclaredCat21Intent) {
     if (otherOwner) return;
+    bookingRef.current = { requestId, isTicked: isDayTicked };
+    setTickedAccount(null);
     setIsSubmitting(true);
     setError(null);
     setErrorTitle(null);
@@ -603,6 +610,8 @@ function Cat21ConfirmRoute() {
         return;
       }
       const { reason, detail } = result.value;
+      // Found only by the booking: the window reads it too, for its notice.
+      if (/record-damaged|agent-locked/u.test(detail ?? '')) void spentToday.refetch();
       // The user reads an actionable, second-person sentence, never the raw
       // `reason: detail` code (§7.4 / §7.6). "Add funds..." reads as a step,
       // not a crash, so the Approve button stays live for a retry. A funding
@@ -1068,6 +1077,15 @@ function Cat21ConfirmRoute() {
     if (amountMissing !== null) return catReadFailed ? rescanFundingCoins : null;
     return limitsMissing !== null && shownLimits.state === 'not-read' ? readLimitsAgain : null;
   }
+  // A damaged ledger: an agent's request waits for the day it ends, a person with limits
+  // goes on with a tick. An ask spends nothing and is not held.
+  const isDayUnknown = damagedRecord !== null && declared.kind !== 'create_ask';
+  const agentLock = isDayUnknown && transport === 'mcp-nmh' ? damagedRecord : null;
+  const isTickNeeded =
+    isDayUnknown &&
+    agentLock === null &&
+    shownLimits.state === 'read' &&
+    typeof shownLimits.limits === 'object';
   const approveDisabled =
     shownLimits.state !== 'read' ||
     isApproveBlocked(fundingModel) ||
@@ -1078,7 +1096,9 @@ function Cat21ConfirmRoute() {
     signedBefore.isReading ||
     isMovedByMessage ||
     consentRequestOpen ||
-    otherOwner !== null;
+    otherOwner !== null ||
+    agentLock !== null ||
+    (isTickNeeded && !isDayTicked);
   // The button names the action and its amount once the amount is known; an
   // accept whose coin cannot be accepted says so instead.
   const approveLabel =
@@ -1093,10 +1113,23 @@ function Cat21ConfirmRoute() {
       costLine={renderCostLine()}
       fundingNotice={fundingNotice}
       approveDisabled={approveDisabled}
-      approveHeldReason={otherOwnerReason ?? amountMissing ?? limitsMissing}
+      uncheckedNotice={
+        isTickNeeded ? (
+          <Cat21UncheckedDayNotice
+            isTicked={isDayTicked}
+            onChange={isTicked => setTickedAccount(isTicked ? accountKey : null)}
+          />
+        ) : null
+      }
+      approveHeldReason={
+        otherOwnerReason ??
+        (agentLock
+          ? agentWindowLockedSentence(agentLock.opensAt)
+          : (amountMissing ?? limitsMissing))
+      }
       onTryAgain={readMissingAgain()}
       isSubmitting={isSubmitting}
-      submitError={landingRequestOpen && !outcomeUnknown ? null : shownError}
+      submitError={(landingRequestOpen || agentLock) && !outcomeUnknown ? null : shownError}
       submitErrorTitle={errorTitle}
       onOpenLimits={opensLimits ? () => void navigate(RouteUrls.Cat21AgentPolicy) : null}
       // An intent over the agent bridge: the person did not click it themselves.
@@ -1106,7 +1139,9 @@ function Cat21ConfirmRoute() {
         if (urlRequest.status === 'ready') {
           void finalisePath3(urlRequest.requestId, {
             ok: false,
-            value: { reason: 'transport-not-trusted-for-autonomous', detail: 'user-rejected' },
+            value: agentLock
+              ? { reason: 'policy-denied', detail: agentLockedDetail(agentLock.opensAt) }
+              : { reason: 'transport-not-trusted-for-autonomous', detail: 'user-rejected' },
           });
         }
         void navigate(-1);

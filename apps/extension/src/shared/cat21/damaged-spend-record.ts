@@ -4,6 +4,11 @@
  */
 const DAY_MS = 86_400_000;
 
+/** What a person reads in the window, and ticks to go on. */
+export const DAY_NOT_CHECKED_NOTICE =
+  "The wallet's record of what you spent today is damaged, so your daily limit cannot be checked. Your other limits still apply.";
+export const DAY_NOT_CHECKED_TICK = 'I know that my daily limit is not checked this time';
+
 /**
  * Day and time in the person's own time zone, since the ledger's day changes at midnight
  * UTC. The year stands with it where the day alone could be taken for a nearer one.

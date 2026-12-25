@@ -24,7 +24,12 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import { CAT21_LIMITS_PORT } from '@shared/cat21-limits-messages';
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
-import { agentLockedDetail, agentWindowLockedSentence } from '@shared/cat21/damaged-spend-record';
+import {
+  DAY_NOT_CHECKED_NOTICE,
+  DAY_NOT_CHECKED_TICK,
+  agentLockedDetail,
+  agentWindowLockedSentence,
+} from '@shared/cat21/damaged-spend-record';
 import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 import type { HeldAs } from '@shared/cat21/spent-outpoints';
@@ -1190,6 +1195,103 @@ describe('a tick before the coins are read again', () => {
     };
   }
 
+  /** An offer to sell the cat, as the seller's window gets it. */
+  function askForTheCat() {
+    return {
+      path: RouteUrls.Cat21CreateAskConfirm,
+      bid: {
+        mode: 'manual',
+        catId: CAT_ID,
+        priceSats: 100_000,
+        paymentAddress: PAYMENT,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
+      },
+    };
+  }
+
+  const onDamaged: [string, () => Partial<RouteMocks['request']>, boolean][] = [
+    ['a mint', () => ({}), true],
+    ['a transfer', () => ({ catId: CAT_ID }), true],
+    ['a bid', bidForTheCat, true],
+    ['a bid to accept', () => ({ bid: bidToAccept() }), true],
+    ['an ask', askForTheCat, false],
+  ];
+  describe.each(onDamaged)('%s while the spend ledger is damaged', (_, request, isHeld) => {
+    const OPENS_AT = Date.now() + 86_400_000;
+    async function open(transport: 'mcp-nmh' | 'popup') {
+      policy({ dailyCapSats: 1_000_000, allowedCounterparties: [] });
+      onCatCoin = [];
+      mocks.request = { mode: 'manual', transport, ...request() };
+      mocks.coins = [CLEAN];
+      renderRoute();
+      await ledgerAsked();
+      await answerLedger({ ok: false, reason: 'record-damaged', opensAt: OPENS_AT });
+      await screen.findByTestId('cat21-confirmation-approve', undefined, SETTLED);
+    }
+    function isApproveOn() {
+      return !approve().hasAttribute('disabled');
+    }
+
+    it('a person', async () => {
+      await open('popup');
+      if (isHeld) {
+        const tick = await screen.findByTestId('cat21-unchecked-day-checkbox', undefined, SETTLED);
+        expect(isApproveOn()).toBe(false);
+        fireEvent.click(tick);
+      }
+      await waitFor(() => expect(isApproveOn()).toBe(true), SETTLED);
+      expect(screen.queryByTestId('cat21-unchecked-day-notice') !== null).toBe(isHeld);
+    }, 30_000);
+
+    it('an agent', async () => {
+      await open('mcp-nmh');
+      expect(screen.queryByTestId('cat21-unchecked-day-notice')).toBeNull();
+      if (!isHeld) {
+        await waitFor(() => expect(isApproveOn()).toBe(true), SETTLED);
+        return;
+      }
+      await screen.findByTestId(/^cat21-(cost|proceeds)-details-toggle$/u, undefined, SETTLED);
+      expect(screen.getByTestId('cat21-confirmation-held').textContent).toBe(
+        agentWindowLockedSentence(OPENS_AT)
+      );
+      expect(isApproveOn()).toBe(false);
+      fireEvent.click(screen.getByTestId('cat21-confirmation-reject'));
+      expect(answers()).toEqual([
+        expect.objectContaining({
+          result: {
+            ok: false,
+            value: { reason: 'policy-denied', detail: agentLockedDetail(OPENS_AT) },
+          },
+        }),
+      ]);
+    }, 30_000);
+  });
+
+  it('the tick for a damaged ledger is for the account it was set in', async () => {
+    onTestFinished(() => void (mocks.accountIndex = 0));
+    policy({ dailyCapSats: 1_000_000 });
+    mocks.policy = { ...mocks.policy, 'f00dbabe:1': mocks.policy[ACCOUNT_KEY] };
+    onCatCoin = [];
+    mocks.request = { mode: 'manual', transport: 'popup' };
+    mocks.coins = [CLEAN];
+    const client = renderRoute();
+    await ledgerAsked();
+    const damaged = { ok: false, reason: 'record-damaged', opensAt: null };
+    await answerLedger(damaged);
+    fireEvent.click(await screen.findByTestId('cat21-unchecked-day-checkbox'));
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SETTLED);
+    mocks.accountIndex = 1;
+    void client.invalidateQueries({ queryKey: ['cat21-spent-today'] });
+    await waitFor(() => expect(mocks.ledger?.request).toMatchObject({ accountId: 'f00dbabe:1' }));
+    await answerLedger(damaged);
+    expect(await screen.findByTestId('cat21-unchecked-day-checkbox')).toHaveProperty(
+      'checked',
+      false
+    );
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  }, 30_000);
+
   /** Waits without the faked interval. */
   async function until(check: () => boolean) {
     const end = Date.now() + SETTLED.timeout;
@@ -1611,6 +1713,27 @@ describe('a tick before the coins are read again', () => {
       expect(await box()).toHaveProperty('checked', false);
       expect(approve().hasAttribute('disabled')).toBe(true);
     }, 30_000);
+
+    it.each(changes)(
+      'the tick for a day that cannot be checked counts for nothing after another %s, also back on the first one',
+      async (_what, switchTo) => {
+        const damaged = { ok: false, reason: 'record-damaged', opensAt: Date.UTC(2099, 0, 3) };
+        const show = openMade(mint);
+        await waitFor(() => expect(mocks.ledger).not.toBeNull());
+        await answerLedger(damaged);
+        fireEvent.click(await screen.findByLabelText(DAY_NOT_CHECKED_TICK));
+        await approvable();
+        switchTo();
+        show();
+        expect(held()).toBe(otherOwnerText);
+        backOnTheFirst();
+        show();
+        await answerLedger(damaged);
+        expect(await screen.findByLabelText(DAY_NOT_CHECKED_TICK)).toHaveProperty('checked', false);
+        expect(approve().hasAttribute('disabled')).toBe(true);
+      },
+      30_000
+    );
 
     it('a picked coin counts for nothing after another account, also back on the first one', async () => {
       mocks.coins = [CLEAN, INSCRIBED];
@@ -2159,6 +2282,10 @@ it('a lock closes the dialog, and its signed bids go with it', () => {
 });
 
 describe('an action by hand that the limits refuse', () => {
+  const OPENS_AT = Date.now() + 86_400_000;
+  function dayBox() {
+    return screen.queryByTestId('cat21-unchecked-day-checkbox');
+  }
   const COIN = { txid: 'aa'.repeat(32), vout: 0, value: 100_000, address: PAYMENT };
 
   beforeEach(() => {
@@ -2353,16 +2480,75 @@ describe('an action by hand that the limits refuse', () => {
     }
   );
 
-  it('a damaged ledger is said at the click when the limits need the spend of the day', async () => {
+  it('a damaged ledger is said before the click, and the tick counts for one signature', async () => {
     policy({ dailyCapSats: 1_000_000 });
     renderByHand();
     await ledgerAsked();
-    await answerLedger({ ok: false, reason: 'record-damaged' });
-    const button = await screen.findByTestId('cat21-confirmation-approve');
+    await answerLedger({ ok: false, reason: 'record-damaged', opensAt: OPENS_AT });
+    const notice = await screen.findByTestId('cat21-unchecked-day-notice');
+    expect(notice.textContent).toBe(`${DAY_NOT_CHECKED_NOTICE}${DAY_NOT_CHECKED_TICK}`);
+    const button = screen.getByTestId('cat21-confirmation-approve');
+    // The coins are read and the cost is known; only the tick is missing.
+    await screen.findByTestId('cat21-cost-details-toggle', undefined, { timeout: 4_000 });
+    expect(button.hasAttribute('disabled')).toBe(true);
+    expect(dayBox()).toHaveProperty('checked', false);
+    fireEvent.click(screen.getByLabelText(DAY_NOT_CHECKED_TICK));
+    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(button);
+    await booking();
+    expect(mocks.ledger?.request).toMatchObject({ requestId: null, isTicked: true });
+    await answerLedger({ ok: false, reason: 'persist-failed' });
+    expect((await screen.findByTestId('cat21-confirmation-error')).textContent).toBe(NOT_CHECKED);
+    expect(dayBox()).toHaveProperty('checked', false);
+    expect(button.hasAttribute('disabled')).toBe(true);
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  it('a damaged ledger found by the booking: nothing signed, then the notice and the tick', async () => {
+    policy({ dailyCapSats: 1_000_000 });
+    renderByHand();
+    await approve();
+    await booking();
+    const click = mocks.ledger;
+    await answerLedger({ ok: false, reason: 'record-damaged', opensAt: OPENS_AT });
+    expect((await screen.findByTestId('cat21-confirmation-error')).textContent).toBe(DAMAGED);
+    await waitFor(() => expect(mocks.ledger).not.toBe(click));
+    expect(mocks.ledger?.request).toMatchObject({ kind: 'spent-today' });
+    await answerLedger({ ok: false, reason: 'record-damaged', opensAt: OPENS_AT });
+    expect(await screen.findByTestId('cat21-unchecked-day-notice')).toBeTruthy();
+    const button = screen.getByTestId('cat21-confirmation-approve');
+    expect(button.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByLabelText(DAY_NOT_CHECKED_TICK));
+    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false), { timeout: 4_000 });
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  it('the limit per action still refuses while the ledger is damaged', async () => {
+    policy({ maxSpendPerActionSats: 100 });
+    renderByHand();
+    await ledgerAsked();
+    await answerLedger({ ok: false, reason: 'record-damaged', opensAt: OPENS_AT });
+    fireEvent.click(await screen.findByLabelText(DAY_NOT_CHECKED_TICK));
+    const button = screen.getByTestId('cat21-confirmation-approve');
     await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false), { timeout: 4_000 });
     fireEvent.click(button);
-    expect((await screen.findByTestId('cat21-confirmation-error')).textContent).toBe(DAMAGED);
-    expect(mocks.sign).not.toHaveBeenCalled();
+    expect((await screen.findByTestId('cat21-confirmation-error')).textContent).toBe(
+      'This is over your per-action spending limit. Raise it in settings, then start again.'
+    );
+    expect(mocks.ledger?.request).toMatchObject({ kind: 'spent-today' });
+  });
+
+  it('without limits a damaged ledger is not mentioned and holds nothing', async () => {
+    mocks.policy = {};
+    renderByHand();
+    await ledgerAsked();
+    await answerLedger({ ok: false, reason: 'record-damaged', opensAt: OPENS_AT });
+    const button = await screen.findByTestId('cat21-confirmation-approve');
+    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false), { timeout: 4_000 });
+    expect(dayBox()).toBeNull();
+    fireEvent.click(button);
+    await booking();
+    expect(mocks.ledger?.request).toMatchObject({ isTicked: false });
   });
 
   it('what is signed is compared with the fee on the window', async () => {

@@ -71,6 +71,8 @@ interface Cat21ConfirmationDialogProps {
   /** Funding-safety notice, rendered between the rows and the buttons. Absent on
    * a clean funding. */
   fundingNotice?: ReactNode;
+  /** What cannot be checked, with the box that confirms it, under the funding notice. */
+  uncheckedNotice?: ReactNode;
   /** Gate the approve button when funding can't proceed; the reason is in
    * `fundingNotice`. Reject stays enabled. */
   approveDisabled?: boolean;
@@ -163,6 +165,7 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
     catImageSrc,
     costLine,
     fundingNotice,
+    uncheckedNotice,
     approveDisabled,
     approveHeldReason,
     onTryAgain,
@@ -268,6 +271,7 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
         </Flex>
         {costLine}
         {fundingNotice}
+        {uncheckedNotice}
         {submitError ? (
           <ErrorLabel
             data-testid="cat21-confirmation-error"

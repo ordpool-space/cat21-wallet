@@ -2255,12 +2255,14 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toMatch(
       /const amountShown = isAmountShown\(declared, \{\s*costLine: costLineModel,\s*proceeds: proceedsModel/
     );
-    expect(src).toContain('approveHeldReason={otherOwnerReason ?? amountMissing ?? limitsMissing}');
+    expect(src).toMatch(
+      /approveHeldReason=\{\s*otherOwnerReason \?\?\s*\(agentLock\s*\? agentWindowLockedSentence\(agentLock\.opensAt\)\s*: \(amountMissing \?\? limitsMissing\)\)/
+    );
     // A policy refusal holds Approve too (HARD RULE #12), so does an answer
     // that leaves open whether the transaction went out, and so does a cat
     // UTXO still being read or refused, and what was signed with the coins before.
     expect(src).toMatch(
-      /const approveDisabled =\s*shownLimits\.state !== 'read' \|\|\s*isApproveBlocked\(fundingModel\) \|\|\s*!amountShown \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*signedBefore\.isReading \|\|\s*isMovedByMessage \|\|\s*consentRequestOpen \|\|\s*otherOwner !== null;/
+      /const approveDisabled =\s*shownLimits\.state !== 'read' \|\|\s*isApproveBlocked\(fundingModel\) \|\|\s*!amountShown \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*signedBefore\.isReading \|\|\s*isMovedByMessage \|\|\s*consentRequestOpen \|\|\s*otherOwner !== null \|\|\s*agentLock !== null \|\|\s*\(isTickNeeded && !isDayTicked\);/
     );
     expect(src).toMatch(
       /const consentRequestOpen =\s*consentHoldsApprove\(catUnit, consentOutlook, assetConsents\) \|\| landingRequestOpen;/
@@ -2537,7 +2539,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
       'const landingRequestOpen = mintLandingHoldsApprove(mintLanding, assetConsents);'
     );
     expect(src).toContain(
-      'submitError={landingRequestOpen && !outcomeUnknown ? null : shownError}'
+      'submitError={(landingRequestOpen || agentLock) && !outcomeUnknown ? null : shownError}'
     );
     expect(src).toMatch(/const isReasonSaid =[^;]*\|\| consentRequestOpen;/);
   });

@@ -318,8 +318,9 @@ export function useCat21RpcDeps(
               : 'spend-ledger-not-read'
           );
         }
-        if (typeof sats !== 'number') throw new Error('spend-ledger-not-read: record-damaged');
-        return sats;
+        // A damaged ledger leaves the other limits to be checked. The booking decides
+        // whether the spend goes on without the daily one.
+        return typeof sats === 'number' ? sats : 0;
       },
       getOwnAddresses: () => [paymentAddress ?? '', ordinalsAddress],
     });
