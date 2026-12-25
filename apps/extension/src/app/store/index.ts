@@ -92,6 +92,12 @@ function rootReducer(state: LocalRootState | undefined, action: Action) {
   return appReducer(state, action);
 }
 
+/** HACK -- Cat21: the state these actions lead to, for a wallet that is stored before it is shown. */
+export function stateAfter(state: RootState, actions: Action[]) {
+  const { _persist, ...shown } = state;
+  return { ...actions.reduce<LocalRootState>(rootReducer, shown), _persist };
+}
+
 const persistedReducer = persistReducer(persistConfig, rootReducer);
 
 export const store = configureStore({

@@ -1,0 +1,63 @@
+import { StoredWalletError } from '@shared/storage/wallet-of-window';
+
+/** What a person reads when a wallet was not stored or not removed, or before one goes. */
+const walletChangedText = 'Your wallet was changed in another window.';
+export const walletThereText = 'A wallet is already stored in this browser.';
+export const storageUnreadableText =
+  'The wallet could not read what is stored in this browser, so nothing was changed. Restart the browser and try again.';
+const storageSilentText =
+  'The wallet could not reach its storage, so nothing was changed. Restart the browser and try again.';
+const phraseNotSavedText =
+  'Your wallet was changed in another window. This Secret Key was not saved in this browser.';
+const notStoredText =
+  'The wallet could not save your Secret Key, so nothing was stored. Your Secret Key stays the same. Try again.';
+const saveUnknownText =
+  'This browser did not confirm that your wallet was saved. Make sure you have your Secret Key written down, then close the browser completely and open it again.';
+const removalUnknownText =
+  'Your wallet could not be removed. It may still be stored in this browser. Try again.';
+
+/** After a wrong password, where two wallets are stored under one salt. */
+export const twoWalletsText =
+  'Two wallets were saved in this browser at the same time, so your password may not open them. Do not remove or reset anything yet. First find the Secret Key you wrote down. If you wrote down two, keep both: only they can bring your wallets back.';
+
+/** For a wallet that was made or restored and is not known to be stored. */
+export function saveFailedText(error: unknown) {
+  // Every step of the storage fails with its own error, so any other one came before it.
+  if (!(error instanceof StoredWalletError)) return notStoredText;
+  return {
+    changed: phraseNotSavedText,
+    unreadable: storageUnreadableText,
+    silent: storageSilentText,
+    unknown: saveUnknownText,
+  }[error.refusal];
+}
+
+/** Whether it is certain that nothing was written, so the same Secret Key can be saved again. */
+export function canSaveAgain(error: unknown) {
+  return (
+    !(error instanceof StoredWalletError) ||
+    error.refusal === 'silent' ||
+    error.refusal === 'unreadable'
+  );
+}
+
+export function removalFailedText(error: unknown) {
+  return {
+    changed: walletChangedText,
+    unreadable: storageUnreadableText,
+    silent: storageSilentText,
+    unknown: removalUnknownText,
+  }[error instanceof StoredWalletError ? error.refusal : 'unknown'];
+}
+
+/** Before a wallet that is not known to be the stored one takes its place. */
+const otherWalletEndText =
+  ' If you go on, the stored wallet is removed from this browser. You can only get it back with its own Secret Key.';
+export const otherWalletTexts = {
+  other: `This Secret Key belongs to a different wallet than the one stored in this browser.${otherWalletEndText}`,
+  unknown: `This Secret Key may belong to a different wallet than the one stored in this browser.${otherWalletEndText}`,
+};
+export const otherWalletTicks = {
+  secretKey: 'I have the Secret Key of the stored wallet, or I do not need that wallet any more.',
+  password: 'I understand that its password alone will not bring it back.',
+};

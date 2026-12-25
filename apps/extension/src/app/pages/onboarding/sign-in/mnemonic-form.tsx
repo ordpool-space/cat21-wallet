@@ -6,7 +6,7 @@ import { Button } from '@leather.io/ui';
 import { createNullArrayOfLength, isEmpty } from '@leather.io/utils';
 
 import { ErrorLabel } from '@app/components/error-label';
-import { useSignIn } from '@app/pages/onboarding/sign-in/hooks/use-sign-in';
+import type { useSignIn } from '@app/pages/onboarding/sign-in/hooks/use-sign-in';
 import { MnemonicWordInput } from '@app/ui/components/secret-key/mnemonic-key/mnemonic-word-input';
 import {
   getMnemonicErrorFields,
@@ -20,9 +20,20 @@ interface MnemonicFormProps {
   mnemonic: (string | null)[];
   setMnemonic(mnemonic: (string | null)[]): void;
   twentyFourWordMode: boolean;
+  // HACK -- Cat21: the page around the form shows what is asked before another wallet goes.
+  signIn: ReturnType<typeof useSignIn>;
 }
+/* HACK -- Cat21: see `signIn`. Upstream:
 export function MnemonicForm({ mnemonic, setMnemonic, twentyFourWordMode }: MnemonicFormProps) {
   const { submitMnemonicForm, error, isLoading } = useSignIn();
+*/
+export function MnemonicForm({
+  mnemonic,
+  setMnemonic,
+  twentyFourWordMode,
+  signIn,
+}: MnemonicFormProps) {
+  const { submitMnemonicForm, error, isLoading } = signIn;
 
   function mnemonicWordUpdate(index: number, word: string) {
     const newMnemonic = [...mnemonic];

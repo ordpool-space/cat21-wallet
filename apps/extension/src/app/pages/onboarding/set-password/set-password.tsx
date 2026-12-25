@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
@@ -10,16 +10,22 @@ import * as yup from 'yup';
 import { Button } from '@leather.io/ui';
 import { isUndefined } from '@leather.io/utils';
 
+// HACK -- Cat21: see `failure`.
+import { logger } from '@shared/logger';
 import { RouteUrls } from '@shared/route-urls';
 import { analytics } from '@shared/utils/analytics';
 
 import { useFinishAuthRequest } from '@app/common/authentication/use-finish-auth-request';
 import { useOnboardingState } from '@app/common/hooks/auth/use-onboarding-state';
 import { useKeyActions } from '@app/common/hooks/use-key-actions';
+// HACK -- Cat21: see `failure`.
+import { forgetPhraseToRestore, phraseToRestore } from '@app/common/phrase-to-restore';
 import {
   blankPasswordValidation,
   validatePassword,
 } from '@app/common/validation/validate-password';
+import { canSaveAgain, saveFailedText } from '@app/common/wallet-change-texts';
+import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
 import { Header } from '@app/components/layout/headers/header';
 import { HeaderBackButton } from '@app/components/layout/headers/header-back-button';
@@ -30,8 +36,12 @@ import {
 } from '@app/components/layout/layouts/two-column.layout';
 import { WalletName } from '@app/components/wallet-name';
 import { useStacksAccounts } from '@app/store/accounts/blockchain/stacks/stacks-account.hooks';
+// HACK -- Cat21: see `failure`.
+import { useActiveWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
 
 import { PasswordField } from './components/password-field';
+// HACK -- Cat21: see `failure`.
+import { UnsavedSecretKey } from './components/unsaved-secret-key';
 
 interface SetPasswordFormValues {
   password: string;
@@ -46,11 +56,31 @@ export function SetPasswordPage() {
   const { setPassword } = useKeyActions();
   const finishSignIn = useFinishAuthRequest();
   const navigate = useNavigate();
+  // HACK -- Cat21: what keeps the wallet from being stored. After a final one no try can help.
+  const [failure, setFailure] = useState<{ text: string; isFinal: boolean } | null>(null);
+  const secretKey = useActiveWalletSecretKey();
+
+  /* HACK -- Cat21: whoever leaves this page before the wallet begins to be stored has decided
+     nothing, and the entered Secret Key goes with it. */
+  const isShown = useRef(true);
+  useEffect(() => {
+    isShown.current = true;
+    return () => {
+      isShown.current = false;
+      forgetPhraseToRestore();
+    };
+  }, []);
   const { decodedAuthRequest } = useOnboardingState();
 
   const submit = useCallback(
     async (password: string) => {
+      /* HACK -- Cat21: see `isShown`. Upstream:
       await setPassword(password);
+      */
+      await setPassword(password, {
+        secretKey: phraseToRestore()?.secretKey ?? secretKey ?? '',
+        isShown: () => isShown.current,
+      });
 
       if (decodedAuthRequest) {
         if (!stacksAccounts) return;
@@ -64,7 +94,7 @@ export function SetPasswordPage() {
         void navigate(RouteUrls.Home, { replace: true, state: { fromOnboarding: true } });
       }
     },
-    [setPassword, decodedAuthRequest, stacksAccounts, navigate, finishSignIn]
+    [setPassword, secretKey, decodedAuthRequest, stacksAccounts, navigate, finishSignIn]
   );
 
   const onSubmit = useCallback(
@@ -73,8 +103,24 @@ export function SetPasswordPage() {
       setLoading(true);
       if (strengthResult.meetsAllStrengthRequirements) {
         analytics.track('submit_valid_password');
+        /* HACK -- Cat21: a wallet that was not stored is told, and the page stays. Upstream:
         await submit(password);
         return;
+        */
+        setFailure(null);
+        try {
+          await submit(password);
+          return;
+        } catch (error) {
+          // Not the text of the error: it can name what it failed on.
+          logger.error('The wallet was not saved', {
+            error: error instanceof Error ? error.name : typeof error,
+          });
+          setFailure({
+            text: saveFailedText(error),
+            isFinal: !canSaveAgain(error),
+          });
+        }
       }
       setLoading(false);
     },
@@ -145,9 +191,18 @@ export function SetPasswordPage() {
                     flex="1"
                   >
                     <PasswordField strengthResult={strengthResult} isDisabled={loading} />
+                    {/* HACK -- Cat21: with the Secret Key of a wallet that may not be stored. */}
+                    {failure !== null && (
+                      <Stack gap="space.04">
+                        <ErrorLabel role="alert">{failure.text}</ErrorLabel>
+                        {failure.isFinal && secretKey && phraseToRestore() === null && (
+                          <UnsavedSecretKey secretKey={secretKey} />
+                        )}
+                      </Stack>
+                    )}
                     <Button
                       data-testid={OnboardingSelectors.SetPasswordBtn}
-                      disabled={loading || !(dirty && isValid)}
+                      disabled={loading || failure?.isFinal || !(dirty && isValid)}
                       aria-busy={loading || isSubmitting}
                       mt="space.05"
                       type="submit"

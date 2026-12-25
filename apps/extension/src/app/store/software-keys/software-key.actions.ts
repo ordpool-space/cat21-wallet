@@ -16,18 +16,28 @@ import {
 } from '@leather.io/query';
 */
 import { type BitcoinClient, type BnsV2Client, type StacksClient } from '@leather.io/query';
+// HACK -- Cat21: see setWalletEncryptionPassword.
+import { resetWallet } from '@leather.io/state';
 import { fingerprintMigration, userAddsWallet, userRemovesWallet } from '@leather.io/state/wallet';
 
 import { decryptMnemonic, encryptMnemonic } from '@shared/crypto/mnemonic-encryption';
 import { logger } from '@shared/logger';
+// HACK -- Cat21: see setWalletEncryptionPassword.
+import { storedPartOf } from '@shared/storage/redux-persist';
+import {
+  StoredWalletError,
+  createStoredWallet,
+  replaceStoredWallet,
+} from '@shared/storage/wallet-of-window';
 import { assumedZeroFingerprint } from '@shared/utils';
 import { identifyUser } from '@shared/utils/analytics';
 
 import { recurseAccountsForActivity } from '@app/common/account-restoration/account-restore';
-/* HACK -- Cat21: Stacks off in cat21-wallet; used only by the BNS restore check.
+// HACK -- Cat21: see setWalletEncryptionPassword.
 import { queryClient } from '@app/common/persistence';
-*/
-import { AppThunk } from '@app/store';
+import { forgetPhraseToRestore, phraseToRestore } from '@app/common/phrase-to-restore';
+import { partiallyClearLocalStorage } from '@app/common/store-utils';
+import { AppThunk, stateAfter } from '@app/store';
 import { initalizeWalletSession } from '@app/store/session-restore';
 
 import { getNativeSegwitMainnetAddressFromMnemonic } from '../accounts/blockchain/bitcoin/native-segwit-account.hooks';
@@ -42,20 +52,33 @@ import { selectWalletEntities } from '../wallets/wallet.selectors';
 import { selectSoftwareKeys, selectWalletSalt } from './software-key.selectors';
 import { keySlice } from './software-key.slice';
 
+/** HACK -- Cat21: the Secret Key a page shows to the person who sets its password. */
+export interface ShownSecretKey {
+  secretKey: string;
+  isShown(): boolean;
+}
+
 function setWalletEncryptionPassword(args: {
   password: string;
   stxClient: StacksClient;
   btcClient: BitcoinClient;
   bnsV2Client: BnsV2Client;
-}): AppThunk {
+  /** HACK -- Cat21: only this one is stored, and only while the page shows it. */
+  shown: ShownSecretKey;
+  /** HACK -- Cat21: what takes the place of the stored wallet; without it none may be stored. */
+  restored: ReturnType<typeof phraseToRestore>;
+}): AppThunk<Promise<void>> {
   /* HACK -- Cat21: Stacks off in cat21-wallet; the Stacks clients stay in the
      signature for the callers and are not used. Upstream:
   const { password, stxClient, btcClient, bnsV2Client } = args;
   */
-  const { password, btcClient } = args;
+  const { password, btcClient, shown, restored } = args;
 
   return async (dispatch, getState) => {
+    /* HACK -- Cat21: see `shown`. Upstream:
     const secretKey = selectActiveWalletKey(getState());
+    */
+    const { secretKey } = shown;
 
     if (!secretKey) throw new Error('Cannot generate wallet without first having generated a key');
 
@@ -66,7 +89,54 @@ function setWalletEncryptionPassword(args: {
       password,
     });
 
+    /* HACK -- Cat21: the wallet is stored first, whole and in one step, and only then shown
+       and unlocked. A refusal leaves everything as it is. Upstream:
     await initalizeWalletSession(encryptionKey);
+    */
+    const isSameWallet = restored?.isSameWallet ?? false;
+    const actions = [
+      ...(isSameWallet ? [] : [resetWallet()]),
+      inMemoryKeySlice.actions.generateWalletKey(secretKey),
+      ...(isSameWallet
+        ? []
+        : [
+            // Multi-wallet structure
+            userAddsWallet({
+              wallet: { createdOn: new Date().toISOString(), fingerprint, type: 'software' },
+              accountKeychains: [],
+            }),
+          ]),
+      // Single wallet key slice structure
+      keySlice.actions.createSoftwareWalletComplete({
+        salt,
+        key: { type: 'software', id: fingerprint, encryptedSecretKey },
+      }),
+    ];
+    const root = storedPartOf(stateAfter(getState(), actions));
+    /** From here on the wallet is stored, also when the person leaves the page. */
+    function beforeWrite() {
+      const now = phraseToRestore()?.secretKey ?? selectActiveWalletKey(getState());
+      if (!shown.isShown() || now !== secretKey) throw new StoredWalletError('changed');
+    }
+    if (restored === null) {
+      await createStoredWallet(root, beforeWrite);
+    } else {
+      await replaceStoredWallet(root, { replacedId: restored.replacedId, beforeWrite });
+    }
+    if (!isSameWallet) {
+      partiallyClearLocalStorage();
+      queryClient.clear();
+    }
+    actions.forEach(action => dispatch(action));
+    forgetPhraseToRestore();
+    try {
+      await initalizeWalletSession(encryptionKey);
+    } catch (error) {
+      // The wallet is stored, and its password opens it.
+      logger.error('The new wallet was not unlocked', { error: errorName(error) });
+      dispatch(inMemoryKeySlice.actions.lockWallet());
+      return;
+    }
 
     //
     // Recursive account activity lookup functions
@@ -169,6 +239,7 @@ function setWalletEncryptionPassword(args: {
       // Errors during account restore are non-critical and can fail silently
     }
 
+    /* HACK -- Cat21: dispatched above. Upstream:
     // Multi-wallet structure
     dispatch(
       userAddsWallet({
@@ -192,7 +263,13 @@ function setWalletEncryptionPassword(args: {
         },
       })
     );
+    */
   };
+}
+
+/** Not the text of the error: it can name what it failed on. */
+function errorName(error: unknown) {
+  return error instanceof Error ? error.name : typeof error;
 }
 
 function unlockWalletAction(password: string): AppThunk {

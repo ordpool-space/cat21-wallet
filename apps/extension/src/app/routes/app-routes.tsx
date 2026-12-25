@@ -221,7 +221,8 @@ function useAppRoutes() {
           <Route
             path={RouteUrls.SetPassword}
             element={
-              <OnboardingGate>
+              // HACK -- Cat21: also for the wallet that takes the place of the stored one.
+              <OnboardingGate isForRestored>
                 <SetPasswordPage />
               </OnboardingGate>
             }

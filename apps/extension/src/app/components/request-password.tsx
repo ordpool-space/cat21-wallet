@@ -12,8 +12,11 @@ import { analytics } from '@shared/utils/analytics';
 import { useKeyActions } from '@app/common/hooks/use-key-actions';
 import { buildEnterKeyEvent } from '@app/common/hooks/use-modifier-key';
 import { WaitingMessages, useWaitingMessage } from '@app/common/hooks/use-waiting-message';
+import { twoWalletsText } from '@app/common/wallet-change-texts';
 import { Card, Page } from '@app/components/layout';
 import { WalletName } from '@app/components/wallet-name';
+// HACK -- Cat21: see submit.
+import { useHasTwoWallets } from '@app/store/software-keys/software-key.selectors';
 
 import { ErrorLabel } from './error-label';
 
@@ -34,6 +37,8 @@ export function RequestPassword({ onSuccess, showForgotPassword = false }: Reque
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const { unlockWallet } = useKeyActions();
+  // HACK -- Cat21: see submit.
+  const hasTwoWallets = useHasTwoWallets();
   const navigate = useNavigate();
 
   const [isRunning, waitingMessage, startWaitingMessage, stopWaitingMessage] =
@@ -48,14 +53,17 @@ export function RequestPassword({ onSuccess, showForgotPassword = false }: Reque
       await unlockWallet(password);
       onSuccess();
     } catch {
+      /* HACK -- Cat21: with two wallets under one salt a right password may fail. Upstream:
       setError('The password you entered is invalid');
+      */
+      setError(hasTwoWallets ? twoWalletsText : 'The password you entered is invalid');
     }
     stopWaitingMessage();
     const unlockSuccessTimeMs = performance.now();
     analytics.track('complete_unlock', {
       durationMs: unlockSuccessTimeMs - startUnlockTimeMs,
     });
-  }, [startWaitingMessage, stopWaitingMessage, unlockWallet, password, onSuccess]);
+  }, [startWaitingMessage, stopWaitingMessage, unlockWallet, password, hasTwoWallets, onSuccess]);
 
   return (
     <Page>

@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router';
 
 import { Link } from '@leather.io/ui';
 import { createNullArrayOfLength } from '@leather.io/utils';
+
+import { RouteUrls } from '@shared/route-urls';
 
 import { Content } from '@app/components/layout';
 import { Header } from '@app/components/layout/headers/header';
@@ -12,16 +15,25 @@ import {
   TwoColumnLayout,
 } from '@app/components/layout/layouts/two-column.layout';
 import { WalletName } from '@app/components/wallet-name';
+// HACK -- Cat21: see `otherWallet`.
+import { ConfirmOtherWallet } from '@app/pages/onboarding/sign-in/confirm-other-wallet';
+import { useSignIn } from '@app/pages/onboarding/sign-in/hooks/use-sign-in';
 import { MnemonicForm } from '@app/pages/onboarding/sign-in/mnemonic-form';
 
 interface EnterMnemonicProps {
   title: string;
   description: string;
+  /** HACK -- Cat21: whether the wallet may take the place of a stored one. */
+  canReplace: boolean;
 }
 
-export function EnterMnemonic({ title, description }: EnterMnemonicProps) {
+export function EnterMnemonic({ title, description, canReplace }: EnterMnemonicProps) {
   const [twentyFourWordMode, setTwentyFourWordMode] = useState(true);
   const [mnemonic, setMnemonic] = useState<(string | null)[]>([]);
+  // HACK -- Cat21: see `otherWallet`.
+  const signIn = useSignIn(canReplace);
+  const { otherWallet } = signIn;
+  const navigate = useNavigate();
 
   useEffect(() => {
     const emptyMnemonicArray = twentyFourWordMode
@@ -59,11 +71,21 @@ export function EnterMnemonic({ title, description }: EnterMnemonicProps) {
             </>
           }
           rightColumn={
-            <MnemonicForm
-              mnemonic={mnemonic}
-              setMnemonic={setMnemonic}
-              twentyFourWordMode={twentyFourWordMode}
-            />
+            // HACK -- Cat21: asked before a stored wallet goes, see use-sign-in.ts.
+            otherWallet !== null ? (
+              <ConfirmOtherWallet
+                is={otherWallet.is}
+                onGoOn={otherWallet.goOn}
+                onKeep={() => void navigate(RouteUrls.Home)}
+              />
+            ) : (
+              <MnemonicForm
+                mnemonic={mnemonic}
+                setMnemonic={setMnemonic}
+                twentyFourWordMode={twentyFourWordMode}
+                signIn={signIn}
+              />
+            )
           }
         />
       </Content>

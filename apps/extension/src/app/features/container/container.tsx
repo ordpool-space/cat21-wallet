@@ -6,6 +6,8 @@ import { closeWindow } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
 
 import { initalizeAnalytics, useHandleQueuedBackgroundAnalytics } from '@app/common/app-analytics';
+// HACK -- Cat21: see its use below.
+import { closeAfterRemoval } from '@app/common/close-after-removal';
 import { ContainerLayout } from '@app/components/layout';
 import { LoadingSpinner } from '@app/components/loading-spinner';
 import { SwitchAccountSheet } from '@app/features/dialogs/switch-account-sheet/switch-account-sheet';
@@ -34,7 +36,10 @@ export function Container() {
   const hasStateRehydrated = useHasStateRehydrated();
   useSyncAddressMonitor();
   useOnWalletLock(() => closeWindow());
+  /* HACK -- Cat21: see `close-after-removal.ts`. Upstream:
   useOnSignOut(() => closeWindow());
+  */
+  useOnSignOut(() => void closeAfterRemoval());
   useRestoreFormState();
   useHandleQueuedBackgroundAnalytics();
   useOnChangeAccount(accountId => dispatch(userSwitchesAccount(accountId)));

@@ -15,12 +15,15 @@ interface WelcomeLayoutProps {
   onSelectConnectLedger(): void;
   onStartOnboarding(): void;
   onRestoreWallet(): void;
+  /** HACK -- Cat21: above the buttons. */
+  notice: React.ReactNode;
 }
 export function WelcomeLayout({
   isGeneratingWallet,
   onStartOnboarding,
   onSelectConnectLedger,
   onRestoreWallet,
+  notice,
 }: WelcomeLayoutProps): React.JSX.Element {
   return (
     <Flex flexDir={['column-reverse', null, 'row']} minW="100vw" minH="100vh">
@@ -48,6 +51,7 @@ export function WelcomeLayout({
             {welcomeText}
           </styled.p>
         </Flex>
+        {notice}
         <Flex flexDir={['column', null, 'row']} gap="space.04" mt="space.07" width="100%">
           <Button
             onClick={onStartOnboarding}

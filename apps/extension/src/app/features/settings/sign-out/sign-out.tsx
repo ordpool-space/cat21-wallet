@@ -5,14 +5,26 @@ import { Flex, HStack, styled } from 'leather-styles/jsx';
 import { Button, Callout, Sheet, SheetHeader } from '@leather.io/ui';
 
 import { useWalletType } from '@app/common/use-wallet-type';
+// HACK -- Cat21: see `failure`.
+import { ErrorLabel } from '@app/components/error-label';
 import { ButtonRow } from '@app/components/layout';
 
 interface SignOutSheetProps {
   isShowing: boolean;
   onUserDeleteWallet(): void;
   onClose(): void;
+  /** HACK -- Cat21: while the wallet is being removed. */
+  isBusy: boolean;
+  /** HACK -- Cat21: why it was not. */
+  failure: string | null;
 }
-export function SignOutSheet({ isShowing, onUserDeleteWallet, onClose }: SignOutSheetProps) {
+export function SignOutSheet({
+  isShowing,
+  onUserDeleteWallet,
+  onClose,
+  isBusy,
+  failure,
+}: SignOutSheetProps) {
   const { whenWallet, walletType } = useWalletType();
   const form = useFormik({
     initialValues: {
@@ -27,8 +39,13 @@ export function SignOutSheet({ isShowing, onUserDeleteWallet, onClose }: SignOut
   const canSignOut = form.values.confirmBackup && form.values.confirmPasswordDisable;
 
   function handleSignOut() {
+    /* HACK -- Cat21: the sheet says how it ended. Upstream:
     if (canSignOut) {
       onClose();
+      onUserDeleteWallet();
+    }
+    */
+    if (canSignOut && !isBusy) {
       onUserDeleteWallet();
     }
   }
@@ -52,7 +69,8 @@ export function SignOutSheet({ isShowing, onUserDeleteWallet, onClose }: SignOut
             opacity={!canSignOut ? 0.8 : undefined}
             data-testid={SettingsSelectors.BtnSignOutActuallyDeleteWallet}
             flexGrow={1}
-            disabled={!canSignOut}
+            disabled={!canSignOut || isBusy}
+            aria-busy={isBusy}
             onClick={handleSignOut}
             type="submit"
           >
@@ -103,6 +121,12 @@ export function SignOutSheet({ isShowing, onUserDeleteWallet, onClose }: SignOut
             </HStack>
           </styled.label>
         </form>
+        {/* HACK -- Cat21: see `failure`. */}
+        {failure !== null && (
+          <ErrorLabel mt="space.05" role="alert">
+            {failure}
+          </ErrorLabel>
+        )}
       </Flex>
     </Sheet>
   );

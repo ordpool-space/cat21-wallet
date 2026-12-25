@@ -1,3 +1,5 @@
+/* HACK -- Cat21: a window stores its state only beside the wallet that is stored, see
+   `wallet-of-window.ts`. Upstream:
 const driverMap = new WeakMap();
 const runtimeMap = new WeakMap();
 
@@ -53,3 +55,21 @@ class ExtensionStorage {
   }
 }
 export const storage = new ExtensionStorage(chrome.storage.local, chrome.runtime);
+*/
+import { logger } from '@shared/logger';
+
+import { readOwnState, writeOwnState } from './wallet-of-window';
+
+/** What redux-persist reads and stores the state with. It says nothing of a refused write. */
+export const storage = {
+  getItem: (_key: string) => readOwnState(),
+  async setItem(_key: string, state: unknown) {
+    try {
+      await writeOwnState(state);
+    } catch (error) {
+      logger.error('The state of this window was not stored', { error: String(error) });
+      throw error;
+    }
+  },
+  removeItem: (_key: string) => Promise.reject(new Error('The wallet goes only by its removal')),
+};

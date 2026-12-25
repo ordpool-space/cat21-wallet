@@ -71,3 +71,8 @@ export function useActiveSoftwareKey() {
 const selectors = keyAdapter.getSelectors<RootState>(selectKeysSlice);
 
 export const selectSoftwareKeys = selectors.selectAll;
+
+// HACK -- Cat21: the wallet stores one, and under one salt only one opens.
+export function useHasTwoWallets() {
+  return useSelector(selectSoftwareKeys).length > 1;
+}
