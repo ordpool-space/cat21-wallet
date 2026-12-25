@@ -13,6 +13,8 @@ import { isUndefined } from '@leather.io/utils';
 // HACK -- Cat21: see `failure`.
 import { logger } from '@shared/logger';
 import { RouteUrls } from '@shared/route-urls';
+// HACK -- Cat21: see `isOnlyHere`.
+import { StoredWalletError } from '@shared/storage/wallet-of-window';
 import { analytics } from '@shared/utils/analytics';
 
 import { useFinishAuthRequest } from '@app/common/authentication/use-finish-auth-request';
@@ -25,7 +27,7 @@ import {
   blankPasswordValidation,
   validatePassword,
 } from '@app/common/validation/validate-password';
-import { canSaveAgain, saveFailedText } from '@app/common/wallet-change-texts';
+import { canSaveAgain, phraseOnlyHereText, saveFailedText } from '@app/common/wallet-change-texts';
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
 import { Header } from '@app/components/layout/headers/header';
@@ -36,6 +38,8 @@ import {
   TwoColumnLayout,
 } from '@app/components/layout/layouts/two-column.layout';
 import { WalletName } from '@app/components/wallet-name';
+// HACK -- Cat21: see `isOnlyHere`.
+import { UnstoredSecretKey } from '@app/features/container/unstored-secret-key';
 import { useStacksAccounts } from '@app/store/accounts/blockchain/stacks/stacks-account.hooks';
 // HACK -- Cat21: see `failure`.
 import { useActiveWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
@@ -58,13 +62,21 @@ export function SetPasswordPage() {
   const finishSignIn = useFinishAuthRequest();
   const navigate = useNavigate();
   // HACK -- Cat21: what keeps the wallet from being stored. After a final one no try can help.
-  const [failure, setFailure] = useState<{ text: string; isFinal: boolean } | null>(null);
+  const [failure, setFailure] = useState<{ error: unknown; isFinal: boolean } | null>(null);
   // HACK -- Cat21: from the first try that did not store the Secret Key until one did.
   const [isKeyNeeded, setIsKeyNeeded] = useState(false);
   const secretKey = useActiveWalletSecretKey();
 
   // HACK -- Cat21: a Secret Key that is not stored yet.
   usePhraseOnScreen('unsaved', !!secretKey || phraseToRestore() !== null);
+  // HACK -- Cat21: this window can't store it any more, and no other place has it.
+  const isOnlyHere =
+    failure !== null &&
+    failure.error instanceof StoredWalletError &&
+    failure.error.refusal === 'changed' &&
+    !!secretKey &&
+    phraseToRestore() === null;
+  usePhraseOnScreen('told', isOnlyHere);
 
   /* HACK -- Cat21: whoever leaves this page before the wallet begins to be stored has decided
      nothing, and the entered Secret Key goes with it. */
@@ -127,7 +139,7 @@ export function SetPasswordPage() {
           });
           setIsKeyNeeded(true);
           setFailure({
-            text: saveFailedText(error),
+            error,
             isFinal: !canSaveAgain(error),
           });
           setLoading(false);
@@ -213,8 +225,13 @@ export function SetPasswordPage() {
                   >
                     <PasswordField strengthResult={strengthResult} isDisabled={loading} />
                     {/* HACK -- Cat21: with the Secret Key of a wallet that may not be stored. */}
-                    {failure !== null && <ErrorLabel role="alert">{failure.text}</ErrorLabel>}
-                    {isKeyNeeded && secretKey && phraseToRestore() === null && (
+                    {failure !== null && (
+                      <ErrorLabel role="alert">
+                        {isOnlyHere ? phraseOnlyHereText : saveFailedText(failure.error)}
+                      </ErrorLabel>
+                    )}
+                    {isOnlyHere && secretKey && <UnstoredSecretKey secretKey={secretKey} />}
+                    {!isOnlyHere && isKeyNeeded && secretKey && phraseToRestore() === null && (
                       <UnsavedSecretKey secretKey={secretKey} />
                     )}
                     <Button

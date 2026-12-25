@@ -10,8 +10,9 @@
  */
 import '@tests/unit/jsdom-bytes';
 
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
+import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import {
   type OpenApp,
@@ -22,6 +23,7 @@ import {
   asked,
   browser,
   btcTx,
+  closeApp,
   copied,
   crashedPages,
   drawn,
@@ -31,9 +33,11 @@ import {
   lockedApp,
   makeWords,
   messages,
+  newBrowser,
   noteWhatIsLeft,
   openApp,
   opened,
+  otherWords,
   password,
   paste,
   quiet,
@@ -452,4 +456,153 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
     expect(close).not.toHaveBeenCalled();
     expect(wordsOnScreen()).toBe(made);
   });
+
+  /** The state another window stores with a wallet of its own. */
+  async function walletOfAnotherWindow() {
+    const app = await openApp('/index.html#/');
+    await makeWords(app, otherWords);
+    await storeWords(app, otherWords);
+    await ended();
+    const state = browser.local.all();
+    await closeApp();
+    newBrowser();
+    localStorage.clear();
+    return state;
+  }
+  async function submitPassword() {
+    answerAtOnce();
+    fireEvent.change(await screen.findByTestId(OnboardingSelectors.NewPasswordInput), {
+      target: { value: password },
+    });
+    await screen.findByText('Strong');
+    const button = screen.getByTestId<HTMLButtonElement>(OnboardingSelectors.SetPasswordBtn);
+    await vi.waitFor(() => expect(button.disabled).toBe(false));
+    fireEvent.click(button);
+  }
+  /** What becomes of the other wallet, what is said then, and what a person does with the words. */
+  const cases = {
+    'and is gone again': {
+      whatNow: 'To use it, open the wallet in a new window and choose "Use existing key".',
+      async enter(written: string) {
+        const { router } = await openApp(`/index.html#${RouteUrls.SignIn}`);
+        await paste(written);
+        return router;
+      },
+    },
+    'and stays': {
+      whatNow:
+        "Another wallet may be stored in this browser, so this one can't be added here now. Keep this Secret Key safe. Do not remove the other wallet unless you have its Secret Key too.",
+      async enter(written: string) {
+        const { router, store } = await openApp(`/index.html#${RouteUrls.SignIn}`);
+        // The page for a Secret Key opens beside no stored wallet, locked or not.
+        expect(router.state.location.pathname).toBe(RouteUrls.Unlock);
+        answerAtOnce();
+        fireEvent.change(await screen.findByTestId(SettingsSelectors.EnterPasswordInput), {
+          target: { value: password },
+        });
+        fireEvent.click(screen.getByTestId(SettingsSelectors.UnlockWalletBtn));
+        await waitFor(() => expect(router.state.location.pathname).not.toBe(RouteUrls.Unlock));
+        await ended();
+        await act(() => router.navigate(RouteUrls.SignIn));
+        await waitFor(() => expect(router.state.location.pathname).toBe(RouteUrls.Home));
+        await ended();
+        const { inMemoryKeyActions } = await import(
+          '@app/store/in-memory-key/in-memory-key.actions'
+        );
+        act(() => void store.dispatch(inMemoryKeyActions.lockWallet()));
+        await waitFor(() => expect(router.state.location.pathname).toBe(RouteUrls.Unlock));
+        fireEvent.click(await screen.findByText('Forgot password?'));
+        await paste(written);
+        for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box);
+        fireEvent.click(screen.getByRole('button', { name: 'Remove and restore' }));
+        return router;
+      },
+    },
+  };
+
+  it.each(
+    Object.entries(cases).flatMap(([then, rest]) =>
+      (['made new', 'entered'] as const).map(how => ({ how, then, ...rest }))
+    )
+  )(
+    'lets a person write down words $how that it cannot save, once another wallet is stored $then',
+    async ({ how, then, whatNow, enter }) => {
+      const another = await walletOfAnotherWindow();
+      const { router, store } = await openApp('/index.html#/');
+      if (how === 'made new') {
+        await act(() => router.navigate(RouteUrls.Onboarding));
+        fireEvent.click(await screen.findByTestId(OnboardingSelectors.SignUpBtn));
+        fireEvent.click(await screen.findByTestId(OnboardingSelectors.BackUpSecretKeyBtn));
+      } else {
+        await act(() => router.navigate(RouteUrls.SignIn));
+        await paste(words);
+      }
+      expect(router.state.location.pathname).toBe(RouteUrls.SetPassword);
+      const { selectActiveWalletKey } = await import(
+        '@app/store/in-memory-key/in-memory-key.selectors'
+      );
+      const own = selectActiveWalletKey(store.getState()) ?? 'no words';
+
+      await act(() => browser.local.put(another));
+      if (then === 'and is gone again') {
+        await act(() => browser.chromeStorage.local.remove(Object.keys(another)));
+      }
+      const before = browser.local.all();
+      const onlyHere =
+        'Your wallet was changed in another window. This Secret Key was not saved in this browser. Write it down now, this window may be the only place that shows it.';
+      // It says so before a password is set too, and once after that.
+      expect(screen.getAllByText(onlyHere)).toHaveLength(1);
+      expect(screen.getByTestId('old-window').textContent).toContain(onlyHere);
+      await submitPassword();
+      await vi.waitFor(() => expect(screen.queryByTestId('old-window')).toBeNull(), {
+        timeout: 10_000,
+      });
+      expect(screen.getAllByText(onlyHere)).toHaveLength(1);
+      expect(browser.local.all()).toEqual(before);
+      const leadOut = ['Reload', 'Close', 'Open it'];
+      expect(buttons().filter(name => leadOut.includes(String(name)))).toEqual([]);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Show Secret Key' }));
+      const written = screen
+        .getAllByTestId(OnboardingSelectors.SecretKey)
+        .map(({ textContent }) => textContent)
+        .join(' ');
+      expect(written).toBe(own);
+      expect(await screen.findByText(whatNow)).toBeTruthy();
+      expect(document.body.textContent).not.toMatch(/\breload\b/iu);
+
+      // The way back leaves them within reach.
+      fireEvent.click(screen.getByTestId(SharedComponentsSelectors.HeaderBackBtn));
+      await ended();
+      const notice = within(screen.getByTestId('old-window'));
+      fireEvent.click(notice.getByRole('button', { name: 'Show Secret Key' }));
+      expect(
+        notice
+          .getAllByTestId(OnboardingSelectors.SecretKey)
+          .map(({ textContent }) => textContent)
+          .join(' ')
+      ).toBe(own);
+      expect(close).not.toHaveBeenCalled();
+
+      await closeApp();
+      const next = await enter(written);
+      await submitPassword();
+      await vi.waitFor(() => expect(next.state.location.pathname).toBe(RouteUrls.Home), {
+        timeout: 10_000,
+      });
+      await act(() => next.navigate('/receive/btc'));
+      await ended();
+      const { getNativeSegwitMainnetAddressFromMnemonic } = await import(
+        '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks'
+      );
+      const { address } = getNativeSegwitMainnetAddressFromMnemonic(own)(0);
+      expect(screen.getByTestId(SharedComponentsSelectors.AddressDisplayer).textContent).toBe(
+        address
+      );
+      const { getMnemonicRootKeyFingerprint } = await import('@leather.io/crypto');
+      const left = JSON.stringify(browser.local.all()[ROOT]);
+      expect(left).toContain(getMnemonicRootKeyFingerprint(own));
+      expect(left).not.toContain(getMnemonicRootKeyFingerprint(otherWords));
+    }
+  );
 });

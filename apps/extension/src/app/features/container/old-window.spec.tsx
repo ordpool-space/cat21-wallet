@@ -46,6 +46,7 @@ vi.mock('@app/store/unlock-id', () => ({ hasSignedHere: () => mocks.hasSigned })
 vi.mock('@app/common/after-other-window', () => ({ forgetKeys: vi.fn() }));
 vi.mock('./secret-key-of-window', () => ({
   SecretKeyOfWindow: () => <input aria-label="asked" />,
+  OrNotShown: ({ children }: { children: ReactNode }) => children,
 }));
 
 let browser: ReturnType<typeof browserStorage>;
@@ -146,7 +147,11 @@ describe('a window whose wallet changed in another one', () => {
   });
 
   it.each([
-    ['unsaved' as const, text, ['View Secret Key', 'Reload']],
+    [
+      'unsaved' as const,
+      'Your wallet was changed in another window. This Secret Key was not saved in this browser. Write it down now, this window may be the only place that shows it.',
+      ['Show Secret Key'],
+    ],
     ['ledger' as const, 'Your wallet was changed in another window.', ['Reload']],
     ['nothing' as const, 'A wallet is already stored in this browser.', ['Open it']],
   ])('says what fits what it holds: %s', async (holds, sentence, buttons) => {

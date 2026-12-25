@@ -77,9 +77,16 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
 
   it('asks in the popup too, and the send form begun there comes back whole', async () => {
     const begun = { symbol: 'btc', recipient: 'the recipient typed before', amount: '0.0123' };
-    const { router } = await lockedApp('/popup.html#/', { 'form-state-7': begun });
+    const { getMnemonicRootKeyFingerprint } = await import('@leather.io/crypto');
+    const kept = {
+      filledInFor: JSON.stringify([getMnemonicRootKeyFingerprint(words), 0, 'mainnet']),
+      form: begun,
+    };
+    const { router } = await lockedApp('/popup.html#/', () => ({
+      'form-state-7': { ...kept, walletId: browser.local.all()['cat21:wallet-generation'] },
+    }));
     expect(router.state.location.pathname).toBe(RouteUrls.Unlock);
-    expect(browser.session.all()['form-state-7']).toEqual(begun);
+    expect(browser.session.all()['form-state-7']).toMatchObject(kept);
     await unlock();
     expect(router.state.location.pathname).toBe('/send/btc');
     expect(router.state.location.state).toEqual({ ...begun, isSendingMax: false });

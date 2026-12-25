@@ -12,6 +12,14 @@ export const beforeReloadText =
 export const secretKeyNotShownText = "The Secret Key can't be shown here right now.";
 const phraseNotSavedText =
   'Your wallet was changed in another window. This Secret Key was not saved in this browser.';
+/** Beside the way to words that are stored nowhere, in a window that can't store them any more. */
+export const phraseOnlyHereText = `${phraseNotSavedText} Write it down now, this window may be the only place that shows it.`;
+/** Below those words, while it is certain that no wallet is stored. */
+export const inNewWindowText =
+  'To use it, open the wallet in a new window and choose "Use existing key".';
+/** Below those words, when another wallet is stored or nobody can say. */
+export const keepBesideOtherWalletText =
+  "Another wallet may be stored in this browser, so this one can't be added here now. Keep this Secret Key safe. Do not remove the other wallet unless you have its Secret Key too.";
 /** For a window that shows the Secret Key of a wallet that was stored. */
 export const walletChangedText = 'Your wallet was changed in another window.';
 export const walletThereText = 'A wallet is already stored in this browser.';

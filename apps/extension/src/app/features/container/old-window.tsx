@@ -9,13 +9,18 @@ import { closeWindowAsAsked } from '@shared/utils';
 
 import { forgetKeys } from '@app/common/after-other-window';
 import { nothingSignedText } from '@app/common/nothing-signed';
-import { phraseOnScreen, subscribeToPhraseOnScreen } from '@app/common/phrase-on-screen';
+import {
+  isToldByItsPage,
+  phraseOnScreen,
+  subscribeToPhraseOnScreen,
+} from '@app/common/phrase-on-screen';
 import { reloadWindow } from '@app/common/reload-window';
 import { isRequestWindow } from '@app/common/request-window';
 import { StoredWalletNotice } from '@app/common/stored-wallet-notice';
 import {
   oldRequestWindowText,
   oldWindowText,
+  phraseOnlyHereText,
   walletChangedText,
 } from '@app/common/wallet-change-texts';
 import { useActiveWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
@@ -25,6 +30,7 @@ import { hasSignedHere } from '@app/store/unlock-id';
 
 import { SecretKeyOfWindow } from './secret-key-of-window';
 import { SendsNotice, useSendsOfWindow } from './sends-notice';
+import { UnstoredSecretKey } from './unstored-secret-key';
 
 /** What the person has to know, and to do in this order. */
 function Notice({
@@ -35,11 +41,21 @@ function Notice({
   isRequest: boolean;
 }) {
   const hasSoftwareKey = !!useActiveSoftwareKey();
-  const isUnsaved = !!useActiveWalletSecretKey() && !hasSoftwareKey;
+  const inMemory = useActiveWalletSecretKey();
   const isLedger = useHasLedgerKeys();
   const [views, setViews] = useState(0);
-  const canView = hasSoftwareKey || isUnsaved;
+  const canView = hasSoftwareKey;
   const hasSent = useSendsOfWindow().length > 0;
+
+  // It is gone with this window, so nothing here leads out of it.
+  if (inMemory && !hasSoftwareKey) {
+    return (
+      <>
+        <styled.p textStyle="label.02">{phraseOnlyHereText}</styled.p>
+        <UnstoredSecretKey secretKey={inMemory} />
+      </>
+    );
+  }
 
   function text() {
     // What this window signed may be sent, so nobody is asked to start again.
@@ -106,7 +122,9 @@ export function OldWindow({ children }: { children: ReactNode }) {
   const hasPhraseOnScreen = phrase === 'unsaved' || phrase === 'stored';
   const isStopped = old !== null && !hasPhraseOnScreen;
   const isRequest = isRequestWindow();
-  const hasUnclearSend = useSendsOfWindow().some(({ outcome }) => outcome === 'unclear');
+  const isToldBelow = useSyncExternalStore(subscribeToPhraseOnScreen, isToldByItsPage);
+  const sends = useSendsOfWindow();
+  const hasUnclearSend = sends.some(({ outcome }) => outcome === 'unclear');
   const [isLeaving, setIsLeaving] = useState(false);
   // For good, so that the way to the Secret Key does not come back.
   if (!isLeaving && old === 'removed' && phrase === null && hasUnclearSend) setIsLeaving(true);
@@ -119,7 +137,7 @@ export function OldWindow({ children }: { children: ReactNode }) {
   // The page stays in one place of the tree, so what was typed in it stays too.
   return (
     <>
-      {old !== null && (
+      {old !== null && (!isToldBelow || sends.length > 0) && (
         <Stack
           role="alert"
           data-testid="old-window"
@@ -129,9 +147,8 @@ export function OldWindow({ children }: { children: ReactNode }) {
           width="100%"
         >
           <SendsNotice />
-          {isLeaving ? (
-            <NoticeOfLeaving />
-          ) : (
+          {isLeaving && <NoticeOfLeaving />}
+          {!isLeaving && !isToldBelow && (
             <Notice hasPhraseOnScreen={hasPhraseOnScreen} isRequest={isRequest} />
           )}
         </Stack>

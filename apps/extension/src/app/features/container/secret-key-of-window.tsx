@@ -23,7 +23,7 @@ function NotShown() {
 }
 
 /** After a crash the Secret Key can fail to show too, and that is said in its place. */
-class OrNotShown extends Component<{ children: ReactNode }, { hasFailed: boolean }> {
+export class OrNotShown extends Component<{ children: ReactNode }, { hasFailed: boolean }> {
   override state = { hasFailed: false };
   static getDerivedStateFromError() {
     return { hasFailed: true };

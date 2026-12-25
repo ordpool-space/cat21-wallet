@@ -6,8 +6,10 @@ type Phrase =
   /** The one of the window's wallet, on its own page or within reach on the page after a crash. */
   | 'stored'
   /** The one a person has shown beside the page, see `secret-key-of-window.tsx`. */
-  | 'viewed';
-const inOrder: Phrase[] = ['unsaved', 'stored', 'viewed'];
+  | 'viewed'
+  /** Beside an unsaved one: its page says itself that it was not saved, and shows it. */
+  | 'told';
+const inOrder: Phrase[] = ['unsaved', 'stored', 'viewed', 'told'];
 
 const shown = new Set<{ phrase: Phrase }>();
 const listeners = new Set<() => void>();
@@ -20,6 +22,10 @@ function tell() {
 export function phraseOnScreen(): Phrase | null {
   const phrases = [...shown].map(({ phrase }) => phrase);
   return inOrder.find(phrase => phrases.includes(phrase)) ?? null;
+}
+
+export function isToldByItsPage() {
+  return [...shown].some(({ phrase }) => phrase === 'told');
 }
 
 export function subscribeToPhraseOnScreen(listener: () => void) {

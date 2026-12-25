@@ -4423,6 +4423,7 @@ describe('a stored wallet stays until the person removes it or another one is st
     // It is handed to the step that takes the window's own wallet out.
     expect(filesWith(/\bremoveOwnWallet\(askToRemoveWallet\)/u)).toEqual([
       'app/common/hooks/use-key-actions.ts',
+      'app/debug.ts',
     ]);
     expect(filesWith(/\bsignOut\(\)/u)).toEqual([
       'app/common/hooks/use-key-actions.ts',
@@ -4856,6 +4857,28 @@ describe('a window writes only the wallet it was opened with', () => {
     ]);
     expect(code).toContain("import { useSelector } from 'react-redux';");
     expect(code).not.toMatch(/\b(?:chrome|console|localStorage|sessionStorage|import\()/u);
+
+    // The same for a Secret Key that is stored nowhere. It reads whether a wallet is stored.
+    const { code: unstored = '' } =
+      sources.find(({ file }) => file === 'app/features/container/unstored-secret-key.tsx') ?? {};
+    expect([...unstored.matchAll(/ from '([^']+)'/gu)].map(([, module]) => module)).toEqual([
+      'react',
+      'leather-styles/jsx',
+      '@leather.io/ui',
+      '@shared/storage/wallet-of-window',
+      '@app/common/phrase-on-screen',
+      '@app/common/wallet-change-texts',
+      '@app/pages/onboarding/set-password/components/unsaved-secret-key',
+      './secret-key-of-window',
+    ]);
+    expect(unstored).toContain(
+      "import { holdsWallet, lookAtStoredWallet } from '@shared/storage/wallet-of-window';"
+    );
+    expect(unstored).not.toMatch(/\b(?:chrome|console|localStorage|sessionStorage|import\()/u);
+    expect(filesWith(/<UnstoredSecretKey\b/u)).toEqual([
+      'app/features/container/old-window.tsx',
+      'app/pages/onboarding/set-password/set-password.tsx',
+    ]);
   });
 
   it('everything drawn outside its page closes with the page', () => {

@@ -268,6 +268,11 @@ afterAll(() => {
   expect(windows.tooLate).toEqual([]);
 });
 
+/** A browser that has just started: its session is empty, and `local` is stored. */
+export function newBrowser(local: Record<string, unknown> = {}) {
+  browser = browserStorage({ local });
+}
+
 async function wait(ms: number) {
   await act(async () => {
     await new Promise(resolve => setTimeout(resolve, ms));
@@ -479,19 +484,19 @@ export function addressesOf({ routes }: OpenRouter) {
   );
   return [...new Set(paths)];
 }
-export async function makeWords({ store }: OpenApp) {
+export async function makeWords({ store }: OpenApp, secretKey = words) {
   const { inMemoryKeyActions } = await import('@app/store/in-memory-key/in-memory-key.actions');
-  act(() => void store.dispatch(inMemoryKeyActions.generateWalletKey(words)));
+  act(() => void store.dispatch(inMemoryKeyActions.generateWalletKey(secretKey)));
 }
 /** As the wallet is in the window and in the storage once a password is set. */
-export async function storeWords({ store }: OpenApp) {
+export async function storeWords({ store }: OpenApp, secretKey = words) {
   const { encryptMnemonic } = await import('@shared/crypto/mnemonic-encryption');
   const { getMnemonicRootKeyFingerprint } = await import('@leather.io/crypto');
   const { userAddsWallet } = await import('@leather.io/state/wallet');
   const { keySlice } = await import('@app/store/software-keys/software-key.slice');
   answerAtOnce();
-  const { encryptedSecretKey, salt } = await encryptMnemonic({ secretKey: words, password });
-  const fingerprint = getMnemonicRootKeyFingerprint(words);
+  const { encryptedSecretKey, salt } = await encryptMnemonic({ secretKey, password });
+  const fingerprint = getMnemonicRootKeyFingerprint(secretKey);
   act(() => {
     store.dispatch(
       userAddsWallet({
@@ -541,7 +546,10 @@ export async function expectHomePage() {
 /** What a window left in the browser that stored the wallet and was closed. */
 let stored: ReturnType<typeof browser.local.all> | null = null;
 /** A window opened over a stored wallet whose key the browser session does not have. */
-export async function lockedApp(address: string, session: Record<string, unknown> = {}) {
+export async function lockedApp(
+  address: string,
+  session: () => Record<string, unknown> | Promise<Record<string, unknown>> = () => ({})
+) {
   if (stored === null) {
     const maker = await openApp('/index.html#/');
     await makeWords(maker);
@@ -553,7 +561,7 @@ export async function lockedApp(address: string, session: Record<string, unknown
     // Each test has a copy of its own.
     await browser.local.put(stored);
   }
-  await browser.session.put(session);
+  await browser.session.put(await session());
   opened.entries = window.history.length;
   const app = await openApp(address);
   await waitFor(() => {

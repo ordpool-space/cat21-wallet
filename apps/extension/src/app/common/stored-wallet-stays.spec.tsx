@@ -289,6 +289,8 @@ function where() {
 }
 /** The words the page shows, read off the view. */
 function wordsShown() {
+  const way = view.queryByRole('button', { name: 'Show Secret Key' });
+  if (way) fireEvent.click(way);
   if (view.queryByText('Show key')) {
     fireEvent.click(view.getByTestId(SettingsSelectors.ShowSecretKeyBtn));
   }
@@ -455,7 +457,10 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     const clear = vi.fn(() => {
       throw new Error('no local storage');
     });
-    vi.doMock('@app/common/store-utils', () => ({ partiallyClearLocalStorage: clear }));
+    vi.doMock('@app/common/store-utils', () => ({
+      partiallyClearLocalStorage: clear,
+      matchLocalStorageToWallet: () => undefined,
+    }));
     onTestFinished(() => vi.doUnmock('@app/common/store-utils'));
     await openWindow(RouteUrls.Onboarding);
     const words = await toWords();
@@ -689,7 +694,7 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     derivation.end(key);
     await view.findByRole('alert');
     await ended();
-    expect(view.getByRole('alert').textContent).toContain('so nothing was changed');
+    expect(view.getByRole('alert').textContent).toContain('The wallet could not be saved.');
     const all = logged.join('\n');
     expect(all).toContain('The wallet was not saved');
     for (const secret of [words, first, key]) expect(all.includes(secret)).toBe(false);
@@ -1184,7 +1189,7 @@ describe('a wallet that was removed in another tab', { timeout: 60_000 }, () => 
 });
 
 describe('a tab with words that are stored nowhere', { timeout: 60_000 }, () => {
-  it('stays open when the wallet is removed in another one, and can still store them', async () => {
+  it('stays open when a wallet is stored and removed in another one, shows them, and stores none', async () => {
     const older = await openWindow(RouteUrls.Onboarding);
     const words = await toWords();
     const mine = await openWindow(RouteUrls.Onboarding);
@@ -1192,14 +1197,25 @@ describe('a tab with words that are stored nowhere', { timeout: 60_000 }, () => 
     answerAtOnce();
     await setPassword(first);
     await arrivesAt('wallet');
+    expect(walletsStored()).toBe(1);
     await act(() => mine.signOut());
     await ended();
+    expect(walletsStored()).toBe(0);
     expect(closed).toEqual([]);
+    const before = browser.local.all();
     goTo(older);
     expect(wordsShown()).toBe(words);
     await setPassword(second);
-    await arrivesAt('wallet');
-    expect(await opens(second)).toBe(words);
+    await view.findByRole('alert');
+    await ended();
+    expect(where()).toBe('set password page');
+    expect(view.getByRole('alert').textContent).toContain(
+      'Your wallet was changed in another window. This Secret Key was not saved in this browser.'
+    );
+    expect(view.queryByTestId(OnboardingSelectors.SecretKey)).toBeNull();
+    expect(wordsShown()).toBe(words);
+    expect(browser.local.all()).toEqual(before);
+    expect(closed).toEqual([]);
   });
 });
 
