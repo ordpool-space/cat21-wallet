@@ -3422,7 +3422,9 @@ describe('the coins of this wallet’s transactions have one keeper, the service
         .sort();
     }
     expect(naming(/cat21:own-sends/u)).toEqual(['shared/storage/own-sends-keys.ts']);
+    // The hook of Home only listens for a change of it.
     expect(naming(/\bOWN_SENDS_KEY\b/u)).toEqual([
+      'app/query/bitcoin/transaction/use-own-sends.ts',
       'background/cat21/own-sends.ts',
       'shared/storage/own-sends-keys.ts',
     ]);
@@ -4752,6 +4754,8 @@ describe('a stored wallet stays until the person removes it or another one is st
       'app/routes/hooks/use-on-wallet-lock.ts': ['inMemoryKeyActions.lockWallet.type'],
       // Reads the limits again after a change, and says on their page that agent mode is off.
       'app/store/agent-policy/use-agent-limits.ts': [],
+      // Reads its own transactions again after a change of their records.
+      'app/query/bitcoin/transaction/use-own-sends.ts': [],
       // Follows the id of the unlock, which no page shows.
       'app/store/unlock-id.ts': [],
       // Says that the wallet of the window is not the stored one any more; it stays open.

@@ -33,6 +33,7 @@ import {
   messages,
   newBrowser,
   noteWhatIsLeft,
+  nothingSent,
   openApp,
   opened,
   otherWords,
@@ -238,6 +239,7 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
       const order = Promise.withResolvers<{ rawTx: string; answer(): void }>();
       const waiting = waitingPayment(words);
       served.answers = {
+        ...nothingSent,
         'sent-bytes': (_, reply) => reply({ kind: 'sent-bytes', rawTx: waiting.rawTx }),
         send(message, reply) {
           const { rawTx } = Object(message).order;

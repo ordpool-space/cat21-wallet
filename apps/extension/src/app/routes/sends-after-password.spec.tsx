@@ -23,6 +23,7 @@ import {
   lockedApp,
   loseKey,
   noteWhatIsLeft,
+  nothingSent,
   openApp,
   openWithoutState,
   password,
@@ -118,6 +119,7 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
     function nextOrder() {
       const order = Promise.withResolvers<(answer: unknown) => void>();
       served.answers = {
+        ...nothingSent,
         touched: (_, reply) => reply({ kind: 'touched', held: [], freed: [] }),
         send: (_, reply) => order.resolve(answer => reply({ kind: 'send', answer })),
       };

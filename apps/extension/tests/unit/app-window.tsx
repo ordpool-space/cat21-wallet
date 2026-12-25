@@ -194,6 +194,7 @@ interface Served {
 /** The service worker of a wallet that sent nothing in this browser session. */
 export const nothingSent: Served['answers'] = {
   'sent-bytes': (_, reply) => reply({ kind: 'sent-bytes', rawTx: null }),
+  'open-sends': (_, reply) => reply({ kind: 'open-sends', lines: [] }),
 };
 /** What a test sets for its windows. */
 export const served: Served = { answers: nothingSent, network: () => null, isRaising: false };

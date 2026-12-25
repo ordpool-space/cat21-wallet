@@ -2,6 +2,7 @@ export enum HomePageSelectors {
   AssetList = 'asset-list',
   AvailableBalance = 'available-balance',
   HomePageContainer = 'home-page-container',
+  OpenSends = 'open-sends',
   ReceiveCryptoAssetBtn = 'receive-crypto-asset-btn',
   ReceiveBtcNativeSegwitQrCodeBtn = 'receive-native-segwit-qr-code-btn',
   ReceiveBtcTaprootQrCodeBtn = 'receive-taproot-qr-code-btn',

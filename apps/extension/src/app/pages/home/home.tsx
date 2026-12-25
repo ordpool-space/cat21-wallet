@@ -23,6 +23,8 @@ import { accountIdToSliceKey } from '@app/store/agent-policy/agent-policy.hooks'
 import { AccountActions } from './components/account-actions-current/account-actions';
 import { AccountCard } from './components/account-card';
 import { HomeTabs } from './components/home-tabs';
+// HACK -- Cat21: see `OpenSends` below.
+import { OpenSends } from './components/open-sends';
 import { Tokens } from './components/tokens';
 
 function HomeNotFound() {
@@ -62,6 +64,8 @@ export function Home({ isBackground }: HomeProps) {
         {/* HACK -- Cat21: the request to check this account's spending limits. */}
         <AgentLimitsNotice accountKey={accountIdToSliceKey(accountId)} opensLimits />
         <AccountCard />
+        {/* HACK -- Cat21: what may have been sent is read before the button that sends. */}
+        {!isBackground && <OpenSends />}
         <AccountActions />
         {/* HACK -- Cat21: the wallet advertises nothing here. */}
       </Flex>
