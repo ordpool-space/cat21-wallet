@@ -1,10 +1,19 @@
 // @vitest-environment jsdom
+import '@tests/unit/jsdom-bytes';
+
 import { RouterProvider, createMemoryRouter } from 'react-router';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { hex } from '@scure/base';
+import * as btc from '@scure/btc-signer';
+import { pubECDSA } from '@scure/btc-signer/utils';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { SendRefusedError } from '@shared/cat21/send-refusals';
+
 import { RouterErrorBoundary } from './app-error-boundary';
+
+const KEY = new Uint8Array(32).fill(1);
 
 vi.mock('@app/query/common/compliance-checker/compliance-checker.query', () => ({
   compliantErrorBody: 'Unable to handle request, errorCode: 1398',
@@ -65,6 +74,36 @@ test('the crash page names this wallet, its issues page and what never to send',
   expect(block?.textContent).toBe(text.replaceAll('\n', ''));
   expect(document.body.textContent).not.toMatch(/legal|No coins/u);
   expect(written).toHaveBeenCalled();
+  written.mockRestore();
+});
+
+test('the crash page tells of a transaction that may be out, before the reload', async () => {
+  const written = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const { sendNoted } = await import('@app/common/sends-of-window');
+  const tx = new btc.Transaction();
+  const { script } = btc.p2wpkh(pubECDSA(KEY));
+  tx.addInput({ txid: 'aa'.repeat(32), index: 1, witnessUtxo: { script, amount: 10_000n } });
+  tx.addOutput({ script, amount: 9_000n });
+  tx.sign(KEY);
+  tx.finalize();
+  const answer = Promise.withResolvers<string>();
+  const sending = sendNoted(
+    { rawTx: hex.encode(tx.extract()), replacedTxid: null },
+    () => answer.promise
+  );
+  const router = createMemoryRouter([
+    { path: '/', element: <Crash />, errorElement: <RouterErrorBoundary /> },
+  ]);
+  render(<RouterProvider router={router} />);
+  const title = await screen.findByText('The transaction may have been sent');
+  expect(screen.getByText(tx.id)).toBeTruthy();
+  const reloading = screen.getByRole('button', { name: 'Reload extension' });
+  expect(title.compareDocumentPosition(reloading)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  // It goes once the transaction surely did not leave.
+  answer.reject(new SendRefusedError('locked'));
+  await expect(sending).rejects.toMatchObject({ reason: 'locked' });
+  await waitFor(() => expect(screen.queryByText(tx.id)).toBeNull());
+  expect(reload).not.toHaveBeenCalled();
   written.mockRestore();
 });
 

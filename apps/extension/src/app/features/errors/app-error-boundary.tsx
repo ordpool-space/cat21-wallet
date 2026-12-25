@@ -20,6 +20,7 @@ import { reloadWindow } from '@app/common/reload-window';
 import { isPopupMode } from '@app/common/utils';
 import { beforeReloadText } from '@app/common/wallet-change-texts';
 import { SecretKeyOfWindow } from '@app/features/container/secret-key-of-window';
+import { SendsNotice } from '@app/features/container/sends-notice';
 import { compliantErrorBody } from '@app/query/common/compliance-checker/compliance-checker.query';
 import { CodeBlock } from '@app/ui/components/codeblock';
 
@@ -123,13 +124,15 @@ interface ActionButtonsProps {
   onClickCopy(): void;
 }
 
-/* HACK -- Cat21: the way to the Secret Key goes before the reload, which can take it along.
+/* HACK -- Cat21: the way to the Secret Key goes before the reload, which can take it along,
+   and so does what became of the transactions, which no page tells any more.
    Upstream has the two buttons "Copy error" and "Reload extension" alone, in one row. */
 function ActionButtons({ onClickCopy }: ActionButtonsProps) {
   const [views, setViews] = useState(0);
   usePhraseOnScreen('stored');
   return (
     <Stack width="100%" gap="space.04">
+      <SendsNotice />
       <styled.p textStyle="label.02">{beforeReloadText}</styled.p>
       <Button fullWidth onClick={() => setViews(views + 1)}>
         View Secret Key
