@@ -11,6 +11,7 @@ import {
   useCurrentFeeRates,
   useFeeRatesAtClick,
 } from '@app/query/bitcoin/fees/current-fee-rates';
+import { whileUnderWay } from '@app/routes/paid-payments';
 
 import {
   type ConfirmationRouteBtcArgs,
@@ -81,7 +82,7 @@ export function useConfirmReviewedSend(
   }
 
   return {
-    confirm: () => run(confirm),
+    confirm: () => run(() => whileUnderWay(reviewed.tx, confirm)),
     /** The fee page for the same recipient and amount, in place of this one. */
     startAgain: toFeePage,
     // The page opens under the pointer that chose the fee.

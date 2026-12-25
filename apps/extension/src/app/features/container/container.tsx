@@ -20,6 +20,7 @@ import { useOnChangeAccount } from '@app/routes/hooks/use-on-change-account';
 import { useOnSignOut } from '@app/routes/hooks/use-on-sign-out';
 import { useOnWalletLock } from '@app/routes/hooks/use-on-wallet-lock';
 // HACK -- Cat21: see its use below.
+import { useLeaveOncePaid } from '@app/routes/leave-once-paid';
 import { OpenPageProvider } from '@app/routes/to-unlock';
 import { useHasStateRehydrated } from '@app/store';
 
@@ -47,6 +48,8 @@ export function Container() {
   useOnChangeAccount(accountId => dispatch(userSwitchesAccount(accountId)));
   */
   useOnChangeAccount(followAccountSwitch);
+  // HACK -- Cat21: no page asks for a payment again that was sent meanwhile.
+  useLeaveOncePaid();
   /* HACK -- Cat21: the active account's address reads go first. */
   useActiveAccountScansFirst();
 
