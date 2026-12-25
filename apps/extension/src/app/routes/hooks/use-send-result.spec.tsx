@@ -68,7 +68,7 @@ function begin() {
     );
   }
   const { rerender } = render(app(true));
-  return { leave: () => rerender(app(false)) };
+  return { leave: () => rerender(app(false)), comeBack: () => rerender(app(true)) };
 }
 function tell(late: Partial<SendResult>) {
   let isTold = false;
@@ -85,6 +85,7 @@ function confirmButton() {
 }
 
 beforeEach(() => {
+  window.sessionStorage.clear();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   onConfirm.mockClear();
 });
@@ -146,6 +147,26 @@ it('says each of two results, also without a txid, until the person closes them'
   expect(screen.getAllByText('The transaction was not sent.')).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   expect(screen.getByRole('status').textContent).toBe('');
+});
+
+it('has one line for a transaction that may have been sent and then was', () => {
+  begin().leave();
+  tell({ result: 'unknown', txid });
+  tell({ result: 'sent', txid });
+  expect(screen.getByRole('status').textContent).toBe(`The transaction was sent.${txid}Close`);
+});
+
+it.each([
+  ['the same transaction', 'sent', txid, ''],
+  ['another transaction', 'sent', otherTxid, 'stays'],
+  ['the same transaction, whose result is not known', 'unknown', txid, 'stays'],
+] as const)('ends or keeps a line when the page of a send tells %s', (_, result, told, then) => {
+  const { leave, comeBack } = begin();
+  leave();
+  tell({ result: 'unknown', txid });
+  comeBack();
+  expect(tell({ result, txid: told })).toBe(false);
+  expect(screen.getByRole('status').textContent?.includes(txid)).toBe(then === 'stays');
 });
 
 it('holds the button that confirms for a second at every new message, for a key too', () => {

@@ -4559,6 +4559,13 @@ describe('the password page (app/routes/to-unlock.tsx)', () => {
     expect(liveCode(read(join(SRC, 'app/pages/unlock.tsx')))).not.toMatch(/navigate|onSuccess/iu);
   });
 
+  /** The page the browser reloads reads it again, so it holds no payment and no word of one. */
+  it('keeps something in the storage of its window in one file only', () => {
+    expect(filesWith(/\bsessionStorage\b/u)).toEqual([
+      'app/features/toasts/kept-messages-storage.ts',
+    ]);
+  });
+
   /**
    * By the time a send is over, another page may be open, so a relative address leads elsewhere.
    * The files named here say why they may.

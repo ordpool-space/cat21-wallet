@@ -11,9 +11,10 @@ import '@tests/unit/jsdom-bytes';
 import { Route, Routes, useLocation } from 'react-router';
 
 import * as RadixTooltip from '@radix-ui/react-tooltip';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { walletWrapper } from '@tests/unit/psbt-signing-wallet';
+import { walletOfSend } from '@tests/unit/wallet-of-send';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBtcBalance, createMoney } from '@leather.io/utils';
@@ -21,6 +22,8 @@ import { createBtcBalance, createMoney } from '@leather.io/utils';
 import { coin, paymentAddress } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 import { typedSend } from '@app/features/popup-send-form-restoration/typed-send';
 import { ToastsProvider } from '@app/features/toasts/toasts-provider';
+import { useLeaveOncePaid } from '@app/routes/leave-once-paid';
+import { tellPaid } from '@app/routes/paid-payments';
 
 import { BtcSendForm } from './btc-send-form';
 
@@ -91,15 +94,22 @@ const recipient = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
 function FeePage() {
   return <output data-testid="fee-page">{JSON.stringify(useLocation().state)}</output>;
 }
+/** As the container does around every page. */
+function LeaveOncePaid() {
+  useLeaveOncePaid();
+  return null;
+}
 function comeBack(state: object) {
   const Wrapper = walletWrapper({ initialEntries: [{ pathname: '/send/btc', state }] });
   render(
     <Wrapper>
       <RadixTooltip.Provider>
         <ToastsProvider>
+          <LeaveOncePaid />
           <Routes>
             <Route path="/send/btc" element={<BtcSendForm />} />
             <Route path="/send/btc/choose-fee" element={<FeePage />} />
+            <Route path="/" element={<p>the home page</p>} />
           </Routes>
         </ToastsProvider>
       </RadixTooltip.Provider>
@@ -156,6 +166,28 @@ describe('a send that comes back from the password page', () => {
     expect(screen.getByTestId(SendCryptoAssetSelectors.SendMaxBtn).textContent).toBe('Sending max');
     await waitFor(() => expect(Number(amountField().value)).toBeLessThan(0.0009));
     expect(Number(amountField().value)).toBeGreaterThan(0.0008);
+  });
+
+  it.each([
+    ['the amount that stands there now', '0.0002', 'home'],
+    ['the amount that stood there before', '0.0001', 'form'],
+  ])('gives way to the home page once it was paid with %s', async (_, amount, then) => {
+    comeBack({ recipient, amount: '0.0001' });
+    fireEvent.change(amountField(), { target: { value: '0.0002' } });
+    await waitFor(() => expect(typedSend()).toMatchObject({ amount: '0.0002' }));
+    const of = walletOfSend();
+    act(() => tellPaid({ recipient, amount, isSendingMax: false, of }));
+    expect(screen.queryByText('the home page') === null ? 'form' : 'home').toBe(then);
+  });
+
+  it('stays when another account paid the same', () => {
+    comeBack({ recipient, amount: '0.0001' });
+    const paid = { recipient, amount: '0.0001', isSendingMax: false };
+    act(() => tellPaid({ ...paid, of: 'cd'.repeat(32) }));
+    expect(amountField().value).toBe('0.0001');
+    const of = walletOfSend();
+    act(() => tellPaid({ ...paid, of }));
+    expect(screen.getByText('the home page')).toBeTruthy();
   });
 
   it('is kept as it stands while the form is shown, and not after it', async () => {

@@ -15,7 +15,7 @@ import { hexToBytes } from '@noble/hashes/utils';
 import { HDKey } from '@scure/bip32';
 import { mnemonicToSeedSync } from '@scure/bip39';
 import * as btc from '@scure/btc-signer';
-import { act, configure, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
@@ -221,6 +221,7 @@ function refuse(...parts: unknown[]): never {
 
 beforeEach(() => {
   localStorage.clear();
+  window.sessionStorage.clear();
   browser = browserStorage();
   asked = [];
   messages = [];
@@ -773,13 +774,13 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
   }
 
   /** A finished transaction of somebody's coin. */
-  async function signedTransaction() {
+  async function signedTransaction(index = 0) {
     const { segwitKey, segwitPayment } = await import('@tests/unit/psbt-signing-wallet');
     const { Transaction } = await import('@scure/btc-signer');
     const { script } = segwitPayment();
     const tx = new Transaction();
     const witnessUtxo = { script, amount: 11_000n };
-    tx.addInput({ txid: 'ab'.repeat(32), index: 0, witnessUtxo });
+    tx.addInput({ txid: 'ab'.repeat(32), index, witnessUtxo });
     tx.addOutput({ script, amount: 10_000n });
     tx.sign(segwitKey.privateKey);
     tx.finalize();
@@ -1087,22 +1088,14 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
       unknown: 'The transaction may have been sent',
     };
 
-    /** Confirms a send; the service worker has it, and gives its answer once it is told to. */
-    async function sendOnItsWay() {
-      const order = Promise.withResolvers<(answer: unknown) => void>();
-      answerPort = (message, reply) => {
-        const { kind } = Object(message);
-        if (kind === 'touched') reply({ kind, held: [], freed: [] });
-        if (kind === 'send') order.resolve(answer => reply({ kind, answer }));
-      };
-      const app = await lockedApp(`/${page}.html#/`);
-      await unlock();
-      const { rawTx, txid } = await signedTransaction();
-      const review = {
+    /** A payment as the pages of a send hand it on, and which of the coins it spends. */
+    const payment = { amount: '0.0001', to: recipient, isSendingMax: false, coin: 0 };
+    function reviewOf({ amount, to, isSendingMax }: typeof payment, rawTx: string) {
+      return {
         tx: rawTx,
         unsignedTx: rawTx,
-        values: { recipient, amount: '0.0001', symbol: 'btc' },
-        isSendingMax: false,
+        values: { recipient: to, amount, symbol: 'btc' },
+        isSendingMax,
         fee: 1_000,
         droppedChange: 0,
         feeRate: 5,
@@ -1111,6 +1104,17 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
         change: null,
         time: '',
       };
+    }
+    /** Confirms a send; the service worker has it, and gives its answer once it is told to. */
+    async function confirmSend(app: OpenApp, sent = payment) {
+      const order = Promise.withResolvers<(answer: unknown) => void>();
+      answerPort = (message, reply) => {
+        const { kind } = Object(message);
+        if (kind === 'touched') reply({ kind, held: [], freed: [] });
+        if (kind === 'send') order.resolve(answer => reply({ kind, answer }));
+      };
+      const { rawTx, txid } = await signedTransaction(sent.coin);
+      const review = reviewOf(sent, rawTx);
       await act(() => app.router.navigate(RouteUrls.SendBtcConfirmation, { state: review }));
       const confirm = await screen.findByRole<HTMLButtonElement>('button', {
         name: 'Confirm and send transaction',
@@ -1119,8 +1123,29 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
       fireEvent.click(confirm, { detail: 1 });
       // The coins are not known in this window, so it asks before it sends.
       fireEvent.click(await screen.findByRole('button', { name: 'I understand, continue' }));
-      const answer = await order.promise;
-      return { app, answer, txid };
+      return { answer: await order.promise, txid };
+    }
+    async function sendOnItsWay(sent = payment) {
+      const app = await lockedApp(`/${page}.html#/`);
+      await unlock();
+      return { app, ...(await confirmSend(app, sent)) };
+    }
+    /** The answers of the service worker, all of them in one go. */
+    async function hear(...given: (() => void)[]) {
+      await act(async () => {
+        given.forEach(give => give());
+        await Promise.resolve();
+      });
+      await ended();
+    }
+    /** What stays in the browser of the messages and of the page: no payment and no sentence. */
+    function expectNothingPrivateStored() {
+      const stored = JSON.stringify([window.history.state, { ...window.sessionStorage }]);
+      for (const part of [recipient, 'amount', secret, 'transaction', 'activity'])
+        expect(stored).not.toContain(part);
+    }
+    function message() {
+      return screen.queryByTestId('kept-toast')?.textContent ?? '';
     }
 
     it.each(['sent', 'not sent', 'unknown'] as const)(
@@ -1157,35 +1182,252 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
     );
 
     it.each(['sent', 'not sent', 'unknown'] as const)(
-      'says above the form that came back what came after the password: %s',
+      'says above the page what came after the password, and again after a lock: %s',
       async result => {
         const { app, answer, txid } = await sendOnItsWay();
         await loseKey(app);
         await expectAsked(app);
         await unlock();
         expect(app.router.state.location.pathname).toBe('/send/btc');
-        await act(async () => {
-          answer(answers[result](txid));
-          await Promise.resolve();
-        });
+        await hear(() => answer(answers[result](txid)));
 
-        const message = await screen.findByTestId('kept-toast');
-        expect(message.textContent).toContain(told[result]);
-        expect(message.textContent?.includes(txid)).toBe(result !== 'not sent');
-        // The person goes on with what is open.
+        await screen.findByTestId('kept-toast');
         await ended();
-        expect(app.router.state.location).toMatchObject({
-          pathname: '/send/btc',
-          state: { recipient, amount: '0.0001' },
-        });
+        expect(message()).toContain(told[result]);
+        expect(message().includes(txid)).toBe(result !== 'not sent');
+        // One that was not sent is to be sent again; the form of any other gives way.
+        const { pathname, state: open } = app.router.state.location;
+        const { recipient: to, amount } = Object(open);
+        expect([pathname, to, amount]).toEqual(
+          result === 'not sent'
+            ? ['/send/btc', recipient, '0.0001']
+            : [RouteUrls.Home, undefined, undefined]
+        );
 
         await loseKey(app);
         await expectAsked(app);
         expect(document.body.textContent).not.toContain(told[result]);
         await unlock();
-        expect((await screen.findByTestId('kept-toast')).textContent).toContain(told[result]);
+        await screen.findByTestId('kept-toast');
+        expect(message()).toContain(told[result]);
       }
     );
+
+    it.each([
+      { first: 'sent', second: 'unknown', isTogether: false },
+      { first: 'unknown', second: 'sent', isTogether: false },
+      { first: 'unknown', second: 'unknown', isTogether: false },
+      { first: 'not sent', second: 'unknown', isTogether: true },
+      { first: 'unknown', second: 'sent', isTogether: true },
+    ] as const)(
+      'says each of two results that came at the password page: $first, then $second',
+      async ({ first, second, isTogether }) => {
+        const { app, ...one } = await sendOnItsWay();
+        await loseKey(app);
+        await expectAsked(app);
+        await unlock();
+        const other = await confirmSend(app, { ...payment, amount: '0.0002', coin: 1 });
+        await loseKey(app);
+        await expectAsked(app);
+
+        // The send that was confirmed last is answered first.
+        const given = [
+          () => other.answer(answers[first](other.txid)),
+          () => one.answer(answers[second](one.txid)),
+        ];
+        if (isTogether) await hear(...given);
+        else {
+          await hear(given[0]);
+          await waitFor(() =>
+            expect(JSON.stringify(window.history.state)).toMatch(/isOutcomeUnknown|"late"/u)
+          );
+          await hear(given[1]);
+        }
+        await waitFor(() => expect(window.sessionStorage).toHaveLength(1));
+        await expectAsked(app);
+        for (const text of Object.values(told))
+          expect(document.body.textContent).not.toContain(text);
+        expectNothingPrivateStored();
+        await unlock();
+
+        // The first has its own page, the second its line above it.
+        expect(app.router.state.location.pathname).toBe(
+          first === 'sent' ? `/sent/btc/${other.txid}` : RouteUrls.SendBtcError
+        );
+        await screen.findByTestId('kept-toast');
+        expect(message()).toContain(told[second]);
+        expect(message()).toContain(one.txid);
+        expect(message()).not.toContain(other.txid);
+        const whole = document.body.textContent ?? '';
+        expect(whole).toContain(told[first]);
+        expect(whole.includes(other.txid)).toBe(first !== 'not sent');
+        expect(whole).not.toContain(elsewhere);
+      }
+    );
+
+    it('still says it when the window is loaded again, but not before the password', async () => {
+      const { app, answer, txid } = await sendOnItsWay();
+      await loseKey(app);
+      await expectAsked(app);
+      await unlock();
+      await hear(() => answer(answers.unknown()));
+      expect(message()).toContain(txid);
+      expectNothingPrivateStored();
+
+      await browser.session.api.remove('encryptionKey');
+      await loseKey(app);
+      await expectAsked(app);
+      await closeApp();
+      noteWhatIsLeft();
+      drawn = [];
+      const again = await openApp();
+      await expectAsked(again);
+      noteWhatIsLeft();
+      expect(drawn.length).toBeGreaterThan(0);
+      expect(drawn.filter(text => text.includes(txid) || text.includes(told.unknown))).toEqual([]);
+      await unlock();
+      await screen.findByTestId('kept-toast');
+      expect(message()).toContain(told.unknown);
+      expect(message()).toContain(txid);
+      expect(message()).not.toContain(elsewhere);
+
+      const { userSwitchesAccount } = await import('@app/store/active/active.slice');
+      const { selectCurrentAccount } = await import(
+        '@app/store/software-keys/software-key.selectors'
+      );
+      const { fingerprint } = selectCurrentAccount(again.store.getState());
+      act(() => void again.store.dispatch(userSwitchesAccount({ fingerprint, accountIndex: 1 })));
+      expect(message()).toContain(elsewhere);
+    });
+
+    it('still says that one may have been sent once another payment was, until it is closed', async () => {
+      const { app, ...one } = await sendOnItsWay();
+      await loseKey(app);
+      await expectAsked(app);
+      await unlock();
+      await hear(() => one.answer(answers.unknown()));
+      const other = await confirmSend(app, { ...payment, amount: '0.0002', coin: 1 });
+      await hear(() => other.answer(answers.sent(other.txid)));
+      await waitFor(() =>
+        expect(app.router.state.location.pathname).toBe(`/sent/btc/${other.txid}`)
+      );
+      function expectTheFirst() {
+        expect(message()).toContain(told.unknown);
+        expect(message()).toContain(one.txid);
+        expect(message()).not.toContain(other.txid);
+      }
+      expectTheFirst();
+      await closeApp();
+      await openApp();
+      await screen.findByTestId('kept-toast');
+      expectTheFirst();
+      const line = await screen.findByTestId('kept-toast');
+      fireEvent.click(within(line).getByRole('button', { name: 'Close' }));
+      expect(message()).toBe('');
+      await closeApp();
+      await openApp();
+      expect(message()).toBe('');
+    });
+
+    it('says nothing more of it once the wallet is removed', async () => {
+      const { app, answer } = await sendOnItsWay();
+      await loseKey(app);
+      await expectAsked(app);
+      await unlock();
+      await hear(() => answer(answers.unknown()));
+      expect(window.sessionStorage).toHaveLength(1);
+      const { resetWallet } = await import('@leather.io/state');
+      act(() => void app.store.dispatch(resetWallet()));
+      await ended();
+      expect(message()).toBe('');
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    describe('a page that holds the payment', () => {
+      const stays = 'stays';
+      const other = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
+      const max = { ...payment, isSendingMax: true };
+      const pagesOfSend = {
+        form: ({ to, amount, isSendingMax }: typeof payment) => ({
+          path: '/send/btc',
+          state: { recipient: to, amount, isSendingMax },
+        }),
+        fees: ({ to, amount, isSendingMax }: typeof payment) => ({
+          path: RouteUrls.SendBtcChooseFee,
+          state: { values: { recipient: to, amount, symbol: 'btc' }, isSendingMax },
+        }),
+        review: (open: typeof payment) => ({
+          path: RouteUrls.SendBtcConfirmation,
+          state: reviewOf(open, '00'),
+        }),
+      };
+      it.each([
+        ['the form', 'form', payment, payment, 'unknown', RouteUrls.Home],
+        ['the page of the fees', 'fees', payment, payment, 'unknown', RouteUrls.Home],
+        ['the review', 'review', payment, payment, 'sent', RouteUrls.Home],
+        [
+          'the amount written another way',
+          'form',
+          payment,
+          { ...payment, amount: '.00010' },
+          'sent',
+          RouteUrls.Home,
+        ],
+        [
+          'the address in capitals',
+          'form',
+          payment,
+          { ...payment, to: recipient.toUpperCase() },
+          'sent',
+          RouteUrls.Home,
+        ],
+        ['all there is, twice', 'form', max, { ...max, amount: '0.0003' }, 'sent', RouteUrls.Home],
+        ['one that was not sent', 'fees', payment, payment, 'not sent', stays],
+        ['another amount', 'fees', payment, { ...payment, amount: '0.0002' }, 'sent', stays],
+        ['another recipient', 'review', payment, { ...payment, to: other }, 'unknown', stays],
+        ['all there is, after an amount', 'form', payment, max, 'sent', stays],
+        ['all there is, to another recipient', 'form', max, { ...max, to: other }, 'sent', stays],
+      ] as const)('gives way or stays with %s', async (_, name, sent, open, result, then) => {
+        const { app, answer, txid } = await sendOnItsWay(sent);
+        await loseKey(app);
+        await expectAsked(app);
+        await unlock();
+        const { rawTx } = await signedTransaction(1);
+        const { path, state: given } = pagesOfSend[name](open);
+        const state = name === 'review' ? reviewOf(open, rawTx) : given;
+        await act(() => app.router.navigate(path, { replace: true, state }));
+        await ended();
+        await hear(() => answer(answers[result](txid)));
+
+        await screen.findByTestId('kept-toast');
+        await ended();
+        expect(message()).toContain(told[result]);
+        expect(app.router.state.location.pathname).toBe(then === stays ? path : then);
+        expect(crashedPages()).toEqual([]);
+        if (then === stays) return;
+        // The payment is not one step back either.
+        act(() => window.history.back());
+        await ended();
+        expect(app.router.state.location.state).toBeNull();
+        expect(app.router.state.location.pathname).toBe(RouteUrls.Home);
+      });
+
+      it('stays while it sends the payment itself, and tells its own result', async () => {
+        const { app, ...one } = await sendOnItsWay();
+        await loseKey(app);
+        await expectAsked(app);
+        await unlock();
+        const again = await confirmSend(app, { ...payment, coin: 1 });
+        await hear(() => one.answer(answers.unknown()));
+        expect(app.router.state.location.pathname).toBe(RouteUrls.SendBtcConfirmation);
+        expect(message()).toContain(one.txid);
+        await hear(() => again.answer(answers.sent(again.txid)));
+        await waitFor(() =>
+          expect(app.router.state.location.pathname).toBe(`/sent/btc/${again.txid}`)
+        );
+        expect(message()).toContain(one.txid);
+      });
+    });
 
     it.each(['account', 'network'])(
       'names the one it was sent from when the %s is switched while it is sent',

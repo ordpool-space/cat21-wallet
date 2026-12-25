@@ -11,9 +11,13 @@ const wallet = vi.hoisted(() => ({
   account: { fingerprint: 'aa', accountIndex: 0 },
   network: 'mainnet',
   isUnlocked: true,
+  isStored: true,
 }));
 vi.mock('@app/routes/hooks/use-wallet-door', () => ({
-  useWalletDoor: () => (wallet.isUnlocked ? 'open' : 'locked'),
+  useWalletDoor() {
+    if (!wallet.isStored) return 'no wallet';
+    return wallet.isUnlocked ? 'open' : 'locked';
+  },
 }));
 function sentFrom() {
   return JSON.stringify([wallet.account, wallet.network]);
@@ -76,6 +80,7 @@ beforeEach(() => {
     account: { fingerprint: 'aa', accountIndex: 0 },
     network: 'mainnet',
     isUnlocked: true,
+    isStored: true,
   });
 });
 afterEach(() => {
@@ -182,6 +187,16 @@ it('is closed for all transactions at once', () => {
   press('keep B');
   press('Close');
   expect(screen.queryByText('Open')).toBeNull();
+});
+
+it('ends once the window has no wallet any more', () => {
+  const { rerender } = render(wholeApp());
+  press('keep A');
+  wallet.isStored = false;
+  rerender(wholeApp());
+  wallet.isStored = true;
+  rerender(wholeApp());
+  expect(lines()).toEqual([]);
 });
 
 const elsewhere =

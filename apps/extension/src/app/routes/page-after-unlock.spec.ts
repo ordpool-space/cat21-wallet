@@ -18,6 +18,7 @@ import type { RootState } from '@app/store';
 
 import {
   agentRequestParam,
+  isOtherResultWaiting,
   pageAfterUnlock,
   pageFromUnlockState,
   requestParams,
@@ -328,5 +329,29 @@ describe('entries come back', () => {
     expect(names[0]).toHaveLength(64);
     expect(names[1]).toHaveLength(64);
     expect(names[0]).not.toBe(names[1]);
+  });
+});
+
+describe('a result that waits behind the password page', () => {
+  const txid = 'ab'.repeat(32);
+  const otherTxid = 'cd'.repeat(32);
+  const of = 'ef'.repeat(32);
+  const unknown = { isOutcomeUnknown: true, of, txid };
+  function behind(state: object) {
+    return { idx: 3, usr: { from: { pathname: RouteUrls.SendBtcError, state } } };
+  }
+
+  it.each([
+    ['is there', behind(unknown), otherTxid, true],
+    ['is there for a send without a txid', behind(unknown), undefined, true],
+    ['is there on its way to the password page', { usr: unknown }, otherTxid, true],
+    ['is there when it was not sent', behind({ late: 'failed', of }), txid, true],
+    ['is the one of the same transaction', behind(unknown), txid, false],
+    ['is not there behind a form', behind(typed), txid, false],
+    ['is not there behind a page alone', { usr: { from: { pathname: '/' } } }, txid, false],
+    ['is not there without a state', { usr: null }, txid, false],
+    ['is not there without an entry', null, txid, false],
+  ])('%s', (_, entry, asked, isWaiting) => {
+    expect(isOtherResultWaiting(entry, asked)).toBe(isWaiting);
   });
 });
