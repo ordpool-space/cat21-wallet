@@ -17,14 +17,25 @@ policy live in `ordpool-sdk`.
 
 `apps/extension/src/app/features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts`
 constructs the replacement Transaction with
-`createLocktimePreservingReplacement(payload.tx.locktime)`. The original
+`createLocktimePreservingReplacement(payload.original.locktime)`. The original
 tx's locktime is copied verbatim, so a CAT-21 mint (locktime=21) replaced
 via this flow stays a CAT-21 mint.
+
+Inputs, recipients, amounts and locktime come from the bytes of the original
+(`readOriginalTransaction`, `read-original.ts`), never from the transaction
+history, which only names the txid. The service worker keeps the bytes of what
+it sent in `chrome.storage.session` (`sent-transactions.ts`) until the browser
+closes or the wallet is removed. For any other transaction they are read from
+the bitcoin API, and the dialog says so. From either source the bytes must hash
+to the txid, and every input must spend a coin of the payment addresses with a
+valid SIGHASH_ALL signature of the wallet's key over the amount and script of the
+output it spends (`isSignedByThisWallet`). The dialog lists every recipient with
+the whole address and the amount, and what comes back at the typed fee.
 
 Every replacement input takes sequence `0xfffffffd`
 (`replacementInputSequence`): it signals RBF, sets the BIP68 disable flag so
 no relative lock holds the replacement back, and stays below `0xffffffff`, so
-the locktime is honored across any number of replacements. `assertReplacementKeepsLocktime(newTx, payload.tx.locktime)`
+the locktime is honored across any number of replacements. `assertReplacementKeepsLocktime(newTx, payload.original.locktime)`
 at the end of `generateUnsignedTx` throws if the replacement's locktime
 differs, before anything is signed. Refusing to sign in that case is the
 right default: per CLAUDE.md HARD RULE #1, losing nLockTime on a CAT-21
@@ -49,6 +60,8 @@ the output it spends, the content scan finds nothing on it, and the change is
 the last output and not the cat a mint makes. The check runs when the dialog
 opens and again, on a fresh read, right before signing. A coin that cannot be
 read or scanned refuses the bump, and so does a network without content indexes.
+When that second check finds a descendant the dialog did not name, nothing is
+signed and the dialog lists the descendants anew (`evictsUnnamed`).
 
 This is the single nLockTime invariant the wallet enforces. The mint
 builder itself lives in ordpool-sdk; whatever locktime the SDK puts on
