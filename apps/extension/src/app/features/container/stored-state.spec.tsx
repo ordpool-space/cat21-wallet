@@ -2,15 +2,17 @@
 /**
  * @test-kind integration
  * Real:   the store with redux-persist, the storage driver, the migrations, the restore of the
- *         session, the page in front of every route
- * Faked:  chrome.storage, the lock manager, the clock, the reload; a fault put into the last
- *         migration where a case asks for one
+ *         session, the page in front of every route, the sheet to sign out, the removal
+ * Faked:  chrome.storage, the lock manager, the clock, the reload, the address monitor; a fault
+ *         put into the last migration where a case asks for one
  * Proves: a window opens with the state it read, and without one it writes nothing
  */
 import { Provider } from 'react-redux';
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { sendToRemovingWorker } from '@tests/unit/removing-worker';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { walletIdOf } from '@shared/storage/wallet-of-window';
@@ -33,6 +35,10 @@ const mocks = vi.hoisted(() => {
     logged: vi.fn<(...parts: unknown[]) => void>(),
   };
 });
+// The monitors load the signing libraries, which jsdom cannot run.
+vi.mock('@background/monitors/address-monitor', () => ({
+  forgetMonitoredAddresses: () => undefined,
+}));
 vi.mock('@app/common/reload-window', () => ({ reloadWindow: mocks.reload }));
 vi.mock('@shared/logger', () => ({ logger: { info: vi.fn(), error: mocks.logged } }));
 vi.mock('@shared/storage/migrations/migrate-2-3', async importOriginal => {
@@ -345,6 +351,102 @@ describe('a state that is read', () => {
     expectOpen(page);
     await page.wallet.createStoredWallet(today, whileShown);
     expect(browser.local.all()[ROOT]).toEqual(today);
+  });
+});
+
+describe('a wallet that is damaged', () => {
+  const damagedText =
+    "The wallet stored in this browser is damaged and can't be opened. Nothing was deleted. You can sign out to remove it from this browser. You can only get it back with its own Secret Key, the words you wrote down. This window can't show them, so sign out only if you have them.";
+  const damaged = { ...today, softwareKeys: { ...today.softwareKeys, salt: null } };
+  const sent = vi.fn<(message: unknown) => Promise<unknown>>();
+
+  function isRemoval(message: unknown) {
+    return JSON.stringify(message) === JSON.stringify({ method: 'RemoveDamagedWallet' });
+  }
+
+  /** The sheet to sign out, with both of its ticks. */
+  async function askToSignOut() {
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    const confirm = screen.getByTestId(SettingsSelectors.BtnSignOutActuallyDeleteWallet);
+    expect(confirm).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByTestId(SettingsSelectors.SignOutConfirmHasBackupCheckbox));
+    fireEvent.click(screen.getByTestId(SettingsSelectors.SignOutConfirmPasswordDisable));
+    await pass(0);
+    expect(confirm).toHaveProperty('disabled', false);
+    fireEvent.click(confirm);
+    await pass(0);
+  }
+
+  beforeEach(() => {
+    sent.mockReset().mockImplementation(sendToRemovingWorker);
+    Object.assign(chrome.runtime, { sendMessage: sent });
+  });
+
+  it('is said to be, stays, and goes once the person signs out', async () => {
+    start(damaged);
+    const was = stored();
+    const page = await openWindow();
+    expect(screen.getByRole('alert').textContent).toBe(damagedText);
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
+    expect(screen.queryByText('the first page')).toBeNull();
+    expect(page.store.getState()._persist.rehydrated).toBe(false);
+    page.addLedger();
+    await page.persistor.flush();
+    expect(stored()).toBe(was);
+
+    await askToSignOut();
+    expect(browser.local.all()).toEqual({});
+    expect(mocks.reload).toHaveBeenCalledTimes(1);
+    expectOpen(await openWindow());
+  });
+
+  it.each([
+    ['of a newer version', { ...damaged, _persist: { version: 4, rehydrated: true } }],
+    ['of an older version', { ...damaged, _persist: { version: 2, rehydrated: true } }],
+    ['without a version', { ...damaged, _persist: undefined }],
+  ])('is not said to be in a state %s, which can only be loaded again', async (_name, root) => {
+    start(root);
+    const was = stored();
+    const page = await openWindow();
+    await expectStopped(page, was);
+    expect(screen.getAllByRole('button').map(({ textContent }) => textContent)).toEqual(['Reload']);
+  });
+
+  it('is not said to be when the storage was not read, which can only be tried again', async () => {
+    start(damaged);
+    const was = stored();
+    browser.local.before.set('get', () => Promise.reject(new Error('IO error')));
+    const page = await openWindow();
+    browser.local.before.clear();
+    await expectStopped(page, was);
+    expect(screen.getAllByRole('button').map(({ textContent }) => textContent)).toEqual(['Reload']);
+  });
+
+  it('is not removed once it can be opened, and the window loads again', async () => {
+    start(damaged);
+    await openWindow();
+    await browser.local.put({ [ROOT]: today });
+    const was = stored();
+    await askToSignOut();
+    // The store tells the other pages of its own steps too.
+    const removals = sent.mock.calls.flat().filter(isRemoval);
+    expect(removals).toHaveLength(1);
+    expect(stored()).toBe(was);
+    expect(mocks.reload).toHaveBeenCalledTimes(1);
+    expectWallet(await openWindow());
+  });
+
+  it('stays with a sentence in the sheet when the storage fails', async () => {
+    start(damaged);
+    const was = stored();
+    await openWindow();
+    browser.local.before.set('get', () => Promise.reject(new Error('IO error')));
+    await askToSignOut();
+    expect(screen.getByRole('dialog').textContent).toContain(
+      'The wallet could not read what is stored in this browser, so nothing was changed. Restart the browser and try again.'
+    );
+    expect(mocks.reload).not.toHaveBeenCalled();
+    expect(stored()).toBe(was);
   });
 });
 

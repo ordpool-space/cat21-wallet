@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { InternalMethods } from '@shared/message-types';
 
-import { askToEndWalletUse, askToRemoveWallet } from './ask-worker';
+import { askToEndWalletUse, askToRemoveDamagedWallet, askToRemoveWallet } from './ask-worker';
 
 /**
  * @test-kind unit
@@ -26,6 +26,14 @@ it.each([
   send.mockResolvedValue({ result: 'done' });
   await expect(ask('one')).resolves.toBeUndefined();
   expect(send.mock.calls).toEqual([[{ method, payload: { walletId: 'one' } }]]);
+});
+
+it('names no wallet for a damaged one, and ends with the worker', async () => {
+  send.mockResolvedValue({ result: 'done' });
+  await expect(askToRemoveDamagedWallet()).resolves.toBeUndefined();
+  expect(send.mock.calls).toEqual([[{ method: InternalMethods.RemoveDamagedWallet }]]);
+  send.mockResolvedValue({ result: 'refused', refusal: 'changed' });
+  await expect(askToRemoveDamagedWallet()).rejects.toMatchObject({ refusal: 'changed' });
 });
 
 it('says why the worker refused', async () => {

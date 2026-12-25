@@ -377,6 +377,58 @@ describe('a stored wallet nobody can name', () => {
   });
 });
 
+describe('a damaged wallet', () => {
+  const { softwareKeys, _persist, ...others } = first;
+  const damaged = { ...others, softwareKeys: { ...softwareKeys, salt: null }, _persist };
+  async function workerRemovesDamaged() {
+    const worker = await newWindow();
+    await worker.removeStoredWallet(worker.DAMAGED, everything);
+  }
+
+  it('is told apart when a window starts, and can be removed', async () => {
+    start({ [ROOT]: damaged, logs: ['a line'], 'cat21:spend-ledger': { sats: 9 } });
+    const page = await newWindow();
+    await expect(page.openStoredWallet()).rejects.toBeInstanceOf(page.DamagedWalletError);
+    await workerRemovesDamaged();
+    expect(browser.local.all()).toEqual({ 'cat21:spend-ledger': { sats: 9 } });
+  });
+
+  const unversioned = { ...others, softwareKeys: damaged.softwareKeys };
+  it.each([
+    ['a newer layout', { ...damaged, _persist: { ..._persist, version: 4 } }],
+    ['a newer layout with its key elsewhere', { ...unversioned, _persist: { version: 4 } }],
+    ['an older layout', { ...damaged, _persist: { ..._persist, version: 2 } }],
+    ['no version', unversioned],
+    ['a version that is no number', { ...damaged, _persist: { version: '3' } }],
+    ['the text of the first version', JSON.stringify(damaged)],
+    ['text nobody can read', 'not a state'],
+  ])('is not one nobody can name in a state of %s', async (_, root) => {
+    start({ [ROOT]: root });
+    const page = await newWindow();
+    const opened = await page.openStoredWallet().catch((error: unknown) => error);
+    expect(opened).toMatchObject({ refusal: 'unreadable' });
+    expect(opened).not.toBeInstanceOf(page.DamagedWalletError);
+    await expect(workerRemovesDamaged()).rejects.toMatchObject({ refusal: 'changed' });
+    expect(browser.local.all()).toEqual({ [ROOT]: root });
+  });
+
+  it.each([
+    ['a wallet', first],
+    [
+      'a Ledger',
+      { ...others, wallets: { ids: ['a'], entities: { a: { type: 'ledger' } } }, _persist },
+    ],
+    ['settings only', emptyRoot],
+    ['nothing', undefined],
+  ])('is not what opens: %s', async (_, root) => {
+    start(root === undefined ? {} : { [ROOT]: root });
+    await openWindow();
+    const was = browser.local.all();
+    await expect(workerRemovesDamaged()).rejects.toMatchObject({ refusal: 'changed' });
+    expect(browser.local.all()).toEqual(was);
+  });
+});
+
 describe('two windows of the same wallet', () => {
   it('are both not old when one corrects its fingerprint, however slow the storage is', async () => {
     const known = withFingerprint(walletRoot('first'), '73c5da0a');

@@ -120,6 +120,70 @@ describe('the removal of a wallet', () => {
   });
 });
 
+describe('the removal of a damaged wallet', () => {
+  const { softwareKeys } = wallet;
+  const _persist = { version: 3, rehydrated: true };
+  const damaged = { ...wallet, softwareKeys: { ...softwareKeys, salt: null }, _persist };
+  const refused = { result: 'refused', refusal: 'changed' };
+
+  it('takes what every removal takes', async () => {
+    await browser.local.put({ 'persist:root': damaged });
+    expect(await send({ method: 'RemoveDamagedWallet' })).toEqual({ result: 'done' });
+    expect(browser.local.all()).toEqual({ 'cat21:spend-ledger': { sats: 9 } });
+    expect(browser.session.all()).toEqual({ 'cat21:spent-coins': 'notes' });
+    expect(collaborators.watched).toHaveBeenLastCalledWith([]);
+    expect(isForgotten()).toBe(true);
+  });
+
+  it.each([
+    ['a whole wallet', { ...wallet, _persist }],
+    ['a state of a newer version', { ...damaged, _persist: { ..._persist, version: 4 } }],
+    ['a state of an older version', { ...damaged, _persist: { ..._persist, version: 2 } }],
+    ['a state without a version', { ...damaged, _persist: undefined }],
+  ])('takes nothing of %s, whatever the window says', async (_, root) => {
+    await browser.local.put({ 'persist:root': root });
+    const was = browser.local.all();
+    const message = { method: 'RemoveDamagedWallet', payload: { walletId: walletIdOf(root) } };
+    expect(await send(message)).toEqual(refused);
+    expect(browser.local.all()).toEqual(was);
+    expect(browser.session.all()).toEqual(session);
+    expect(collaborators.drop).not.toHaveBeenCalled();
+    expect(isForgotten()).toBe(false);
+  });
+
+  it('takes nothing when another window stored a wallet before its turn', async () => {
+    await browser.local.put({ 'persist:root': damaged });
+    const turn = Promise.withResolvers<void>();
+    void navigator.locks.request('cat21-stored-wallet', () => turn.promise);
+    const answer = send({ method: 'RemoveDamagedWallet' });
+    await browser.local.put({ 'persist:root': { ...wallet, _persist } });
+    turn.resolve();
+    expect(await answer).toEqual(refused);
+    expect(browser.local.all()).toEqual({ ...local, 'persist:root': { ...wallet, _persist } });
+  });
+
+  it('takes nothing when the storage does not say what is stored', async () => {
+    await browser.local.put({ 'persist:root': damaged });
+    browser.local.before.set('get', () => Promise.reject(new Error('IO error')));
+    const answer = await send({ method: 'RemoveDamagedWallet' });
+    expect(answer).toEqual({ result: 'refused', refusal: 'unreadable' });
+    expect(browser.local.all()).toEqual({ ...local, 'persist:root': damaged });
+  });
+
+  it.each(['RemoveWallet', 'EndWalletUse', 'RemoveDamagedWallet'])(
+    'and every other end is asked for by the pages of the wallet alone: %s',
+    async method => {
+      const root = method === 'RemoveDamagedWallet' ? damaged : wallet;
+      await browser.local.put({ 'persist:root': root });
+      const message = { method, payload: { walletId: WALLET_ID } };
+      expect(await send(message, 'https://site.example/')).toBeUndefined();
+      expect(browser.local.all()).toEqual({ ...local, 'persist:root': root });
+      expect(collaborators.drop).not.toHaveBeenCalled();
+      expect(isForgotten()).toBe(false);
+    }
+  );
+});
+
 describe('the end of a use', () => {
   it('waits for the sites, and removes nothing', async () => {
     const dropped = Promise.withResolvers<void>();
