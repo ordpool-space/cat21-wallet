@@ -87,7 +87,7 @@ let browser: ReturnType<typeof browserStorage>;
 function start(root?: unknown) {
   browser = browserStorage({
     local: root === undefined ? {} : { [ROOT]: root, [ID]: 'one' },
-    session: { encryptionKey: 'key', walletUnlockId: 'this unlock' },
+    session: { encryptionKey: 'key', walletUnlockId: 'one:this unlock' },
   });
   vi.stubGlobal('chrome', { ...chrome, storage: browser.chromeStorage });
 }

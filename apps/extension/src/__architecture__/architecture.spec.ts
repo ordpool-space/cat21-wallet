@@ -17,6 +17,9 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
+import { goesWithWallet } from '@shared/storage/goes-with-wallet';
+import { SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
+
 const REPO_ROOT = join(fileURLToPath(import.meta.url), '../../../../..');
 const EXTENSION_ROOT = join(REPO_ROOT, 'apps/extension');
 
@@ -4615,6 +4618,26 @@ describe('a window writes only the wallet it was opened with', () => {
       .sort();
   }
   const owner = 'shared/storage/wallet-of-window.ts';
+  /** How often each file reaches for the local storage. */
+  const LOCAL_ACCESSES = {
+    // REACT_QUERY_OFFLINE_CACHE: emptied.
+    'app/common/persistence.ts': 3,
+    // cat21:spend-ledger: kept. persist:root: replaced, read three times.
+    'background/background.ts': 4,
+    // addressMonitorStore: emptied.
+    'background/monitors/address-monitor.ts': 2,
+    // cat21LeatherNoticeHidden: emptied.
+    'content-scripts/content-script.ts': 1,
+    // logs: emptied.
+    'shared/logger-storage.ts': 1,
+    // logs, backgroundAnalyticsRequests: emptied. The id of the wallet: read.
+    'shared/storage/appended-lists.ts': 5,
+    // persist:root: replaced, read here.
+    'shared/storage/get-root-state.ts': 1,
+    'shared/storage/migrations/migrate-0-1.ts': 1,
+    // persist:root and cat21:wallet-generation: replaced.
+    [owner]: 11,
+  };
 
   it('one file has the lock and the id of the stored wallet', () => {
     expect(filesWith(/['"`]cat21-stored-wallet['"`]/u)).toEqual([owner]);
@@ -4636,6 +4659,19 @@ describe('a window writes only the wallet it was opened with', () => {
     const beforeSets = persistence.split('chrome.storage.local.set(').slice(0, -1);
     expect(beforeSets.length).toBeGreaterThan(0);
     for (const before of beforeSets) expect(before).toMatch(/whileOwnWallet\(\(\) => $/u);
+  });
+
+  it('every entry of the local storage is known, with what becomes of it for another wallet', () => {
+    // `replaceStoredWallet` empties each entry in the step that stores another wallet, but
+    // for those `goesWithWallet` keeps. So whoever reads one takes `null` for no entry. A
+    // new access turns this red: look at that, and count it here with the entry it is for.
+    const accesses = Object.fromEntries(
+      sources
+        .map(({ file, code }) => [file, code.match(/storage\.local\b/gu)?.length ?? 0] as const)
+        .filter(([, count]) => count > 0)
+    );
+    expect(accesses).toEqual(LOCAL_ACCESSES);
+    expect(goesWithWallet.keep).toEqual([SPEND_LEDGER_KEY]);
   });
 
   it('no step inside the lock sends a message or asks for another lock', () => {

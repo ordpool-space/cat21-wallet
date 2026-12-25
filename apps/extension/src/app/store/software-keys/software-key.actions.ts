@@ -23,6 +23,7 @@ import { fingerprintMigration, userAddsWallet, userRemovesWallet } from '@leathe
 import { decryptMnemonic, encryptMnemonic } from '@shared/crypto/mnemonic-encryption';
 import { logger } from '@shared/logger';
 // HACK -- Cat21: see setWalletEncryptionPassword.
+import { removeAppendedLists } from '@shared/storage/appended-lists';
 import { goesWithWallet } from '@shared/storage/goes-with-wallet';
 import { storedPartOf } from '@shared/storage/redux-persist';
 import {
@@ -139,6 +140,8 @@ function setWalletEncryptionPassword(args: {
     if (!isSameWallet) {
       void runAndGoOn('local storage', partiallyClearLocalStorage);
       void runAndGoOn('queries', () => queryClient.clear());
+      // For a line of the other wallet that was on its way.
+      void runAndGoOn('lists', removeAppendedLists);
     }
     void runAndGoOn('local storage', matchLocalStorageToWallet);
     actions.forEach(action => void runAndGoOn('state', () => dispatch(action)));

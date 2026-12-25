@@ -14,6 +14,9 @@ const QUEUE = 'backgroundAnalyticsRequests';
 
 let browser: ReturnType<typeof browserStorage>;
 
+function whileShown() {
+  return undefined;
+}
 function start(local: Record<string, unknown>) {
   browser = browserStorage({ local });
   vi.stubGlobal('chrome', { ...chrome, storage: browser.chromeStorage });
@@ -78,7 +81,11 @@ describe('the lists of the next wallet', () => {
     browser.local.before.set('set', () => {
       browser.local.before.set('get', () => Promise.reject(new Error('IO error')));
     });
-    const change = page.replaceStoredWallet(root, { replacedId: 'one', other: null });
+    const change = page.replaceStoredWallet(root, {
+      replacedId: 'one',
+      other: null,
+      beforeWrite: whileShown,
+    });
     await expect(change).rejects.toMatchObject({ refusal: 'unknown' });
     browser.local.before.clear();
     const before = browser.local.all();

@@ -38,8 +38,11 @@ export function takeList(key: typeof ANALYTICS_QUEUE_KEY): Promise<unknown> {
   return inTurn(async () => {
     const stored = await chrome.storage.local.get([key, WALLET_ID_KEY]);
     if (!isOwnList(own, stored[WALLET_ID_KEY])) return undefined;
-    if (stored[key] !== undefined) await chrome.storage.local.remove(key);
-    return stored[key];
+    const list = stored[key];
+    // Emptied with the wallet before: no list.
+    if (list === undefined || list === null) return undefined;
+    await chrome.storage.local.remove(key);
+    return list;
   });
 }
 

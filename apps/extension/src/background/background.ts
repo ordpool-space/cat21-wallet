@@ -25,6 +25,7 @@ import type { SendOrder } from '@shared/cat21/send-order';
 import { logger } from '@shared/logger';
 import { CONTENT_SCRIPT_PORT, type LegacyMessageFromContentScript } from '@shared/message-types';
 // HACK -- Cat21: see readPersistedRoot.
+import { unlockedSession } from '@shared/storage/goes-with-wallet';
 import { storedWalletId } from '@shared/storage/wallet-of-window';
 import { warnUsersAboutDevToolsDangers } from '@shared/utils/dev-tools-warning-log';
 
@@ -228,7 +229,7 @@ const spentCoins = createSpentCoins({
     readCoinSpend(defaultNetworksKeyedById[network].chain.bitcoin.bitcoinUrl, question),
 });
 // HACK -- Cat21: key access on this worker's storage areas.
-const keyAccess = keyAccessOn({ session: chrome.storage.session, local: chrome.storage.local });
+const keyAccess = keyAccessOn({ session: unlockedSession, local: chrome.storage.local });
 // HACK -- Cat21: a session whose unlock has no id is locked once (`lockSessionWithoutId`).
 lockOldSession(chrome.storage.session).catch((err: unknown) => {
   logger.error('A session without an unlock id was not locked', err);

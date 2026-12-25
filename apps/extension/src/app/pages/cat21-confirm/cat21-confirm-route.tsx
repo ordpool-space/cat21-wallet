@@ -12,6 +12,7 @@ import { Button } from '@leather.io/ui';
 import { catThumbnailSrc, fetchCatById } from '@shared/cat21/cat21-ord-cats';
 import { type OwnerChange, ownerChange } from '@shared/cat21/signed-for';
 import { RouteUrls } from '@shared/route-urls';
+import { readUnlock } from '@shared/storage/goes-with-wallet';
 
 import { useKeptFailures } from '@app/common/hooks/use-kept-failures';
 import { useReadAgainWhileHeld } from '@app/common/hooks/use-read-again-while-held';
@@ -198,7 +199,7 @@ function Cat21ConfirmRoute() {
   const [hasSessionKey, setHasSessionKey] = useState<boolean | undefined>(undefined);
   useEffect(() => {
     let cancelled = false;
-    void chrome.storage.session.get(['encryptionKey']).then(({ encryptionKey }) => {
+    void readUnlock().then(({ encryptionKey }) => {
       if (!cancelled) {
         setHasSessionKey(typeof encryptionKey === 'string' && encryptionKey.length > 0);
       }

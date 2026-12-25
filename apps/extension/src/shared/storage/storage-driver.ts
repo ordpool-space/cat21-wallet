@@ -58,6 +58,7 @@ export const storage = new ExtensionStorage(chrome.storage.local, chrome.runtime
 */
 import { logger } from '@shared/logger';
 
+import { removeLeftOver } from './goes-with-wallet';
 import { holdsWallet, openStoredWallet, writeOwnState } from './wallet-of-window';
 
 let hasReadWallet = false;
@@ -78,6 +79,7 @@ export const storage = {
   async getItem(_key?: string) {
     const root = await openStoredWallet();
     hasReadWallet = holdsWallet(root);
+    void removeLeftOver();
     return root;
   },
   async setItem(_key: string, state: Record<string, unknown>) {

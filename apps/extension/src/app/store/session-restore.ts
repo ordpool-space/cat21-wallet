@@ -3,9 +3,15 @@ import z from 'zod';
 
 import { logger } from '@shared/logger';
 /* HACK -- Cat21: see `UNLOCKED_KEY`. */
-import { UNLOCKED_KEY, UNLOCK_ID_KEY } from '@shared/storage/unlocked-key';
+import { readUnlock } from '@shared/storage/goes-with-wallet';
+import { UNLOCKED_KEY, UNLOCK_ID_KEY, newUnlockId } from '@shared/storage/unlocked-key';
 // HACK -- Cat21: see `initalizeWalletSession`.
-import { stateAtStart, subscribeToStart, whileOwnWallet } from '@shared/storage/wallet-of-window';
+import {
+  ownWalletId,
+  stateAtStart,
+  subscribeToStart,
+  whileOwnWallet,
+} from '@shared/storage/wallet-of-window';
 
 import { store } from '@app/store';
 import { selectSoftwareKeys } from '@app/store/software-keys/software-key.selectors';
@@ -18,7 +24,7 @@ export async function initalizeWalletSession(encryptionKey: string) {
      one step, while the wallet the key opens is the stored one. Upstream:
   return chrome.storage.session.set({ encryptionKey });
   */
-  const unlockId = crypto.randomUUID();
+  const unlockId = newUnlockId(ownWalletId() ?? '');
   keepUnlockId(unlockId);
   return whileOwnWallet(() =>
     chrome.storage.session.set({
@@ -37,10 +43,10 @@ export async function clearWalletSession() {
 }
 
 async function getWalletSessionKey() {
-  /* HACK -- Cat21: with the id of the unlock it belongs to. Upstream:
+  /* HACK -- Cat21: with the id of the unlock it belongs to, and only of the stored wallet. Upstream:
   const key = await chrome.storage.session.get(['encryptionKey']);
   */
-  const key = await chrome.storage.session.get(['encryptionKey', UNLOCK_ID_KEY]);
+  const key = await readUnlock();
   keepUnlockId(key[UNLOCK_ID_KEY]);
   return z.string().safeParse(key.encryptionKey);
 }

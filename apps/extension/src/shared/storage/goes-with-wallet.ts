@@ -1,12 +1,20 @@
 import { logger } from '@shared/logger';
 
 import { SPEND_LEDGER_KEY } from './spend-ledger-key';
-import { UNLOCKED_KEY, UNLOCK_ID_KEY } from './unlocked-key';
-import { removeStoredWallet } from './wallet-of-window';
+import { UNLOCKED_KEY, UNLOCK_ID_KEY, isUnlockOf } from './unlocked-key';
+import { removeLeft, removeStoredWallet, storedWalletId } from './wallet-of-window';
 
 /** An unfinished send form and an agent's request that is shown, one entry each. */
 const sessionPrefixes = ['form-state-', 'cat21-request-'];
 const sessionKeys = ['encryptionKey', UNLOCKED_KEY, UNLOCK_ID_KEY];
+
+function isWithPrefix(name: string) {
+  return sessionPrefixes.some(prefix => name.startsWith(prefix));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
 
 /**
  * What goes in one step with the wallet. In the local storage that is everything but the
@@ -16,9 +24,43 @@ const sessionKeys = ['encryptionKey', UNLOCKED_KEY, UNLOCK_ID_KEY];
  */
 export const goesWithWallet = {
   keep: [SPEND_LEDGER_KEY],
-  isOfSession: (name: string) =>
-    sessionKeys.includes(name) || sessionPrefixes.some(prefix => name.startsWith(prefix)),
+  isOfSession: (name: string) => sessionKeys.includes(name) || isWithPrefix(name),
+  whenLeft(cause: unknown) {
+    logger.error('What is left of a removed wallet was not removed', { error: String(cause) });
+  },
 };
+
+/**
+ * The key and the id of the unlock the stored wallet is in, and none of them while it is
+ * locked: also when they are of another wallet, or when nobody can say which one is stored.
+ */
+export async function readUnlock(): Promise<Record<string, unknown>> {
+  const entries = await chrome.storage.session.get(sessionKeys);
+  if (entries.encryptionKey === undefined) return {};
+  // The id comes last: when the entries are of that wallet, it is the one that is stored now.
+  const walletId = await storedWalletId().catch(() => null);
+  return isUnlockOf(entries[UNLOCK_ID_KEY], walletId) ? entries : {};
+}
+
+/** The session as whoever signs in the background reads it. */
+export const unlockedSession = {
+  async get(key: string): Promise<Record<string, unknown>> {
+    const entries = await readUnlock();
+    return key in entries ? { [key]: entries[key] } : {};
+  },
+};
+
+/** When a window starts. */
+export function removeLeftOver(): Promise<void> {
+  return removeLeft((session, walletId) => {
+    const isUnlocked = isUnlockOf(session[UNLOCK_ID_KEY], walletId);
+    return Object.keys(session).filter(name => {
+      if (sessionKeys.includes(name)) return !isUnlocked;
+      const entry = session[name];
+      return isWithPrefix(name) && isRecord(entry) && entry.walletId !== walletId;
+    });
+  }).catch(goesWithWallet.whenLeft);
+}
 
 /** Removes the wallet `walletId` names. Only the service worker calls it (`end-wallet.ts`). */
 export function clearChromeStorage(walletId: string | null) {

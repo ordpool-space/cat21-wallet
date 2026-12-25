@@ -193,14 +193,12 @@ interface Removal {
    * neither there nor in the local storage.
    */
   ofUnreadableSession?(): string[];
+  /** Hears why entries that count for no wallet any more are still there. */
+  whenLeft(cause: unknown): void;
 }
 
-/** Removes everything but what `keep` names, and of the browser session what goes with it. */
-async function removeRest(
-  { keep, isOfSession, ofUnreadableSession }: Removal,
-  begin: () => void = () => undefined
-) {
-  let names: { local: string[]; session: string[] };
+/** The entries that go with the stored wallet, those of its state and its id included. */
+async function entriesOf({ keep, isOfSession, ofUnreadableSession }: Removal) {
   try {
     const [local, session] = await Promise.all([
       chrome.storage.local.get(null),
@@ -212,36 +210,54 @@ async function removeRest(
           throw cause;
         }),
     ]);
-    names = {
-      local: Object.keys(local).filter(name => !keep.includes(name)),
-      session,
-    };
+    return { local: Object.keys(local).filter(name => !keep.includes(name)), session };
   } catch (cause) {
     throw new StoredWalletError('unreadable', { cause });
-  }
-  begin();
-  try {
-    await Promise.all([
-      chrome.storage.local.remove(names.local),
-      chrome.storage.session.remove(names.session),
-    ]);
-  } catch (cause) {
-    throw new StoredWalletError('unknown', { cause });
   }
 }
 
 /**
  * Removes the wallet `id` names, with the rest of the storage. The service worker calls
- * it, so the wallet is gone also when the page that asked is closed.
+ * it, so the wallet is gone also when the page that asked is closed. The local storage goes
+ * first, in one call: while the wallet is stored, all that belongs to it is. What is left of
+ * the session counts for no other wallet, so the wallet is gone also when that stays.
  */
 export function removeStoredWallet(id: string | null, removal: Removal) {
   return inTurnWithin(CHANGE_LIMIT_MS, async begin => {
     if (!isStoredAs(await readStored(), id)) throw new StoredWalletError('changed');
-    await removeRest(removal, begin);
-    const now = await readStored().catch((cause: unknown) => {
+    const names = await entriesOf(removal);
+    begin();
+    let now: StoredWallet;
+    try {
+      await chrome.storage.local.remove(names.local);
+      now = await readStored();
+    } catch (cause) {
       throw new StoredWalletError('unknown', { cause });
-    });
+    }
     if (!isStoredAs(now, null)) throw new StoredWalletError('unknown');
+    await chrome.storage.session.remove(names.session).catch(removal.whenLeft);
+  });
+}
+
+/**
+ * When a window starts: removes the entries another wallet left empty in the local storage
+ * (`replaceStoredWallet`), and those `leftIn` finds in the session for the stored one.
+ */
+export function removeLeft(
+  leftIn: (session: Record<string, unknown>, walletId: string | null) => string[]
+): Promise<void> {
+  return inTurnWithin(CHANGE_LIMIT_MS, async begin => {
+    const { id } = await readStored();
+    if (id === undefined) return;
+    const [local, session] = await Promise.all([
+      chrome.storage.local.get(null),
+      chrome.storage.session.get(null),
+    ]);
+    const empty = Object.keys(local).filter(name => local[name] === null);
+    const left = leftIn(session, id);
+    begin();
+    if (left.length > 0) await chrome.storage.session.remove(left);
+    if (empty.length > 0) await chrome.storage.local.remove(empty);
   });
 }
 
@@ -465,15 +481,19 @@ async function changing<T>(change: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Stores the state with a wallet under a new id, and reads it back. */
-async function storeUnderNewId(root: unknown, begin: () => void) {
+/**
+ * Stores the state with a wallet under a new id, and reads it back. The entries `emptied`
+ * names lose what is in them in the same step: `null` reads like no entry.
+ */
+async function storeUnderNewId(root: unknown, emptied: string[], begin: () => void) {
   const id = crypto.randomUUID();
   const before = own;
   begin();
   own = id;
   let failure: unknown = null;
+  const empty = Object.fromEntries(emptied.map(name => [name, null]));
   try {
-    await chrome.storage.local.set({ [ROOT_KEY]: root, [WALLET_ID_KEY]: id });
+    await chrome.storage.local.set({ ...empty, [ROOT_KEY]: root, [WALLET_ID_KEY]: id });
   } catch (error) {
     failure = error;
   }
@@ -515,7 +535,7 @@ export function createStoredWallet(root: unknown, beforeWrite: () => void): Prom
         // The window shows none and what is stored is its own: it could not read it.
         if (holdsWallet(stored.root)) throw new StoredWalletError('unreadable');
         beforeWrite();
-        await storeUnderNewId(root, begin);
+        await storeUnderNewId(root, [], begin);
       })
     )
   );
@@ -530,26 +550,39 @@ interface Replacement {
   beforeWrite(): void;
 }
 
-/** Stores a wallet in place of the window's own, in one step; it is there whole or not at all. */
+/**
+ * Stores a wallet in place of the window's own, in one step; it is there whole or not at all.
+ * The same step empties what the other one had in the local storage. The session has no step
+ * in common with it: what is there counts by the id of its wallet (`goes-with-wallet.ts`).
+ * So nothing of the other wallet counts for this one, also when the entries stay.
+ */
 export function replaceStoredWallet(
   root: unknown,
   { replacedId, other, beforeWrite }: Replacement
 ): Promise<void> {
-  return changing(() =>
-    forgettingWhenUnknown(() =>
+  return changing(async () => {
+    const left = await forgettingWhenUnknown(() =>
       inTurnWithin(CHANGE_LIMIT_MS, async begin => {
         assertLoaded();
         const stored = await readStored();
         assertOwn(stored);
         if (stored.id !== replacedId) throw new StoredWalletError('changed');
+        const keep = [ROOT_KEY, WALLET_ID_KEY, ...(other?.keep ?? [])];
+        const entries = other === null ? null : await entriesOf({ ...other, keep });
         beforeWrite();
-        if (other !== null) {
-          await removeRest({ ...other, keep: [ROOT_KEY, WALLET_ID_KEY, ...other.keep] });
-        }
-        await storeUnderNewId(root, begin);
+        await storeUnderNewId(root, entries?.local ?? [], begin);
+        return entries;
       })
-    )
-  );
+    );
+    if (other === null || left === null) return;
+    await inTurnWithin(CHANGE_LIMIT_MS, async begin => {
+      begin();
+      await chrome.storage.session.remove(left.session);
+      // Not what the new wallet stored under such a name meanwhile.
+      const rest = await chrome.storage.local.get(left.local);
+      await chrome.storage.local.remove(left.local.filter(name => rest[name] === null));
+    }).catch(other.whenLeft);
+  });
 }
 
 /**

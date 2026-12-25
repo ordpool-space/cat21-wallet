@@ -396,7 +396,13 @@ export class OnboardingPage {
       if (iterationCounter.getValue() > 5) throw new Error('Unable to initialize wallet state');
 
       await this.page.evaluate(
-        async walletState => chrome.storage.local.set({ 'persist:root': walletState }),
+        // HACK -- Cat21: with the id of the wallet, which its unlock names. Upstream:
+        // async walletState => chrome.storage.local.set({ 'persist:root': walletState }),
+        async walletState =>
+          chrome.storage.local.set({
+            'persist:root': walletState,
+            'cat21:wallet-generation': 'test-wallet',
+          }),
         // HACK -- Cat21: see above. Upstream:
         // getTestSoftwareAccountDefaultWalletState()
         storedState
@@ -407,7 +413,7 @@ export class OnboardingPage {
           chrome.storage.session.set({
             encryptionKey,
             walletUnlocked: true,
-            walletUnlockId: crypto.randomUUID(),
+            walletUnlockId: `test-wallet:${crypto.randomUUID()}`,
           }),
         testAccountSessionKey
       );

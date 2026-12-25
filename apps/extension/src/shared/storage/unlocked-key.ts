@@ -7,7 +7,17 @@ export const UNLOCKED_KEY = 'walletUnlocked';
 
 /**
  * The entry in `chrome.storage.session` with a random id for this unlock,
- * written and removed in the same steps. Two reads of the same id have no lock
+ * written and removed in the same steps. It begins with the id of the wallet
+ * that is unlocked, so it counts for no other one. Two reads of the same id have no lock
  * between them. It is compared only: it opens nothing, and stands in no log.
  */
 export const UNLOCK_ID_KEY = 'walletUnlockId';
+
+export function newUnlockId(walletId: string) {
+  return `${walletId}:${crypto.randomUUID()}`;
+}
+
+export function isUnlockOf(unlockId: unknown, walletId: string | null) {
+  if (walletId === null || walletId === '') return false;
+  return typeof unlockId === 'string' && unlockId.startsWith(`${walletId}:`);
+}

@@ -58,7 +58,7 @@ function deferredChromeStorage(persistedRoot: unknown, sessionValue: unknown): H
       get() {
         harness.sessionReads += 1;
         sessionAnswered.resolve();
-        return Promise.resolve({ encryptionKey: sessionValue, walletUnlockId: 'this unlock' });
+        return Promise.resolve({ encryptionKey: sessionValue, walletUnlockId: 'one:this unlock' });
       },
     },
   });
@@ -142,7 +142,7 @@ describe('restoreWalletSession', () => {
       networkId: 'mainnet',
       isNetworkNamedBySite: false,
     });
-    expect(unlockIdOf(bytesToHex(tx.unsignedTx))).toBe('this unlock');
+    expect(unlockIdOf(bytesToHex(tx.unsignedTx))).toBe('one:this unlock');
   });
 
   it('returns without waiting for rehydration when there is no session key', async () => {

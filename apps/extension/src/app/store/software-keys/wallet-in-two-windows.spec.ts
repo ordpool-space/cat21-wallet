@@ -175,7 +175,29 @@ describe('an older window', { timeout: 60_000 }, () => {
   });
 });
 
+const policy: AgentPolicy = {
+  enabled: true,
+  maxSpendPerActionSats: 50_000,
+  dailyCapSats: 100_000,
+  maxFeeRateSatPerVbyte: 100,
+  floorPriceSatsPerCat: 1_000,
+  allowedCounterparties: [],
+  allowedOperations: ['cat21_mint'],
+};
+
 describe('a stored wallet', { timeout: 60_000 }, () => {
+  it('that was removed leaves no limits for the same one made again', async () => {
+    const page = await openWindow();
+    await make(page, FIRST, 'first password');
+    page.setPolicy(policy);
+    await page.flush();
+    await page.remove();
+    await make(page, FIRST, 'second password');
+    const next = await openWindow();
+    expect(next.store.getState().agentPolicy.policies).toEqual({});
+    expect(browser.local.all()[ROOT]).toMatchObject({ agentPolicy: { policies: {} } });
+  });
+
   it('of a state without an id keeps its bytes and its password', async () => {
     await make(await openWindow(), FIRST, 'first password');
     const { [ROOT]: root } = browser.local.all();
@@ -215,16 +237,6 @@ describe('a stored wallet', { timeout: 60_000 }, () => {
 });
 
 describe('a wallet restored in place of the stored one', { timeout: 60_000 }, () => {
-  const policy: AgentPolicy = {
-    enabled: true,
-    maxSpendPerActionSats: 50_000,
-    dailyCapSats: 100_000,
-    maxFeeRateSatPerVbyte: 100,
-    floorPriceSatsPerCat: 1_000,
-    allowedCounterparties: [],
-    allowedOperations: ['cat21_mint'],
-  };
-
   async function lockedWithPolicy() {
     const first = await openWindow();
     await make(first, FIRST, 'first password');
@@ -272,6 +284,88 @@ describe('a wallet restored in place of the stored one', { timeout: 60_000 }, ()
     expect(rest).toEqual({ [ID]: page.wallet.ownWalletId(), 'cat21:spend-ledger': { sats: 9 } });
     expect(JSON.stringify(root)).not.toContain(FIRST_FINGERPRINT);
     expect(localStorage.getItem('cat21-session-bc1p')).toBeNull();
+  });
+
+  /** What the storage of a wallet in use holds beside its state. */
+  const beside = {
+    logs: ['a line'],
+    backgroundAnalyticsRequests: [{ eventName: 'an event of the first' }],
+    addressMonitorStore: [{ accountIndex: 0, address: 'bc1first' }],
+    REACT_QUERY_OFFLINE_CACHE: '{"json":"an answer about the first"}',
+    cat21LeatherNoticeHidden: true,
+  };
+  async function heldOf(page: Page) {
+    const { takeList, ANALYTICS_QUEUE_KEY } = await import('@shared/storage/appended-lists');
+    const { getLogsFromBrowserStorage } = await import('@shared/logger-storage');
+    const { readUnlock } = await import('@shared/storage/goes-with-wallet');
+    const { agentPolicy, appPermissions } = page.store.getState();
+    const local = browser.local.all();
+    return {
+      limits: agentPolicy.policies,
+      sites: appPermissions.ids,
+      logsOfFirst: (await getLogsFromBrowserStorage()).filter(line => String(line) === 'a line'),
+      queue: (await takeList(ANALYTICS_QUEUE_KEY)) ?? null,
+      addresses: local.addressMonitorStore ?? null,
+      cache: local.REACT_QUERY_OFFLINE_CACHE ?? null,
+      notice: local.cat21LeatherNoticeHidden ?? null,
+      unlock: await readUnlock(),
+    };
+  }
+  const nothing = {
+    limits: {},
+    sites: [],
+    logsOfFirst: [],
+    queue: null,
+    addresses: null,
+    cache: null,
+    notice: null,
+    unlock: {},
+  };
+
+  it.each([
+    ['the local rest could not be removed', 'local', () => Promise.reject(new Error('IO error'))],
+    ['the session could not be removed', 'session', () => Promise.reject(new Error('IO error'))],
+    ['the window ended before', 'session', () => new Promise<void>(() => undefined)],
+  ] as const)('has nothing of the other one when %s', async (label, area, remove) => {
+    const page = await lockedWithPolicy();
+    const firstId = page.wallet.ownWalletId();
+    await browser.local.put(beside);
+    const session = {
+      encryptionKey: 'key of the first',
+      walletUnlocked: true,
+      walletUnlockId: `${firstId}:an unlock`,
+    };
+    await browser.session.put(session);
+    page.restore(SECOND, false);
+    const isEnding = label === 'the window ended before';
+    // The worker locks the first one before: the window ends once the new one is stored.
+    browser[area].before.set('remove', () =>
+      isEnding && browser.local.all()[ID] === firstId ? undefined : remove()
+    );
+    // The new wallet is not unlocked either: that would write over the session.
+    browser.session.before.set('set', () => Promise.reject(new Error('IO error')));
+    const setting = page.setPassword('new password');
+    await vi.waitFor(() => expect(browser.local.all()[ID]).not.toBe(firstId), 30_000);
+
+    if (isEnding) {
+      // With the window goes the lock it holds.
+      Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
+      browser.session.before.delete('remove');
+    }
+    const next = await openWindow();
+    expect(await heldOf(next)).toEqual(nothing);
+    expect(JSON.stringify(browser.local.all()[ROOT])).not.toContain(FIRST_FINGERPRINT);
+    expect(browser.local.all()['cat21:spend-ledger']).toEqual({ sats: 9 });
+    browser.session.before.clear();
+    browser.local.before.clear();
+    // An older window that still writes its unlock.
+    await browser.session.put(session);
+    expect(await heldOf(next)).toEqual(nothing);
+    await expect(next.unlock('first password')).rejects.toThrow();
+    await next.unlock('new password');
+    expect(next.keysInMemory()).toHaveLength(1);
+    expect(next.keysInMemory()).not.toContain(FIRST_FINGERPRINT);
+    if (!isEnding) await setting;
   });
 
   it('that could not be stored leaves the other one, with its password', async () => {

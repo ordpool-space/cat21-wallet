@@ -292,6 +292,7 @@ beforeEach(async () => {
         get: (keys: string[] | string) => {
           const all: Record<string, unknown> = {
             encryptionKey: 'session-key',
+            walletUnlockId: 'one:this unlock',
             [`cat21-request-${REQUEST_ID}`]: {
               intent: mocks.request.bid ?? {
                 recipient: RECIPIENT,
