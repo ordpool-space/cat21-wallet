@@ -6,7 +6,11 @@
  * syntax trees, so a comment counts for nothing. `check-built-extension.js`
  * asks the same of the pages of a finished build (built-extension.spec.ts).
  *
- * Not seen: a name put together from parts, and code of the packages from npm.
+ * Correcting, capitalizing and completing do not come from the page. So each text
+ * field has the props of `as-typed.ts`, or a place in `withoutAsTyped` with the reason.
+ *
+ * Not seen: a name put together from parts, code of the packages from npm, and a prop
+ * that says otherwise after `asTyped` (as-typed.spec.tsx reads the fields as rendered).
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -47,10 +51,14 @@ function turnsOff(node: ts.Identifier | ts.StringLiteralLike): boolean {
   return false;
 }
 
+function parse(path: string, source: string) {
+  const kind = /x$/u.test(path) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  return ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, kind);
+}
+
 /** The lines that name `spellCheck` and do not turn it off. */
 function linesNotOff(path: string, source: string): number[] {
-  const kind = /x$/u.test(path) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, kind);
+  const file = parse(path, source);
   const lines: number[] = [];
   function visit(node: ts.Node) {
     const isMention =
@@ -70,6 +78,114 @@ function linesNotOff(path: string, source: string): number[] {
   visit(file);
   return lines;
 }
+
+const fieldName = /^(?:input|textarea|\w+\.(?:input|textarea)|Input\.Field)$/u;
+
+/** The value of a prop when it is a plain text. */
+function textOf(element: ts.JsxOpeningLikeElement, prop: string): string | undefined {
+  for (const attribute of element.attributes.properties) {
+    if (!ts.isJsxAttribute(attribute) || attribute.name.getText() !== prop) continue;
+    const { initializer } = attribute;
+    const value =
+      initializer && ts.isJsxExpression(initializer) ? initializer.expression : initializer;
+    if (value && ts.isStringLiteralLike(value)) return value.text;
+  }
+  return undefined;
+}
+
+function isEditable(element: ts.JsxOpeningLikeElement) {
+  return element.attributes.properties.some(
+    attribute =>
+      ts.isJsxAttribute(attribute) &&
+      attribute.name.getText().toLowerCase() === 'contenteditable' &&
+      !isOff(attribute.initializer)
+  );
+}
+
+function hasAsTyped(element: ts.JsxOpeningLikeElement) {
+  return element.attributes.properties.some(
+    attribute => ts.isJsxSpreadAttribute(attribute) && attribute.expression.getText() === 'asTyped'
+  );
+}
+
+/** The text fields without `asTyped`, each by the name it is made with. */
+function fieldsWithoutAsTyped(path: string, source: string): string[] {
+  const names: string[] = [];
+  function visit(node: ts.Node) {
+    if (ts.isJsxOpeningLikeElement(node)) {
+      const name = node.tagName.getText();
+      const isField =
+        fieldName.test(name) || fieldName.test(textOf(node, 'as') ?? '') || isEditable(node);
+      if (isField && textOf(node, 'type') !== 'checkbox' && !hasAsTyped(node)) names.push(name);
+    } else if (ts.isPropertyAccessExpression(node)) {
+      // One that gets another name, `const Field = styled.input`, is a field without them.
+      const isTag = ts.isJsxOpeningLikeElement(node.parent) || ts.isJsxClosingElement(node.parent);
+      if (!isTag && /^(?:styled\.(?:input|textarea)|Input\.Field)$/u.test(node.getText()))
+        names.push(node.getText());
+    } else if (ts.isCallExpression(node)) {
+      const [made] = node.arguments;
+      const makes = /(?:^|\.)(?:createElement|styled|withContext|withProvider)$/u;
+      if (made && ts.isStringLiteralLike(made) && fieldName.test(made.text)) {
+        if (makes.test(node.expression.getText())) names.push(made.text);
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(parse(path, source));
+  return names;
+}
+
+const fee = 'a fee is a number';
+const nonce = 'a nonce is a number';
+const network = 'the name, the address or the key of a network';
+const copies = 'holds a text for the clipboard, nobody types in it';
+
+/** The text fields that do without `asTyped`, and why. */
+const withoutAsTyped: Record<string, [names: string[], reason: string]> = {
+  'apps/extension/src/app/common/hooks/use-copy-to-clipboard.ts': [['textarea'], copies],
+  'apps/extension/src/app/components/bitcoin-custom-fee/bitcoin-custom-fee-input.tsx': [
+    ['Input.Field'],
+    fee,
+  ],
+  'apps/extension/src/app/components/fees-row/components/custom-fee-field.tsx': [
+    ['styled.input'],
+    fee,
+  ],
+  'apps/extension/src/app/features/dialogs/edit-nonce-dialog/components/edit-nonce-field.tsx': [
+    ['Input.Field'],
+    nonce,
+  ],
+  'apps/extension/src/app/features/dialogs/transaction-action-dialog/components/increase-fee-field.tsx':
+    [['styled.input'], fee],
+  'apps/extension/src/app/features/dialogs/transaction-action-dialog/components/replacement-fee-input.tsx':
+    [['Input.Field'], fee],
+  'apps/extension/src/app/features/fee-editor/components/custom-fee-item.tsx': [
+    ['Input.Field'],
+    fee,
+  ],
+  'apps/extension/src/app/features/nonce-editor/nonce-input.tsx': [['Input.Field'], nonce],
+  'apps/extension/src/app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.tsx': [
+    ['Cat21FormField'],
+    'cat21-form-field.tsx gives them to its text area',
+  ],
+  'apps/extension/src/app/pages/network/components/bitcoin-api-section.tsx': [
+    ['Input.Field', 'Input.Field'],
+    network,
+  ],
+  'apps/extension/src/app/pages/network/components/network-name-section.tsx': [
+    ['Input.Field'],
+    network,
+  ],
+  'apps/extension/src/app/pages/network/components/stacks-api-section.tsx': [
+    ['Input.Field'],
+    network,
+  ],
+  'packages/ui/src/components/input/input.web.tsx': [
+    ['input'],
+    'the shared input, given them where it is used',
+  ],
+  'packages/ui/src/utils/use-clipboard.web.ts': [['textarea'], copies],
+};
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap(name => {
@@ -178,5 +294,48 @@ describe('the sources of the extension and of the packages it bundles', () => {
     '// <input spellCheck />',
   ])('%s would not', source => {
     expect(linesNotOff('a.tsx', source)).toEqual([]);
+  });
+});
+
+describe('the text fields of the extension', () => {
+  it('have the props of as-typed.ts, or a reason to do without', () => {
+    const files = [EXTENSION_ROOT, ...bundledPackages()].flatMap(root =>
+      sourceFiles(join(root, 'src'))
+    );
+    const found = files.flatMap(path => {
+      const names = fieldsWithoutAsTyped(path, readFileSync(path, 'utf8'));
+      return names.length === 0 ? [] : [[relative(REPO_ROOT, path), names]];
+    });
+    const listed = Object.entries(withoutAsTyped).map(([path, [names]]) => [path, names]);
+    expect(Object.fromEntries(found)).toEqual(Object.fromEntries(listed));
+  });
+
+  it.each([
+    ['<input />', 'input'],
+    ['<input type="password" />', 'input'],
+    ['<input type={isShown ? "text" : "checkbox"} />', 'input'],
+    ['<textarea></textarea>', 'textarea'],
+    ['<styled.input name="recipient" />', 'styled.input'],
+    ['<styled.textarea />', 'styled.textarea'],
+    ['<Input.Field {...field} />', 'Input.Field'],
+    ['<Field as="textarea" />', 'Field'],
+    ['<div contentEditable />', 'div'],
+    ['const Field = styled.input;', 'styled.input'],
+    ["const Field = styled('input');", 'input'],
+    ["document.createElement('textarea');", 'textarea'],
+  ])('%s would need one', (source, name) => {
+    expect(fieldsWithoutAsTyped('a.tsx', source)).toEqual([name]);
+  });
+
+  it.each([
+    '<input {...asTyped} type="password" />',
+    '<Input.Field {...asTyped} {...field}></Input.Field>',
+    '<div {...asTyped} contentEditable />',
+    '<div contentEditable={false} />',
+    '<styled.input type="checkbox" />',
+    '<Input.Root><Input.Label>Name</Input.Label></Input.Root>',
+    '// <input />',
+  ])('%s would not', source => {
+    expect(fieldsWithoutAsTyped('a.tsx', source)).toEqual([]);
   });
 });
