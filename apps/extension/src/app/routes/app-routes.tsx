@@ -100,6 +100,7 @@ function useAppRoutes() {
       <Route element={<Container />}>
         <Route key="error" errorElement={<RouterErrorBoundary />}>
           <Route element={<ReceiveModalWrapper />}>{receiveRoutes}</Route>
+          {/* HACK -- Cat21: the header reads the account too, so it is behind the gate. Upstream:
           <Route
             element={
               <>
@@ -108,6 +109,17 @@ function useAppRoutes() {
                   <SwitchAccountLayout />
                 </Content>
               </>
+            }
+          >
+          */}
+          <Route
+            element={
+              <AccountGate>
+                <HomeHeader />
+                <Content>
+                  <SwitchAccountLayout />
+                </Content>
+              </AccountGate>
             }
           >
             <Route
