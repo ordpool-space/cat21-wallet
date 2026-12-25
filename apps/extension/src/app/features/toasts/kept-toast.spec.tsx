@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+
+import { persistor } from '@app/store';
 
 import { KeptToast } from './kept-toast';
 import { ToastsProvider } from './toasts-provider';
@@ -73,6 +75,15 @@ function pass(ms: number) {
 function press(name: string) {
   fireEvent.click(screen.getByRole('button', { name }));
 }
+
+// The page brings the store along, which reads the storage as it is loaded and writes its state
+// after it. Both end here, in the storage this file started with, and not in that of a test.
+beforeAll(async () => {
+  await vi.waitFor(() => expect(persistor.getState().bootstrapped).toBe(true), { timeout: 30_000 });
+  await persistor.flush();
+  persistor.pause();
+  expect(log.error).not.toHaveBeenCalled();
+}, 60_000);
 
 beforeEach(() => {
   browser = browserStorage({ local: storedWallet });
