@@ -1,5 +1,6 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
+import { readKeptMessages, storeKeptMessages } from './kept-messages-storage';
 import type { KeptMessage } from './use-toast';
 
 /**
@@ -22,9 +23,10 @@ function without(kept: readonly KeptMessage[], isOver: (message: KeptMessage) =>
   return kept.some(isOver) ? kept.filter(message => !isOver(message)) : kept;
 }
 
-/** HACK -- Cat21: the messages that stay until the person closes them. */
+/** HACK -- Cat21: the messages that stay until the person closes them, also over a reload. */
 export function useKeptMessages() {
-  const [kept, setKept] = useState<readonly KeptMessage[]>([]);
+  const [kept, setKept] = useState<readonly KeptMessage[]>(readKeptMessages);
+  useEffect(() => storeKeptMessages(kept), [kept]);
 
   const keep = useCallback((message: KeptMessage) => setKept(all => withMessage(all, message)), []);
   const endKept = useCallback(

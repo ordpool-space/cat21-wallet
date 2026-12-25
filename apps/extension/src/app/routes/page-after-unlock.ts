@@ -237,6 +237,18 @@ function resultEntries(state: unknown): Entries | null {
   return null;
 }
 
+/**
+ * Whether the result of another send waits behind the password page. `entry` is the one of the
+ * history that is open, where the router keeps the state of its page: the page of the send, which
+ * asks, is gone. Between two pages the result is the state of that entry itself.
+ */
+export function isOtherResultWaiting(entry: unknown, txid?: string) {
+  const state = isRecord(entry) ? entry.usr : null;
+  const from = isRecord(state) ? state.from : null;
+  const waiting = resultEntries(state) ?? resultEntries(isRecord(from) ? from.state : null);
+  return waiting !== null && (!txid || waiting.txid !== txid);
+}
+
 /** The page to open after the unlock, with the entries it may have. */
 export function pageAfterUnlock(page: unknown): PageAfterUnlock {
   if (!isRecord(page) || typeof page.pathname !== 'string') return home;

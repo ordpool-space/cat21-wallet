@@ -8,7 +8,7 @@ import { useOpenRequest } from '@app/features/psbt-signer/hooks/use-open-request
 import { useToast } from '@app/features/toasts/use-toast';
 import type { RootState } from '@app/store';
 
-import { shownWallet } from '../page-after-unlock';
+import { isOtherResultWaiting, shownWallet } from '../page-after-unlock';
 import { walletDoorOf } from './use-wallet-door';
 
 /** Reads which wallet, account and network a send is from: at the click that starts it. */
@@ -19,34 +19,41 @@ export function useSentFrom() {
 
 /**
  * For a page of the wallet that sends: its result is told also when the page is gone by then.
- * While the password page stands there, the result waits behind it at `address`. In an open
- * wallet the person may be about to send something else, so no page opens: a message tells it,
- * and stays until the person closes it.
+ * While the password page stands there, the result waits behind it at `address`. That is one
+ * page, so the result of a second send is told by a message. So it is in an open wallet, where
+ * the person may be about to send something else and no page opens. The message stays until the
+ * person closes it.
  */
 export function useSendResult() {
   const store = useStore<RootState>();
   const sentFrom = useSentFrom();
   const navigate = useNavigate();
   const { isOpen } = useOpenRequest();
-  const { keep } = useToast();
+  const { keep, endKept } = useToast();
   return useMemo(
     () => ({
       sentFrom,
       /** Tells the result if the page is gone, and says whether it did. */
       tellLate(address: string, late: SendResult) {
-        if (isOpen()) return false;
-        if (walletDoorOf(store.getState()) === 'locked')
+        const { result, txid, of } = late;
+        if (isOpen()) {
+          // The page says it, so no message says any more that nobody knows it.
+          if (txid && result === 'sent') endKept(txid);
+          return false;
+        }
+        const isLocked = walletDoorOf(store.getState()) === 'locked';
+        if (isLocked && !isOtherResultWaiting(window.history.state, txid))
           void navigate(address, { replace: true, state: lateState(late) });
         else
           keep({
-            message: resultText[late.result],
+            message: resultText[result],
             // One that was not sent has no transaction to look for.
-            txids: late.txid && late.result !== 'failed' ? [late.txid] : [],
-            sentFrom: late.of,
+            txids: txid && result !== 'failed' ? [txid] : [],
+            sentFrom: of,
           });
         return true;
       },
     }),
-    [store, sentFrom, navigate, isOpen, keep]
+    [store, sentFrom, navigate, isOpen, keep, endKept]
   );
 }

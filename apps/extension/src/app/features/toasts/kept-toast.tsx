@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useSelector } from 'react-redux';
 
 import { Box, Flex, Stack, styled } from 'leather-styles/jsx';
@@ -18,11 +19,17 @@ import { useToast } from './use-toast';
  *
  * It stays over a lock and over a change of the account or the network, and then says that it
  * is about another one. It is shown while the wallet is open: nobody has read it anywhere else.
+ * It ends in this window with the wallet, once that is removed.
  */
 export function KeptToast() {
   const { kept, closeKept } = useToast();
   const shown = useSelector(shownWallet);
-  const messages = useWalletDoor() === 'open' ? kept : [];
+  const door = useWalletDoor();
+  const messages = door === 'open' ? kept : [];
+
+  useEffect(() => {
+    if (door === 'no wallet') closeKept();
+  }, [door, closeKept]);
 
   return (
     <div role="status">
