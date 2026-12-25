@@ -6,6 +6,8 @@ import { Box, Flex, Stack, styled } from 'leather-styles/jsx';
 import { CloseIcon, IconButton, InfoCircleIcon } from '@leather.io/ui';
 
 import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
+import { logger } from '@shared/logger';
+import { lookAtStoredWallet } from '@shared/storage/wallet-of-window';
 
 import { useWalletDoor } from '@app/routes/hooks/use-wallet-door';
 import { shownWallet } from '@app/routes/page-after-unlock';
@@ -19,7 +21,8 @@ import { useToast } from './use-toast';
  *
  * It stays over a lock and over a change of the account or the network, and then says that it
  * is about another one. It is shown while the wallet is open: nobody has read it anywhere else.
- * It ends in this window with the wallet, once that is removed.
+ * It ends in this window with the wallet, once that is removed. A window also shows no wallet when
+ * its stored state could not be read, or not in time, so what is stored decides.
  */
 export function KeptToast() {
   const { kept, closeKept } = useToast();
@@ -28,8 +31,17 @@ export function KeptToast() {
   const messages = door === 'open' ? kept : [];
 
   useEffect(() => {
-    if (door === 'no wallet') closeKept();
-  }, [door, closeKept]);
+    if (door !== 'no wallet' || kept.length === 0) return;
+    lookAtStoredWallet().then(
+      ({ id }) => {
+        if (id === null) closeKept();
+      },
+      (error: unknown) =>
+        logger.error('The messages stay: the storage could not be read', {
+          error: error instanceof Error ? error.name : 'unknown',
+        })
+    );
+  }, [door, kept, closeKept]);
 
   return (
     <div role="status">
