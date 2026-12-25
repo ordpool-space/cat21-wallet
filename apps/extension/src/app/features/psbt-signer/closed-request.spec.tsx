@@ -208,9 +208,10 @@ function SwitchAccount() {
 }
 
 function SendTransfer() {
-  const { approverActions, endReason } = useRpcSendTransferActions();
+  const { approverActions, endReason, setEnd } = useRpcSendTransferActions({ keptOut: 'nothing' });
   return (
     <>
+      <div ref={setEnd} />
       {endReason}
       {approverActions}
     </>

@@ -122,6 +122,7 @@ for (const { name, shot, amountSats, changeOutputs } of casesAt(FEE_AT_RATE.high
     await highOption.click();
     const details = sendPage.confirmationDetails;
     await expect(details).toBeVisible();
+    await sendPage.seeToEndOfReview();
     await capture(
       page,
       `review-send-${shot}`,
@@ -161,14 +162,20 @@ for (const { name, shot, amountSats, changeOutputs } of casesAt(FEE_AT_RATE.stan
     await page.goto(`chrome-extension://${extensionId}/index.html`);
     await onboardingPage.signInWithTestAccount(extensionId);
 
-    const { popup, approve, answer, close } = await openSendRequest(context, page, amountSats);
+    const { popup, approve, answer, close, seeToEnd } = await openSendRequest(
+      context,
+      page,
+      amountSats
+    );
     await expect(approve).toBeVisible(requestReady);
     await expect(
       popup.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutAsset).first()
     ).toBeVisible();
     const feeRow = popup.getByRole('button').filter({ hasText: 'sats/vB' });
+    await seeToEnd();
     await capture(popup, `site-request-${shot}`, approve, feeRow);
     const request = await readSendRequest(popup);
+    await seeToEnd();
     await approve.click();
     await expect.poll(() => sent.length).toBe(1);
 

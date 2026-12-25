@@ -1,4 +1,6 @@
 import { Locator, Page, expect } from '@playwright/test';
+// HACK -- Cat21: the button of the review waits for the end of the page.
+import { seeToEnd } from '@tests/fixtures/see-to-end';
 import {
   CoreAssetSelectors,
   MockedTokensSelectors,
@@ -114,7 +116,14 @@ export class SendPage {
     await this.selectStxAndGoToSendForm();
   }
 
+  // HACK -- Cat21: see `clickInfoCardButton`.
+  seeToEndOfReview() {
+    return seeToEnd(this.page, SendCryptoAssetSelectors.ConfirmationDetailsEnd);
+  }
+
   async clickInfoCardButton() {
+    // HACK -- Cat21: the button waits until the whole review was seen.
+    await this.seeToEndOfReview();
     await this.infoCardButton.click();
   }
 

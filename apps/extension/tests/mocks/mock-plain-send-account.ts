@@ -6,6 +6,8 @@ import { preciseFeesFixture } from 'ordpool-sdk/testing';
 import type { BitcoinTx } from '@leather.io/models';
 
 import { closeOnceAnswered, followRequests } from '../fixtures/close-once-answered';
+import { seeToEnd } from '../fixtures/see-to-end';
+import { EndOfRequestSelectors } from '../selectors/requests.selectors';
 import { SendCryptoAssetSelectors } from '../selectors/send.selectors';
 import { esploraNotFound, esploraTransaction, sentTransaction } from '../unit/esplora-tx-fetch';
 import { type AddressCoinMock, mockEsploraAddressCoins } from './mock-utxos';
@@ -184,6 +186,8 @@ export async function openSendRequest(context: BrowserContext, site: Page, amoun
   return {
     popup,
     approve: popup.getByRole('button', { name: 'Approve' }),
+    /** "Approve" waits until the whole request was seen. */
+    seeToEnd: () => seeToEnd(popup, EndOfRequestSelectors.SendTransfer),
     answer,
     async close() {
       await closeOnceAnswered(popup);

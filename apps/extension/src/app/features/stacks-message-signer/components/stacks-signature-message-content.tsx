@@ -35,6 +35,8 @@ export function StacksSignatureRequestMessageContent({
         isLoading={isLoading}
         // HACK -- Cat21: see `ApproveButton`.
         shown={textOfShown([payload.message, payload.appName, payload.network?.chainId])}
+        // HACK -- Cat21: only the pages for bitcoin wait for the end of what is shown.
+        toSee={null}
         onSignMessageCancel={onCancelMessageSigning}
         onSignMessage={() => void onSignMessage({ messageType: 'utf8', message: payload.message })}
       />

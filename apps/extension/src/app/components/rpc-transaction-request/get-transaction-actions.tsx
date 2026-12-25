@@ -13,6 +13,8 @@ interface GetTransactionActionsArgs {
   isCancelKept?: boolean;
   /* HACK -- Cat21: names the action, and does not take it. */
   isApproveOff?: boolean;
+  /* HACK -- Cat21: the id of the sentence that says why "Approve" is off. */
+  approveDescribedBy?: string;
   /* HACK -- Cat21: what "Approve" approves (`textOfShown`). */
   shown: string;
   onCancel(): void;
@@ -25,6 +27,7 @@ export function getTransactionActions({
   isSubmitted,
   isCancelKept = false,
   isApproveOff = false,
+  approveDescribedBy,
   shown,
   onCancel,
   onApprove,
@@ -81,6 +84,7 @@ export function getTransactionActions({
       shown={shown}
       onApprove={onApprove}
       disabled={isApproveOff}
+      aria-describedby={approveDescribedBy}
       fullWidth
     >
       <styled.span textStyle="label.02">Approve</styled.span>

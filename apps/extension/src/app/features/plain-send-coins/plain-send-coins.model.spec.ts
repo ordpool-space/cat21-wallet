@@ -16,6 +16,7 @@ import {
 } from './plain-send-coins.fixtures';
 import {
   coinOutpoint,
+  keptOutText,
   keptOutView,
   plainSendCta,
   planPlainSendCoins,
@@ -451,5 +452,44 @@ describe('planPlainSendCoins: coins the cat probe could not check', () => {
     });
     expect(plan.keptOut.unknown).toEqual([]);
     expect(plan.unchecked).toEqual([]);
+  });
+});
+
+describe('keptOutText', () => {
+  const asset = coin('3', paymentAddress, 1_000);
+  const base = {
+    ...planPlainSendCoins({
+      coinSet: 'known',
+      coins: [],
+      unchecked: [],
+      contentCheck: 'checked',
+      scanOf: scans(new Map()),
+    }),
+    held: null,
+  };
+  const failed = { bucket: 'failed' as const };
+  const lines: Parameters<typeof keptOutText>[0][] = [
+    base,
+    { ...base, held: 'sent' },
+    { ...base, contentCheck: 'not-checkable' },
+    ...[assetDetails.inscription, assetDetails.rune].map(assets => ({
+      ...base,
+      keptOut: { ...base.keptOut, assets: [{ coin: asset, assets }] },
+    })),
+    {
+      ...base,
+      keptOut: { ...base.keptOut, unknown: [{ coin: asset, reason: 'a', pick: failed }] },
+    },
+    { ...base, unchecked: [{ coin: asset, cause: 'a' }] },
+    { ...base, unchecked: [{ coin: asset, cause: 'b' }] },
+  ];
+
+  it('is another one for every other line, and the same for the same', () => {
+    expect(new Set(lines.map(keptOutText)).size).toBe(lines.length);
+    expect(keptOutText({ ...base })).toBe(keptOutText(base));
+  });
+
+  it('is the same for other coins that can be spent, which the line does not name', () => {
+    expect(keptOutText({ ...base, spendable: [asset] })).toBe(keptOutText(base));
   });
 });

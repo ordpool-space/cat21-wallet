@@ -28,6 +28,7 @@ import {
   switchToTestnet4,
   walletStore,
 } from '@tests/unit/psbt-signing-wallet';
+import { openWindow } from '@tests/unit/scrolled-window';
 import { givePagesTime } from '@tests/unit/whole-page';
 import { useField } from 'formik';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -154,6 +155,7 @@ let pages: Listener[];
 let store: ReturnType<typeof walletStore>;
 
 beforeEach(() => {
+  openWindow();
   pages = [];
   done.orders = [];
   done.signatures = 0;

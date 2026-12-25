@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@tests/unit/jsdom-bytes';
 
+import { useEffect } from 'react';
 import { useStore } from 'react-redux';
 
 import { bytesToHex } from '@noble/hashes/utils';
@@ -29,6 +30,7 @@ import {
   walletWrapper,
 } from '@tests/unit/psbt-signing-wallet';
 import { requestWindow } from '@tests/unit/request-window';
+import { openWindow, scrollToEnd, setContentHeight } from '@tests/unit/scrolled-window';
 import { walletOfSend } from '@tests/unit/wallet-of-send';
 import { AxiosError } from 'axios';
 import { BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
@@ -165,6 +167,7 @@ function coinOn(mode: 'mainnet' | 'testnet') {
   };
 }
 
+let endOfPage: HTMLElement;
 /** Opens the page of a request on the network `mode` names. */
 let wallet: Store<RootState>;
 /** The wallet, account and network each of these windows opens with. */
@@ -189,13 +192,21 @@ function openPage(mode: 'mainnet' | 'testnet', fetchTx: typeof fetch, selectedFe
     tabId: 1,
     utxos: [coinOn(mode)],
   });
-  return renderHook(
-    () => {
+  const nothing = { keptOut: 'nothing' };
+  const page = renderHook(
+    ({ keptOut }) => {
       wallet = useStore<RootState>();
-      return useRpcSendTransferActions();
+      const actions = useRpcSendTransferActions({ keptOut });
+      const { setContent, setEnd } = actions;
+      useEffect(() => {
+        setEnd(endOfPage);
+        setContent(document.createElement('div'));
+      }, [setContent, setEnd]);
+      return actions;
     },
-    { wrapper: walletWrapper() }
+    { initialProps: nothing, wrapper: walletWrapper() }
   );
+  return { ...page, rerender: (props = nothing) => page.rerender(props) };
 }
 
 /** The fee on the screen, in sats. */
@@ -234,6 +245,8 @@ function shownError() {
 let site: ReturnType<typeof requestWindow>;
 beforeEach(async () => {
   vi.clearAllMocks();
+  openWindow();
+  endOfPage = document.createElement('div');
   mocks.areFeesCurrent = true;
   mocks.touched.mockResolvedValue({ held: new Map(), freed: new Set() });
   mocks.rates.current = networkRates(1, 2, 3);
@@ -549,9 +562,12 @@ describe('the transaction a sendTransfer shows', () => {
         kept: { selectedFee: null, customFee: null, beforeEdit: null, shown: null },
         utxos: [{ ...coin, value: coinValue }],
       });
-      const { shownFee, droppedChange } = renderHook(() => useRpcSendTransferActions(), {
-        wrapper: walletWrapper(),
-      }).result.current;
+      const { shownFee, droppedChange } = renderHook(
+        () => useRpcSendTransferActions({ keptOut: 'nothing' }),
+        {
+          wrapper: walletWrapper(),
+        }
+      ).result.current;
       return { fee: shownFee?.amount.toNumber() ?? 0, droppedChange };
     }
     const { fee, droppedChange } = pageWithACoinOf(50_000);
@@ -656,7 +672,9 @@ describe('a sendTransfer whose transaction cannot be built', () => {
       selectedFee: { ...standardFee, txFee: createMoney(300, 'BTC') },
       utxos: [],
     });
-    const { result } = renderHook(() => useRpcSendTransferActions(), { wrapper: walletWrapper() });
+    const { result } = renderHook(() => useRpcSendTransferActions({ keptOut: 'nothing' }), {
+      wrapper: walletWrapper(),
+    });
     expect(result.current).toMatchObject({ isNotCovered: true, shownFee: null });
   });
 });
@@ -896,7 +914,9 @@ describe('the age of the fee a sendTransfer shows', () => {
     page.unmount();
     vi.setSystemTime(START + 5 * MINUTE);
     mocks.rates.current = networkRates(10, 20, 30);
-    const again = renderHook(() => useRpcSendTransferActions(), { wrapper: walletWrapper() });
+    const again = renderHook(() => useRpcSendTransferActions({ keptOut: 'nothing' }), {
+      wrapper: walletWrapper(),
+    });
     expect(again.result.current.shownRate).toBe(2);
     await approveAt(11 * MINUTE);
     expect(again.result.current).toMatchObject({ change: 'rates', shownRate: 20 });
@@ -906,7 +926,137 @@ describe('the age of the fee a sendTransfer shows', () => {
     openAt().unmount();
     mocks.rates.current = networkRates(10, 20, 30);
     mocks.context.mockReturnValue({ ...mocks.context(), selectedFee: fee('fast', 29) });
-    const again = renderHook(() => useRpcSendTransferActions(), { wrapper: walletWrapper() });
+    const again = renderHook(() => useRpcSendTransferActions({ keptOut: 'nothing' }), {
+      wrapper: walletWrapper(),
+    });
     expect(again.result.current).toMatchObject({ change: null, shownRate: 30 });
+  });
+});
+
+describe('the end of the page of a sendTransfer', () => {
+  const MINUTE = 60_000;
+  const START = new Date('2026-12-22T12:00:00Z').getTime();
+  const api = esploraTxFetch({ [apis.mainnet]: { [txid]: [output('mainnet')] } });
+  type Page = ReturnType<typeof openPage>;
+
+  beforeEach(() => openWindow({ isInView: false }));
+
+  /** The page once its coins are read: "Approve" waits for the end alone. */
+  async function openUnseen() {
+    const page = openPage('mainnet', api.fetch);
+    await waitFor(() => expect(page.result.current.isToScroll).toBe(true));
+    return page;
+  }
+  function expectHeld(page: Page) {
+    const { endId, isToScroll } = page.result.current;
+    expect(isToScroll).toBe(true);
+    expect(lastActions()).toMatchObject({ isApproveOff: true, approveDescribedBy: endId });
+  }
+  function expectFree(page: Page) {
+    expect(page.result.current.isToScroll).toBe(false);
+    expect(lastActions()).toMatchObject({ isApproveOff: false, approveDescribedBy: undefined });
+  }
+
+  it('is seen before anything is approved', async () => {
+    const page = await openUnseen();
+    expectHeld(page);
+    act(scrollToEnd);
+    expectFree(page);
+  });
+
+  it('is in the window at once on a short page', async () => {
+    openWindow();
+    const page = openPage('mainnet', api.fetch);
+    await untilApproveIsOn();
+    expectFree(page);
+  });
+
+  it.each([false, true])(
+    'counts for the coins that are kept out, and again for others unless it is in view (%s)',
+    async isInView => {
+      const page = await openUnseen();
+      act(scrollToEnd);
+      openWindow({ isInView });
+      page.rerender({ keptOut: 'nothing' });
+      expectFree(page);
+      page.rerender({ keptOut: 'one coin' });
+      if (isInView) expectFree(page);
+      else expectHeld(page);
+    }
+  );
+
+  it('counts for the transaction on the page, and again for another', async () => {
+    const otherTxid = sentTransaction('cd'.repeat(32), [output('mainnet')]);
+    const page = await openUnseen();
+    act(scrollToEnd);
+    openWindow({ isInView: false });
+    changeCoins(page, [otherTxid]);
+    await act(async () => void (await mocks.approve.current()));
+    expect(page.result.current.change).toBe('coins');
+    await waitFor(() => expectHeld(page));
+    act(scrollToEnd);
+    expectFree(page);
+  });
+
+  it('is seen again when lines push it out of view', async () => {
+    const page = await openUnseen();
+    act(() => setContentHeight(endOfPage, 300));
+    act(scrollToEnd);
+    openWindow({ isInView: false });
+    act(() => setContentHeight(endOfPage, 320));
+    expectHeld(page);
+  });
+
+  it.each<[string, () => void]>([
+    ['the fee rates are too old', () => vi.setSystemTime(START + 11 * MINUTE)],
+    [
+      'what is known of its coins is read',
+      () => mocks.touched.mockReturnValue(new Promise(() => undefined)),
+    ],
+  ])('is not named while %s', async (_, hold) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: START });
+    hold();
+    mocks.areFeesCurrent = false;
+    const page = openPage('mainnet', api.fetch);
+    await waitFor(() => expect(mocks.touched).toHaveBeenCalled());
+    expect(lastActions()).toMatchObject({ isApproveOff: true, approveDescribedBy: undefined });
+    expect(page.result.current.isToScroll).toBe(false);
+  });
+
+  it.each([
+    ['the end is seen first', true],
+    ['the page is open for long first', false],
+  ])('comes before the second of a deliberate press: %s', async (_, isSeenFirst) => {
+    const { getTransactionActions } = await vi.importActual<
+      typeof import('@app/components/rpc-transaction-request/get-transaction-actions')
+    >('@app/components/rpc-transaction-request/get-transaction-actions');
+    await openUnseen();
+    if (isSeenFirst) act(scrollToEnd);
+    vi.useFakeTimers();
+    function buttons() {
+      return (
+        <>
+          {getTransactionActions({
+            ...lastActions(),
+            onApprove: () => mocks.approve.current(),
+            onCancel: () => undefined,
+          })}
+        </>
+      );
+    }
+    function isOff() {
+      return screen.getByRole<HTMLButtonElement>('button', { name: 'Approve' }).disabled;
+    }
+    const row = render(buttons());
+    if (!isSeenFirst) {
+      act(() => void vi.advanceTimersByTime(5_000));
+      expect(isOff()).toBe(true);
+      act(scrollToEnd);
+      row.rerender(buttons());
+    }
+    act(() => void vi.advanceTimersByTime(999));
+    expect(isOff()).toBe(true);
+    act(() => void vi.advanceTimersByTime(1));
+    expect(isOff()).toBe(false);
   });
 });

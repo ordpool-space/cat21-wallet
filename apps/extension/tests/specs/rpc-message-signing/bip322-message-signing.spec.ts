@@ -2,6 +2,9 @@ import { BrowserContext, Page } from '@playwright/test';
 // HACK -- Cat21: both buttons close the window (see clickThatClosesPopup).
 import { clickThatClosesPopup } from '@tests/click-that-closes-popup';
 import { followRequests, waitForOpenRequests } from '@tests/fixtures/close-once-answered';
+// HACK -- Cat21: "Sign" waits for the end of what is signed.
+import { seeToEnd } from '@tests/fixtures/see-to-end';
+import { EndOfRequestSelectors } from '@tests/selectors/requests.selectors';
 
 import { test } from '../../fixtures/fixtures';
 
@@ -24,6 +27,7 @@ test.describe('Message signing', () =>
            its own answer, and with no request under way. Upstream:
         await btn.click(); */
         await btn.waitFor();
+        if (buttonToPress === 'Sign') await seeToEnd(popup, EndOfRequestSelectors.SignMessage);
         await waitForOpenRequests(popup, []);
         await clickThatClosesPopup(popup, btn);
       };

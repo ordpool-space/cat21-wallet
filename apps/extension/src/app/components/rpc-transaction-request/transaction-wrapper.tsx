@@ -1,3 +1,5 @@
+import type { Ref } from 'react';
+
 import { motion, useAnimationControls } from 'framer-motion';
 import { Box, Flex, Stack } from 'leather-styles/jsx';
 
@@ -7,13 +9,20 @@ import { WalletName } from '@app/components/wallet-name';
 interface TransactionWrapperProps {
   children: React.ReactNode;
   showOverlay?: boolean;
+  /* HACK -- Cat21: the ref of the element around the whole page. */
+  contentRef?: Ref<HTMLDivElement>;
 }
-export function TransactionWrapper({ children, showOverlay = false }: TransactionWrapperProps) {
+export function TransactionWrapper({
+  children,
+  showOverlay = false,
+  contentRef,
+}: TransactionWrapperProps) {
   const originLogoAnimation = useAnimationControls();
   const checkmarkEnters = useAnimationControls();
 
   return (
     <Flex
+      ref={contentRef}
       flexDir="column"
       minH="100vh"
       background="ink.background-secondary"

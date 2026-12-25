@@ -56,6 +56,7 @@ export enum SendCryptoAssetSelectors {
   ConfirmationDetailsTotalSpend = 'confirmation-details-total-spend',
   ConfirmationDetailsSending = 'confirmation-details-sending',
   ConfirmationDetailsChosenRate = 'confirmation-details-chosen-rate',
+  ConfirmationDetailsEnd = 'confirmation-details-end',
   DroppedChange = 'dropped-change',
   SendRequestAmount = 'send-request-amount',
   ChangedFee = 'changed-fee',

@@ -1,6 +1,8 @@
 import { BrowserContext, Page } from '@playwright/test';
 // HACK -- Cat21: the click that closes the request window.
 import { clickThatClosesPopup } from '@tests/click-that-closes-popup';
+// HACK -- Cat21: "Approve" waits for the end of the window's page.
+import { seeToEnd } from '@tests/fixtures/see-to-end';
 import { TEST_ACCOUNT_1_TAPROOT_ADDRESS } from '@tests/mocks/constants';
 // HACK -- Cat21: this wallet is on mainnet, so the account, its coins and the
 // recipient are; the transaction it posts is kept.
@@ -12,6 +14,7 @@ import {
   paymentCoin,
   readTransaction,
 } from '@tests/mocks/mock-plain-send-account';
+import { EndOfRequestSelectors } from '@tests/selectors/requests.selectors';
 // HACK -- Cat21: the fee the window shows.
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { preciseFeesFixture } from 'ordpool-sdk/testing';
@@ -113,6 +116,8 @@ test.describe('RPC: sendTransfer', () => {
     await test
       .expect(popup.getByTestId(SharedComponentsSelectors.FeeRateItemRate))
       .toHaveText('1.81 sats/vB');
+    // HACK -- Cat21: "Approve" waits until the whole request was seen.
+    await seeToEnd(popup, EndOfRequestSelectors.SendTransfer);
     await approve.click();
     const result = await answer;
 
@@ -146,6 +151,7 @@ test.describe('RPC: sendTransfer', () => {
     const answer = openSendTransfer(page)(baseParams);
     const popup = await popupOpened;
     await popup.setViewportSize({ width: 390, height: 600 });
+    await seeToEnd(popup, EndOfRequestSelectors.SendTransfer);
     await popup.locator('text="Approve"').click();
 
     const result = await answer;

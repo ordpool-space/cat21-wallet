@@ -1,7 +1,9 @@
 import { expect } from '@playwright/test';
 import { generateMnemonic } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english';
+import { seeToEnd } from '@tests/fixtures/see-to-end';
 import { droppedChangeLine, readSendRequest, shownBtc, textOf } from '@tests/fixtures/shown-send';
+import { EndOfRequestSelectors } from '@tests/selectors/requests.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
@@ -94,6 +96,7 @@ test.describe('A site asks for a plain BTC send (regtest)', () => {
         popup.getByTestId(SharedComponentsSelectors.AddressDisplayer)
       );
       const request = await readSendRequest(popup);
+      await seeToEnd(popup, EndOfRequestSelectors.SendTransfer);
       await approve.click();
       await expect
         .poll(() => capture.txids.length, { message: 'the send never broadcast' })

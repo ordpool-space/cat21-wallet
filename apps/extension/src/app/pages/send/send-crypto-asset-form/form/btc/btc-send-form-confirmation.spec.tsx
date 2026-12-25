@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
+import { openWindow } from '@tests/unit/scrolled-window';
 import { BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -96,9 +97,13 @@ beforeEach(() => {
   sentFrom.mockReset().mockReturnValueOnce('the wallet at the click').mockReturnValue('later');
   review.change = null;
   coins.refetch.mockReset().mockResolvedValue(undefined);
+  openWindow();
   touched.mockReset().mockResolvedValue({ held: new Map(), freed: new Set() });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 function stateOf(droppedChange = 0, amount = '0.0001') {
   return {

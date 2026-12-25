@@ -67,3 +67,23 @@ it.each([
   for (const button of buttons) fireEvent.click(button);
   expect(onCancel).toHaveBeenCalledTimes(names.length);
 });
+
+it.each(['why', undefined])('describes "Approve" by the sentence that is named (%s)', id => {
+  render(
+    <>
+      {getTransactionActions({
+        isLoading: false,
+        isError: false,
+        isBroadcasting: false,
+        isSubmitted: false,
+        isApproveOff: true,
+        approveDescribedBy: id,
+        shown: 'one',
+        onCancel: vi.fn(),
+        onApprove: vi.fn(),
+      })}
+    </>
+  );
+  const approve = screen.getByRole('button', { name: 'Approve' });
+  expect(approve.getAttribute('aria-describedby')).toBe(id ?? null);
+});

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 
+import { EndOfRequestSelectors } from '@tests/selectors/requests.selectors';
 // HACK -- Cat21: with `styled` for "Try again".
 import { Box, styled } from 'leather-styles/jsx';
 
@@ -35,6 +36,7 @@ import { useFeeEditorContext } from '@app/features/fee-editor/fee-editor.context
 // HACK -- Cat21: what the request keeps out, named before Approve.
 import { notEnoughText } from '@app/features/plain-send-coins/not-enough-text';
 import { PlainSendCoinsNotice } from '@app/features/plain-send-coins/plain-send-coins-notice';
+import { keptOutText } from '@app/features/plain-send-coins/plain-send-coins.model';
 import { heldForShortfall } from '@app/features/plain-send-coins/plain-send-fees';
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 // HACK -- Cat21: says that the request ended.
@@ -42,6 +44,8 @@ import { PsbtRefusal } from '@app/features/psbt-signer/psbt-request-network';
 import { SigningAccountCard } from '@app/features/rpc-stacks-transaction-request/signing-account-card/signing-account-card';
 // HACK -- Cat21: why "Approve" has to be clicked again, and for which fee.
 import { ChangedFee } from '@app/features/shown-fee/changed-fee';
+// HACK -- Cat21: "Approve" waits until the end of the page was in the window.
+import { EndOfShown, WaitsForEnd, scrollToSee } from '@app/features/shown-fee/end-of-shown';
 import { FeeChangedLine } from '@app/features/shown-fee/fee-changed-line';
 import { useBreakOnNonCompliantEntity } from '@app/query/common/compliance-checker/compliance-checker.query';
 import { useCurrentAccountId } from '@app/store/accounts/account';
@@ -83,7 +87,11 @@ export function RpcSendTransfer() {
     buildFailure,
     buildAgain,
     isSignedBefore,
-  } = useRpcSendTransferActions();
+    setEnd,
+    setContent,
+    isToScroll,
+    endId,
+  } = useRpcSendTransferActions({ keptOut: keptOutText(sendCoins) });
   const showOverlay = isBroadcasting || isSubmitted;
   // HACK -- Cat21: whether the coins in use are what the request lacks.
   const held = heldForShortfall(sendCoins, shownRate, { recipients, isSendingMax: false });
@@ -107,7 +115,7 @@ export function RpcSendTransfer() {
   }, [amount, marketData, shownFee]);
 
   return (
-    <TransactionWrapper showOverlay={showOverlay}>
+    <TransactionWrapper showOverlay={showOverlay} contentRef={setContent}>
       <Approver requester={origin} width="100%">
         <Box position="relative">
           <BackgroundOverlay show={showOverlay} />
@@ -211,8 +219,19 @@ export function RpcSendTransfer() {
             isInsufficientBalance={isInsufficientBalance || isNotCovered}
             text={notEnoughText(held, 'Available balance insufficient')}
           />
+          {/* HACK -- Cat21: why "Approve" is off, right above it. */}
+          {isToScroll ? (
+            <Box pb="space.03">
+              <WaitsForEnd id={endId} text={scrollToSee.request} />
+            </Box>
+          ) : null}
         </Approver.Actions>
       </Approver>
+      {/* HACK -- Cat21: the page keeps room for the buttons below its content, so its end is
+          in the window once no line is behind them. */}
+      <Box position="relative">
+        <EndOfShown end={setEnd} bottom={0} data-testid={EndOfRequestSelectors.SendTransfer} />
+      </Box>
     </TransactionWrapper>
   );
 }

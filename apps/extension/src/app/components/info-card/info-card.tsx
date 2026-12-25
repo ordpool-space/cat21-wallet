@@ -50,6 +50,9 @@ interface InfoCardAssetValueProps extends BoxProps {
   fiatSymbol?: string;
   symbol?: string;
   icon?: ReactNode;
+  /* HACK -- Cat21: the line of the fiat value keeps its height without one, so that a price
+     that arrives moves nothing below it. */
+  isFiatLineKept?: boolean;
 }
 export function InfoCardAssetValue({
   value,
@@ -57,6 +60,7 @@ export function InfoCardAssetValue({
   fiatSymbol,
   symbol,
   icon,
+  isFiatLineKept = false,
   ...props
 }: InfoCardAssetValueProps) {
   const displayValue = isString(value)
@@ -78,6 +82,12 @@ export function InfoCardAssetValue({
             {displayValue}
           </styled.h1>
           {fiatValue && <styled.span textStyle="label.01">{fiatDisplayValue}</styled.span>}
+          {/* HACK -- Cat21: see `isFiatLineKept`. */}
+          {!fiatValue && isFiatLineKept ? (
+            <styled.span textStyle="label.01" aria-hidden>
+              {'\u00A0'}
+            </styled.span>
+          ) : null}
         </Flex>
       </Stack>
     </Box>

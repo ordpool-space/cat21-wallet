@@ -27,7 +27,12 @@ import { useBtcSendTransaction } from './use-btc-send-transaction';
  * here, the fee page opens in its place and says why. For another account or network than
  * the one it was made for, it is neither sent nor calculated again.
  */
-export function useConfirmReviewedSend(reviewed: ReviewedSend, send: () => Promise<void>) {
+export function useConfirmReviewedSend(
+  reviewed: ReviewedSend,
+  send: () => Promise<void>,
+  /** Whether all of the page was in the window (`useSeen`). */
+  isSeen: boolean
+) {
   const { values, isSendingMax, feeRate, choice, calculatedAt } = reviewed;
   const { spendable: utxos, status } = usePlainSendCoins();
   const { whenWallet } = useWalletType();
@@ -93,7 +98,7 @@ export function useConfirmReviewedSend(reviewed: ReviewedSend, send: () => Promi
     change: otherOwner,
     /** The fee page for the same recipient and amount in place of this one, or a new send. */
     startAgain: () => (otherOwner ? void nav.toNewSend(isSendingMax, values) : toFeePage()),
-    // The page opens under the pointer that chose the fee.
-    ...useDeliberatePress(reviewed.tx),
+    // The page opens under the pointer that chose the fee. Its second starts once all of it was seen.
+    ...useDeliberatePress(isSeen ? reviewed.tx : null),
   };
 }

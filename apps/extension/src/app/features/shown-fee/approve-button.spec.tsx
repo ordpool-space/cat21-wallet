@@ -106,6 +106,7 @@ function message(shown = 'message') {
   return (
     <SignMessageActions
       shown={shown}
+      toSee={null}
       isLoading={false}
       onSignMessage={onApprove}
       onSignMessageCancel={() => undefined}

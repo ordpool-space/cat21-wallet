@@ -35,6 +35,8 @@ export function SignatureRequestStructuredDataContent({
           payload.appName,
           payload.network?.chainId,
         ])}
+        // HACK -- Cat21: only the pages for bitcoin wait for the end of what is shown.
+        toSee={null}
         onSignMessageCancel={onCancelMessageSigning}
         onSignMessage={() =>
           void onSignMessage({

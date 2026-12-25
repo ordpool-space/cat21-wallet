@@ -2,7 +2,9 @@
 import { MemoryRouter } from 'react-router';
 
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { EndOfRequestSelectors } from '@tests/selectors/requests.selectors';
+import { openWindow, scrollToEnd } from '@tests/unit/scrolled-window';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RpcSignBip322MessageRoute } from './rpc-sign-bip322-message';
 
@@ -42,12 +44,14 @@ function sign() {
 }
 
 beforeEach(() => {
+  openWindow();
   vi.useFakeTimers();
   mocks.request = start;
 });
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 it.each([
@@ -65,4 +69,65 @@ it.each([
   expect(sign().disabled).toBe(true);
   act(() => void vi.advanceTimersByTime(1_000));
   expect(sign().disabled).toBe(false);
+});
+
+describe('the end of what is signed', () => {
+  const sentence = 'Scroll down to see the whole request.';
+  function reason() {
+    const id = sign().getAttribute('aria-describedby');
+    return id === null ? null : document.getElementById(id)?.textContent;
+  }
+  function pass(ms: number) {
+    act(() => void vi.advanceTimersByTime(ms));
+  }
+
+  it('is seen first, however long the window is open, and a second later it can be signed', () => {
+    openWindow({ isInView: false });
+    render(page());
+    pass(5_000);
+    expect(sign().disabled).toBe(true);
+    expect(reason()).toBe(sentence);
+    act(scrollToEnd);
+    expect(screen.queryByText(sentence)).toBeNull();
+    expect(reason()).toBeNull();
+    pass(999);
+    expect(sign().disabled).toBe(true);
+    pass(1);
+    expect(sign().disabled).toBe(false);
+  });
+
+  it('is in the window at once for a short message, which takes the second alone', () => {
+    render(page());
+    expect(screen.queryByText(sentence)).toBeNull();
+    pass(999);
+    expect(sign().disabled).toBe(true);
+    pass(1);
+    expect(sign().disabled).toBe(false);
+  });
+
+  it.each([
+    ['message', { message: 'second' }],
+    ['address', { address: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq' }],
+    ['site', { origin: 'https://other.example' }],
+  ])('has to be seen again with another %s', (_, other) => {
+    const { rerender } = render(page());
+    pass(1_000);
+    openWindow({ isInView: false });
+    mocks.request = { ...start };
+    rerender(page());
+    expect(sign().disabled).toBe(false);
+    mocks.request = { ...start, ...other };
+    rerender(page());
+    expect(sign().disabled).toBe(true);
+    expect(reason()).toBe(sentence);
+  });
+
+  it('stands between the message and the buttons', () => {
+    render(page());
+    const end = screen.getByTestId(EndOfRequestSelectors.SignMessage);
+    expect(screen.getByText('first').compareDocumentPosition(end)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    );
+    expect(end.compareDocumentPosition(sign())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
 });
