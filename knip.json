@@ -59,6 +59,8 @@
     "apps/extension/src/__mapping__/mapping-row.ts",
     // HACK -- Cat21: the plain send's spec fixtures, read only by its specs.
     "apps/extension/src/app/features/plain-send-coins/plain-send-coins.fixtures.ts",
+    // HACK -- Cat21: the signed transactions of the fee dialog's specs, read only by them.
+    "apps/extension/src/app/features/dialogs/transaction-action-dialog/hooks/original-transaction.fixtures.ts",
     // HACK -- Cat21: a plain send prices its fees over the coins it may spend
     // (app/features/plain-send-coins/); the upstream hook stays, wholly
     // commented out, for the upstream sync.

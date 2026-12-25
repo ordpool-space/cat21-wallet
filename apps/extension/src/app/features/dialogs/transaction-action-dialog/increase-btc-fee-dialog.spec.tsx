@@ -70,6 +70,7 @@ vi.mock('./hooks/use-btc-increase-fee', () => ({
     validationSchema: undefined,
     recipients: [],
     minimumFeeRate: 2,
+    originalFeeSats: 200,
     descendants: descendantsState.current,
     bumpCheck: bumpCheckState.current,
     quoteFee: (rate: string) =>

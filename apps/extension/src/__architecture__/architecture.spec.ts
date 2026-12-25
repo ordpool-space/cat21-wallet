@@ -265,9 +265,9 @@ describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
     // with a locktime-21 fixture (cat21-rbf-replacement.spec.ts); this pins that
     // the hook calls them with the original's values.
     expect(src).toMatch(
-      /const newTx = createLocktimePreservingReplacement\(payload\.tx\.locktime\);/
+      /const newTx = createLocktimePreservingReplacement\(payload\.original\.locktime\);/
     );
-    expect(src).toMatch(/assertReplacementKeepsLocktime\(newTx, payload\.tx\.locktime\);/);
+    expect(src).toMatch(/assertReplacementKeepsLocktime\(newTx, payload\.original\.locktime\);/);
     expect(src).not.toMatch(/new btc\.Transaction\(/);
   });
 
@@ -283,9 +283,9 @@ describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
       )
     );
     expect(hook).toMatch(
-      /const descendants = useReplacementDescendants\(btcTx\.txid, btcTx\.vout\.length\);/
+      /const descendants = useReplacementDescendants\(\s*txid,\s*originalRead\.status === 'read' \? originalRead\.original\.outputs\.length : null\s*\);/
     );
-    expect(hook).toMatch(/^\s*descendantFeeSats,$/m);
+    expect(hook).toMatch(/minimumReplacementFeeRate\(\{ \.\.\.feeRules, descendantFeeSats \}\)/);
     expect(hook).toMatch(/evictedFeeSats: number = descendantFeeSats/);
     expect(hook).toMatch(/descendantFeeSats: evictedFeeSats,/);
     expect(hook).toMatch(/if \(descendants\.status !== 'known'\) \{/);
@@ -322,9 +322,23 @@ describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
     const dir = 'src/app/features/dialogs/transaction-action-dialog/hooks';
     const check = liveCode(read(join(EXTENSION_ROOT, dir, 'use-bump-check.ts')));
     expect(check).toMatch(
-      /readDescendants: \(\) =>\s*readEvictableDescendants\(\s*tx\.txid,\s*tx\.vout\.length,\s*esploraDescendantPort\(bitcoinUrl\),\s*readOwnAddresses\s*\)/u
+      /readDescendants: \(\{ txid: replaced, outputs \}\) =>\s*readEvictableDescendants\(\s*replaced,\s*outputs\.length,\s*esploraDescendantPort\(bitcoinUrl\),\s*readOwnAddresses\s*\)/u
     );
     expect(check).not.toMatch(/useReplacementDescendants/u);
+  });
+
+  it('a fee bump takes the original from its bytes, never from the list of transactions', () => {
+    // What counts as the original is unit-tested (read-original.spec.ts,
+    // original-transaction.spec.ts); this pins that nothing else is read.
+    const dir = 'src/app/features/dialogs/transaction-action-dialog/hooks';
+    const hook = liveCode(read(join(EXTENSION_ROOT, dir, 'use-btc-increase-fee.ts')));
+    expect(hook).toContain('export function useBtcIncreaseFee(txid: string) {');
+    expect(hook).toContain('const originalRead = useOriginalTransaction(txid);');
+    expect(hook).toContain('useBumpCheck(txid, originalRead, currentBitcoinAddress)');
+    expect(hook).not.toMatch(/\bbtcTx\b|\bBitcoinTx\b|\bvout\.|scriptpubkey/u);
+    const check = liveCode(read(join(EXTENSION_ROOT, dir, 'use-bump-check.ts')));
+    expect(check).toContain('readParents: coins => readCoinsOnNetwork(coins, signingNetwork),');
+    expect(check).not.toMatch(/\bBitcoinTx\b/u);
   });
 
   it('the increase-fee hook gives every input the replacement sequence', () => {
@@ -2488,10 +2502,10 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(rbf).toMatch(/feeSats: shown\.feeSats,/);
     expect(rbf).toMatch(/newTx\.fee !== BigInt\(payload\.feeSats\)/);
     expect(rbf).toMatch(/return quoteReplacementFee\(feeRate, \{/);
-    expect(rbf).toMatch(/replacementVsize: feeVsize,/);
+    expect(rbf).toMatch(/replacementVsize: replacementVsize\(weight, inputs\.length\),/);
     // The original's real size, and the single change output the increase comes from.
-    expect(rbf).toMatch(/const feeVsize = replacementVsize\(btcTx\.weight, btcTx\.vin\.length\)/);
-    expect(rbf).toMatch(/change: replacementChange,/);
+    expect(rbf).toMatch(/const \{ inputs, outputs, weight \} = original;/);
+    expect(rbf).toMatch(/change:\s*changeOutputs\.length === 1\s*\?/);
   });
 
   it('every fee-rate field takes a fractional rate (no browser step of 1)', () => {

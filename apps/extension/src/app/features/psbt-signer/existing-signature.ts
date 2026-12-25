@@ -104,7 +104,7 @@ function verifySchnorr(
  * the script alone. Only the low form of S counts, because nodes do not relay
  * the high one (BIP 146).
  */
-function verifyEcdsa(
+export function verifyEcdsa(
   tx: btc.Transaction,
   position: number,
   encoded: Uint8Array,

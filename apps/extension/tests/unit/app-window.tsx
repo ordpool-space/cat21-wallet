@@ -14,10 +14,10 @@ import http from 'node:http';
 import https from 'node:https';
 import { afterAll, afterEach, beforeEach, expect, vi } from 'vitest';
 
-import type { BitcoinTx } from '@leather.io/models';
-
 import { CAT21_LIMITS_PORT } from '@shared/cat21-limits-messages';
 import { RouteUrls } from '@shared/route-urls';
+
+import type { OriginalRead } from '@app/features/dialogs/transaction-action-dialog/hooks/read-original';
 
 interface OpenRouter {
   routes: RouteObject[];
@@ -97,16 +97,23 @@ function replaceFeeDialog() {
     const { useCurrentAccountNativeSegwitIndexZeroPayer } = await import(
       '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks'
     );
-    function useBumpCheck({ vin }: BitcoinTx) {
-      const { payment, keyOrigin } = useCurrentAccountNativeSegwitIndexZeroPayer();
-      const inputs = vin.map(({ txid, vout, prevout }) => ({
+    function useBumpCheck(_: string, read: OriginalRead | { status: 'reading' }) {
+      const { payment, publicKey, keyOrigin } = useCurrentAccountNativeSegwitIndexZeroPayer();
+      if (read.status !== 'read') return { state: { status: 'checking' } };
+      const { original } = read;
+      const paidSats = original.outputs.reduce((sum, { valueSats }) => sum + valueSats, 0);
+      // The transaction of the test has one coin, which pays its outputs and its fee.
+      const inputs = original.inputs.map(({ txid, vout }) => ({
         txid,
         vout,
-        valueSats: prevout.value,
+        valueSats: paidSats + waitingFeeSats,
         script: payment.script,
+        publicKey,
         keyOrigin,
       }));
-      const answer = { status: 'allowed', inputs, descendantFeeSats: 0 };
+      const evicted = { status: 'known', descendants: [], feeSats: 0 };
+      const originalFeeSats = waitingFeeSats;
+      const answer = { status: 'allowed', original, originalFeeSats, inputs, evicted };
       return { state: answer, check: () => Promise.resolve(answer) };
     }
     return { useBumpCheck };
@@ -123,7 +130,8 @@ function replaceFeeDialog() {
       '@app/features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee'
     );
     function IncreaseBtcFeeSheet() {
-      const { onSubmit } = useBtcIncreaseFee(useLocation().state.btcTx);
+      const { onSubmit, originalFeeSats } = useBtcIncreaseFee(useLocation().state.txid);
+      if (originalFeeSats === null) return null;
       return (
         <button onClick={() => void onSubmit({ feeRate: '10' }, () => '10')}>Raise the fee</button>
       );
@@ -149,18 +157,10 @@ export const otherWords =
  */
 export const addressLike =
   /(?:bc1[qp]|BC1[QP])[a-zA-Z0-9]{2,}|[xz]pub[a-zA-Z0-9]{3,}|\bSP[0-9A-Z]{6,}/gu;
-/** A pending transaction, as the activity list hands it to the page that raises its fee. */
-export const btcTx = {
-  txid: '77'.repeat(32),
-  version: 2,
-  locktime: 0,
-  size: 222,
-  weight: 561,
-  fee: 141,
-  status: { confirmed: false },
-  vin: [],
-  vout: [],
-};
+/** A pending transaction, which the activity list names to the page that raises its fee. */
+export const waitingTxid = '77'.repeat(32);
+/** What the one coin of a transaction pays in fees, for `replaceFeeDialog`. */
+export const waitingFeeSats = 1_000;
 // Each wait ends with a state. This only limits it, for a machine that runs many tests at once.
 const limit = { timeout: 30_000 };
 configure({ asyncUtilTimeout: limit.timeout });
@@ -188,8 +188,12 @@ interface Served {
   /** Whether the windows of the test have `replaceFeeDialog`. */
   isRaising: boolean;
 }
+/** The service worker of a wallet that sent nothing in this browser session. */
+const nothingSent: Served['answers'] = {
+  'sent-bytes': (_, reply) => reply({ kind: 'sent-bytes', rawTx: null }),
+};
 /** What a test sets for its windows. */
-export const served: Served = { answers: {}, isRaising: false };
+export const served: Served = { answers: nothingSent, isRaising: false };
 /** The kinds of messages over a port that nobody answers. */
 const unanswered: string[] = [];
 type OnMessage = (message: object, sender: object, answer: () => void) => void;
@@ -251,7 +255,7 @@ beforeEach(() => {
   asked.length = 0;
   messages.length = 0;
   answered.length = 0;
-  served.answers = {};
+  served.answers = nothingSent;
   unanswered.length = 0;
   served.isRaising = false;
   copied.length = 0;

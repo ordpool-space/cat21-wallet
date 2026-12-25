@@ -41,6 +41,8 @@ import {
   droppedDescendantsMessage,
   replacementDescendantsMessage,
 } from './hooks/cat21-rbf-descendants';
+// HACK -- Cat21: what the dialog says while the inputs are checked.
+import { checkingInputs } from './hooks/cat21-rbf-fee';
 import { useBtcIncreaseFee } from './hooks/use-btc-increase-fee';
 
 /* HACK -- Cat21: the data-testid prefix of the balance line's unchecked state. */
@@ -86,11 +88,12 @@ export function IncreaseBtcFeeSheet() {
     onSubmit,
     validationSchema,
     minimumFeeRate,
+    originalFeeSats,
     descendants,
     bumpCheck,
     quoteFee,
     hasFeeChanged,
-  } = useBtcIncreaseFee(btcTx);
+  } = useBtcIncreaseFee(btcTx.txid);
   /* HACK -- Cat21: what the field holds once the check before signing is done. */
   const form = useRef<FormikProps<{ feeRate: string }>>(null);
   /* HACK -- Cat21: the fee input only once the coins are read, the inputs are
@@ -128,7 +131,7 @@ export function IncreaseBtcFeeSheet() {
      original's own rate (upstream, rounded to a whole number) never does. Upstream:
   const initialFeeRate = `${(tx.fee / sizeInfo.txVBytes).toFixed(0)}`;
   */
-  const initialFeeRate = `${minimumFeeRate}`;
+  const initialFeeRate = minimumFeeRate === null ? '' : `${minimumFeeRate}`;
 
   return (
     <>
@@ -198,9 +201,7 @@ export function IncreaseBtcFeeSheet() {
                             bumpCheck.status === 'refused' ? bumpCheck.reason : undefined
                           }
                         >
-                          {bumpCheck.status === 'checking'
-                            ? 'Checking the coins of this transaction…'
-                            : bumpCheck.message}
+                          {bumpCheck.status === 'checking' ? checkingInputs : bumpCheck.message}
                         </Caption>
                       )}
                       {/* HACK -- Cat21: the descendants the replacement must pay for are unread or unreadable. */}
@@ -213,7 +214,7 @@ export function IncreaseBtcFeeSheet() {
                       {offersBump && descendants.status === 'known' && (
                         <DroppedDescendants message={droppedDescendantsMessage(descendants)} />
                       )}
-                      {offersBump && (
+                      {offersBump && originalFeeSats !== null && (
                         <Stack gap="space.01">
                           {/* HACK -- Cat21: Upstream:
                           <BitcoinCustomFeeInput
@@ -224,7 +225,7 @@ export function IncreaseBtcFeeSheet() {
                           />
                           */}
                           <ReplacementFeeInput
-                            originalFeeSats={btcTx.fee}
+                            originalFeeSats={originalFeeSats}
                             quoteFee={quoteFee}
                             hasFeeChanged={hasFeeChanged}
                             isDisabled={isBroadcasting || isSubmitting}

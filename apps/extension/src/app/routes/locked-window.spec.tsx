@@ -20,7 +20,6 @@ import {
   type OpenApp,
   answered,
   browser,
-  btcTx,
   closeApp,
   closing,
   crashedPages,
@@ -44,6 +43,7 @@ import {
   served,
   storeWords,
   unlock,
+  waitingFeeSats,
   ways,
   words,
 } from '@tests/unit/app-window';
@@ -57,6 +57,23 @@ function firstAddress(phrase: string) {
   const { publicKey } = HDKey.fromMasterSeed(mnemonicToSeedSync(phrase)).derive("m/84'/0'/0'/0/0");
   if (!publicKey) throw new Error('The key has no public key');
   return btc.p2wpkh(publicKey).address ?? '';
+}
+
+/** A payment of the first account that waits, with its change as the last output. */
+function waitingPayment(phrase: string) {
+  const { privateKey, publicKey } = HDKey.fromMasterSeed(mnemonicToSeedSync(phrase)).derive(
+    "m/84'/0'/0'/0/0"
+  );
+  if (!privateKey || !publicKey) throw new Error('The wallet has no key');
+  const { script } = btc.p2wpkh(publicKey);
+  const tx = new btc.Transaction();
+  const witnessUtxo = { script, amount: 80_000n };
+  tx.addInput({ txid: 'ab'.repeat(32), index: 1, witnessUtxo });
+  tx.addOutputAddress('bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq', 30_000n);
+  tx.addOutput({ script, amount: 50_000n - BigInt(waitingFeeSats) });
+  tx.sign(privateKey);
+  tx.finalize();
+  return { rawTx: tx.hex, txid: tx.id };
 }
 
 describe('a locked wallet this window read at its start', { timeout: 60_000 }, () => {
@@ -219,7 +236,9 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
     /** Raises the fee of a waiting transaction; the service worker has the new one. */
     async function raiseOnItsWay() {
       const order = Promise.withResolvers<{ rawTx: string; answer(): void }>();
+      const waiting = waitingPayment(words);
       served.answers = {
+        'sent-bytes': (_, reply) => reply({ kind: 'sent-bytes', rawTx: waiting.rawTx }),
         touched: (_, reply) => reply({ kind: 'touched', held: [], freed: [] }),
         send(message, reply) {
           const { rawTx } = Object(message).order;
@@ -230,20 +249,8 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
       served.isRaising = true;
       const app = await lockedApp(`/${page}.html#/`);
       await unlock();
-      const own = firstAddress(words);
-      const recipient = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
-      const waiting = {
-        ...btcTx,
-        fee: 1_000,
-        vin: [
-          { txid: 'ab'.repeat(32), vout: 1, prevout: { scriptpubkey_address: own, value: 80_000 } },
-        ],
-        vout: [
-          { scriptpubkey_address: recipient, value: 30_000 },
-          { scriptpubkey_address: own, value: 49_000 },
-        ],
-      };
-      await act(() => app.router.navigate(RouteUrls.IncreaseBtcFee, { state: { btcTx: waiting } }));
+      const state = { txid: waiting.txid };
+      await act(() => app.router.navigate(RouteUrls.IncreaseBtcFee, { state }));
       fireEvent.click(await screen.findByRole('button', { name: 'Raise the fee' }));
       // The coins are not known in this window, so it asks before it sends.
       fireEvent.click(await screen.findByRole('button', { name: 'I understand, continue' }));
