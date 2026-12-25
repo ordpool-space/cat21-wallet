@@ -353,7 +353,11 @@ beforeEach(async () => {
 
 afterEach(() => {
   cleanup();
+  const { chrome: withWallet } = globalThis;
   vi.unstubAllGlobals();
+  // The store writes at a time of its own, also between two tests, and in a browser without
+  // the wallet of this window it would count as an old one from then on.
+  vi.stubGlobal('chrome', withWallet);
 });
 
 function policy(over: Record<string, unknown> = {}) {

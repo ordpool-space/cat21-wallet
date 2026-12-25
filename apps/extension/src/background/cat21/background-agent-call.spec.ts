@@ -191,7 +191,7 @@ async function harness(
     readWalletId: () => Promise.resolve(storedWallet.id),
     readRoot: vi.fn(() => Promise.resolve(root)),
     // The harness changes the stored wallet in place.
-    changeMark: () => JSON.stringify([root, unlock.id]),
+    changeMark: () => JSON.stringify([root, unlock.id, storedWallet.id]),
     signerFor: (expected: ExpectedAccount, readPolicy, checkedPolicy) =>
       createBackgroundSigner({
         keyAccess,

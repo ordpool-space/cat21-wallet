@@ -54,6 +54,7 @@ beforeEach(() => {
   vi.stubGlobal('chrome', {
     ...globalThis.chrome,
     storage: {
+      onChanged: { addListener: () => undefined },
       local: {
         get: (asked: string | string[]) =>
           Promise.resolve(Object.fromEntries([...items].filter(([key]) => asked.includes(key)))),

@@ -28,6 +28,15 @@ vi.mock('react-router', async importOriginal => {
   return { ...actual, useLocation: () => ({ pathname: '/' }) };
 });
 
+vi.mock('@app/common/made-for', () => ({
+  useSignedFor: () => ({
+    accountId: 'deadbeef:0',
+    isAccountNamedByRequest: false,
+    networkId: 'mainnet',
+    isNetworkNamedBySite: false,
+  }),
+}));
+
 vi.mock('@app/common/use-wallet-type', () => ({
   useWalletType: () => ({
     walletType: mocks.walletState.walletType,

@@ -142,10 +142,14 @@ describe('the state a window stores', () => {
   it('is stored after the wallet of this window was removed, and then a new wallet', async () => {
     await browser.local.put({ 'persist:root': one });
     const window = await openWindow();
-    await window.removeStoredWallet(storedId(), {
-      keep: [],
-      isOfSession: () => false,
-      whenLeft: whileShown,
+    // The service worker removes it, and answers the window.
+    await window.removeOwnWallet(async id => {
+      const { removeStoredWallet } = await openWindow();
+      await removeStoredWallet(id, {
+        keep: [],
+        isOfSession: () => false,
+        whenLeft: whileShown,
+      });
     });
     await window.writeOwnState(none);
     await window.createStoredWallet(two, whileShown);
@@ -213,7 +217,9 @@ describe('a new wallet', () => {
   it('is not told as stored when another one is read back', async () => {
     const window = await openWindow();
     browser.local.before.set('get', () =>
-      browser.local.writes.length > 0 ? browser.local.put({ 'persist:root': two }) : undefined
+      browser.local.writes.length > 0
+        ? browser.local.put({ 'persist:root': two, [WALLET_ID_KEY]: 'of two' })
+        : undefined
     );
     await expect(window.createStoredWallet(one, whileShown)).rejects.toEqual(refused('unknown'));
     expect(stored()).toEqual(two);
@@ -242,7 +248,7 @@ function failing() {
 
 describe('a wallet in place of the stored one', () => {
   it('takes it over in one write, and only from the wallet that was named', async () => {
-    await browser.local.put({ 'persist:root': one });
+    await browser.local.put({ 'persist:root': one, [WALLET_ID_KEY]: 'of one' });
     const window = await openWindow();
     const replacedId = storedId();
     await window.replaceStoredWallet(two, { replacedId, other: null, beforeWrite: whileShown });
@@ -258,7 +264,7 @@ describe('a wallet in place of the stored one', () => {
   });
 
   it('leaves the stored one when the write fails', async () => {
-    await browser.local.put({ 'persist:root': one });
+    await browser.local.put({ 'persist:root': one, [WALLET_ID_KEY]: 'of one' });
     const window = await openWindow();
     browser.local.before.set('set', failing);
     await expect(
@@ -272,7 +278,7 @@ describe('a wallet in place of the stored one', () => {
   });
 
   it('leaves the stored one when its page says no in the step that writes', async () => {
-    await browser.local.put({ 'persist:root': one });
+    await browser.local.put({ 'persist:root': one, [WALLET_ID_KEY]: 'of one' });
     const before = JSON.stringify(browser.local.all());
     const window = await openWindow();
     const no = new Error('left');

@@ -234,6 +234,8 @@ describe('an old window', () => {
     ['is refused last', ['second', 'first']],
   ])('keeps the note of a send whose twin %s', async (_label, ends) => {
     const { sendNoted, sendsOfWindow } = await import('@app/common/sends-of-window');
+    // The one this window compares with.
+    const { SendRefusedError } = await import('@shared/cat21/send-refusals');
     const window = await openWindow();
     const { rawTx, txid } = window.sign();
     const answers = {
@@ -257,6 +259,8 @@ describe('an old window', () => {
 
   it('forgets a transaction once each try of it was refused', async () => {
     const { sendNoted, sendsOfWindow } = await import('@app/common/sends-of-window');
+    // The one this window compares with.
+    const { SendRefusedError } = await import('@shared/cat21/send-refusals');
     const window = await openWindow();
     const { rawTx } = window.sign();
     const refused = Promise.withResolvers<string>();
