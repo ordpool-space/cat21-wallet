@@ -176,6 +176,11 @@ function isDamaged({ root, id }: StoredWallet) {
   return root._persist.version === STATE_VERSION;
 }
 
+/** A state without a name is never the one that is meant, also when a message brings no name. */
+function isNamed({ id }: StoredWallet, name: string | null) {
+  return id !== undefined && id === name;
+}
+
 async function readStored(): Promise<StoredWallet> {
   let stored: Record<string, unknown>;
   try {
@@ -230,7 +235,7 @@ export async function storedWalletId(): Promise<string | null> {
 /** Runs a step that writes something of the wallet `id` names, while that wallet is stored. */
 export function whileWalletIs<T>(id: string | null, step: () => Promise<T>): Promise<T> {
   return inTurnWithin(CHANGE_LIMIT_MS, async begin => {
-    if ((await readStored()).id !== id) throw new StoredWalletError('changed');
+    if (!isNamed(await readStored(), id)) throw new StoredWalletError('changed');
     begin();
     return step();
   });
@@ -282,7 +287,7 @@ export const DAMAGED = Symbol('a damaged wallet');
 export function removeStoredWallet(which: string | null | typeof DAMAGED, removal: Removal) {
   return inTurnWithin(CHANGE_LIMIT_MS, async begin => {
     const stored = await readStored();
-    const isMeant = which === DAMAGED ? isDamaged(stored) : stored.id === which;
+    const isMeant = which === DAMAGED ? isDamaged(stored) : isNamed(stored, which);
     if (!isMeant) throw new StoredWalletError('changed');
     const names = await entriesOf(removal);
     begin();
