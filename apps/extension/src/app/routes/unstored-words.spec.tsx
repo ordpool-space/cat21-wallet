@@ -16,6 +16,7 @@ import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import {
   type OpenApp,
+  ROOT,
   addressLike,
   addressesDrawn,
   addressesOf,
@@ -34,6 +35,7 @@ import {
   makeWords,
   messages,
   newBrowser,
+  nextFingerprint,
   noteWhatIsLeft,
   openApp,
   opened,
@@ -43,6 +45,7 @@ import {
   quiet,
   restoreOther,
   storeWords,
+  ways,
   words,
 } from '@tests/unit/app-window';
 import { answerAtOnce } from '@tests/unit/password-worker';
@@ -232,28 +235,6 @@ describe('a Secret Key this window has not stored', { timeout: 180_000 }, () => 
 const lastWords = 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong';
 
 describe('a window whose wallet is not the stored one any more', { timeout: 180_000 }, () => {
-  const ROOT = 'persist:root';
-  const nextFingerprint = '0a1b2c3d';
-  const nextWallet = {
-    active: { account: { fingerprint: nextFingerprint, accountIndex: 0 } },
-    wallets: {
-      ids: [nextFingerprint],
-      entities: { [nextFingerprint]: { fingerprint: nextFingerprint, type: 'software' } },
-    },
-    softwareKeys: {
-      ids: [nextFingerprint],
-      entities: {
-        [nextFingerprint]: { type: 'software', id: nextFingerprint, encryptedSecretKey: 'ab' },
-      },
-      salt: 'cd',
-    },
-  };
-
-  /** What another window does to the storage. */
-  const ways = {
-    'was replaced': () => browser.local.put({ [ROOT]: nextWallet }),
-    'was removed': () => browser.chromeStorage.local.remove(ROOT),
-  };
   /** A message of another window. */
   async function hear(message: object) {
     expect(heard).not.toHaveLength(0);

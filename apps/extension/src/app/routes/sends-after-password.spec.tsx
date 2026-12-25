@@ -30,6 +30,7 @@ import {
   secret,
   served,
   unlock,
+  ways,
   words,
 } from '@tests/unit/app-window';
 import { answerAtOnce } from '@tests/unit/password-worker';
@@ -206,6 +207,76 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
         await unlock();
         await screen.findByTestId('kept-toast');
         expect(message()).toContain(told[result]);
+      }
+    );
+
+    it.each([
+      ['its own account', 0, false],
+      ['another account', 1, true],
+    ])(
+      'opens the page of the fees after the password for %s of the send',
+      async (_, accountIndex, isStopped) => {
+        const app = await lockedApp(`/${page}.html#/`);
+        await unlock();
+        const accountId = `${getMnemonicRootKeyFingerprint(words)}:${accountIndex}`;
+        const state = {
+          values: { recipient, amount: '0.0001', symbol: 'btc' },
+          isSendingMax: false,
+          madeFor: { accountId, networkId: 'mainnet' },
+        };
+        await act(() => app.router.navigate(RouteUrls.SendBtcChooseFee, { state }));
+        await loseKey(app);
+        await expectAsked(app);
+        await unlock();
+        expect(app.router.state.location.pathname).toBe(RouteUrls.SendBtcChooseFee);
+        expect(screen.queryByRole('button', { name: 'Start again' }) !== null).toBe(isStopped);
+        expect(crashedPages()).toEqual([]);
+      }
+    );
+
+    it.each(
+      Object.entries(ways).flatMap(([name, change]) =>
+        (['sent', 'not sent', 'unknown'] as const).flatMap(result =>
+          [false, true].map(isLocked => ({ name, change, result, isLocked }))
+        )
+      )
+    )(
+      'shows the notice alone once the wallet $name, and says what came: $result, locked: $isLocked',
+      async ({ name, change, result, isLocked }) => {
+        const { app, answer, txid } = await sendOnItsWay();
+        if (isLocked) {
+          await loseKey(app);
+          await expectAsked(app);
+        }
+        await act(change);
+        await screen.findByTestId('old-window');
+        await ended();
+        await hear(() => answer(answers[result](txid)));
+
+        // A window forgets its keys once its wallet is removed.
+        const isOpen = !isLocked && name === 'was replaced';
+        // Behind the notice the result waits at its page, or the home page takes the place of
+        // the payment.
+        const paidPage = isLocked ? `/sent/btc/${txid}` : RouteUrls.Home;
+        const behind = {
+          sent: paidPage,
+          'not sent': isOpen ? RouteUrls.SendBtcConfirmation : RouteUrls.SendBtcError,
+          unknown: isLocked ? RouteUrls.SendBtcError : RouteUrls.Home,
+        };
+        await waitFor(() => expect(app.router.state.location.pathname).toBe(behind[result]));
+        await waitFor(() => expect(message().includes(told[result])).toBe(isOpen));
+        await ended();
+
+        const notice = screen.getByTestId('old-window').textContent ?? '';
+        const inNotice = { sent: 'Sent', 'not sent': '', unknown: told.unknown };
+        expect(notice).toContain(inNotice[result]);
+        expect(notice.includes(told.unknown)).toBe(result === 'unknown');
+        expect(notice.includes(txid)).toBe(result !== 'not sent');
+        // No page is there: all that can be pressed belongs to the notice or to the line above it.
+        for (const button of document.querySelectorAll('button, input'))
+          expect(button.closest('[data-testid=old-window], [data-testid=kept-toast]')).toBeTruthy();
+        expect(document.body.textContent).not.toContain(recipient);
+        expect(crashedPages()).toEqual([]);
       }
     );
 

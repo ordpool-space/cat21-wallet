@@ -572,6 +572,29 @@ export async function lockedApp(
   return app;
 }
 
+export const ROOT = 'persist:root';
+export const nextFingerprint = '0a1b2c3d';
+const nextWallet = {
+  active: { account: { fingerprint: nextFingerprint, accountIndex: 0 } },
+  wallets: {
+    ids: [nextFingerprint],
+    entities: { [nextFingerprint]: { fingerprint: nextFingerprint, type: 'software' } },
+  },
+  softwareKeys: {
+    ids: [nextFingerprint],
+    entities: {
+      [nextFingerprint]: { type: 'software', id: nextFingerprint, encryptedSecretKey: 'ab' },
+    },
+    salt: 'cd',
+  },
+};
+
+/** What another window does to the storage. */
+export const ways = {
+  'was replaced': () => browser.local.put({ [ROOT]: nextWallet }),
+  'was removed': () => browser.chromeStorage.local.remove(ROOT),
+};
+
 export async function unlock() {
   answerAtOnce();
   fireEvent.change(await screen.findByTestId(SettingsSelectors.EnterPasswordInput), {
