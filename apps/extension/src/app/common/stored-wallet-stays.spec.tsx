@@ -1375,6 +1375,7 @@ describe('an unlock while a write of the storage does not end', { timeout: 60_00
   ] as const)(
     'says so and not that the password is wrong, and opens the wallet the next time: $whose',
     async ({ area, isKeyThere }) => {
+      const { walletIdOf } = await import('@shared/storage/wallet-of-window');
       const { words } = await twoTabsAndAWallet();
       const before = stored();
       await endTabs();
@@ -1416,12 +1417,18 @@ describe('an unlock while a write of the storage does not end', { timeout: 60_00
       // The unlock that gave up writes nothing later.
       expect(keyOfSession() !== undefined).toBe(isKeyThere);
       expect(keysHere()).toEqual([]);
+      const landed = keyOfSession() ?? expect.any(String);
 
       fireEvent.click(button);
       await waitFor(() => expect(has(SettingsSelectors.ShowSecretKeyBtn)).toBe(true));
       await ended();
       expect(wordsShown()).toBe(words);
-      expect(keyOfSession()).not.toBeUndefined();
+      // One session, of the stored wallet, with the key that may have been written late.
+      expect(browser.session.all()).toMatchObject({
+        encryptionKey: landed,
+        walletUnlocked: true,
+        walletUnlockId: expect.stringMatching(`^${walletIdOf(stored())}:`),
+      });
       expect(keysHere()).toEqual(idsStored());
       expect(sorted(Object(stored()).softwareKeys)).toBe(sorted(Object(before).softwareKeys));
     }
