@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
 
 import { RouteUrls } from '@shared/route-urls';
-import { closeWindow } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
 
 import { initalizeAnalytics, useHandleQueuedBackgroundAnalytics } from '@app/common/app-analytics';
 // HACK -- Cat21: see its use below.
-import { closeAfterRemoval } from '@app/common/close-after-removal';
+import { closeWithLocked, closeWithRemoved } from '@app/common/close-with-wallet';
+import { followAccountSwitch } from '@app/common/follow-account-switch';
 import { ContainerLayout } from '@app/components/layout';
 import { LoadingSpinner } from '@app/components/loading-spinner';
 import { SwitchAccountSheet } from '@app/features/dialogs/switch-account-sheet/switch-account-sheet';
@@ -19,8 +19,7 @@ import { useActiveAccountScansFirst } from '@app/query/bitcoin/use-active-accoun
 import { useOnChangeAccount } from '@app/routes/hooks/use-on-change-account';
 import { useOnSignOut } from '@app/routes/hooks/use-on-sign-out';
 import { useOnWalletLock } from '@app/routes/hooks/use-on-wallet-lock';
-import { useAppDispatch, useHasStateRehydrated } from '@app/store';
-import { userSwitchesAccount } from '@app/store/active/active.slice';
+import { useHasStateRehydrated } from '@app/store';
 
 import { useSyncAddressMonitor } from '../address-monitor/use-sync-address-monitor';
 import { useRestoreFormState } from '../popup-send-form-restoration/use-restore-form-state';
@@ -32,17 +31,20 @@ export function Container() {
   const pathname = locationPathname as RouteUrls;
   const [isShowingSwitchAccount, setIsShowingSwitchAccount] = useState(false);
 
-  const dispatch = useAppDispatch();
   const hasStateRehydrated = useHasStateRehydrated();
   useSyncAddressMonitor();
+  /* HACK -- Cat21: see `close-with-wallet.ts`. Upstream:
   useOnWalletLock(() => closeWindow());
-  /* HACK -- Cat21: see `close-after-removal.ts`. Upstream:
   useOnSignOut(() => closeWindow());
   */
-  useOnSignOut(() => void closeAfterRemoval());
+  useOnWalletLock(walletId => void closeWithLocked(walletId));
+  useOnSignOut(walletId => void closeWithRemoved(walletId));
   useRestoreFormState();
   useHandleQueuedBackgroundAnalytics();
+  /* HACK -- Cat21: see `follow-account-switch.ts`. Upstream:
   useOnChangeAccount(accountId => dispatch(userSwitchesAccount(accountId)));
+  */
+  useOnChangeAccount(followAccountSwitch);
   /* HACK -- Cat21: the active account's address reads go first. */
   useActiveAccountScansFirst();
 

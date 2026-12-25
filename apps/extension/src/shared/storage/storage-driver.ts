@@ -60,13 +60,22 @@ import { logger } from '@shared/logger';
 
 import { readOwnState, writeOwnState } from './wallet-of-window';
 
+let isLastWriteStored = true;
+
+/** Whether the storage took the last state this window wrote. */
+export function wasLastStateStored() {
+  return isLastWriteStored;
+}
+
 /** What redux-persist reads and stores the state with. It says nothing of a refused write. */
 export const storage = {
   getItem: (_key: string) => readOwnState(),
   async setItem(_key: string, state: unknown) {
     try {
       await writeOwnState(state);
+      isLastWriteStored = true;
     } catch (error) {
+      isLastWriteStored = false;
       logger.error('The state of this window was not stored', { error: String(error) });
       throw error;
     }
