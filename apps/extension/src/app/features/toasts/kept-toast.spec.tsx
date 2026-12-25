@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { browserStorage, lockManager } from '@tests/unit/browser-storage';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { KeptToast } from './kept-toast';
@@ -19,6 +20,12 @@ vi.mock('@app/routes/hooks/use-wallet-door', () => ({
     return wallet.isUnlocked ? 'open' : 'locked';
   },
 }));
+const log = vi.hoisted(() => ({ error: vi.fn() }));
+vi.mock('@shared/logger', async original => ({ ...(await original<object>()), logger: log }));
+
+const storedWallet = { 'persist:root': { wallets: { ids: ['aa'], entities: { aa: {} } } } };
+let browser: ReturnType<typeof browserStorage>;
+
 function sentFrom() {
   return JSON.stringify([wallet.account, wallet.network]);
 }
@@ -68,6 +75,10 @@ function press(name: string) {
 }
 
 beforeEach(() => {
+  browser = browserStorage({ local: storedWallet });
+  vi.stubGlobal('chrome', { ...chrome, storage: browser.chromeStorage });
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
+  log.error.mockClear();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   // The window of the unit tests has a clock of its own and draws no frames.
   Object.assign(window, {
@@ -86,6 +97,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 it('stays until the person closes it, while any other toast goes after two seconds', () => {
@@ -189,14 +201,47 @@ it('is closed for all transactions at once', () => {
   expect(screen.queryByText('Open')).toBeNull();
 });
 
-it('ends once the window has no wallet any more', () => {
+/** The window shows no wallet, and one again later. Between the two it has looked at the storage. */
+async function withoutWallet() {
   const { rerender } = render(wholeApp());
   press('keep A');
   wallet.isStored = false;
-  rerender(wholeApp());
+  await act(async () => {
+    rerender(wholeApp());
+    await new Promise(resolve => setImmediate(resolve));
+  });
+  expect(lines()).toEqual([]);
   wallet.isStored = true;
   rerender(wholeApp());
+}
+
+it('ends once no wallet is stored any more', async () => {
+  await browser.local.api.remove('persist:root');
+  await withoutWallet();
   expect(lines()).toEqual([]);
+});
+
+it('stays while the wallet is stored that the window does not show', async () => {
+  await withoutWallet();
+  expect(lines()).toEqual(['Opennew A']);
+  expect(log.error).not.toHaveBeenCalled();
+});
+
+it('stays when the storage cannot be read, which the log tells by its kind alone', async () => {
+  await browser.local.api.remove('persist:root');
+  browser.local.before.set('get', () => Promise.reject(new Error('what is stored')));
+  await withoutWallet();
+  expect(lines()).toEqual(['Opennew A']);
+  expect(log.error.mock.calls).toEqual([
+    ['The messages stay: the storage could not be read', { error: 'StoredWalletError' }],
+  ]);
+});
+
+it('stays while the storage gives no answer', async () => {
+  await browser.local.api.remove('persist:root');
+  browser.local.before.set('get', () => new Promise(() => undefined));
+  await withoutWallet();
+  expect(lines()).toEqual(['Opennew A']);
 });
 
 const elsewhere =

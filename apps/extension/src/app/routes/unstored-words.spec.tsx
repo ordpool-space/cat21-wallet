@@ -18,6 +18,7 @@ import * as btc from '@scure/btc-signer';
 import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
+import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
@@ -1105,17 +1106,18 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
         time: '',
       };
     }
-    /** Confirms a send; the service worker has it, and gives its answer once it is told to. */
-    async function confirmSend(app: OpenApp, sent = payment) {
+    /** The review page asks the service worker as it opens. A send is answered once it is told to. */
+    function nextOrder() {
       const order = Promise.withResolvers<(answer: unknown) => void>();
       answerPort = (message, reply) => {
         const { kind } = Object(message);
         if (kind === 'touched') reply({ kind, held: [], freed: [] });
         if (kind === 'send') order.resolve(answer => reply({ kind, answer }));
       };
-      const { rawTx, txid } = await signedTransaction(sent.coin);
-      const review = reviewOf(sent, rawTx);
-      await act(() => app.router.navigate(RouteUrls.SendBtcConfirmation, { state: review }));
+      return order.promise;
+    }
+    /** Presses the button of the open review page. */
+    async function pressConfirm() {
       const confirm = await screen.findByRole<HTMLButtonElement>('button', {
         name: 'Confirm and send transaction',
       });
@@ -1123,7 +1125,14 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
       fireEvent.click(confirm, { detail: 1 });
       // The coins are not known in this window, so it asks before it sends.
       fireEvent.click(await screen.findByRole('button', { name: 'I understand, continue' }));
-      return { answer: await order.promise, txid };
+    }
+    async function confirmSend(app: OpenApp, sent = payment) {
+      const order = nextOrder();
+      const { rawTx, txid } = await signedTransaction(sent.coin);
+      const review = reviewOf(sent, rawTx);
+      await act(() => app.router.navigate(RouteUrls.SendBtcConfirmation, { state: review }));
+      await pressConfirm();
+      return { answer: await order, txid };
     }
     async function sendOnItsWay(sent = payment) {
       const app = await lockedApp(`/${page}.html#/`);
@@ -1337,10 +1346,41 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
       await hear(() => answer(answers.unknown()));
       expect(window.sessionStorage).toHaveLength(1);
       const { resetWallet } = await import('@leather.io/state');
+      // The service worker removes the wallet before the window shows none.
+      await browser.local.api.remove('persist:root');
       act(() => void app.store.dispatch(resetWallet()));
+      await waitFor(() => expect(window.sessionStorage).toHaveLength(0));
       await ended();
       expect(message()).toBe('');
-      expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    it.each([
+      ['cannot be read', () => Promise.reject(new Error('no answer'))],
+      [
+        'is not read in time',
+        // Longer than redux-persist waits before it goes on without the state.
+        () => new Promise<never>((_, reject) => setTimeout(reject, 6_000, new Error('late'))),
+      ],
+    ])('still says it after a window whose stored state %s', async (_, read) => {
+      const { app, answer, txid } = await sendOnItsWay();
+      await loseKey(app);
+      await expectAsked(app);
+      await unlock();
+      await hear(() => answer(answers.unknown()));
+      expect(message()).toContain(txid);
+      await closeApp();
+
+      vi.spyOn(browser.local.api, 'get').mockImplementationOnce(read);
+      const { store } = await openApp();
+      expect(Object.keys(Object(store.getState()).softwareKeys.entities)).toEqual([]);
+      expect(message()).toBe('');
+      await quiet();
+      await closeApp();
+
+      await openApp();
+      await screen.findByTestId('kept-toast');
+      expect(message()).toContain(told.unknown);
+      expect(message()).toContain(txid);
     });
 
     describe('a page that holds the payment', () => {
@@ -1410,6 +1450,52 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
         await ended();
         expect(app.router.state.location.state).toBeNull();
         expect(app.router.state.location.pathname).toBe(RouteUrls.Home);
+      });
+
+      /** Back and Forward open the same entry of the history, as a page of its own. */
+      async function openAgain({ router }: OpenApp) {
+        const { key } = router.state.location;
+        const review = await screen.findByTestId(SendCryptoAssetSelectors.ConfirmationDetails);
+        act(() => window.history.back());
+        // React may leave out a page that is gone before it is drawn, and the review would stay.
+        await waitFor(() => expect(review.isConnected).toBe(false));
+        await ended();
+        act(() => window.history.forward());
+        await waitFor(() =>
+          expect(router.state.location.pathname).toBe(RouteUrls.SendBtcConfirmation)
+        );
+        await screen.findByTestId(SendCryptoAssetSelectors.ConfirmationDetails);
+        await ended();
+        expect(router.state.location.key).toBe(key);
+      }
+
+      it.each(['sent', 'unknown'] as const)(
+        'gives way with the review that was opened again: %s',
+        async result => {
+          const { app, answer, txid } = await sendOnItsWay();
+          await openAgain(app);
+          await hear(() => answer(answers[result](txid)));
+          await screen.findByTestId('kept-toast');
+          await ended();
+          expect(message()).toContain(told[result]);
+          expect(app.router.state.location.pathname).toBe(RouteUrls.Home);
+        }
+      );
+
+      it('stays with the review that was opened again and pressed there', async () => {
+        const { app, answer, txid } = await sendOnItsWay();
+        await openAgain(app);
+        const order = nextOrder();
+        await pressConfirm();
+        const answerAgain = await order;
+        await hear(() => answer(answers.unknown()));
+        await screen.findByTestId('kept-toast');
+        expect(message()).toContain(txid);
+        expect(app.router.state.location.pathname).toBe(RouteUrls.SendBtcConfirmation);
+        await hear(() => answerAgain(answers.sent(txid)));
+        await waitFor(() => expect(app.router.state.location.pathname).toBe(`/sent/btc/${txid}`));
+        // Its own page says it, so the line of the same transaction ends.
+        expect(message()).toBe('');
       });
 
       it('stays while it sends the payment itself, and tells its own result', async () => {
