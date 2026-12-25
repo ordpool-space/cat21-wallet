@@ -4,10 +4,16 @@ import { Outlet, useLocation, useNavigate } from 'react-router';
 import { Formik, type FormikProps } from 'formik';
 import { Flex, Stack } from 'leather-styles/jsx';
 
+/* HACK -- Cat21: the dialog knows the transaction by its id (`useBtcIncreaseFee`). Upstream:
 import type { BitcoinTx } from '@leather.io/models';
+*/
 import { Caption, Sheet, SheetHeader, Spinner } from '@leather.io/ui';
+/* HACK -- Cat21: with the short id of the transaction. Upstream:
 import { sumMoney } from '@leather.io/utils';
+*/
+import { sumMoney, truncateMiddle } from '@leather.io/utils';
 
+import { isTxid } from '@shared/cat21/spent-outpoints';
 import { RouteUrls } from '@shared/route-urls';
 
 import { formatCurrency } from '@app/common/currency-formatter';
@@ -21,7 +27,9 @@ import {
 /* HACK -- Cat21: the field shows the replacement's own fee (`ReplacementFeeInput`). Upstream:
 import { BitcoinCustomFeeInput } from '@app/components/bitcoin-custom-fee/bitcoin-custom-fee-input';
 */
+/* HACK -- Cat21: the recipients and amounts come from the bytes (`ReplacementOutputs`). Upstream:
 import { BitcoinTransactionItem } from '@app/components/bitcoin-transaction-item/bitcoin-transaction-item';
+*/
 /* HACK -- Cat21: the three-state balance, shown as unknown when unread. Upstream:
 import { useCurrentBtcBalanceWithFallback } from '@app/query/bitcoin/balance/btc-balance.hooks';
 */
@@ -35,16 +43,24 @@ import {
 
 // HACK -- Cat21: the fee-rate field over the fee the replacement pays.
 import { ReplacementFeeInput } from './components/replacement-fee-input';
+// HACK -- Cat21: who gets what in the replacement.
+import { ReplacementOutputs } from './components/replacement-outputs';
 import { TransactionActions } from './components/transaction-actions';
 // HACK -- Cat21: why no replacement is offered while descendants are unread.
 import {
   droppedDescendantsMessage,
   replacementDescendantsMessage,
 } from './hooks/cat21-rbf-descendants';
+// HACK -- Cat21: what the dialog says while the inputs are checked.
+import { checkingInputs } from './hooks/cat21-rbf-fee';
 import { useBtcIncreaseFee } from './hooks/use-btc-increase-fee';
 
 /* HACK -- Cat21: the data-testid prefix of the balance line's unchecked state. */
 const increaseFeeBalanceUncheckedPrefix = 'increase-fee-balance-unchecked';
+
+/* HACK -- Cat21: above the button for a transaction the wallet kept no copy of. */
+const READ_FROM_SERVER =
+  'This wallet has no copy of its own of this transaction, so it was read from the server. It was signed with your key, but it may be an old transaction that was never sent. Raise the fee only if you know these recipients and amounts.';
 
 /* HACK -- Cat21: the first of two coin sets that is not known, or null once
    both are. */
@@ -60,12 +76,22 @@ function DroppedDescendants({ message }: { message: string | null }) {
   return <Caption data-testid="increase-fee-descendants-dropped">{message}</Caption>;
 }
 
+/* HACK -- Cat21: without the id of a transaction there is nothing to raise. Upstream:
 export function IncreaseBtcFeeSheet() {
   const tx = useLocationStateWithCache('btcTx') as BitcoinTx;
+*/
+export function IncreaseBtcFeeSheet() {
+  const txid = useLocationStateWithCache('txid');
+  return isTxid(txid) ? <IncreaseFeeOf key={txid} txid={txid} /> : null;
+}
+
+function IncreaseFeeOf({ txid }: { txid: string }) {
   const navigate = useNavigate();
   const location = useLocation();
 
+  /* HACK -- Cat21: Upstream:
   const btcTx = tx;
+  */
   /* HACK -- Cat21: Upstream:
   const { btc: balance } = useCurrentBtcBalanceWithFallback();
   */
@@ -86,11 +112,14 @@ export function IncreaseBtcFeeSheet() {
     onSubmit,
     validationSchema,
     minimumFeeRate,
+    original,
+    originalFeeSats,
+    isReadFromServer,
     descendants,
     bumpCheck,
     quoteFee,
-    hasFeeChanged,
-  } = useBtcIncreaseFee(btcTx);
+    heldBack,
+  } = useBtcIncreaseFee(txid);
   /* HACK -- Cat21: what the field holds once the check before signing is done. */
   const form = useRef<FormikProps<{ feeRate: string }>>(null);
   /* HACK -- Cat21: the fee input only once the coins are read, the inputs are
@@ -122,13 +151,15 @@ export function IncreaseBtcFeeSheet() {
     void navigate(RouteUrls.Home);
   }
 
+  /* HACK -- Cat21: Upstream:
   if (!tx) return null;
+  */
 
   /* HACK -- Cat21: start at the lowest rate that replaces the transaction; the
      original's own rate (upstream, rounded to a whole number) never does. Upstream:
   const initialFeeRate = `${(tx.fee / sizeInfo.txVBytes).toFixed(0)}`;
   */
-  const initialFeeRate = `${minimumFeeRate}`;
+  const initialFeeRate = minimumFeeRate === null ? '' : `${minimumFeeRate}`;
 
   return (
     <>
@@ -184,7 +215,18 @@ export function IncreaseBtcFeeSheet() {
                     to be included in a block. Update the fee for a higher value and try again.
                   </Caption>
                   <Stack gap="space.06">
+                    {/* HACK -- Cat21: every recipient and amount of the transaction itself. Upstream:
                     {btcTx && <BitcoinTransactionItem transaction={btcTx} />}
+                    */}
+                    <Caption>Transaction {truncateMiddle(txid, 8)}</Caption>
+                    {offersBump && original !== null && originalFeeSats !== null && (
+                      <ReplacementOutputs
+                        outputs={original.outputs}
+                        isMint={original.locktime === 21}
+                        originalFeeSats={originalFeeSats}
+                        quoteFee={quoteFee}
+                      />
+                    )}
                     <Stack gap="space.04">
                       {/* HACK -- Cat21: the fee input only on known coins. */}
                       {unknownCoins && (
@@ -198,9 +240,7 @@ export function IncreaseBtcFeeSheet() {
                             bumpCheck.status === 'refused' ? bumpCheck.reason : undefined
                           }
                         >
-                          {bumpCheck.status === 'checking'
-                            ? 'Checking the coins of this transaction…'
-                            : bumpCheck.message}
+                          {bumpCheck.status === 'checking' ? checkingInputs : bumpCheck.message}
                         </Caption>
                       )}
                       {/* HACK -- Cat21: the descendants the replacement must pay for are unread or unreadable. */}
@@ -213,7 +253,7 @@ export function IncreaseBtcFeeSheet() {
                       {offersBump && descendants.status === 'known' && (
                         <DroppedDescendants message={droppedDescendantsMessage(descendants)} />
                       )}
-                      {offersBump && (
+                      {offersBump && originalFeeSats !== null && (
                         <Stack gap="space.01">
                           {/* HACK -- Cat21: Upstream:
                           <BitcoinCustomFeeInput
@@ -224,9 +264,9 @@ export function IncreaseBtcFeeSheet() {
                           />
                           */}
                           <ReplacementFeeInput
-                            originalFeeSats={btcTx.fee}
+                            originalFeeSats={originalFeeSats}
                             quoteFee={quoteFee}
-                            hasFeeChanged={hasFeeChanged}
+                            heldBack={heldBack}
                             isDisabled={isBroadcasting || isSubmitting}
                           />
                         </Stack>
@@ -252,6 +292,19 @@ export function IncreaseBtcFeeSheet() {
                       )}
                     </Stack>
                   </Stack>
+                  {/* HACK -- Cat21: it stays in view above the button, however long the list is. */}
+                  {offersBump && isReadFromServer && (
+                    <Caption
+                      data-testid="increase-fee-read-from-server"
+                      position="sticky"
+                      bottom={0}
+                      py="space.03"
+                      bg="ink.background-primary"
+                      color="ink.text-primary"
+                    >
+                      {READ_FROM_SERVER}
+                    </Caption>
+                  )}
                 </Suspense>
               </Stack>
             </Sheet>

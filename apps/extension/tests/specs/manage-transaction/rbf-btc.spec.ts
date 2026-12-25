@@ -1,4 +1,6 @@
+import { hexToBytes } from '@noble/hashes/utils';
 import { expect } from '@playwright/test';
+import * as btc from '@scure/btc-signer';
 import {
   TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
   TEST_ACCOUNT_1_TAPROOT_ADDRESS,
@@ -12,6 +14,8 @@ import {
 // HACK -- Cat21: a fee is raised only for coins that carry nothing.
 import { keepPosted, mockCoinContents, readOnlyPosted } from '@tests/mocks/mock-plain-send-account';
 import { mockMixedUtxoRequests } from '@tests/mocks/mock-utxos';
+// HACK -- Cat21: the dialog reads the transaction from its bytes, so they are real ones.
+import { keepCopyOf, mockTransactionReads, signedBtcTx } from '@tests/mocks/signed-btc-tx';
 import { ActivitySelectors } from '@tests/selectors/activity.selectors';
 
 import type { BitcoinTx } from '@leather.io/models';
@@ -48,21 +52,25 @@ test.describe('Bitcoin RBF increase fee', () => {
     homePage,
     context,
   }) => {
+    // HACK -- Cat21: as the account signed it.
+    const signed = await signedBtcTx(mockPendingNativeSegwitBtcTx);
+    const { tx } = signed;
     // HACK -- Cat21: the coins' mock answers the address histories too, so the
     // pending transaction's own comes after it and wins.
     await mockMixedUtxoRequests(page, [
       {
-        txid: mockPendingNativeSegwitBtcTx.vin[0].txid,
-        vout: mockPendingNativeSegwitBtcTx.vin[0].vout,
-        value: String(mockPendingNativeSegwitBtcTx.vin[0].prevout.value),
+        txid: tx.vin[0].txid,
+        vout: tx.vin[0].vout,
+        value: String(tx.vin[0].prevout.value),
         height: 810200,
         address: TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
         path: "m/84'/0'/0'/0/0",
       },
     ]);
-    await mockPendingBitcoinTransactions(page, [mockPendingNativeSegwitBtcTx]);
+    await mockPendingBitcoinTransactions(page, [tx]);
+    await mockTransactionReads(page, [signed]);
     const sent = await keepPosted(context);
-    await mockCoinContents(context, spentCoins(mockPendingNativeSegwitBtcTx));
+    await mockCoinContents(context, spentCoins(tx));
 
     await homePage.clickActivityTab();
 
@@ -88,13 +96,13 @@ test.describe('Bitcoin RBF increase fee', () => {
     // HACK -- Cat21: the posted transaction spends the same coin, pays the same
     // recipient, and takes the higher fee from the change.
     const { inputs, outputs, vsize } = await readOnlyPosted(sent);
-    const { vin, vout } = mockPendingNativeSegwitBtcTx;
+    const { vin, vout } = tx;
     expect(inputs).toEqual(vin.map(({ txid, vout }) => `${txid}:${vout}`));
     const paid = vin[0].prevout.value - outputs.reduce((total, { sats }) => total + sats, 0);
     expect(paid).toBe(shownFee);
     expect(paid / vsize).toBeGreaterThanOrEqual(25);
     expect(paid / vsize).toBeLessThan(25.5);
-    const raise = paid - mockPendingNativeSegwitBtcTx.fee;
+    const raise = paid - tx.fee;
     expect(outputs).toEqual(
       vout.map(({ scriptpubkey_address: address, value }) => ({
         address,
@@ -103,13 +111,76 @@ test.describe('Bitcoin RBF increase fee', () => {
     );
   });
 
+  // HACK -- Cat21: who gets what comes from the transaction itself, not from the list.
+  for (const { name, source, locktime } of [
+    { name: 'read-from-server', source: 'server', locktime: 0 },
+    { name: 'kept', source: 'kept', locktime: 0 },
+    { name: 'mint', source: 'kept', locktime: 21 },
+  ]) {
+    test(`that the dialog shows and pays every recipient of the transaction: ${name}`, async ({
+      page,
+      homePage,
+      context,
+    }) => {
+      const signed = await signedBtcTx({ ...mockPendingNativeSegwitBtcTx, locktime });
+      const { tx } = signed;
+      const [paid, change] = tx.vout;
+      await page.setViewportSize({ width: 390, height: 600 });
+      await mockMixedUtxoRequests(page, [
+        {
+          txid: tx.vin[0].txid,
+          vout: tx.vin[0].vout,
+          value: String(tx.vin[0].prevout.value),
+          height: 810200,
+          address: TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
+          path: "m/84'/0'/0'/0/0",
+        },
+      ]);
+      await mockPendingBitcoinTransactions(page, [tx]);
+      await mockTransactionReads(page, [signed]);
+      if (source === 'kept') await keepCopyOf(page, signed);
+      const sent = await keepPosted(context);
+      await mockCoinContents(context, spentCoins(tx));
+
+      await homePage.clickActivityTab();
+      await page.getByText('Increase fee').click(listLoaded);
+      await page.getByTestId(ActivitySelectors.TransactionActionFeeInput).fill('25');
+      const fee = page.getByTestId('increase-fee-new-fee');
+      await expect(fee).toContainText('before: 2\u00a0000\u00a0sats');
+      const newFee = Number((await fee.innerText()).split('(')[0].replace(/\D/gu, ''));
+
+      const outputs = page.getByTestId('increase-fee-output');
+      const shown = (await outputs.allInnerTexts()).map(text => text.replace(/\s/gu, ''));
+      const left = change.value - (newFee - 2_000);
+      expect(shown).toEqual([
+        `To${paid.value}sats${paid.scriptpubkey_address}${locktime === 21 ? 'Mintsacat' : ''}`,
+        `Backtoyou${left}sats${change.scriptpubkey_address}`,
+      ]);
+      // It is in view above the button without scrolling.
+      const notice = page.getByTestId('increase-fee-read-from-server');
+      if (source === 'server') await expect(notice).toBeInViewport({ ratio: 1 });
+      else await expect(notice).toHaveCount(0);
+      await takeUxPicture(page, `increase-fee-${name}-390`);
+
+      await page.getByTestId(ActivitySelectors.TransactionSubmitAction).click();
+      await expect.poll(() => sent.length, { timeout: 30_000 }).toBe(1);
+      const posted = await readOnlyPosted(sent);
+      expect(posted.outputs).toEqual([
+        { address: paid.scriptpubkey_address, sats: paid.value },
+        { address: change.scriptpubkey_address, sats: left },
+      ]);
+      expect(btc.Transaction.fromRaw(hexToBytes(sent[0])).lockTime).toBe(locktime);
+    });
+  }
+
   // HACK -- Cat21: the node may have taken the replacement, or not.
   test('that an unknown outcome is told until the person closes it', async ({
     page,
     homePage,
     context,
   }) => {
-    const tx = mockPendingNativeSegwitBtcTx;
+    const signed = await signedBtcTx(mockPendingNativeSegwitBtcTx);
+    const { tx } = signed;
     await page.setViewportSize({ width: 390, height: 600 });
     await mockMixedUtxoRequests(page, [
       {
@@ -122,6 +193,7 @@ test.describe('Bitcoin RBF increase fee', () => {
       },
     ]);
     await mockPendingBitcoinTransactions(page, [tx]);
+    await mockTransactionReads(page, [signed]);
     await mockCoinContents(context, spentCoins(tx));
     await context.route('**/api/tx', route =>
       route.fulfill({ status: 502, body: 'an error, it failed' })
@@ -173,29 +245,33 @@ test.describe('Bitcoin RBF increase fee', () => {
     homePage,
     context,
   }) => {
+    // HACK -- Cat21: as the account signed it.
+    const signed = await signedBtcTx(mockPendingMixedInputBtcTx);
+    const { tx } = signed;
     // HACK -- Cat21: the coins' mock answers the address histories too, so the
     // pending transaction's own comes after it and wins.
     await mockMixedUtxoRequests(page, [
       {
-        txid: mockPendingMixedInputBtcTx.vin[0].txid,
-        vout: mockPendingMixedInputBtcTx.vin[0].vout,
-        value: String(mockPendingMixedInputBtcTx.vin[0].prevout.value),
+        txid: tx.vin[0].txid,
+        vout: tx.vin[0].vout,
+        value: String(tx.vin[0].prevout.value),
         height: 810200,
         address: TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
         path: "m/84'/0'/0'/0/0",
       },
       {
-        txid: mockPendingMixedInputBtcTx.vin[1].txid,
-        vout: mockPendingMixedInputBtcTx.vin[1].vout,
-        value: String(mockPendingMixedInputBtcTx.vin[1].prevout.value),
+        txid: tx.vin[1].txid,
+        vout: tx.vin[1].vout,
+        value: String(tx.vin[1].prevout.value),
         height: 810200,
         address: TEST_ACCOUNT_1_TAPROOT_ADDRESS,
         path: "m/86'/0'/0'/0/0",
       },
     ]);
-    await mockPendingBitcoinTransactions(page, [mockPendingMixedInputBtcTx]);
+    await mockPendingBitcoinTransactions(page, [tx]);
+    await mockTransactionReads(page, [signed]);
     const sent = await keepPosted(context);
-    await mockCoinContents(context, spentCoins(mockPendingMixedInputBtcTx));
+    await mockCoinContents(context, spentCoins(tx));
 
     await homePage.clickActivityTab();
 

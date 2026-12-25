@@ -261,9 +261,9 @@ describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
     // with a locktime-21 fixture (cat21-rbf-replacement.spec.ts); this pins that
     // the hook calls them with the original's values.
     expect(src).toMatch(
-      /const newTx = createLocktimePreservingReplacement\(payload\.tx\.locktime\);/
+      /const newTx = createLocktimePreservingReplacement\(payload\.original\.locktime\);/
     );
-    expect(src).toMatch(/assertReplacementKeepsLocktime\(newTx, payload\.tx\.locktime\);/);
+    expect(src).toMatch(/assertReplacementKeepsLocktime\(newTx, payload\.original\.locktime\);/);
     expect(src).not.toMatch(/new btc\.Transaction\(/);
   });
 
@@ -279,9 +279,9 @@ describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
       )
     );
     expect(hook).toMatch(
-      /const descendants = useReplacementDescendants\(btcTx\.txid, btcTx\.vout\.length\);/
+      /const descendants = useReplacementDescendants\(\s*txid,\s*originalRead\.status === 'read' \? originalRead\.original\.outputs\.length : null\s*\);/
     );
-    expect(hook).toMatch(/^\s*descendantFeeSats,$/m);
+    expect(hook).toMatch(/minimumReplacementFeeRate\(\{ \.\.\.feeRules, descendantFeeSats \}\)/);
     expect(hook).toMatch(/evictedFeeSats: number = descendantFeeSats/);
     expect(hook).toMatch(/descendantFeeSats: evictedFeeSats,/);
     expect(hook).toMatch(/if \(descendants\.status !== 'known'\) \{/);
@@ -302,7 +302,7 @@ describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
     const dir = 'src/app/features/dialogs/transaction-action-dialog';
     const hook = liveCode(read(join(EXTENSION_ROOT, dir, 'hooks/use-btc-increase-fee.ts')));
     expect(hook).toMatch(
-      /const checked = await bumpCheck\.check\(\);\s*if \(!isOpen\.current\) return;\s*if \(checked\.status === 'refused'\) throw new Error\(checked\.message\);\s*const now = latestQuoteFee\.current\(readFeeRate\(\) \?\? '', checked\.descendantFeeSats\);\s*if \(now\.feeSats !== shown\.feeSats\) \{[^}]*\{[^}]*\}\);\s*return;\s*\}\s*const \{ tx, signingConfig \} = generateUnsignedTx\(\{[^}]*inputs: checked\.inputs,/u
+      /const checked = await bumpCheck\.check\(\);\s*if \(!isOpen\.current\) return;\s*if \(checked\.status === 'refused'\) throw new Error\(checked\.message\);\s*const now = latestQuoteFee\.current\(readFeeRate\(\) \?\? '', checked\.evicted\.feeSats\);\s*const evictsMore = evictsUnnamed\(checked\.evicted, descendants\);\s*if \(evictsMore \|\| now\.feeSats !== shown\.feeSats\) \{[^}]*\{[^}]*\}\);\s*return;\s*\}\s*const \{ tx, signingConfig \} = generateUnsignedTx\(\{[^}]*inputs: checked\.inputs,/u
     );
     expect(hook).toMatch(/payload\.inputs\.forEach\(input => \{/u);
     expect(hook).not.toMatch(/zeroIndexDerivationPath|p2wpkh/u);
@@ -318,9 +318,27 @@ describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
     const dir = 'src/app/features/dialogs/transaction-action-dialog/hooks';
     const check = liveCode(read(join(EXTENSION_ROOT, dir, 'use-bump-check.ts')));
     expect(check).toMatch(
-      /readDescendants: \(\) =>\s*readEvictableDescendants\(\s*tx\.txid,\s*tx\.vout\.length,\s*esploraDescendantPort\(bitcoinUrl\),\s*readOwnAddresses\s*\)/u
+      /readDescendants: \(\{ txid: replaced, outputs \}\) =>\s*readEvictableDescendants\(\s*replaced,\s*outputs\.length,\s*esploraDescendantPort\(bitcoinUrl\),\s*readOwnAddresses\s*\)/u
     );
     expect(check).not.toMatch(/useReplacementDescendants/u);
+  });
+
+  it('a fee bump takes the original from its bytes, never from the list of transactions', () => {
+    // What counts as the original is unit-tested (read-original.spec.ts,
+    // original-transaction.spec.ts); this pins that nothing else is read.
+    const dir = 'src/app/features/dialogs/transaction-action-dialog/hooks';
+    const hook = liveCode(read(join(EXTENSION_ROOT, dir, 'use-btc-increase-fee.ts')));
+    expect(hook).toContain('export function useBtcIncreaseFee(txid: string) {');
+    expect(hook).toContain('const originalRead = useOriginalTransaction(txid);');
+    expect(hook).toContain('useBumpCheck(txid, originalRead, currentBitcoinAddress)');
+    expect(hook).not.toMatch(/\bbtcTx\b|\bBitcoinTx\b|\bvout\.|scriptpubkey/u);
+    const dialog = liveCode(read(join(EXTENSION_ROOT, dir, '../increase-btc-fee-dialog.tsx')));
+    expect(dialog).toContain("const txid = useLocationStateWithCache('txid');");
+    expect(dialog).toMatch(/<ReplacementOutputs\s*outputs=\{original\.outputs\}/u);
+    expect(dialog).not.toMatch(/\bbtcTx\b|BitcoinTransactionItem/u);
+    const check = liveCode(read(join(EXTENSION_ROOT, dir, 'use-bump-check.ts')));
+    expect(check).toContain('readParents: coins => readCoinsOnNetwork(coins, signingNetwork),');
+    expect(check).not.toMatch(/\bBitcoinTx\b/u);
   });
 
   it('the increase-fee hook gives every input the replacement sequence', () => {
@@ -2372,10 +2390,10 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(rbf).toMatch(/feeSats: shown\.feeSats,/);
     expect(rbf).toMatch(/newTx\.fee !== BigInt\(payload\.feeSats\)/);
     expect(rbf).toMatch(/return quoteReplacementFee\(feeRate, \{/);
-    expect(rbf).toMatch(/replacementVsize: feeVsize,/);
+    expect(rbf).toMatch(/replacementVsize: replacementVsize\(weight, inputs\.length\),/);
     // The original's real size, and the single change output the increase comes from.
-    expect(rbf).toMatch(/const feeVsize = replacementVsize\(btcTx\.weight, btcTx\.vin\.length\)/);
-    expect(rbf).toMatch(/change: replacementChange,/);
+    expect(rbf).toMatch(/const \{ inputs, outputs, weight \} = original;/);
+    expect(rbf).toMatch(/change:\s*changeOutputs\.length === 1\s*\?/);
   });
 
   it('every fee-rate field takes a fractional rate (no browser step of 1)', () => {
@@ -3194,6 +3212,19 @@ describe('the coins of this wallet’s transactions have one keeper, the service
     ]);
   });
 
+  it('what it sent is kept beside them, in one queue with the notes, and goes with its wallet', () => {
+    const main = code.find(({ file }) => file === 'background/background.ts')?.text ?? '';
+    expect(main).toMatch(
+      /const sentTransactions = createSentTransactions\(\{\s*area: chrome\.storage\.session,\s*inTurn: sessionRecordsInTurn,/u
+    );
+    expect(main).toMatch(
+      /^forgetWithWallets\(\{\s*onChanged: chrome\.storage\.onChanged,\s*forgetRemovedWallets: \(\) => sentTransactions\.forgetRemovedWallets\(\),/mu
+    );
+    expect(main).toContain('sent: sentTransactions,');
+    const naming = code.filter(({ text }) => text.includes('cat21:sent-transactions'));
+    expect(naming.map(({ file }) => file)).toEqual(['background/cat21/sent-transactions.ts']);
+  });
+
   it('only that module names their storage entry', () => {
     const naming = code.filter(({ text }) => text.includes('cat21:spent-coins'));
     expect(naming.map(({ file }) => file)).toEqual(['background/cat21/spent-coins.ts']);
@@ -3333,8 +3364,8 @@ describe('the coins of this wallet’s transactions have one keeper, the service
     expect(main).toMatch(
       /const sendDeps = \{\s*coins: spentCoins,[\s\S]{0,400}?assertOrderInUse\(/u
     );
-    expect(main).toContain(
-      'const sendTransaction = createSendTransaction({ ...sendDeps, post: postTransaction });'
+    expect(main).toMatch(
+      /const sendTransaction = createSendTransaction\(\{\s*\.\.\.sendDeps,\s*post: postTransaction,\s*keepSent: \(attempt, rawTx\) => sentTransactions\.keep\(attempt, rawTx\),\s*\}\);/u
     );
     expect(main).toContain('const noteTransaction = createNoteTransaction(sendDeps);');
   });

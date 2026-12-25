@@ -23,8 +23,8 @@ import { parseDecimalInput } from '@app/common/decimal-input';
  */
 
 /**
- * The vsize the replacement fee is computed for: the original's, which
- * electrs reports exactly (`weight / 4`, rounded up), plus room for longer
+ * The vsize the replacement fee is computed for: the original's, as its bytes
+ * give it (`weight / 4`, rounded up), plus room for longer
  * signatures. The replacement is signed again, and an ECDSA signature in a
  * witness can come out up to two bytes longer than the one it replaces (a DER
  * encoding of 71 to 73 bytes), which is half a vbyte per input; a Schnorr
@@ -136,6 +136,12 @@ function feeRateTextError(typed: string): string | null {
   if (parseDecimalInput(typed) !== null) return null;
   return 'Enter the fee rate with a point, for example 2.5.';
 }
+
+/** What the dialog says while the inputs of the transaction are checked. */
+export const checkingInputs = 'Checking the coins of this transaction…';
+
+/** Why the last Submit signed nothing although nothing forbids the replacement. */
+export type HeldBack = 'fee-changed' | 'evicts-more';
 
 /** The fee the replacement pays at a typed rate, or why it cannot be replaced at it. */
 export type ReplacementQuote = { feeSats: number; error: null } | { feeSats: null; error: string };
