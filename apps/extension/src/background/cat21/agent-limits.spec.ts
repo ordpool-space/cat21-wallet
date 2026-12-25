@@ -780,6 +780,24 @@ describe('a wallet removed while its limits are written', () => {
     expect(local.store.has(agentModeOffKey(ACCOUNT))).toBe(false);
     expect(session.set).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['held off', false],
+    ['turned off before', true],
+  ])('nor when the write is refused as well, %s', async (_, isTurnedOff) => {
+    const { local, session, limits } = setUp(moved({ [ACCOUNT]: LIMITS }));
+    if (isTurnedOff) await limits.turnOff(ACCOUNT);
+    else session.store.set(AGENT_MODE_OFF_KEY, [ACCOUNT]);
+    local.set.mockImplementationOnce(() => {
+      local.store.delete(agentModeOffKey(ACCOUNT));
+      for (const [name, value] of Object.entries(noAgentLimits())) local.store.set(name, value);
+      return full();
+    });
+    expect(await limits.save(ACCOUNT, TIGHTER, OFF)).toEqual({ outcome: 'agent-mode-stays-off' });
+    expect(local.store.has(agentModeOffKey(ACCOUNT))).toBe(false);
+    expect(session.set).not.toHaveBeenCalled();
+  });
+
   it('closing the request to check them leaves none behind either', async () => {
     const { local, limits, worker } = setUp(moved({ [ACCOUNT]: OFF, [OTHER]: OFF }, [ACCOUNT]));
     removedBeforeTheWrite(local);

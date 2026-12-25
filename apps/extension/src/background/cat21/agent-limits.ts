@@ -279,6 +279,19 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
     markSeen = mark;
   }
 
+  /**
+   * Whether the wallet that `mark` was read of is gone. The mark is read again: a save
+   * that broke off may not have come to it.
+   */
+  async function isRemovedSince(mark: unknown): Promise<boolean> {
+    try {
+      noteMark(await readKey(local, AGENT_LIMITS_MOVED_KEY));
+    } catch (error) {
+      logger.error('Reading the mark of the limits', error);
+    }
+    return mark !== undefined && mark !== markSeen;
+  }
+
   async function writeLimits(
     limits: StoredLimits,
     mark: string | null,
@@ -576,7 +589,7 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
     } catch (error) {
       logger.error('Saving the limits', error);
       // What was held belongs to the wallet that is gone, once the limits began anew.
-      const isGone = mark !== undefined && mark !== markSeen;
+      const isGone = await isRemovedSince(mark);
       return whatIsStored(accountId, { limits, openedWith, isHeldOff: isHeldOff && !isGone });
     }
   }
