@@ -830,6 +830,7 @@ describe('"Forgot password?" in a new window of a locked wallet', { timeout: 180
     closeApp();
     newBrowser(browser.local.all());
     const again = await openApp(`/index.html#${RouteUrls.Unlock}`);
+    answerAtOnce();
     fireEvent.change(await screen.findByTestId(SettingsSelectors.EnterPasswordInput), {
       target: { value: next },
     });
