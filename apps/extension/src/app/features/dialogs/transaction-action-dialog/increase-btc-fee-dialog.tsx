@@ -1,8 +1,9 @@
-import { Suspense, useRef } from 'react';
+import { type ReactNode, Suspense, useRef } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 
 import { Formik, type FormikProps } from 'formik';
-import { Flex, Stack } from 'leather-styles/jsx';
+import { Box, Flex, Stack } from 'leather-styles/jsx';
+import { token } from 'leather-styles/tokens';
 
 /* HACK -- Cat21: the dialog knows the transaction by its id (`useBtcIncreaseFee`). Upstream:
 import type { BitcoinTx } from '@leather.io/models';
@@ -42,7 +43,7 @@ import {
 } from '@app/query/bitcoin/utxos/utxos.hooks';
 
 // HACK -- Cat21: the fee-rate field over the fee the replacement pays.
-import { ReplacementFeeInput } from './components/replacement-fee-input';
+import { ReplacementFeeInput, ReplacementFeeResult } from './components/replacement-fee-input';
 // HACK -- Cat21: who gets what in the replacement.
 import { ReplacementOutputs } from './components/replacement-outputs';
 import { TransactionActions } from './components/transaction-actions';
@@ -58,7 +59,7 @@ import { useBtcIncreaseFee } from './hooks/use-btc-increase-fee';
 /* HACK -- Cat21: the data-testid prefix of the balance line's unchecked state. */
 const increaseFeeBalanceUncheckedPrefix = 'increase-fee-balance-unchecked';
 
-/* HACK -- Cat21: above the button for a transaction the wallet kept no copy of. */
+/* HACK -- Cat21: above the recipients for a transaction the wallet kept no copy of. */
 const READ_FROM_SERVER =
   'This wallet has no copy of its own of this transaction, so it was read from the server. It was signed with your key, but it may be an old transaction that was never sent. Raise the fee only if you know these recipients and amounts.';
 
@@ -74,6 +75,44 @@ function firstNotKnown(first: CoinSetState, second: CoinSetState) {
 function DroppedDescendants({ message }: { message: string | null }) {
   if (message == null) return null;
   return <Caption data-testid="increase-fee-descendants-dropped">{message}</Caption>;
+}
+
+/* HACK -- Cat21: the content scrolls, and `result` stands under it in a row of its own, so
+   neither lies over the other. On a screen too low for the row and `contentMinHeight` the two
+   scroll together. The footer is out of the flow of the sheet, which reserves its height only
+   around content it wraps itself; its shadow stays under this part, so it veils nothing. */
+const contentMinHeight = '160px';
+
+function FeeDialogBody({ result, children }: { result: ReactNode; children: ReactNode }) {
+  return (
+    <Flex
+      flexDirection="column"
+      flex="1 1 auto"
+      minHeight={0}
+      overflowY="auto"
+      bg="ink.background-primary"
+      position="relative"
+      zIndex={2}
+      style={{ marginBottom: token('sizes.footerHeight') }}
+    >
+      <Box
+        data-testid="increase-fee-content"
+        flex="1 1 auto"
+        isolation="isolate"
+        overflowY="auto"
+        style={{ minHeight: contentMinHeight }}
+      >
+        <Stack gap="space.05" px="space.05" pb="space.05">
+          {children}
+        </Stack>
+      </Box>
+      {result && (
+        <Box borderTop="default" flexShrink={0} px="space.05" pt="space.03">
+          {result}
+        </Box>
+      )}
+    </Flex>
+  );
 }
 
 /* HACK -- Cat21: without the id of a transaction there is nothing to raise. Upstream:
@@ -201,8 +240,25 @@ function IncreaseFeeOf({ txid }: { txid: string }) {
                   onCancel={() => navigate(RouteUrls.Home)}
                 />
               }
+              /* HACK -- Cat21: the dialog scrolls in a part of its own (`FeeDialogBody`). */
+              wrapChildren={false}
             >
+              {/* HACK -- Cat21: what Submit does stays in view between the part that scrolls
+                  and the button. Upstream has the content alone:
               <Stack gap="space.05" px="space.05" pb="space.05">
+              */}
+              <FeeDialogBody
+                result={
+                  offersBump &&
+                  originalFeeSats !== null && (
+                    <ReplacementFeeResult
+                      originalFeeSats={originalFeeSats}
+                      quoteFee={quoteFee}
+                      heldBack={heldBack}
+                    />
+                  )
+                }
+              >
                 <Suspense
                   fallback={
                     <Flex alignItems="center" justifyContent="center" p="space.06">
@@ -214,6 +270,12 @@ function IncreaseFeeOf({ txid }: { txid: string }) {
                     If your transaction is pending for a long time, its fee might not be high enough
                     to be included in a block. Update the fee for a higher value and try again.
                   </Caption>
+                  {/* HACK -- Cat21: before the recipients and amounts it speaks of. */}
+                  {offersBump && isReadFromServer && (
+                    <Caption data-testid="increase-fee-read-from-server" color="ink.text-primary">
+                      {READ_FROM_SERVER}
+                    </Caption>
+                  )}
                   <Stack gap="space.06">
                     {/* HACK -- Cat21: every recipient and amount of the transaction itself. Upstream:
                     {btcTx && <BitcoinTransactionItem transaction={btcTx} />}
@@ -264,9 +326,7 @@ function IncreaseFeeOf({ txid }: { txid: string }) {
                           />
                           */}
                           <ReplacementFeeInput
-                            originalFeeSats={originalFeeSats}
                             quoteFee={quoteFee}
-                            heldBack={heldBack}
                             isDisabled={isBroadcasting || isSubmitting}
                           />
                         </Stack>
@@ -292,21 +352,8 @@ function IncreaseFeeOf({ txid }: { txid: string }) {
                       )}
                     </Stack>
                   </Stack>
-                  {/* HACK -- Cat21: it stays in view above the button, however long the list is. */}
-                  {offersBump && isReadFromServer && (
-                    <Caption
-                      data-testid="increase-fee-read-from-server"
-                      position="sticky"
-                      bottom={0}
-                      py="space.03"
-                      bg="ink.background-primary"
-                      color="ink.text-primary"
-                    >
-                      {READ_FROM_SERVER}
-                    </Caption>
-                  )}
                 </Suspense>
-              </Stack>
+              </FeeDialogBody>
             </Sheet>
             <Outlet />
           </>

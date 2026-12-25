@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef } from 'react';
+
 import { ActivitySelectors } from '@tests/selectors/activity.selectors';
 import { useFormikContext } from 'formik';
 import { Stack } from 'leather-styles/jsx';
@@ -19,53 +21,79 @@ function inSats(sats: number): string {
   return `${formatSats(sats)}${NBSP}sats`;
 }
 
-interface ReplacementFeeInputProps {
-  /** The fee the pending transaction pays now. */
-  originalFeeSats: number;
+interface ReplacementFeeProps {
   /** The fee the replacement pays at a typed rate: the answer the signature uses. */
   quoteFee(feeRate: string): ReplacementQuote;
-  /** Why the last Submit signed nothing, when the dialog shows something new to look at. */
-  heldBack: HeldBack | null;
+}
+
+/** The answer for the typed rate; an empty field is no mistake until it is submitted. */
+function useTypedQuote(quoteFee: ReplacementFeeProps['quoteFee']) {
+  const { values, submitCount } = useFormikContext<{ feeRate: string }>();
+  const { feeSats, error } = quoteFee(values.feeRate);
+  return { feeSats, error: values.feeRate.trim() === '' && submitCount === 0 ? null : error };
+}
+
+interface ReplacementFeeInputProps extends ReplacementFeeProps {
   /** From Submit until the answer, so that the shown fee is the one being signed. */
   isDisabled: boolean;
 }
 
-/** The fee rate of a replacement, and the fee in sats it pays at that rate. */
-export function ReplacementFeeInput({
+/** The fee rate of a replacement. */
+export function ReplacementFeeInput({ quoteFee, isDisabled }: ReplacementFeeInputProps) {
+  const { values, handleChange } = useFormikContext<{ feeRate: string }>();
+  const { error } = useTypedQuote(quoteFee);
+  const field = useRef<HTMLInputElement>(null);
+
+  // A longer answer below leaves less room for the part the field scrolls in.
+  useLayoutEffect(() => {
+    if (field.current !== null && field.current === document.activeElement) {
+      field.current.scrollIntoView({ block: 'nearest' });
+    }
+  }, [error]);
+
+  return (
+    <Input.Root hasError={error !== null}>
+      <Input.Label>sats/vB</Input.Label>
+      <Input.Field
+        ref={field}
+        style={{ scrollMarginBlock: '8px' }}
+        data-testid={ActivitySelectors.TransactionActionFeeInput}
+        name="feeRate"
+        value={values.feeRate}
+        onChange={handleChange}
+        disabled={isDisabled}
+      />
+    </Input.Root>
+  );
+}
+
+interface ReplacementFeeResultProps extends ReplacementFeeProps {
+  /** The fee the pending transaction pays now. */
+  originalFeeSats: number;
+  /** Why the last Submit signed nothing, when the dialog shows something new to look at. */
+  heldBack: HeldBack | null;
+}
+
+/** What Submit does: the fee in sats the replacement pays, or why it signs nothing. */
+export function ReplacementFeeResult({
   originalFeeSats,
   quoteFee,
   heldBack,
-  isDisabled,
-}: ReplacementFeeInputProps) {
-  const { values, handleChange, submitCount } = useFormikContext<{ feeRate: string }>();
-  const { feeSats, error } = quoteFee(values.feeRate);
-  // An empty field is no mistake until it is submitted.
-  const shownError = values.feeRate.trim() === '' && submitCount === 0 ? null : error;
+}: ReplacementFeeResultProps) {
+  const { feeSats, error } = useTypedQuote(quoteFee);
 
   return (
-    <Stack gap="space.03">
-      <Input.Root hasError={shownError !== null}>
-        <Input.Label>sats/vB</Input.Label>
-        <Input.Field
-          data-testid={ActivitySelectors.TransactionActionFeeInput}
-          name="feeRate"
-          value={values.feeRate}
-          onChange={handleChange}
-          disabled={isDisabled}
-        />
-      </Input.Root>
-      {shownError !== null ? (
-        <ErrorLabel data-testid="increase-fee-error">{shownError}</ErrorLabel>
-      ) : null}
-      {feeSats !== null ? (
-        <Caption data-testid="increase-fee-new-fee">
-          New fee: {inSats(feeSats)} (before: {inSats(originalFeeSats)})
-        </Caption>
-      ) : null}
+    <Stack gap="space.02">
       {heldBack ? (
         <ErrorLabel role="alert" data-testid="increase-fee-changed">
           {heldBackMessages[heldBack]}
         </ErrorLabel>
+      ) : null}
+      {error !== null ? <ErrorLabel data-testid="increase-fee-error">{error}</ErrorLabel> : null}
+      {feeSats !== null ? (
+        <Caption data-testid="increase-fee-new-fee">
+          New fee: {inSats(feeSats)} (before: {inSats(originalFeeSats)})
+        </Caption>
       ) : null}
     </Stack>
   );

@@ -1,5 +1,5 @@
 import { hexToBytes } from '@noble/hashes/utils';
-import { expect } from '@playwright/test';
+import { type Locator, type Page, expect } from '@playwright/test';
 import * as btc from '@scure/btc-signer';
 import {
   TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
@@ -39,6 +39,33 @@ function spentCoins(tx: BitcoinTx) {
     address: prevout.scriptpubkey_address,
     inscribed: false,
   }));
+}
+
+/** HACK -- Cat21: an element is on the screen as a whole, with nothing over any part of it. */
+async function expectWholeAndUncovered(locator: Locator) {
+  await expect
+    .poll(() =>
+      locator.evaluate(element => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        const inset = 4;
+        const steps = [0, 0.25, 0.5, 0.75, 1];
+        return steps.flatMap(down =>
+          steps.flatMap(across => {
+            const met = document.elementFromPoint(
+              x + inset + (width - 2 * inset) * across,
+              y + inset + (height - 2 * inset) * down
+            );
+            return element.contains(met) ? [] : [{ across, down, met: met?.outerHTML ?? null }];
+          })
+        );
+      })
+    )
+    .toEqual([]);
+}
+
+/** HACK -- Cat21: the fee-rate field with its label. */
+function feeField(page: Page) {
+  return page.getByTestId(ActivitySelectors.TransactionActionFeeInput).locator('..');
 }
 
 test.describe('Bitcoin RBF increase fee', () => {
@@ -144,8 +171,17 @@ test.describe('Bitcoin RBF increase fee', () => {
 
       await homePage.clickActivityTab();
       await page.getByText('Increase fee').click(listLoaded);
-      await page.getByTestId(ActivitySelectors.TransactionActionFeeInput).fill('25');
+      const field = page.getByTestId(ActivitySelectors.TransactionActionFeeInput);
+      await expect(field).toBeVisible();
+      const notice = page.getByTestId('increase-fee-read-from-server');
+      if (source === 'server') await expectWholeAndUncovered(notice);
+      else await expect(notice).toHaveCount(0);
+      await takeUxPicture(page, `increase-fee-${name}-opened-390`);
       const fee = page.getByTestId('increase-fee-new-fee');
+      await expectWholeAndUncovered(fee);
+
+      await field.click();
+      await field.fill('25');
       await expect(fee).toContainText('before: 2\u00a0000\u00a0sats');
       const newFee = Number((await fee.innerText()).split('(')[0].replace(/\D/gu, ''));
 
@@ -156,11 +192,9 @@ test.describe('Bitcoin RBF increase fee', () => {
         `To${paid.value}sats${paid.scriptpubkey_address}${locktime === 21 ? 'Mintsacat' : ''}`,
         `Backtoyou${left}sats${change.scriptpubkey_address}`,
       ]);
-      // It is in view above the button without scrolling.
-      const notice = page.getByTestId('increase-fee-read-from-server');
-      if (source === 'server') await expect(notice).toBeInViewport({ ratio: 1 });
-      else await expect(notice).toHaveCount(0);
-      await takeUxPicture(page, `increase-fee-${name}-390`);
+      await expectWholeAndUncovered(feeField(page));
+      await expectWholeAndUncovered(fee);
+      await takeUxPicture(page, `increase-fee-${name}-typed-390`);
 
       await page.getByTestId(ActivitySelectors.TransactionSubmitAction).click();
       await expect.poll(() => sent.length, { timeout: 30_000 }).toBe(1);
@@ -172,6 +206,126 @@ test.describe('Bitcoin RBF increase fee', () => {
       expect(btc.Transaction.fromRaw(hexToBytes(sent[0])).lockTime).toBe(locktime);
     });
   }
+
+  // HACK -- Cat21: everything the dialog can say at once, on a small screen and in a tab.
+  test('that the new fee stays in view however long the dialog is', async ({
+    page,
+    homePage,
+    context,
+  }) => {
+    const [first, change] = mockPendingNativeSegwitBtcTx.vout;
+    const recipients = [
+      'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
+      '1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2',
+      'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq',
+    ].map(scriptpubkey_address => ({ ...first, value: 3_000, scriptpubkey_address }));
+    const signed = await signedBtcTx({
+      ...mockPendingNativeSegwitBtcTx,
+      vout: [...recipients, { ...change, value: 9_000 }],
+    });
+    const { tx } = signed;
+    await page.setViewportSize({ width: 390, height: 600 });
+    await mockMixedUtxoRequests(page, [
+      {
+        txid: tx.vin[0].txid,
+        vout: tx.vin[0].vout,
+        value: String(tx.vin[0].prevout.value),
+        height: 810200,
+        address: TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
+        path: "m/84'/0'/0'/0/0",
+      },
+    ]);
+    await mockPendingBitcoinTransactions(page, [tx]);
+    await mockTransactionReads(page, [signed]);
+    const sent = await keepPosted(context);
+    await mockCoinContents(context, spentCoins(tx));
+    // Recipients spend what they got: one at first, another one from Submit on.
+    const spenders = ['c1', 'c2'].map((name, vout) => ({
+      txid: name.repeat(32),
+      locktime: 0,
+      fee: 300,
+      weight: 440,
+      status: { confirmed: false },
+      vin: [{ txid: tx.txid, vout, prevout: tx.vout[vout], witness: tx.vin[0].witness }],
+      vout: [first],
+    }));
+    let count = 1;
+    await page.route('**/api/txs/outspends?*', route => {
+      const txids = new URL(route.request().url()).searchParams.get('txids')?.split(',') ?? [];
+      return route.fulfill({
+        json: txids.map(txid => {
+          if (txid !== tx.txid) return [{ spent: false }];
+          return tx.vout.map((_output, vout) =>
+            vout < count
+              ? { spent: true, txid: spenders[vout].txid, vin: 0, status: { confirmed: false } }
+              : { spent: false }
+          );
+        }),
+      });
+    });
+    for (const spender of spenders) {
+      await page.route(`**/api/tx/${spender.txid}`, route => route.fulfill({ json: spender }));
+    }
+
+    await homePage.clickActivityTab();
+    await page.getByText('Increase fee').click(listLoaded);
+    const notice = page.getByTestId('increase-fee-read-from-server');
+    await expectWholeAndUncovered(notice);
+    const field = page.getByTestId(ActivitySelectors.TransactionActionFeeInput);
+    const submit = page.getByTestId(ActivitySelectors.TransactionSubmitAction);
+    await field.fill('25');
+    count = 2;
+    await submit.click();
+    const heldBack = page.getByTestId('increase-fee-changed');
+    await expect(heldBack).toContainText('Another transaction spends this one now');
+    const dropped = page.getByTestId('increase-fee-descendants-dropped');
+    await expect(dropped).toContainText('2 transactions that spend this one');
+    expect(sent).toEqual([]);
+
+    const fee = page.getByTestId('increase-fee-new-fee');
+    const reason = page.getByTestId('increase-fee-error');
+    const outputs = page.getByTestId('increase-fee-output');
+    await expect(outputs).toHaveCount(4);
+    for (const [width, height] of [
+      [390, 600],
+      [1280, 800],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await field.fill('25');
+      for (const [position, part] of [notice, outputs.nth(1), dropped, feeField(page)].entries()) {
+        await part.scrollIntoViewIfNeeded();
+        await expectWholeAndUncovered(part);
+        await expect(submit).toBeEnabled();
+        await expectWholeAndUncovered(submit);
+        await expectWholeAndUncovered(fee);
+        await expectWholeAndUncovered(heldBack);
+        await takeUxPicture(page, `increase-fee-longest-${position + 1}-${width}`);
+      }
+      // A rate that is not taken has a reason in the place of the fee; the field with the
+      // focus stays in view beside it.
+      await field.click();
+      await page.keyboard.press('End');
+      await page.keyboard.type('00x');
+      await expect(field).toBeFocused();
+      await expect(fee).toHaveCount(0);
+      await expectWholeAndUncovered(feeField(page));
+      await expectWholeAndUncovered(reason);
+      await takeUxPicture(page, `increase-fee-longest-refused-${width}`);
+      await notice.scrollIntoViewIfNeeded();
+      await expectWholeAndUncovered(reason);
+      await expectWholeAndUncovered(submit);
+    }
+
+    // On a screen too low for all of it the whole dialog scrolls, and nothing is cut off.
+    await page.setViewportSize({ width: 390, height: 380 });
+    await field.fill('25');
+    for (const part of [notice, feeField(page), heldBack, fee]) {
+      await part.scrollIntoViewIfNeeded();
+      await expectWholeAndUncovered(part);
+      await expectWholeAndUncovered(submit);
+    }
+    await takeUxPicture(page, 'increase-fee-longest-low-screen');
+  });
 
   // HACK -- Cat21: the node may have taken the replacement, or not.
   test('that an unknown outcome is told until the person closes it', async ({
@@ -220,6 +374,18 @@ test.describe('Bitcoin RBF increase fee', () => {
     );
     expect(covered).toEqual([]);
     await takeUxPicture(page, 'outcome-unknown-increase-fee-390');
+
+    // The dialog opened again has its whole height, also with the message on the page.
+    await homePage.clickActivityTab();
+    await page.getByText('Increase fee').click(listLoaded);
+    const again = page.getByTestId(ActivitySelectors.TransactionActionFeeInput);
+    await again.click();
+    await expect(again).toBeFocused();
+    await expectWholeAndUncovered(feeField(page));
+    await expectWholeAndUncovered(page.getByTestId('increase-fee-new-fee'));
+    await takeUxPicture(page, 'increase-fee-beside-kept-message-390');
+    await page.keyboard.press('Escape');
+    await expect(again).toHaveCount(0);
 
     // Another page still shows it; a key closes it.
     await mint.click();

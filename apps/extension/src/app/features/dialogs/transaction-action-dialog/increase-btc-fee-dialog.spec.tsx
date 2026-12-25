@@ -458,6 +458,33 @@ describe('IncreaseBtcFeeSheet: who gets what in the replacement', () => {
     );
   });
 
+  it('the sentence about the server stands before the recipients', () => {
+    isReadFromServerState.current = true;
+    renderKnown();
+    const [firstOutput] = screen.getAllByTestId('increase-fee-output');
+    const sentence = screen.getByTestId('increase-fee-read-from-server');
+    expect(sentence.compareDocumentPosition(firstOutput)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it.each<[string, string, string | null, string[]]>([
+    ['the new fee', '3', null, ['increase-fee-new-fee']],
+    ['why there is none', '3x', null, ['increase-fee-error']],
+    [
+      'why nothing was signed',
+      '3',
+      'evicts-more',
+      ['increase-fee-changed', 'increase-fee-new-fee'],
+    ],
+  ])('what Submit does stands outside the part that scrolls: %s', (_what, rate, heldBack, ids) => {
+    heldBackState.current = heldBack;
+    renderKnown();
+    const field = screen.getByTestId(ActivitySelectors.TransactionActionFeeInput);
+    fireEvent.change(field, { target: { value: rate } });
+    const scrolling = screen.getByTestId('increase-fee-content');
+    expect(scrolling.contains(field)).toBe(true);
+    for (const id of ids) expect(scrolling.contains(screen.getByTestId(id))).toBe(false);
+  });
+
   it('names none while the fee may not be raised', () => {
     bumpCheckState.current = { status: 'checking' };
     isReadFromServerState.current = true;
