@@ -9,10 +9,12 @@ import {
   useActiveSoftwareKey,
 } from '@app/store/software-keys/software-key.selectors';
 
+/** @knipignore -- pinned by account-gate.spec.ts */
 export function shouldNavigateToOnboardingStartPage(currentKeyDetails?: any) {
   return !currentKeyDetails;
 }
 
+/** @knipignore -- pinned by account-gate.spec.ts */
 export function shouldNavigateToUnlockWalletPage(hasDefaultInMemorySecretKey: boolean) {
   return !hasDefaultInMemorySecretKey;
 }

@@ -7,6 +7,7 @@ import { RouteUrls } from '@shared/route-urls';
 import { useWalletDoor } from './hooks/use-wallet-door';
 import { ToUnlock } from './to-unlock';
 
+/** @knipignore -- pinned by account-gate.spec.ts */
 export {
   shouldNavigateToOnboardingStartPage,
   shouldNavigateToUnlockWalletPage,

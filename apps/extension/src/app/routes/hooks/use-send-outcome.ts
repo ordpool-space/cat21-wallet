@@ -3,7 +3,7 @@ import { useLocation } from 'react-router';
 
 import { shownWallet } from '../page-after-unlock';
 
-export type Outcome = 'none' | 'failed' | 'unknown' | 'late';
+type Outcome = 'none' | 'failed' | 'unknown' | 'late';
 
 /**
  * What the page after a send or a request knows of its transaction. `none` is a page nobody

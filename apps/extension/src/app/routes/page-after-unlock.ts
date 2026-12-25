@@ -24,7 +24,10 @@ interface PageAfterUnlock {
   state?: Record<string, unknown>;
 }
 
-/** What a person typed into the form of a send. Its fee and its nonce are found anew. */
+/**
+ * What a person typed into the form of a send. Its fee and its nonce are found anew.
+ * @knipignore -- pinned by page-after-unlock.spec.ts
+ */
 export const sendFormEntries = [
   'amount',
   'recipient',
@@ -34,7 +37,10 @@ export const sendFormEntries = [
   'assetId',
 ];
 
-/** What the address of a request has. */
+/**
+ * What the address of a request has.
+ * @knipignore -- pinned by page-after-unlock.spec.ts
+ */
 export const requestParams = [
   'accountIndex',
   'allowedSighash',
@@ -64,7 +70,10 @@ export const requestParams = [
   'signAtIndex',
   'tabId',
 ];
-/** Names a request of the agent, whose transaction the page reads from the browser session. */
+/**
+ * Names a request of the agent, whose transaction the page reads from the browser session.
+ * @knipignore -- pinned by page-after-unlock.spec.ts
+ */
 export const agentRequestParam = 'cat21RequestId';
 
 const requestPages: string[] = [
