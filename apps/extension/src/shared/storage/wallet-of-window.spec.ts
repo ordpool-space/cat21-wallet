@@ -323,6 +323,44 @@ describe('a wallet whose id the storage does not take', () => {
     expect([page.oldWindow(), page.ownWalletId()]).toEqual([null, 'one']);
   });
 
+  const { softwareKeys } = walletRoot('first');
+  it.each([
+    [
+      'the same key with another salt',
+      { ...walletRoot('first'), softwareKeys: { ...softwareKeys, salt: 'another salt' } },
+    ],
+    [
+      'another key with the same salt',
+      {
+        ...walletRoot('other'),
+        softwareKeys: { ...walletRoot('other').softwareKeys, salt: softwareKeys.salt },
+      },
+    ],
+    // As it is after a restore: the fingerprint is the same, the salt and the key are new.
+    ['the same words with a new password', walletRoot('first, by a new password')],
+  ])('takes over no id of %s, and none later', async (_, root) => {
+    for (const isTold of [true, false]) {
+      start({ [ROOT]: walletRoot('first') });
+      takeNoWrite();
+      const page = await openWindow();
+      takeWrites();
+      if (!isTold) browser.stopTelling();
+      await browser.local.put({ [ROOT]: root, [ID]: 'two' });
+      const refused = { refusal: 'changed' };
+      if (isTold) expect(page.oldWindow()).toBe('changed');
+      await expect(page.assertOwnWallet()).rejects.toMatchObject(refused);
+      expect(page.oldWindow()).toBe('changed');
+
+      // Its own wallet is stored again, with an id: it stays old.
+      await browser.local.put({ [ROOT]: walletRoot('first'), [ID]: 'three' });
+      await expect(page.storeMissingId()).resolves.toBeUndefined();
+      await expect(page.assertOwnWallet()).rejects.toMatchObject(refused);
+      await expect(page.writeOwnState(walletRoot('first', 'dark'))).rejects.toMatchObject(refused);
+      expect([page.oldWindow(), page.ownWalletId()]).toEqual(['changed', undefined]);
+      expect(browser.local.all()).toEqual({ [ROOT]: walletRoot('first'), [ID]: 'three' });
+    }
+  });
+
   it('takes over no id of a Ledger, since all of them look the same', async () => {
     const ledger = { wallets: { ids: ['a'], entities: { a: { type: 'ledger' } } } };
     start({ [ROOT]: ledger });

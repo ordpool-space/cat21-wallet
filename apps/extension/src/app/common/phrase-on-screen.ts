@@ -8,8 +8,10 @@ type Phrase =
   /** The one a person has shown beside the page, see `secret-key-of-window.tsx`. */
   | 'viewed'
   /** Beside an unsaved one: its page says itself that it was not saved, and shows it. */
-  | 'told';
-const inOrder: Phrase[] = ['unsaved', 'stored', 'viewed', 'told'];
+  | 'told'
+  /** Beside an unsaved one: a person is typing it, see `useTypedPhrase`. */
+  | 'typed';
+const inOrder: Phrase[] = ['unsaved', 'stored', 'viewed', 'told', 'typed'];
 
 const shown = new Set<{ phrase: Phrase }>();
 const listeners = new Set<() => void>();
@@ -26,6 +28,10 @@ export function phraseOnScreen(): Phrase | null {
 
 export function isToldByItsPage() {
   return [...shown].some(({ phrase }) => phrase === 'told');
+}
+
+export function isBeingTyped() {
+  return [...shown].some(({ phrase }) => phrase === 'typed');
 }
 
 export function subscribeToPhraseOnScreen(listener: () => void) {
@@ -45,4 +51,10 @@ export function usePhraseOnScreen(phrase: Phrase, isShown = true) {
       tell();
     };
   }, [phrase, isShown]);
+}
+
+/** For the fields a Secret Key is entered in: a single word in them counts. */
+export function useTypedPhrase(isTyped: boolean) {
+  usePhraseOnScreen('unsaved', isTyped);
+  usePhraseOnScreen('typed', isTyped);
 }

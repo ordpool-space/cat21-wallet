@@ -10,6 +10,7 @@ import { closeWindowAsAsked } from '@shared/utils';
 import { forgetKeys } from '@app/common/after-other-window';
 import { nothingSignedText } from '@app/common/nothing-signed';
 import {
+  isBeingTyped,
   isToldByItsPage,
   phraseOnScreen,
   subscribeToPhraseOnScreen,
@@ -21,6 +22,7 @@ import {
   oldRequestWindowText,
   oldWindowText,
   phraseOnlyHereText,
+  typedNotSavedText,
   walletChangedText,
 } from '@app/common/wallet-change-texts';
 import { useActiveWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
@@ -48,6 +50,7 @@ function Notice({
   // Words of the page that are stored nowhere, also a part of them, go with a reload.
   const isUnsaved = phrase === 'unsaved';
   const hasPhraseOnScreen = isUnsaved || phrase === 'stored';
+  const isTyped = useSyncExternalStore(subscribeToPhraseOnScreen, isBeingTyped);
   const hasSent = useSendsOfWindow().length > 0;
 
   // It is gone with this window, so nothing here leads out of it.
@@ -56,6 +59,16 @@ function Notice({
       <>
         <styled.p textStyle="label.02">{phraseOnlyHereText}</styled.p>
         <UnstoredSecretKey secretKey={inMemory} />
+        {isTyped && <styled.p textStyle="label.02">{typedNotSavedText}</styled.p>}
+      </>
+    );
+  }
+  // Any way out would take along what stands in the fields.
+  if (isTyped) {
+    return (
+      <>
+        <styled.p textStyle="label.02">{walletChangedText}</styled.p>
+        <styled.p textStyle="label.02">{typedNotSavedText}</styled.p>
       </>
     );
   }

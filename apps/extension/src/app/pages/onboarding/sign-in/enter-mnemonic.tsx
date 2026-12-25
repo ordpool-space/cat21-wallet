@@ -7,7 +7,7 @@ import { createNullArrayOfLength } from '@leather.io/utils';
 import { RouteUrls } from '@shared/route-urls';
 
 // HACK -- Cat21: see its use below.
-import { usePhraseOnScreen } from '@app/common/phrase-on-screen';
+import { useTypedPhrase } from '@app/common/phrase-on-screen';
 import { Content } from '@app/components/layout';
 import { Header } from '@app/components/layout/headers/header';
 import { HeaderBackButton } from '@app/components/layout/headers/header-back-button';
@@ -36,7 +36,7 @@ export function EnterMnemonic({ title, description, canReplace }: EnterMnemonicP
   const signIn = useSignIn(canReplace);
   const { otherWallet } = signIn;
   // HACK -- Cat21: the words typed so far.
-  usePhraseOnScreen('unsaved', mnemonic.some(Boolean));
+  useTypedPhrase(mnemonic.some(Boolean));
   const navigate = useNavigate();
 
   useEffect(() => {

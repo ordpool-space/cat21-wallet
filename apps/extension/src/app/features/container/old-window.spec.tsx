@@ -67,18 +67,20 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function openWindow(phrase?: 'unsaved' | 'stored', inSheet?: ReactNode) {
+type PhraseShown = 'unsaved' | 'stored' | 'typed';
+async function openWindow(phrase?: PhraseShown, inSheet?: ReactNode) {
   const { openStoredWallet } = await import('@shared/storage/wallet-of-window');
-  const { usePhraseOnScreen } = await import('@app/common/phrase-on-screen');
+  const { usePhraseOnScreen, useTypedPhrase } = await import('@app/common/phrase-on-screen');
   const { OldWindow } = await import('./old-window');
   // Of the same modules as the page around it.
   const { Sheet } = await import('@leather.io/ui');
   await openStoredWallet();
-  function Phrase({ is }: { is: 'unsaved' | 'stored' }) {
-    usePhraseOnScreen(is);
+  function Phrase({ is }: { is: PhraseShown }) {
+    usePhraseOnScreen(is === 'stored' ? is : 'unsaved');
+    useTypedPhrase(is === 'typed');
     return <p>abandon abandon about</p>;
   }
-  function page(shown?: 'unsaved' | 'stored') {
+  function page(shown?: PhraseShown) {
     return (
       <OldWindow>
         {shown && <Phrase key={shown} is={shown} />}
@@ -89,7 +91,7 @@ async function openWindow(phrase?: 'unsaved' | 'stored', inSheet?: ReactNode) {
     );
   }
   const { rerender } = render(page(phrase));
-  return { showPhrase: (shown?: 'unsaved' | 'stored') => rerender(page(shown)) };
+  return { showPhrase: (shown?: PhraseShown) => rerender(page(shown)) };
 }
 
 function storeAnother() {
@@ -208,6 +210,24 @@ describe('a Secret Key on the screen', () => {
     );
     expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
   });
+
+  it.each(['wallet' as const, 'nothing' as const])(
+    'that is being typed is not saved here, and no button leads away: %s',
+    async holds => {
+      mocks.holds = holds;
+      await openWindow('typed');
+      await storeAnother();
+      const notice = within(screen.getByRole('alert'));
+      expect(notice.getByText('Your wallet was changed in another window.')).toBeTruthy();
+      expect(
+        notice.getByText(
+          'This window will not save the Secret Key you type here. Make sure you have it written down, then open the wallet in a new window.'
+        )
+      ).toBeTruthy();
+      expect(notice.queryAllByRole('button')).toEqual([]);
+      expectNothingByItself();
+    }
+  );
 
   it('keeps the page from one with a Secret Key to the next, and lets it go after that', async () => {
     const { showPhrase } = await openWindow('unsaved');

@@ -480,13 +480,47 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
     expect(typed).not.toBe('');
     await noticed(() => browser.local.put(another));
     const notice = screen.getByTestId('old-window');
-    expect(notice.textContent).toBe('Your wallet was changed in another window.');
+    expect(notice.textContent).toBe(notSaved);
     expect(within(notice).queryAllByRole('button')).toEqual([]);
     expect(document.body.textContent).not.toMatch(/\breload\b/iu);
     expect(fieldOf(1).value).toBe(typed);
     expect(fieldOf(1).closest('[inert]')).toBeNull();
     expect(close).not.toHaveBeenCalled();
   });
+
+  it.each(['is still stored', 'is gone again'])(
+    'stores nothing of words submitted all the same, and says so, when the other wallet %s',
+    async then => {
+      const another = await walletOfAnotherWindow();
+      const { router } = await openApp('/index.html#/');
+      await act(() => router.navigate(RouteUrls.SignIn));
+      await screen.findByTestId('mnemonic-input-1');
+      await type('legal');
+      await act(() => browser.local.put(another));
+      if (then === 'is gone again') {
+        await act(() => browser.chromeStorage.local.remove(Object.keys(another)));
+      }
+      const before = browser.local.all();
+      expect(screen.getByTestId('old-window').textContent).toBe(notSaved);
+      await enterPart(words);
+      if (then === 'is still stored') {
+        expect(screen.getByText('A wallet is already stored in this browser.')).toBeTruthy();
+        expect(screen.getByTestId('old-window').textContent).toBe(notSaved);
+      } else {
+        expect(router.state.location.pathname).toBe(RouteUrls.SetPassword);
+        await submitPassword();
+        await vi.waitFor(() => expect(screen.queryByTestId('old-window')).toBeNull(), {
+          timeout: 10_000,
+        });
+        expect(document.body.textContent).toContain(
+          'This Secret Key was not saved in this browser.'
+        );
+        expect(screen.getByRole('button', { name: 'Show Secret Key' })).toBeTruthy();
+      }
+      expect(browser.local.all()).toEqual(before);
+      expect(close).not.toHaveBeenCalled();
+    }
+  );
 
   /** The state another window stores with a wallet of its own. */
   async function walletOfAnotherWindow() {
@@ -500,6 +534,8 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
     localStorage.clear();
     return state;
   }
+  const notSaved =
+    'Your wallet was changed in another window.This window will not save the Secret Key you type here. Make sure you have it written down, then open the wallet in a new window.';
   function fieldOf(word: number) {
     return screen.getByTestId<HTMLInputElement>(`mnemonic-input-${word}`);
   }
