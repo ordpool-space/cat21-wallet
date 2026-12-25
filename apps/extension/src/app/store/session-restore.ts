@@ -7,11 +7,8 @@ import { readUnlock } from '@shared/storage/goes-with-wallet';
 import { UNLOCKED_KEY, UNLOCK_ID_KEY, newUnlockId } from '@shared/storage/unlocked-key';
 // HACK -- Cat21: see `initalizeWalletSession`.
 import {
-  isWithoutStoredId,
-  onceIdIsStored,
   ownWalletId,
   stateAtStart,
-  storeMissingId,
   subscribeToStart,
   whileOwnWallet,
 } from '@shared/storage/wallet-of-window';
@@ -24,19 +21,9 @@ import { keepUnlockId } from './unlock-id';
 
 export async function initalizeWalletSession(encryptionKey: string) {
   /* HACK -- Cat21: the key, the entry that says it is there and the id of this unlock, in
-     one step, while the wallet the key opens is the stored one. While the storage does not
-     take the id of that wallet it is unlocked in this window alone, and the session is
-     stored right after the id. Upstream:
+     one step, while the wallet the key opens is the stored one. Upstream:
   return chrome.storage.session.set({ encryptionKey });
   */
-  try {
-    await storeMissingId();
-  } catch (error) {
-    if (!isWithoutStoredId()) throw error;
-    onceIdIsStored(() => initalizeWalletSession(encryptionKey));
-    logger.error('The session was not stored', { error: String(error) });
-    return;
-  }
   const unlockId = newUnlockId(ownWalletId() ?? '');
   keepUnlockId(unlockId);
   await whileOwnWallet(() =>
@@ -49,7 +36,6 @@ export async function initalizeWalletSession(encryptionKey: string) {
 }
 
 export async function clearWalletSession() {
-  onceIdIsStored(() => Promise.resolve());
   /* HACK -- Cat21: see `initalizeWalletSession`. Upstream:
   return chrome.storage.session.remove('encryptionKey');
   */

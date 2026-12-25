@@ -7,7 +7,7 @@ import { assumedZeroFingerprint } from '@shared/utils';
 
 interface PhraseToRestore {
   secretKey: string;
-  /** The id of the stored wallet the person was told of. */
+  /** The name of the stored wallet the person was told of. */
   replacedId: string;
   isSameWallet: boolean;
 }

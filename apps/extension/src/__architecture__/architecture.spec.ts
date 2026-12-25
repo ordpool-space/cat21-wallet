@@ -4390,7 +4390,7 @@ describe('a stored wallet stays until the person removes it or another one is st
     // Each step that writes takes its turn, and every one of them ends in time but the one
     // that stores the state of the window.
     expect(code.match(/\binTurn\(async/gu)).toHaveLength(2);
-    expect(code.match(/\binTurnWithin\(CHANGE_LIMIT_MS, async/gu)).toHaveLength(8);
+    expect(code.match(/\binTurnWithin\(CHANGE_LIMIT_MS, async/gu)).toHaveLength(7);
   });
 
   it('every place that names the stored state is known, and only the owner writes it', () => {
@@ -4651,19 +4651,17 @@ describe('a window writes only the wallet it was opened with', () => {
     'content-scripts/content-script.ts': 1,
     // logs: emptied.
     'shared/logger-storage.ts': 1,
-    // logs, backgroundAnalyticsRequests: emptied. The id of the wallet: read.
+    // logs, backgroundAnalyticsRequests: emptied.
     'shared/storage/appended-lists.ts': 5,
     // persist:root: replaced, read here.
     'shared/storage/get-root-state.ts': 1,
     'shared/storage/migrations/migrate-0-1.ts': 1,
-    // persist:root and cat21:wallet-generation: replaced.
-    [owner]: 12,
+    // persist:root: replaced.
+    [owner]: 10,
   };
 
-  it('one file has the lock and the id of the stored wallet', () => {
+  it('one file has the lock of the stored wallet', () => {
     expect(filesWith(/['"`]cat21-stored-wallet['"`]/u)).toEqual([owner]);
-    expect(filesWith(/['"`]cat21:wallet-generation['"`]/u)).toEqual([owner]);
-    expect(filesWith(/\[WALLET_ID_KEY\]: /u)).toEqual([owner]);
     const code = liveCode(read(join(SRC, owner)));
     expect(code.match(/navigator\.locks/gu)).toHaveLength(1);
   });
@@ -4824,13 +4822,13 @@ describe('a window writes only the wallet it was opened with', () => {
       )
     ).toEqual({
       // Below: pages of a request or an action, which an old window does not show.
-      'app/common/nothing-signed.ts': 2,
+      'app/common/nothing-signed.ts': 1,
       'app/features/cat21-confirmation/cat21-error-copy.ts': 1,
       'app/features/psbt-signer/request-ended-error.ts': 2,
       'app/pages/cat21-confirm/amount-shown.ts': 2,
       'app/pages/cat21-confirm/cat21-orderbook-publish-status.tsx': 2,
       // Each with the windows it is for beside it.
-      'app/common/wallet-change-texts.ts': 13,
+      'app/common/wallet-change-texts.ts': 12,
       'app/features/container/old-window.tsx': 1,
       'app/features/container/stored-state.tsx': 1,
       'app/features/errors/app-error-boundary.tsx': 1,

@@ -59,12 +59,7 @@ export const storage = new ExtensionStorage(chrome.storage.local, chrome.runtime
 import { logger } from '@shared/logger';
 
 import { removeLeftOver } from './goes-with-wallet';
-import {
-  holdsWallet,
-  isWithoutStoredId,
-  openStoredWallet,
-  writeOwnState,
-} from './wallet-of-window';
+import { holdsWallet, openStoredWallet, writeOwnState } from './wallet-of-window';
 
 let hasReadWallet = false;
 /** Whether what this window read holds a wallet, in the layout it is stored in. */
@@ -84,7 +79,6 @@ export const storage = {
   async getItem(_key?: string) {
     const root = await openStoredWallet();
     hasReadWallet = holdsWallet(root);
-    if (isWithoutStoredId()) logger.error('The id of the stored wallet was not stored');
     void removeLeftOver();
     return root;
   },

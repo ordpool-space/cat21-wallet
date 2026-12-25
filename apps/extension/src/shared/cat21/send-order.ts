@@ -9,7 +9,7 @@ export interface SendOrder extends SignedFor {
    * one. Only wallets on a Ledger alone need none.
    */
   unlockId: string | null;
-  /** The id of the stored wallet it was signed for (`wallet-of-window.ts`); null when not known. */
+  /** The name of the stored wallet it was signed for (`wallet-of-window.ts`); null when not known. */
   walletId: string | null;
   /** The transaction it replaces on purpose, whose coins it may spend again; null for none. */
   replacedTxid: string | null;

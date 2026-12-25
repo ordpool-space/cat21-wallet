@@ -31,10 +31,6 @@ Stored locally:
   fingerprint of the wallet and without addresses. This stays when you remove
   the wallet, so that removing and restoring it does not reset the limit. It is
   deleted when you remove the extension.
-- A **random identifier for the stored wallet**, new each time a wallet is
-  created or restored, sent nowhere and deleted when you remove the wallet.
-  With it, a window that was opened for another wallet notices that and changes
-  nothing.
 - The **sites you connected**, the account each of them sees, and when it
   last connected.
 - Your **settings**, such as the theme, the notifications, the chosen

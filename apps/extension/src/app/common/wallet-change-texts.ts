@@ -40,9 +40,6 @@ const storageUnreadableText =
 /** In place of every page, while what is stored was not read. */
 export const stateUnreadableText =
   'The wallet could not read what is stored in this browser, so it stopped and deleted nothing. Reload to try again. If this message stays, close the browser completely and open it again. Do not remove the extension: that would delete a wallet stored here.';
-/** On the home page, while the storage takes no write. */
-export const storageRefusesNotice =
-  'The wallet cannot save to its storage right now. You can see your balance and your Secret Key, but you cannot sign or send. Restart the browser. If this message stays, write down your Secret Key and keep it safe. Do not remove or reset the wallet.';
 /** Beside a Secret Key that is not stored yet: a window that goes takes it along. */
 const notSavedTryAgainText =
   'The wallet could not be saved. Write down your Secret Key before you close this window, then try again.';

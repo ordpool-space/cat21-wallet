@@ -15,7 +15,7 @@ import { isRootUnreadable } from './stored-root';
 interface OrderInUseDeps {
   /** The id of the unlock the wallet is in; null while it is locked. */
   readUnlockId(): Promise<string | null>;
-  /** The id of the stored wallet; null without one. */
+  /** The name of the stored wallet; null without one. */
   readWalletId(): Promise<string | null>;
   /** The stored redux root (`persist:root`). */
   readRoot(): Promise<unknown>;

@@ -5,8 +5,6 @@ export const nothingSignedText =
   'Your wallet was changed in another window, so nothing was signed.';
 export const stateUnreadableText =
   'The wallet could not read its own state, so nothing was signed. Try again.';
-export const storageRefusesText =
-  'The wallet could not save to its storage, so nothing was signed. Restart the browser and try again.';
 export const otherOwnerText =
   'The wallet is on another account or network now, so nothing was signed this time. Start again.';
 export const otherOwnerInRequestText =
@@ -19,7 +17,6 @@ const notSignedText = 'The transaction could not be signed, so this try sent not
 const ownTexts = {
   'wallet-changed': nothingSignedText,
   'state-unreadable': stateUnreadableText,
-  'storage-refuses': storageRefusesText,
   'other-owner': otherOwnerText,
   'other-owner-in-request': otherOwnerInRequestText,
   'device-refused': deviceRefusedText,

@@ -21,7 +21,6 @@ import { useCurrentAccountId } from '@app/store/accounts/account';
 import { AccountActions } from './components/account-actions-current/account-actions';
 import { AccountCard } from './components/account-card';
 import { HomeTabs } from './components/home-tabs';
-import { StorageRefusesNotice } from './components/storage-refuses-notice';
 import { Tokens } from './components/tokens';
 
 function HomeNotFound() {
@@ -58,8 +57,6 @@ export function Home({ isBackground }: HomeProps) {
       animationDuration={shouldAnimate ? '500ms' : undefined}
     >
       <Flex px={['space.05', 0]} pb="space.05" gap="space.05" direction="column">
-        {/* HACK -- Cat21: what is shown here cannot be signed or sent then. */}
-        <StorageRefusesNotice />
         <AccountCard />
         <AccountActions />
         {/* HACK -- Cat21: the wallet advertises nothing here. */}
