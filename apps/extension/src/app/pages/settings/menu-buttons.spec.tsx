@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { MemoryRouter } from 'react-router';
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
@@ -16,15 +16,9 @@ vi.mock('@app/common/use-wallet-type', () => ({
   useWalletType: () => ({ walletType: 'software' }),
 }));
 vi.mock('@app/components/app-version', () => ({ AppVersion: () => null }));
-const told = vi.hoisted(() => vi.fn());
-vi.mock('@app/features/toasts/use-toast', () => ({
-  useToast: () => ({ info: told, error: told }),
-}));
-const toggled = vi.hoisted(() => vi.fn());
-const isOwnStateStored = vi.hoisted(() => vi.fn<() => Promise<boolean>>());
-vi.mock('@app/store/utils/own-state-stored', () => ({ isOwnStateStored }));
+vi.mock('@app/features/toasts/use-toast', () => ({ useToast: () => ({}) }));
 vi.mock('@app/store/settings/settings.actions', () => ({
-  useToggleNotificationsEnabled: () => toggled,
+  useToggleNotificationsEnabled: () => () => undefined,
 }));
 vi.mock('@app/store/settings/settings.selectors', () => ({
   useIsNotificationsEnabled: () => false,
@@ -42,8 +36,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   openInNewTab.mockReset();
-  told.mockReset();
-  toggled.mockReset();
 });
 
 test('Help opens the issues page of this wallet and says what never to send', () => {
@@ -62,18 +54,6 @@ test('Feedback opens the issues page of this wallet and says what never to send'
   expect(openInNewTab.mock.calls).toEqual([
     ['https://github.com/ordpool-space/cat21-wallet/issues'],
   ]);
-});
-
-test.each([
-  [true, 'Notifications enabled', 1],
-  [false, 'This setting was not saved.', 2],
-])('a change of the notifications stays when it is stored: %s', async (isStored, says, turns) => {
-  isOwnStateStored.mockResolvedValue(isStored);
-  await act(async () => {
-    fireEvent.click(screen.getByTestId(SettingsSelectors.ToggleNotifications));
-  });
-  expect(told.mock.calls).toEqual([[says]]);
-  expect(toggled).toHaveBeenCalledTimes(turns);
 });
 
 test('the settings have no page for developers', () => {

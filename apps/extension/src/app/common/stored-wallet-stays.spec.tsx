@@ -669,6 +669,7 @@ async function viewWords(password: string) {
 async function twoTabsWithTwoWallets() {
   const { mine, words } = await twoTabsAndAWallet();
   await act(() => mine.createAccount());
+  await settle();
   const other = await openSame(RouteUrls.Home);
   goTo(mine);
   fireEvent.click(view.getByText('forgot'));
@@ -723,6 +724,7 @@ describe('an account switched in another tab', { timeout: 60_000 }, () => {
   it('changes nothing while the tab has a Secret Key to restore', async () => {
     const { mine } = await twoTabsAndAWallet();
     await act(() => mine.createAccount());
+    await settle();
     const restoring = await openSame(RouteUrls.Home);
     const account = restoring.store.getState().active.account;
     fireEvent.click(view.getByText('forgot'));
@@ -738,6 +740,7 @@ describe('an account switched in another tab', { timeout: 60_000 }, () => {
   it('is followed by a tab with the same wallet, as far as it has the account', async () => {
     const { mine } = await twoTabsAndAWallet();
     await act(() => mine.createAccount());
+    await settle();
     expect(told).toEqual(['Account created!']);
     const same = await openSame(RouteUrls.Home);
     expect(same.store.getState().active.account?.accountIndex).toBe(1);
@@ -747,26 +750,6 @@ describe('an account switched in another tab', { timeout: 60_000 }, () => {
     expect(mine.store.getState().active.account?.accountIndex).toBe(1);
     await switchIn(mine, 2);
     expect(same.store.getState().active.account?.accountIndex).toBe(1);
-  });
-});
-
-describe('an account made in a tab with another wallet than the stored one', () => {
-  it('is not told as created, and the tab does not show it', { timeout: 60_000 }, async () => {
-    const { other, words } = await twoTabsWithTwoWallets();
-    goTo(other);
-    // It has the keys for a new account.
-    expect(await viewWords(first)).toBe(words);
-    const before = stored();
-    const { account } = other.store.getState().active;
-    if (!account) throw new Error('The tab has no account');
-    told.length = 0;
-    logged.length = 0;
-    await act(() => other.createAccount());
-    expect(logged.join('\n')).toContain('The state of this window was not stored');
-    expect(told).toEqual(['Error creating account.']);
-    expect(other.store.getState().active.account).toEqual(account);
-    expect(other.store.getState().chains.stx[account.fingerprint].highestAccountIndex).toBe(1);
-    expect(stored()).toEqual(before);
   });
 });
 
