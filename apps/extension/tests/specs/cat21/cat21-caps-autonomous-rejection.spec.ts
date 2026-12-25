@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test';
+import { storedWalletId } from '@tests/stored-wallet-id';
 
 import { test } from '../../fixtures/fixtures';
 
@@ -52,9 +53,7 @@ test.describe('CAT-21 caps bind the real autonomous (Path 3 / NMH) pipeline', ()
     //    open the confirm route with the request id.
     const requestId = 'e2e-autonomous-overcap';
     await page.evaluate(
-      async ({ id, recipient }) => {
-        const idKey = 'cat21:wallet-generation';
-        const { [idKey]: walletId = null } = await chrome.storage.local.get(idKey);
+      async ({ id, recipient, walletId }) => {
         await chrome.storage.session.set({
           [`cat21-request-${id}`]: {
             walletId,
@@ -64,7 +63,7 @@ test.describe('CAT-21 caps bind the real autonomous (Path 3 / NMH) pipeline', ()
           },
         });
       },
-      { id: requestId, recipient: RECIPIENT }
+      { id: requestId, recipient: RECIPIENT, walletId: await storedWalletId(page) }
     );
     await page.goto(
       `chrome-extension://${extensionId}/index.html#/cat21-mint-confirm?cat21RequestId=${requestId}`

@@ -173,7 +173,6 @@ describe(useSignDescriptorPsbt.name, () => {
   beforeAll(async () => {
     const { chromeStorage } = browserStorage({
       local: {
-        'cat21:wallet-generation': 'one',
         'persist:root': storedRoot({ fingerprint: 'deadbeef' }),
       },
     });

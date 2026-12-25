@@ -1,7 +1,8 @@
+import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RouteUrls } from '@shared/route-urls';
-import { WALLET_ID_KEY } from '@shared/storage/wallet-of-window';
+import { walletIdOf } from '@shared/storage/wallet-of-window';
 
 import {
   type SessionStorageLike,
@@ -169,9 +170,8 @@ describe('clearCat21Request', () => {
 });
 
 describe('a request that stayed when its wallet was removed', () => {
-  let stored: Record<string, unknown> = {};
-  function storeWallet(id: string) {
-    stored = { [WALLET_ID_KEY]: id };
+  function storeWallet(wallet: string) {
+    const stored = { 'persist:root': storedRoot({ wallet }) };
     vi.stubGlobal('chrome', { storage: { local: { get: () => Promise.resolve(stored) } } });
   }
   afterEach(() => vi.unstubAllGlobals());
@@ -184,7 +184,9 @@ describe('a request that stayed when its wallet was removed', () => {
       transport: 'mcp-nmh',
       storage,
     });
-    expect(await fetchCat21Request(storage, requestId)).toMatchObject({ walletId: 'one' });
+    expect(await fetchCat21Request(storage, requestId)).toMatchObject({
+      walletId: walletIdOf(storedRoot({ wallet: 'one' })),
+    });
     storeWallet('two');
     expect(await fetchCat21Request(storage, requestId)).toBeNull();
   });

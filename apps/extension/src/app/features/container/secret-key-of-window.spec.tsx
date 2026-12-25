@@ -16,6 +16,7 @@ import { bytesToHex } from '@noble/hashes/utils';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { storedRoot } from '@tests/unit/stored-root';
 import { givePagesTime } from '@tests/unit/whole-page';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -104,14 +105,17 @@ async function openOldWindow({ isUnlocked }: { isUnlocked: boolean }) {
   old.show();
   const { [ROOT]: root } = browser.local.all();
   await act(() =>
-    browser.local.put({ [ROOT]: Object.assign({}, root, { of: 'another' }), [ID]: 'another' })
+    browser.local.put({
+      [ROOT]: Object.assign({}, root, {
+        softwareKeys: storedRoot({ wallet: 'another' }).softwareKeys,
+      }),
+    })
   );
   await browser.session.put({ encryptionKey: 'of another', walletUnlocked: true });
   expect(old.wallet.oldWindow()).toBe('changed');
   messages = [];
   return old;
 }
-const ID = 'cat21:wallet-generation';
 const ROOT = 'persist:root';
 
 function everythingStored() {
@@ -247,7 +251,7 @@ describe('an old window', { timeout: 60_000 }, () => {
     const old = await openWindow();
     old.enter(SECOND);
     old.show();
-    await act(() => browser.local.put({ [ROOT]: {}, [ID]: 'another' }));
+    await act(() => browser.local.put({ [ROOT]: storedRoot({ wallet: 'another' }) }));
     await act(async () => old.lockWindow(await storedName()));
     fireEvent.click(screen.getByRole('button', { name: 'Show Secret Key' }));
     const shown = screen.getAllByTestId(OnboardingSelectors.SecretKey);
@@ -268,7 +272,7 @@ describe('after another window removed the wallet', { timeout: 60_000 }, () => {
   /** Gives the name of the wallet that is gone. */
   async function removed() {
     const name = await storedName();
-    await browser.chromeStorage.local.remove([ROOT, ID]);
+    await browser.chromeStorage.local.remove(ROOT);
     return name;
   }
 

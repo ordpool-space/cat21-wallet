@@ -233,7 +233,6 @@ const lastWords = 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong';
 
 describe('a window whose wallet is not the stored one any more', { timeout: 180_000 }, () => {
   const ROOT = 'persist:root';
-  const ID = 'cat21:wallet-generation';
   const nextFingerprint = '0a1b2c3d';
   const nextWallet = {
     active: { account: { fingerprint: nextFingerprint, accountIndex: 0 } },
@@ -252,8 +251,8 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
 
   /** What another window does to the storage. */
   const ways = {
-    'was replaced': () => browser.local.put({ [ROOT]: nextWallet, [ID]: 'the next one' }),
-    'was removed': () => browser.chromeStorage.local.remove([ROOT, ID]),
+    'was replaced': () => browser.local.put({ [ROOT]: nextWallet }),
+    'was removed': () => browser.chromeStorage.local.remove(ROOT),
   };
   /** A message of another window. */
   async function hear(message: object) {
@@ -726,7 +725,6 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
         timeout: 10_000,
       });
       expect(browser.local.all()[ROOT]).toEqual(another[ROOT]);
-      expect(browser.local.all()[ID]).toBe(another[ID]);
       fireEvent.click(screen.getByRole('button', { name: 'Show Secret Key' }));
       const written = screen
         .getAllByTestId(OnboardingSelectors.SecretKey)

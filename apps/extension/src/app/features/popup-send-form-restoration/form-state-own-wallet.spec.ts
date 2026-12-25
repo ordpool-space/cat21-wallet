@@ -9,9 +9,14 @@
  */
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const ID = 'cat21:wallet-generation';
+import { walletIdOf } from '@shared/storage/wallet-of-window';
+
+const ROOT = 'persist:root';
+const another = storedRoot({ wallet: 'two' });
+const WALLET_ID = walletIdOf(storedRoot()) ?? '';
 const FORM = { recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', amount: '1' };
 
 const inUse = vi.hoisted(() => ({
@@ -44,7 +49,7 @@ beforeEach(() => {
   inUse.network = { id: 'mainnet' };
   inUse.hasLoaded = true;
   Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
-  browser = browserStorage({ local: { [ID]: 'one' } });
+  browser = browserStorage({ local: { [ROOT]: storedRoot() } });
   vi.stubGlobal('chrome', { storage: browser.chromeStorage });
 });
 afterEach(() => {
@@ -71,7 +76,7 @@ it('is kept for the own wallet, and goes when the person leaves the form', async
   act(() => result.current.onFormStateChange(FORM));
   await vi.waitFor(() =>
     expect(browser.session.all()).toEqual({
-      'form-state-7': { walletId: 'one', filledInFor: FILLED_IN_FOR, form: FORM },
+      'form-state-7': { walletId: WALLET_ID, filledInFor: FILLED_IN_FOR, form: FORM },
     })
   );
   unmount();
@@ -81,7 +86,7 @@ it('is kept for the own wallet, and goes when the person leaves the form', async
 
 it('is not kept beside another wallet, and takes nothing from it', async () => {
   const { result, unmount } = await openForm();
-  await browser.local.put({ [ID]: 'two' });
+  await browser.local.put({ [ROOT]: another });
   const next = { 'form-state-7': { recipient: 'of the other wallet', amount: '2' } };
   await browser.session.put(next);
   act(() => result.current.onFormStateChange(FORM));
@@ -94,7 +99,7 @@ it('is not kept beside another wallet, and takes nothing from it', async () => {
 it.each([
   [
     'of the stored wallet is taken up',
-    'one',
+    WALLET_ID,
     [['send/btc', { state: { ...FORM, symbol: 'btc' } }]],
   ],
   ['of a wallet that is gone is not, though it stayed', 'gone', []],
@@ -159,9 +164,11 @@ it('is compared only once the stored state is loaded', async () => {
 
 it('an old window neither takes up nor removes the form of the next wallet', async () => {
   await leaveForm();
-  const next = { 'form-state-7': { walletId: 'two', filledInFor: FILLED_IN_FOR, form: FULL_FORM } };
+  const next = {
+    'form-state-7': { walletId: walletIdOf(another), filledInFor: FILLED_IN_FOR, form: FULL_FORM },
+  };
   await browser.session.put(next);
-  await browser.local.put({ [ID]: 'two' });
+  await browser.local.put({ [ROOT]: another });
   await drawPopup();
   expect(navigate).not.toHaveBeenCalled();
   expect(browser.session.all()).toEqual(next);
@@ -206,18 +213,17 @@ it.each(['is removed', 'is replaced with another Secret Key'])(
   async how => {
     await leaveForm();
     // Of other tabs.
-    await browser.session.put({ 'form-state-8': { walletId: 'one' }, 'form-state-9': FORM });
+    await browser.session.put({ 'form-state-8': { walletId: WALLET_ID }, 'form-state-9': FORM });
     vi.resetModules();
     const wallet = await import('@shared/storage/wallet-of-window');
     const { clearChromeStorage, goesWithWallet } = await import('@shared/storage/goes-with-wallet');
-    const next = { softwareKeys: { ids: ['default'], entities: { default: {} } } };
-    if (how === 'is removed') await clearChromeStorage('one');
+    if (how === 'is removed') await clearChromeStorage(WALLET_ID);
     await wallet.openStoredWallet();
     wallet.endStart('loaded');
-    if (how === 'is removed') await wallet.createStoredWallet(next, whileShown);
+    if (how === 'is removed') await wallet.createStoredWallet(another, whileShown);
     else
-      await wallet.replaceStoredWallet(next, {
-        replacedId: 'one',
+      await wallet.replaceStoredWallet(another, {
+        replacedId: WALLET_ID,
         other: goesWithWallet,
         beforeWrite: whileShown,
       });

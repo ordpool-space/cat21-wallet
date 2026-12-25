@@ -28,7 +28,7 @@ import { SendRefusedError } from '@shared/cat21/send-refusals';
 import type { HeldAs } from '@shared/cat21/spent-outpoints';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
 import { RouteUrls } from '@shared/route-urls';
-import { openStoredWallet } from '@shared/storage/wallet-of-window';
+import { openStoredWallet, walletIdOf } from '@shared/storage/wallet-of-window';
 
 import { postBidToCat21Orderbook } from '@app/common/cat21-orderbook/cat21-orderbook-client';
 import { readAgainInterval } from '@app/common/hooks/use-read-again-while-held';
@@ -120,9 +120,10 @@ interface RouteMocks {
 }
 
 // The store reads the wallet of this window as soon as it is loaded.
-vi.hoisted(() => {
+await vi.hoisted(async () => {
+  const { storedRoot } = await import('@tests/unit/stored-root');
   Object.assign(globalThis.chrome.storage.local, {
-    get: () => Promise.resolve({ 'cat21:wallet-generation': 'one' }),
+    get: () => Promise.resolve({ 'persist:root': storedRoot() }),
   });
 });
 const mocks = vi.hoisted(
@@ -296,7 +297,6 @@ beforeEach(async () => {
       local: {
         get: () =>
           Promise.resolve({
-            'cat21:wallet-generation': 'one',
             'persist:root': storedRoot({ ...ACCOUNT, ...mocks.stored }),
           }),
       },
@@ -304,7 +304,7 @@ beforeEach(async () => {
         get: (keys: string[] | string) => {
           const all: Record<string, unknown> = {
             encryptionKey: 'session-key',
-            walletUnlockId: 'one:this unlock',
+            walletUnlockId: `${walletIdOf(storedRoot())}:this unlock`,
             [`cat21-request-${REQUEST_ID}`]: {
               intent: mocks.request.bid ?? {
                 recipient: RECIPIENT,
@@ -313,7 +313,7 @@ beforeEach(async () => {
                 ...(mocks.request.catId ? { catId: mocks.request.catId } : {}),
               },
               transport: mocks.request.transport,
-              walletId: 'one',
+              walletId: walletIdOf(storedRoot()),
               stashedAt: Date.now(),
             },
           };

@@ -5,11 +5,12 @@
  * Proves: a window touches the lists beside its own wallet only
  */
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const ID = 'cat21:wallet-generation';
 const ROOT = 'persist:root';
-const root = { softwareKeys: { ids: ['a'], entities: { a: { encryptedSecretKey: 'x' } } } };
+const root = storedRoot();
+const another = storedRoot({ wallet: 'two' });
 const QUEUE = 'backgroundAnalyticsRequests';
 
 let browser: ReturnType<typeof browserStorage>;
@@ -41,18 +42,17 @@ async function openWindow() {
 
 beforeEach(() => {
   Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
-  start({ [ROOT]: root, [ID]: 'one', logs: ['of one'], [QUEUE]: ['event of one'] });
+  start({ [ROOT]: root, logs: ['of one'], [QUEUE]: ['event of one'] });
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const ofTheNext = { [ROOT]: root, [ID]: 'two', logs: ['of two'], [QUEUE]: ['event of two'] };
+const ofTheNext = { [ROOT]: another, logs: ['of two'], [QUEUE]: ['event of two'] };
 
 describe('the lists of the next wallet', () => {
-  it.each(['told', 'not told'])('stay as they are for an old window that was %s', async how => {
+  it('stay as they are for an old window', async () => {
     const page = await openWindow();
-    if (how === 'not told') browser.stopTelling();
     await browser.local.put(ofTheNext);
-    expect(page.oldWindow()).toBe(how === 'told' ? 'changed' : null);
+    expect(page.oldWindow()).toBe('changed');
     await page.addLine('of one');
     expect(await page.takeQueue()).toBeUndefined();
     expect(browser.local.all()).toEqual(ofTheNext);
@@ -69,7 +69,6 @@ describe('the lists of the next wallet', () => {
   it('stay as they are for a window that was opened without a wallet', async () => {
     start({});
     const page = await openWindow();
-    browser.stopTelling();
     await browser.local.put(ofTheNext);
     await page.addLine('of none');
     expect(await page.takeQueue()).toBeUndefined();
@@ -81,15 +80,15 @@ describe('the lists of the next wallet', () => {
     browser.local.before.set('set', () => {
       browser.local.before.set('get', () => Promise.reject(new Error('IO error')));
     });
-    const change = page.replaceStoredWallet(root, {
-      replacedId: 'one',
+    const change = page.replaceStoredWallet(another, {
+      replacedId: page.walletIdOf(root) ?? '',
       other: null,
       beforeWrite: whileShown,
     });
     await expect(change).rejects.toMatchObject({ refusal: 'unknown' });
     browser.local.before.clear();
     const before = browser.local.all();
-    expect(before[ID]).not.toBe('one');
+    expect(before[ROOT]).toEqual(another);
     await page.addLine('of one');
     expect(await page.takeQueue()).toBeUndefined();
     expect(browser.local.all()).toEqual(before);

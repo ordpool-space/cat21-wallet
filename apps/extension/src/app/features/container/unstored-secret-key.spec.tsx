@@ -20,11 +20,13 @@ vi.mock('@app/store/in-memory-key/in-memory-key.selectors', () => ({}));
 vi.mock('@app/store/software-keys/software-key.selectors', () => ({}));
 
 const ROOT = 'persist:root';
-const ID = 'cat21:wallet-generation';
 const words = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
 const newWindowText = 'To use it, open the wallet in a new window and choose "Use existing key".';
 const otherWalletText =
   "Another wallet may be stored in this browser, so this one can't be added here now. Keep this Secret Key safe. Do not remove the other wallet unless you have its Secret Key too.";
+
+const { softwareKeys, ...others } = storedRoot();
+const withoutSalt = { ...others, softwareKeys: { ...softwareKeys, salt: null } };
 
 let browser: ReturnType<typeof browserStorage>;
 beforeEach(() => {
@@ -56,9 +58,8 @@ function show() {
 it.each<[string, Record<string, unknown>, string, string]>([
   ['nothing is stored', {}, newWindowText, otherWalletText],
   ['settings alone are stored', { [ROOT]: { settings: {} } }, newWindowText, otherWalletText],
-  ['another wallet is stored', { [ROOT]: storedRoot(), [ID]: 'a' }, otherWalletText, newWindowText],
-  ['another one without an id', { [ROOT]: storedRoot() }, otherWalletText, newWindowText],
-  ['an id alone is stored', { [ID]: 'a' }, otherWalletText, newWindowText],
+  ['another wallet is stored', { [ROOT]: storedRoot() }, otherWalletText, newWindowText],
+  ['a wallet nobody can name is stored', { [ROOT]: withoutSalt }, otherWalletText, newWindowText],
 ])('says what to do while %s', async (_, stored, told, other) => {
   await browser.local.put(stored);
   show();
@@ -76,7 +77,7 @@ it('is not sure when the storage gives no answer', async () => {
 it('reads it anew each time the words are shown', async () => {
   show();
   await screen.findByText(newWindowText);
-  await browser.local.put({ [ROOT]: storedRoot(), [ID]: 'a' });
+  await browser.local.put({ [ROOT]: storedRoot() });
   fireEvent.click(screen.getByRole('button', { name: 'Hide key' }));
   expect(wordsOnScreen()).not.toContain('legal');
   fireEvent.click(screen.getByRole('button', { name: 'Show key' }));

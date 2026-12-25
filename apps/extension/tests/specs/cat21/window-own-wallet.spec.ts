@@ -11,6 +11,8 @@ import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 
+import { walletIdOf } from '@shared/storage/wallet-of-window';
+
 import { closeOnceAnswered, followRequests } from '../../fixtures/close-once-answered';
 import { test } from '../../fixtures/fixtures';
 
@@ -26,21 +28,21 @@ const siteUrl = 'http://localhost:4822/';
 const otherSecretKey =
   'legal winner thank year wave sausage worth useful legal winner thank yellow';
 
-/** The wallet as it is stored: the whole state as text, and the id beside it. */
+/** The wallet as it is stored: its name, its key and its accounts as text. */
 async function readStored(context: BrowserContext) {
   const worker =
     context.serviceWorkers().find(({ url }) => url().startsWith('chrome-extension://')) ??
     (await context.waitForEvent('serviceworker'));
-  return worker.evaluate(async () => {
-    const local = await chrome.storage.local.get(['persist:root', 'cat21:wallet-generation']);
-    const root = local['persist:root'];
+  const { root, ...stored } = await worker.evaluate(async () => {
+    const { 'persist:root': root } = await chrome.storage.local.get('persist:root');
     return {
-      id: local['cat21:wallet-generation'],
+      root,
       wallets: root?.softwareKeys?.ids ?? [],
       key: JSON.stringify(root?.softwareKeys ?? null),
       accounts: JSON.stringify(root?.chains?.stx ?? null),
     };
   });
+  return { ...stored, id: walletIdOf(root) };
 }
 
 /**
@@ -117,7 +119,7 @@ test.describe('a wallet that ends in another window', () => {
       .poll(async () => (page.isClosed() ? true : page.getByTestId('old-window').isVisible()))
       .toBe(true);
     const stored = await readStored(context);
-    expect(stored.id).toBeUndefined();
+    expect(stored.id).toBeNull();
     expect(stored.wallets).toEqual([]);
   });
 
@@ -311,7 +313,7 @@ test('"Forgot password?" changes nothing before the new password is set', async 
   await expect(page.getByTestId(HomePageSelectors.HomePageContainer)).toBeVisible();
 });
 
-test('a wallet stored without an id gets one, opens with its password and keeps its bytes', async ({
+test('a stored wallet opens with its password in two windows and keeps its bytes', async ({
   context,
   extensionId,
   globalPage,
@@ -324,15 +326,10 @@ test('a wallet stored without an id gets one, opens with its password and keeps 
   await onboardingPage.signInWithTestAccount(extensionId);
   await homePage.lock();
   await page.goto('about:blank');
-  // As every version stores it that knows no id.
-  const [worker] = context.serviceWorkers();
-  await worker.evaluate(() => chrome.storage.local.remove('cat21:wallet-generation'));
-  const { id: none, key } = await readStored(context);
-  expect(none).toBeUndefined();
+  const { id, key } = await readStored(context);
+  expect(id).toEqual(expect.any(String));
 
   const windows = await Promise.all([1, 2].map(() => openWindow(context, extensionId)));
-  await expect.poll(async () => (await readStored(context)).id).toEqual(expect.any(String));
-  const { id } = await readStored(context);
   for (const { page: opened } of windows) {
     await opened.getByTestId(SettingsSelectors.EnterPasswordInput).fill(TEST_PASSWORD);
     await opened.getByTestId(SettingsSelectors.UnlockWalletBtn).click();

@@ -14,6 +14,7 @@ import { encryptMnemonic } from '@stacks/encryption';
 import { lockManager } from '@tests/unit/browser-storage';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { walletIdOf } from '@shared/storage/wallet-of-window';
 import { decodeText } from '@shared/utils/text-encoding';
 
 /*
@@ -42,7 +43,7 @@ function deferredChromeStorage(persistedRoot: unknown, sessionValue: unknown): H
   const harness: Harness = {
     async releaseRehydration() {
       await vi.waitFor(() => expect(isAsked).toBe(true));
-      answer.resolve({ 'persist:root': persistedRoot, 'cat21:wallet-generation': 'one' });
+      answer.resolve({ 'persist:root': persistedRoot });
     },
     sessionReads: 0,
     sessionAnswered: sessionAnswered.promise,
@@ -58,7 +59,10 @@ function deferredChromeStorage(persistedRoot: unknown, sessionValue: unknown): H
       get() {
         harness.sessionReads += 1;
         sessionAnswered.resolve();
-        return Promise.resolve({ encryptionKey: sessionValue, walletUnlockId: 'one:this unlock' });
+        return Promise.resolve({
+          encryptionKey: sessionValue,
+          walletUnlockId: `${walletIdOf(persistedRoot)}:this unlock`,
+        });
       },
     },
   });
@@ -77,6 +81,7 @@ async function persistedRootWithOneSoftwareKey() {
           encryptedSecretKey: bytesToHex(encrypted),
         },
       },
+      salt: 'its salt',
     },
     _persist: { version: 3, rehydrated: true },
   };
@@ -128,7 +133,8 @@ describe('restoreWalletSession', () => {
   });
 
   it('keeps the id of the unlock it was read with, for what this window signs', async () => {
-    const harness = deferredChromeStorage(await persistedRootWithOneSoftwareKey(), sessionKey);
+    const root = await persistedRootWithOneSoftwareKey();
+    const harness = deferredChromeStorage(root, sessionKey);
     const { restoreWalletSession } = await loadSubject();
     const { noteSigning, unlockIdOf } = await import('./unlock-id');
     await harness.releaseRehydration();
@@ -142,7 +148,7 @@ describe('restoreWalletSession', () => {
       networkId: 'mainnet',
       isNetworkNamedBySite: false,
     });
-    expect(unlockIdOf(bytesToHex(tx.unsignedTx))).toBe('one:this unlock');
+    expect(unlockIdOf(bytesToHex(tx.unsignedTx))).toBe(`${walletIdOf(root)}:this unlock`);
   });
 
   it('returns without waiting for rehydration when there is no session key', async () => {

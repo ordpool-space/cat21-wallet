@@ -1,9 +1,15 @@
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { clearChromeStorage, readUnlock, removeLeftOver } from './goes-with-wallet';
 import { SPEND_LEDGER_KEY } from './spend-ledger-key';
-import { WALLET_ID_KEY } from './wallet-of-window';
+import { walletIdOf } from './wallet-of-window';
+
+const root = storedRoot();
+const WALLET_ID = walletIdOf(root);
+const another = storedRoot({ wallet: 'two' });
+const OTHER_ID = walletIdOf(another);
 
 function stubLocalStorage(initial: Record<string, unknown>) {
   const store = new Map(Object.entries(initial));
@@ -45,75 +51,81 @@ describe('clearChromeStorage (sign-out)', () => {
       accounts: { 'e87a850b:0': { dayKey: '2026-12-12', sats: 900 } },
     };
     const store = stubLocalStorage({
-      'persist:root': { wallets: {} },
-      [WALLET_ID_KEY]: 'one',
+      'persist:root': root,
       [SPEND_LEDGER_KEY]: ledger,
     });
-    await clearChromeStorage('one');
+    await clearChromeStorage(WALLET_ID);
     expect([...store.keys()]).toEqual([SPEND_LEDGER_KEY]);
     expect(store.get(SPEND_LEDGER_KEY)).toEqual(ledger);
   });
 
   it('leaves nothing when there is no ledger', async () => {
-    const store = stubLocalStorage({ 'persist:root': { wallets: {} }, [WALLET_ID_KEY]: 'one' });
-    await clearChromeStorage('one');
+    const store = stubLocalStorage({ 'persist:root': root });
+    await clearChromeStorage(WALLET_ID);
     expect(store.size).toBe(0);
   });
 });
 
 describe('the session', () => {
-  const root = { wallets: { ids: ['a'], entities: { a: {} } } };
-  const unlock = { encryptionKey: 'key', walletUnlocked: true, walletUnlockId: 'one:this unlock' };
+  const unlock = {
+    encryptionKey: 'key',
+    walletUnlocked: true,
+    walletUnlockId: `${WALLET_ID}:this unlock`,
+  };
 
-  function start(local: Record<string, unknown>, session: Record<string, unknown>) {
-    const browser = browserStorage({ local: { 'persist:root': root, ...local }, session });
+  function start(stored: unknown, session: Record<string, unknown>) {
+    const browser = browserStorage({ local: { 'persist:root': stored }, session });
     vi.stubGlobal('chrome', { storage: browser.chromeStorage });
     Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
     return browser;
   }
 
   it('is unlocked for the wallet its unlock names', async () => {
-    start({ [WALLET_ID_KEY]: 'one' }, { ...unlock, other: 1 });
+    start(root, { ...unlock, other: 1 });
     expect(await readUnlock()).toEqual(unlock);
   });
 
+  const longer = { ...unlock, walletUnlockId: `${WALLET_ID}0:this unlock` };
+  const { softwareKeys } = root;
+  const damaged = { ...root, softwareKeys: { ...softwareKeys, salt: 7 } };
+  const ofDamaged = `${walletIdOf(damaged)}:this unlock`;
   it.each([
-    ['another wallet is stored', { [WALLET_ID_KEY]: 'two' }, unlock],
-    ['the id of the other one begins with its own', { [WALLET_ID_KEY]: 'on' }, unlock],
-    ['the stored wallet has no id', {}, unlock],
-    ['the stored id is damaged', { [WALLET_ID_KEY]: 1 }, unlock],
-    ['the unlock names no wallet', { [WALLET_ID_KEY]: 'one' }, { ...unlock, walletUnlockId: 'x' }],
-    ['the unlock has no id', { [WALLET_ID_KEY]: 'one' }, { ...unlock, walletUnlockId: 1 }],
-  ])('is locked when %s', async (_label, local, session) => {
-    start(local, session);
+    ['another wallet is stored', another, unlock],
+    ['its name begins with the one of the stored wallet', root, longer],
+    ['no wallet is stored', undefined, unlock],
+    ['the stored wallet is damaged', damaged, { ...unlock, walletUnlockId: ofDamaged }],
+    ['the unlock names no wallet', root, { ...unlock, walletUnlockId: 'x' }],
+    ['the unlock has no id', root, { ...unlock, walletUnlockId: 1 }],
+  ])('is locked when %s', async (_label, stored, session) => {
+    start(stored, session);
     expect(await readUnlock()).toEqual({});
   });
 
   it('is locked while nobody can say which wallet is stored', async () => {
-    const browser = start({ [WALLET_ID_KEY]: 'one' }, unlock);
+    const browser = start(root, unlock);
     browser.local.before.set('get', () => Promise.reject(new Error('IO error')));
     expect(await readUnlock()).toEqual({});
   });
 
   it('loses at the start of a window what is of another wallet, and keeps the rest', async () => {
     const own = {
-      'form-state-2': { walletId: 'two' },
-      'cat21-request-b': { walletId: 'two' },
+      'form-state-2': { walletId: OTHER_ID },
+      'cat21-request-b': { walletId: OTHER_ID },
       'cat21:spent-coins': 'notes',
     };
-    const others = { 'form-state-1': { walletId: 'one' }, 'cat21-request-a': { walletId: 'one' } };
-    const browser = start(
-      { [WALLET_ID_KEY]: 'two', logs: null, [SPEND_LEDGER_KEY]: { sats: 9 } },
-      { ...unlock, ...own, ...others }
-    );
+    const others = {
+      'form-state-1': { walletId: WALLET_ID },
+      'cat21-request-a': { walletId: WALLET_ID },
+    };
+    const browser = start(another, { ...unlock, ...own, ...others });
+    await browser.local.put({ logs: null, [SPEND_LEDGER_KEY]: { sats: 9 } });
     await removeLeftOver();
     expect(browser.session.all()).toEqual(own);
     expect(browser.local.all()).toEqual({
-      'persist:root': root,
-      [WALLET_ID_KEY]: 'two',
+      'persist:root': another,
       [SPEND_LEDGER_KEY]: { sats: 9 },
     });
-    const now = { ...unlock, walletUnlockId: 'two:an unlock' };
+    const now = { ...unlock, walletUnlockId: `${OTHER_ID}:an unlock` };
     await browser.session.put(now);
     await removeLeftOver();
     expect(browser.session.all()).toEqual({ ...own, ...now });

@@ -54,8 +54,7 @@ beforeEach(async () => {
     storage: {
       onChanged: { addListener: () => undefined },
       local: {
-        get: () =>
-          Promise.resolve({ 'persist:root': storedRoot(), 'cat21:wallet-generation': 'one' }),
+        get: () => Promise.resolve({ 'persist:root': storedRoot() }),
       },
     },
   });

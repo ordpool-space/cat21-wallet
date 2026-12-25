@@ -8,6 +8,7 @@ import type { SupportedBlockchains } from '@leather.io/models';
 import { createCounter, delay } from '@leather.io/utils';
 
 import { RouteUrls } from '@shared/route-urls';
+import { walletIdOf } from '@shared/storage/wallet-of-window';
 
 /* HACK -- Cat21: the BIP39 test mnemonic of BIP84 and BIP86, public, so a test
    that types a secret key or signs with one runs anywhere. Upstream:
@@ -396,27 +397,17 @@ export class OnboardingPage {
       if (iterationCounter.getValue() > 5) throw new Error('Unable to initialize wallet state');
 
       await this.page.evaluate(
-        // HACK -- Cat21: with the id of the wallet, which its unlock names. Upstream:
-        // async walletState => chrome.storage.local.set({ 'persist:root': walletState }),
-        async walletState =>
-          chrome.storage.local.set({
-            'persist:root': walletState,
-            'cat21:wallet-generation': 'test-wallet',
-          }),
+        async walletState => chrome.storage.local.set({ 'persist:root': walletState }),
         // HACK -- Cat21: see above. Upstream:
         // getTestSoftwareAccountDefaultWalletState()
         storedState
       );
 
-      await this.page.evaluate(
-        async encryptionKey =>
-          chrome.storage.session.set({
-            encryptionKey,
-            walletUnlocked: true,
-            walletUnlockId: `test-wallet:${crypto.randomUUID()}`,
-          }),
-        testAccountSessionKey
-      );
+      await this.page.evaluate(async session => chrome.storage.session.set(session), {
+        encryptionKey: testAccountSessionKey,
+        walletUnlocked: true,
+        walletUnlockId: `${walletIdOf(storedState)}:${crypto.randomUUID()}`,
+      });
 
       await this.page.goto(`chrome-extension://${id}/index.html`);
       await delay(1000 * iterationCounter.getValue());

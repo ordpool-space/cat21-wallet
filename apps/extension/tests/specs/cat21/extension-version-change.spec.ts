@@ -9,6 +9,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { walletIdOf } from '@shared/storage/wallet-of-window';
+
 import { test } from '../../fixtures/fixtures';
 
 /*
@@ -34,14 +36,17 @@ function findWorker(context: BrowserContext) {
 /** The version that runs and what is stored; null while no service worker answers. */
 async function readRunning(context: BrowserContext) {
   try {
-    return await findWorker(context)?.evaluate(async () => {
-      const local = await chrome.storage.local.get(['persist:root', 'cat21:wallet-generation']);
+    const running = await findWorker(context)?.evaluate(async () => {
+      const { 'persist:root': root } = await chrome.storage.local.get('persist:root');
       return {
         version: chrome.runtime.getManifest().version,
-        id: local['cat21:wallet-generation'],
-        key: JSON.stringify(local['persist:root']?.softwareKeys ?? null),
+        root,
+        key: JSON.stringify(root?.softwareKeys ?? null),
       };
     });
+    if (!running) return undefined;
+    const { root, ...rest } = running;
+    return { ...rest, id: walletIdOf(root) };
   } catch {
     // The worker of the version before ends with it; the poll asks the next one.
     return null;

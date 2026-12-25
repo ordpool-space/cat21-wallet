@@ -5,13 +5,15 @@
  * Proves: the worker ends and removes only the wallet a window names, and says so
  */
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const ID = 'cat21:wallet-generation';
-const wallet = { softwareKeys: { ids: ['a'], entities: { a: {} } } };
+import { walletIdOf } from '@shared/storage/wallet-of-window';
+
+const wallet = storedRoot();
+const WALLET_ID = walletIdOf(wallet);
 const local = {
   'persist:root': wallet,
-  [ID]: 'one',
   addressMonitorStore: ['an address'],
   logs: ['a line'],
   backgroundAnalyticsRequests: ['an event'],
@@ -77,7 +79,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('the removal of a wallet', () => {
   it('takes everything of it but what outlives it, and the site hears its answer after', async () => {
     collaborators.drop.mockReturnValue(new Promise(() => undefined));
-    const answer = await send({ method: 'RemoveWallet', payload: { walletId: 'one' } });
+    const answer = await send({ method: 'RemoveWallet', payload: { walletId: WALLET_ID } });
     expect(answer).toEqual({ result: 'done' });
     expect(browser.local.all()).toEqual({ 'cat21:spend-ledger': { sats: 9 } });
     expect(browser.session.all()).toEqual({ 'cat21:spent-coins': 'notes' });
@@ -97,7 +99,7 @@ describe('the removal of a wallet', () => {
 
   it('is done too when the session cannot be listed, with the key that unlocks', async () => {
     browser.session.before.set('get', () => Promise.reject(new Error('IO error at encryptionKey')));
-    const answer = await send({ method: 'RemoveWallet', payload: { walletId: 'one' } });
+    const answer = await send({ method: 'RemoveWallet', payload: { walletId: WALLET_ID } });
     expect(answer).toEqual({ result: 'done' });
     expect(logged.error.mock.calls).toEqual([['The session could not be listed']]);
     expect(browser.local.all()).not.toHaveProperty(['persist:root']);
@@ -107,12 +109,12 @@ describe('the removal of a wallet', () => {
 
   it('is not said to be done when the storage fails', async () => {
     browser.local.before.set('remove', () => Promise.reject(new Error('IO error')));
-    const answer = await send({ method: 'RemoveWallet', payload: { walletId: 'one' } });
+    const answer = await send({ method: 'RemoveWallet', payload: { walletId: WALLET_ID } });
     expect(answer).toEqual({ result: 'refused', refusal: 'unknown' });
   });
 
   it('is asked for by the pages of the wallet alone', async () => {
-    const message = { method: 'RemoveWallet', payload: { walletId: 'one' } };
+    const message = { method: 'RemoveWallet', payload: { walletId: WALLET_ID } };
     expect(await send(message, 'https://site.example/')).toBeUndefined();
     expect(browser.local.all()).toEqual(local);
   });
@@ -123,7 +125,9 @@ describe('the end of a use', () => {
     const dropped = Promise.withResolvers<void>();
     collaborators.drop.mockReturnValue(dropped.promise);
     const answered = vi.fn();
-    const answer = send({ method: 'EndWalletUse', payload: { walletId: 'one' } }).then(answered);
+    const answer = send({ method: 'EndWalletUse', payload: { walletId: WALLET_ID } }).then(
+      answered
+    );
     await vi.waitFor(() => expect(collaborators.drop).toHaveBeenCalled());
     expect(answered).not.toHaveBeenCalled();
     dropped.resolve();
@@ -147,7 +151,7 @@ describe('the end of a use that a window asks for', () => {
 
 describe('the addresses to watch', () => {
   it.each([
-    ['one', ['new']],
+    [WALLET_ID, ['new']],
     ['another', ['an address']],
   ])('are taken from the window of the stored wallet: %s', async (walletId, stored) => {
     const payload = { addresses: ['new'], walletId };
@@ -163,8 +167,7 @@ describe('a list every window adds to', () => {
     await openStoredWallet();
     await changeList('logs', () => ['mine']);
     expect(browser.local.all()).toMatchObject({ logs: ['mine'] });
-    browser.stopTelling();
-    await browser.local.put({ [ID]: 'two' });
+    await browser.local.put({ 'persist:root': storedRoot({ wallet: 'two' }) });
     await changeList('logs', () => ['old']);
     expect(browser.local.all()).toMatchObject({ logs: ['mine'] });
   });
@@ -175,8 +178,10 @@ describe('a list every window adds to', () => {
     await openStoredWallet();
     expect(await takeList('backgroundAnalyticsRequests')).toEqual(['an event']);
     expect(await takeList('backgroundAnalyticsRequests')).toBeUndefined();
-    browser.stopTelling();
-    await browser.local.put({ [ID]: 'two', backgroundAnalyticsRequests: ['of the other'] });
+    await browser.local.put({
+      'persist:root': storedRoot({ wallet: 'two' }),
+      backgroundAnalyticsRequests: ['of the other'],
+    });
     expect(await takeList('backgroundAnalyticsRequests')).toBeUndefined();
     expect(browser.local.all()).toMatchObject({ backgroundAnalyticsRequests: ['of the other'] });
   });

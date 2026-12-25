@@ -35,7 +35,7 @@ async function letReadsFail(context: BrowserContext) {
 async function readStored(context: BrowserContext) {
   const [worker] = context.serviceWorkers();
   return worker.evaluate(async () =>
-    JSON.stringify(await chrome.storage.local.get(['persist:root', 'cat21:wallet-generation']))
+    JSON.stringify(await chrome.storage.local.get('persist:root'))
   );
 }
 

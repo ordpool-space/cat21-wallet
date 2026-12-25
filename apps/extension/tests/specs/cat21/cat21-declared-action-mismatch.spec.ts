@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test';
+import { storedWalletId } from '@tests/stored-wallet-id';
 
 import { test } from '../../fixtures/fixtures';
 import { captureCat21Result } from '../cat21-chain/regtest-harness';
@@ -35,9 +36,7 @@ test.describe('CAT-21 confirm route executes the DECLARED action only', () => {
   }) => {
     const requestId = 'e2e-declared-action-mismatch';
     await page.evaluate(
-      async ({ id, recipient, catId }) => {
-        const idKey = 'cat21:wallet-generation';
-        const { [idKey]: walletId = null } = await chrome.storage.local.get(idKey);
+      async ({ id, recipient, catId, walletId }) => {
         await chrome.storage.session.set({
           [`cat21-request-${id}`]: {
             walletId,
@@ -47,7 +46,7 @@ test.describe('CAT-21 confirm route executes the DECLARED action only', () => {
           },
         });
       },
-      { id: requestId, recipient: RECIPIENT, catId: CAT_ID }
+      { id: requestId, recipient: RECIPIENT, catId: CAT_ID, walletId: await storedWalletId(page) }
     );
     // Arm the real result-bus listener in the service worker BEFORE opening the
     // route, so the denial the popup posts to the agent is captured.

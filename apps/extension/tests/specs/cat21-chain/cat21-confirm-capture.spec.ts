@@ -1,6 +1,7 @@
 import { type Page, expect } from '@playwright/test';
 import { mockOrdOutputs, paymentCoin } from '@tests/mocks/mock-plain-send-account';
 import { mockEsploraAddressCoins } from '@tests/mocks/mock-utxos';
+import { storedWalletId } from '@tests/stored-wallet-id';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -93,14 +94,15 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
       // Write the stash into the extension's session storage (the popup reads
       // it back by id). Runs in an extension page so `chrome.storage` exists.
       await page.evaluate(
-        async ([id, value]) => {
-          const idKey = 'cat21:wallet-generation';
-          const { [idKey]: walletId = null } = await chrome.storage.local.get(idKey);
-          await chrome.storage.session.set({ [`cat21-request-${id}`]: { ...value, walletId } });
-        },
+        ([id, value]) => chrome.storage.session.set({ [`cat21-request-${id}`]: value }),
         [
           requestId,
-          { intent: { ...intent, mode: 'manual' }, transport: 'popup', stashedAt: Date.now() },
+          {
+            intent: { ...intent, mode: 'manual' },
+            transport: 'popup',
+            stashedAt: Date.now(),
+            walletId: await storedWalletId(page),
+          },
         ] as const
       );
       // Render through action-popup.html, whose `.mode__action-popup` class
@@ -238,11 +240,7 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
     // humanised sentence in the error slot without any on-chain setup.
     const requestId = `denial-${Date.now()}`;
     await page.evaluate(
-      async ([id, value]) => {
-        const idKey = 'cat21:wallet-generation';
-        const { [idKey]: walletId = null } = await chrome.storage.local.get(idKey);
-        await chrome.storage.session.set({ [`cat21-request-${id}`]: { ...value, walletId } });
-      },
+      ([id, value]) => chrome.storage.session.set({ [`cat21-request-${id}`]: value }),
       [
         requestId,
         {
@@ -258,6 +256,7 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
           },
           transport: 'popup',
           stashedAt: Date.now(),
+          walletId: await storedWalletId(page),
         },
       ] as const
     );

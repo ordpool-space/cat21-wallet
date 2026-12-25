@@ -23,16 +23,18 @@ import {
 } from '@testing-library/react';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
 import { sendingWorker } from '@tests/unit/sending-worker';
+import { storedRoot } from '@tests/unit/stored-root';
 import { givePagesTime } from '@tests/unit/whole-page';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
+import { walletIdOf } from '@shared/storage/wallet-of-window';
 
 // Every window loads its modules anew.
 givePagesTime();
 
-const ID = 'cat21:wallet-generation';
+const ROOT = 'persist:root';
 const KEY = new Uint8Array(32).fill(1);
 const PAYMENT = btc.p2wpkh(pubECDSA(KEY));
 
@@ -78,8 +80,8 @@ let answer: PromiseWithResolvers<Response>;
 
 /** The order is refused once its wallet is not the stored one, as the service worker does. */
 async function assertOwnWallet({ walletId }: SendOrder) {
-  const { [ID]: stored } = await browser.chromeStorage.local.get(ID);
-  if (stored !== walletId) throw new SendRefusedError('wallet-changed');
+  const { [ROOT]: stored } = await browser.chromeStorage.local.get(ROOT);
+  if (walletIdOf(stored) !== walletId) throw new SendRefusedError('wallet-changed');
 }
 
 beforeEach(() => {
@@ -89,7 +91,7 @@ beforeEach(() => {
   copied.mockClear();
   answer = Promise.withResolvers();
   Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
-  browser = browserStorage({ local: { [ID]: 'one' } });
+  browser = browserStorage({ local: { [ROOT]: storedRoot() } });
   const worker = sendingWorker(() => {
     posted++;
     return answer.promise.then(response => response.clone());
@@ -146,7 +148,7 @@ async function openWindow() {
 }
 
 function storeAnother() {
-  return act(() => browser.local.put({ [ID]: 'two' }));
+  return act(() => browser.local.put({ [ROOT]: storedRoot({ wallet: 'two' }) }));
 }
 function sentences() {
   return [...screen.getByRole('alert').querySelectorAll('p')].map(({ textContent }) => textContent);

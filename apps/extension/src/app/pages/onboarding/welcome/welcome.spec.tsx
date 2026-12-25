@@ -9,6 +9,7 @@ import { MemoryRouter } from 'react-router';
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { RouteUrls } from '@shared/route-urls';
@@ -18,7 +19,7 @@ import { phraseOnScreen } from '@app/common/phrase-on-screen';
 import { WelcomePage } from './welcome';
 import type { WelcomeLayout } from './welcome.layout';
 
-const wallet = { softwareKeys: { ids: ['a'], entities: { a: {} } } };
+const wallet = storedRoot();
 
 const mocks = vi.hoisted(() => ({
   signOut: vi.fn<() => Promise<void>>(),
@@ -94,7 +95,7 @@ it.each(buttons)('"%s" goes on when no wallet is stored', async (name, next) => 
 });
 
 it.each(buttons)('"%s" leaves a stored wallet and offers to open it', async name => {
-  const local = { 'persist:root': wallet, 'cat21:wallet-generation': 'one' };
+  const local = { 'persist:root': wallet };
   await press(name, local);
   expect(screen.getByRole('alert').textContent).toContain(
     'A wallet is already stored in this browser.'

@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test';
+import { storedWalletId } from '@tests/stored-wallet-id';
 import { keepNumbersOnOneLine, rareSatGroupInSentence, rareSatInSentence } from 'ordpool-sdk/core';
 import { inscribedAt0CoinAnswers, routesForCoinAnswers } from 'ordpool-sdk/testing';
 
@@ -93,9 +94,7 @@ test.describe('CAT-21 mint confirm dialog at the popup width', () => {
     await onboardingPage.signInWithTestAccount(extensionId);
     const requestId = 'e2e-mint-landing-overflow';
     await page.evaluate(
-      async ({ id, recipient }) => {
-        const idKey = 'cat21:wallet-generation';
-        const { [idKey]: walletId = null } = await chrome.storage.local.get(idKey);
+      async ({ id, recipient, walletId }) => {
         await chrome.storage.session.set({
           [`cat21-request-${id}`]: {
             walletId,
@@ -104,7 +103,11 @@ test.describe('CAT-21 mint confirm dialog at the popup width', () => {
           },
         });
       },
-      { id: requestId, recipient: TEST_ACCOUNT_2_TAPROOT_ADDRESS }
+      {
+        id: requestId,
+        recipient: TEST_ACCOUNT_2_TAPROOT_ADDRESS,
+        walletId: await storedWalletId(page),
+      }
     );
     await page.setViewportSize({ width: POPUP_WIDTH, height: 900 });
     await page.goto(

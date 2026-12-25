@@ -15,13 +15,13 @@ import { browserStorage, lockManager } from '@tests/unit/browser-storage';
 import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const ID = 'cat21:wallet-generation';
 const PAYMENT = btc.p2wpkh(pubECDSA(new Uint8Array(32).fill(1)));
 const CHANGED = 'Your wallet was changed in another window, so nothing was signed.';
 const UNREADABLE = 'The wallet could not read its own state, so nothing was signed. Try again.';
 const OTHER_OWNER =
   'The wallet is on another account or network now, so nothing was signed this time. Start again.';
 const ROOT = 'persist:root';
+const another = { [ROOT]: storedRoot({ wallet: 'two' }) };
 
 const mocks = vi.hoisted(() => ({
   type: 'software',
@@ -73,7 +73,7 @@ beforeEach(() => {
   Object.assign(mocks, { isNetworkNamed: false, hasSwitched: false });
   Object.assign(mocks.shown, { accountIndex: 0, networkId: 'mainnet' });
   for (const name of [...mocks.address.keys()]) mocks.address.delete(name);
-  browser = browserStorage({ local: { [ID]: 'one', [ROOT]: storedRoot() } });
+  browser = browserStorage({ local: { [ROOT]: storedRoot() } });
   vi.stubGlobal('chrome', { storage: browser.chromeStorage });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -108,15 +108,15 @@ describe.each(['software', 'ledger'])('with a %s wallet', type => {
   });
 
   it.each([
-    ['another one is stored', { [ID]: 'two' }, true],
-    ['another one is stored and it did not hear of it', { [ID]: 'two' }, false],
+    ['another one is stored', another, true],
+    ['another one is stored and it did not hear of it', another, false],
     ['none is stored', null, true],
     ['none is stored and it did not hear of it', null, false],
   ])('it signs nothing once %s', async (_, next, isHeard) => {
     const { sign, hasSignedHere } = await openWindow(type);
     if (!isHeard) browser.stopTelling();
     if (next) await browser.local.put(next);
-    else await browser.chromeStorage.local.remove([ID, ROOT]);
+    else await browser.chromeStorage.local.remove(ROOT);
     await expect(sign()).rejects.toThrow(CHANGED);
     expectNothingSigned(hasSignedHere);
   });
@@ -202,36 +202,20 @@ describe('a request that names', () => {
 });
 
 it.each([
-  ['text', 'no state'],
-  ['a wallet without its accounts', { ...storedRoot(), active: undefined }],
-])('it signs nothing when what is stored is %s', async (_, root) => {
+  ['text', 'no state', CHANGED],
+  ['a wallet without its accounts', { ...storedRoot(), active: undefined }, UNREADABLE],
+])('it signs nothing when what is stored is %s', async (_, root, told) => {
   const { sign, hasSignedHere } = await openWindow('software');
   await browser.local.put({ [ROOT]: root });
-  await expect(sign()).rejects.toThrow(UNREADABLE);
+  await expect(sign()).rejects.toThrow(told);
   expectNothingSigned(hasSignedHere);
 });
-
-it.each(['software', 'ledger'])(
-  'it signs nothing with a %s wallet whose id the storage does not take, and again once it does',
-  async type => {
-    await browser.chromeStorage.local.remove(ID);
-    browser.local.before.set('set', () => Promise.reject(new Error('QUOTA_BYTES')));
-    const { sign, hasSignedHere } = await openWindow(type);
-    await expect(sign()).rejects.toThrow(
-      'The wallet could not save to its storage, so nothing was signed. Restart the browser and try again.'
-    );
-    expectNothingSigned(hasSignedHere);
-    browser.local.before.delete('set');
-    await sign();
-    expect(hasSignedHere()).toBe(true);
-  }
-);
 
 it('hands out nothing a device signed when the wallet changed meanwhile', async () => {
   const { sign } = await openWindow('ledger');
   browser.stopTelling();
   mocks.device.mockImplementation(async () => {
-    await browser.local.put({ [ID]: 'two' });
+    await browser.local.put(another);
     return 'what the device signed';
   });
   await expect(sign()).rejects.toThrow(

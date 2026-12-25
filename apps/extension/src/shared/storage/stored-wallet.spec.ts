@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { migrateToRenameKeysStoreModule } from './migrations/migrate-1-2';
 import { migrateMultiWalletSupport } from './migrations/migrate-2-3';
-import { WALLET_ID_KEY, walletIdOf } from './wallet-of-window';
+import { walletIdOf } from './wallet-of-window';
 
 function wallet(secret: string, { salt = `${secret} salt`, id = 'a1b2c3d4', index = 0 } = {}) {
   return {
@@ -47,9 +47,9 @@ type Window = Awaited<ReturnType<typeof openWindow>>;
 function stored() {
   return browser.local.all()['persist:root'];
 }
-/** The id under which the wallet is stored. */
+/** The name of the wallet that is stored. */
 function storedId() {
-  return String(browser.local.all()[WALLET_ID_KEY]);
+  return String(walletIdOf(stored()));
 }
 function whileShown() {
   return undefined;
@@ -178,7 +178,7 @@ describe('a new wallet', () => {
   it('is written once and whole', async () => {
     const window = await openWindow();
     await window.createStoredWallet(one, whileShown);
-    expect(browser.local.writes).toEqual([{ 'persist:root': one, [WALLET_ID_KEY]: storedId() }]);
+    expect(browser.local.writes).toEqual([{ 'persist:root': one }]);
   });
 
   it('goes to one of two windows that store theirs in the same moment', async () => {
@@ -217,9 +217,7 @@ describe('a new wallet', () => {
   it('is not told as stored when another one is read back', async () => {
     const window = await openWindow();
     browser.local.before.set('get', () =>
-      browser.local.writes.length > 0
-        ? browser.local.put({ 'persist:root': two, [WALLET_ID_KEY]: 'of two' })
-        : undefined
+      browser.local.writes.length > 0 ? browser.local.put({ 'persist:root': two }) : undefined
     );
     await expect(window.createStoredWallet(one, whileShown)).rejects.toEqual(refused('unknown'));
     expect(stored()).toEqual(two);
@@ -248,11 +246,11 @@ function failing() {
 
 describe('a wallet in place of the stored one', () => {
   it('takes it over in one write, and only from the wallet that was named', async () => {
-    await browser.local.put({ 'persist:root': one, [WALLET_ID_KEY]: 'of one' });
+    await browser.local.put({ 'persist:root': one });
     const window = await openWindow();
     const replacedId = storedId();
     await window.replaceStoredWallet(two, { replacedId, other: null, beforeWrite: whileShown });
-    expect(browser.local.writes).toEqual([{ 'persist:root': two, [WALLET_ID_KEY]: storedId() }]);
+    expect(browser.local.writes).toEqual([{ 'persist:root': two }]);
     await expect(
       window.replaceStoredWallet(wallet('three'), {
         replacedId,
@@ -264,7 +262,7 @@ describe('a wallet in place of the stored one', () => {
   });
 
   it('leaves the stored one when the write fails', async () => {
-    await browser.local.put({ 'persist:root': one, [WALLET_ID_KEY]: 'of one' });
+    await browser.local.put({ 'persist:root': one });
     const window = await openWindow();
     browser.local.before.set('set', failing);
     await expect(
@@ -278,7 +276,7 @@ describe('a wallet in place of the stored one', () => {
   });
 
   it('leaves the stored one when its page says no in the step that writes', async () => {
-    await browser.local.put({ 'persist:root': one, [WALLET_ID_KEY]: 'of one' });
+    await browser.local.put({ 'persist:root': one });
     const before = JSON.stringify(browser.local.all());
     const window = await openWindow();
     const no = new Error('left');

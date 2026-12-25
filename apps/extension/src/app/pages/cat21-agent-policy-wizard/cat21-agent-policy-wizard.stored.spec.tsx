@@ -69,8 +69,8 @@ const disk = vi.hoisted(() => {
   const local = {
     get(key: unknown) {
       const items = state.root === undefined ? {} : { 'persist:root': sorted(state.root) };
-      // The look before a write names the id of the wallet too, `getRootState` the state alone:
-      // the page waits for that.
+      // The look before a write names the entry, `getRootState` a list with it: the page waits
+      // for that.
       if (!Array.isArray(key) || key.length > 1) return Promise.resolve(items);
       return state.read ? state.read() : Promise.resolve(items);
     },

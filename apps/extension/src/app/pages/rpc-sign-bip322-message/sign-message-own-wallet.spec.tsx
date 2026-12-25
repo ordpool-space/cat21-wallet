@@ -15,7 +15,6 @@ import { browserStorage, lockManager } from '@tests/unit/browser-storage';
 import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const ID = 'cat21:wallet-generation';
 const ROOT = 'persist:root';
 const otherAccountText =
   'The wallet is on another account now, so the website got no signature. Start the request again from the site.';
@@ -80,7 +79,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
   mocks.isAccountNamedByRequest = false;
-  browser = browserStorage({ local: { [ID]: 'one', [ROOT]: storedRoot() } });
+  browser = browserStorage({ local: { [ROOT]: storedRoot() } });
   vi.stubGlobal('chrome', { ...chrome, storage: browser.chromeStorage });
   mocks.sign.mockImplementation(psbt => {
     const tx = btc.Transaction.fromPSBT(psbt, {
@@ -123,7 +122,7 @@ it('hands out nothing when the wallet changed while it was signed, and keeps the
   const { approve, result } = await openRequest();
   const signed = mocks.sign.getMockImplementation();
   mocks.sign.mockImplementation(async psbt => {
-    await browser.local.put({ [ID]: 'two' });
+    await browser.local.put({ [ROOT]: storedRoot({ wallet: 'two' }) });
     return signed?.(psbt);
   });
   await approve();
@@ -144,7 +143,7 @@ it('hands out nothing when the wallet changed while it was signed, and keeps the
 it.each([
   [
     'the wallet changed',
-    () => browser.local.put({ [ID]: 'two' }),
+    () => browser.local.put({ [ROOT]: storedRoot({ wallet: 'two' }) }),
     'Your wallet was changed in another window, so the website got no signature.',
   ],
   [
@@ -214,42 +213,6 @@ it.each([
   await approve();
   expect(mocks.error.mock.calls).toEqual(told);
   expect(mocks.answer).toHaveBeenCalledTimes(told.length === 0 ? 1 : 0);
-});
-
-it('signs no message while the storage does not take the id of the wallet, and one once it does', async () => {
-  const root = storedRoot();
-  browser = browserStorage({ local: { 'persist:root': root } });
-  vi.stubGlobal('chrome', { ...chrome, storage: browser.chromeStorage });
-  browser.local.before.set('set', () => Promise.reject(new Error('QUOTA_BYTES')));
-  const { approve } = await openRequest();
-  const { assertSigningOwnWallet } = await import('@app/common/assert-signing-own-wallet');
-  const sign = mocks.sign.getMockImplementation();
-  const signedPsbts = vi.fn<(psbt: Uint8Array) => void>();
-  // The check every signature of the account passes first.
-  mocks.sign.mockImplementation(async psbt => {
-    await assertSigningOwnWallet({
-      accountId: 'aabbccdd:0',
-      isAccountNamedByRequest: false,
-      networkId: 'mainnet',
-      isNetworkNamedBySite: false,
-    });
-    signedPsbts(psbt);
-    return sign?.(psbt);
-  });
-  await approve();
-  expect(mocks.error.mock.calls).toEqual([
-    [
-      'The wallet could not save to its storage, so nothing was signed. Restart the browser and try again.',
-    ],
-  ]);
-  expect(signedPsbts).not.toHaveBeenCalled();
-  expect(mocks.answer).not.toHaveBeenCalled();
-  expect(mocks.closeWindow).not.toHaveBeenCalled();
-
-  browser.local.before.delete('set');
-  await approve();
-  expect(mocks.answer).toHaveBeenCalledTimes(1);
-  expect(mocks.answer.mock.calls[0][1]).toHaveProperty('result');
 });
 
 it('says why the signer signed nothing, and keeps the request', async () => {

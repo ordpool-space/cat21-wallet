@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { renderHook } from '@testing-library/react';
 import type { requestWindow } from '@tests/unit/request-window';
+import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
-import { WALLET_ID_KEY } from '@shared/storage/wallet-of-window';
 
 const dispatched = vi.hoisted(() => vi.fn());
 // The monitors load the signing libraries, which jsdom cannot run.
@@ -68,8 +68,7 @@ beforeEach(async () => {
   wallet = await loadWallet();
   browser = wallet.requestWindow();
   local = new Map<string, unknown>([
-    ['persist:root', { softwareKeys: 'encrypted seed' }],
-    [WALLET_ID_KEY, 'one'],
+    ['persist:root', storedRoot()],
     [SPEND_LEDGER_KEY, 'ledger'],
     ['other', 1],
   ]);
@@ -121,9 +120,8 @@ test('the page shows no wallet once it is removed', async () => {
 });
 
 test('a window that shows another wallet leaves the stored one, and says so', async () => {
-  const other = { softwareKeys: 'another encrypted seed' };
+  const other = storedRoot({ wallet: 'two' });
   local.set('persist:root', other);
-  local.set(WALLET_ID_KEY, 'two');
   await expect(signOut()).rejects.toMatchObject({ refusal: 'changed' });
   expect(local.get('persist:root')).toEqual(other);
   const session = await browser.chrome.storage.session.get('encryptionKey');

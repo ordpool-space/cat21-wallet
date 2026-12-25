@@ -10,13 +10,14 @@ import type { ReactNode } from 'react';
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { storedRoot } from '@tests/unit/stored-root';
 import { givePagesTime } from '@tests/unit/whole-page';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Every window loads its modules anew.
 givePagesTime();
 
-const ID = 'cat21:wallet-generation';
+const ROOT = 'persist:root';
 
 const mocks = vi.hoisted(() => ({
   closeWindow: vi.fn<() => void>(),
@@ -57,7 +58,7 @@ beforeEach(() => {
   mocks.hasSigned = false;
   for (const name of [...mocks.params.keys()]) mocks.params.delete(name);
   Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
-  browser = browserStorage({ local: { [ID]: 'one' } });
+  browser = browserStorage({ local: { [ROOT]: storedRoot() } });
   vi.stubGlobal('chrome', { ...chrome, storage: browser.chromeStorage });
 });
 afterEach(() => {
@@ -94,10 +95,10 @@ async function openWindow(phrase?: PhraseShown, inSheet?: ReactNode) {
 }
 
 function storeAnother() {
-  return act(() => browser.local.put({ [ID]: 'two' }));
+  return act(() => browser.local.put({ [ROOT]: storedRoot({ wallet: 'two' }) }));
 }
 function removeWallet() {
-  return act(() => browser.chromeStorage.local.remove(ID));
+  return act(() => browser.chromeStorage.local.remove(ROOT));
 }
 
 const text =
@@ -166,7 +167,7 @@ describe('a window whose wallet changed in another one', () => {
 
   it('is left alone while its own wallet is the stored one', async () => {
     await openWindow();
-    await act(() => browser.local.put({ 'persist:root': {}, [ID]: 'one' }));
+    await act(() => browser.local.put({ [ROOT]: storedRoot({ accountIndex: 1 }) }));
     expectNothingByItself();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText('Confirm').closest('[inert]')).toBeNull();
@@ -181,7 +182,7 @@ describe('a Secret Key on the screen', () => {
     'stays, and only one that is stored can be left with a reload: %s',
     async (phrase, sentence, names) => {
       for (const change of [storeAnother, removeWallet]) {
-        await browser.local.put({ [ID]: 'one' });
+        await browser.local.put({ [ROOT]: storedRoot() });
         vi.resetModules();
         vi.clearAllMocks();
         await openWindow(phrase);

@@ -5,7 +5,10 @@
  * Proves: the monitor ends with its wallet, whether that wallet is unlocked or locked
  */
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+
+import { walletIdOf } from '@shared/storage/wallet-of-window';
 
 vi.mock('@leather.io/services', () => ({
   fetchOrdpoolPrices: () => Promise.reject(new Error('no price')),
@@ -71,8 +74,7 @@ afterEach(() => {
 /** The service worker as it starts: the monitor goes on with the stored addresses. */
 async function startWorker(session: Record<string, unknown>) {
   const local = {
-    'persist:root': { softwareKeys: { ids: ['a'], entities: { a: {} } } },
-    'cat21:wallet-generation': 'one',
+    'persist:root': storedRoot(),
     addressMonitorStore: [watched],
   };
   browser = browserStorage({ local, session });
@@ -88,7 +90,7 @@ async function startWorker(session: Record<string, unknown>) {
   await initAddressMonitor();
   return (method: string) =>
     new Promise(resolve => {
-      const message = { method, payload: { walletId: 'one' } };
+      const message = { method, payload: { walletId: walletIdOf(storedRoot()) } };
       const sender = { url: 'chrome-extension://us/index.html' };
       void internalBackgroundMessageHandler(message as never, sender, resolve);
     });

@@ -82,8 +82,9 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
       filledInFor: JSON.stringify([getMnemonicRootKeyFingerprint(words), 0, 'mainnet']),
       form: begun,
     };
+    const { walletIdOf } = await import('@shared/storage/wallet-of-window');
     const { router } = await lockedApp('/popup.html#/', () => ({
-      'form-state-7': { ...kept, walletId: browser.local.all()['cat21:wallet-generation'] },
+      'form-state-7': { ...kept, walletId: walletIdOf(browser.local.all()['persist:root']) },
     }));
     expect(router.state.location.pathname).toBe(RouteUrls.Unlock);
     expect(browser.session.all()['form-state-7']).toMatchObject(kept);

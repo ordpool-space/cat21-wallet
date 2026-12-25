@@ -24,7 +24,6 @@ vi.mock('@app/common/account-restoration/account-restore', () => ({
   recurseAccountsForActivity: () => search.result(),
 }));
 
-const ID = 'cat21:wallet-generation';
 const ROOT = 'persist:root';
 const FIRST =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
@@ -114,6 +113,10 @@ async function openWindow() {
 }
 type Page = Awaited<ReturnType<typeof openWindow>>;
 
+function storedName({ wallet }: Page) {
+  return wallet.walletIdOf(browser.local.all()[ROOT]);
+}
+
 async function make(page: Page, phrase: string, password: string) {
   page.enter(phrase);
   await page.setPassword(password);
@@ -197,32 +200,6 @@ const policy: AgentPolicy = {
 };
 
 describe('a stored wallet', { timeout: 60_000 }, () => {
-  it('opens with its password while the storage takes no write, in that window alone', async () => {
-    await make(await openWindow(), FIRST, 'first password');
-    await browser.chromeStorage.local.remove(ID);
-    await browser.chromeStorage.session.remove(Object.keys(browser.session.all()));
-    browser.local.before.set('set', () => Promise.reject(new Error('QUOTA_BYTES')));
-    const before = browser.local.all();
-    const page = await openWindow();
-    expect(page.wallet.stateAtStart()).toBe('loaded');
-    await expect(page.unlock('another password')).rejects.toThrow();
-    expect(page.keysInMemory()).toEqual([]);
-    await page.unlock('first password');
-    expect(page.keysInMemory()).toEqual([FIRST_FINGERPRINT]);
-    expect(browser.local.all()).toEqual(before);
-    expect(browser.session.all()).toEqual({});
-
-    browser.local.before.delete('set');
-    await page.wallet.assertOwnWallet();
-    expect(browser.local.all()[ID]).toBe(page.wallet.ownWalletId());
-    const { readUnlock } = await import('@shared/storage/goes-with-wallet');
-    expect(await readUnlock()).toMatchObject({ walletUnlocked: true });
-    const next = await openWindow();
-    const { restoreWalletSession } = await import('@app/store/session-restore');
-    await restoreWalletSession();
-    expect(next.keysInMemory()).toEqual([FIRST_FINGERPRINT]);
-  });
-
   it('that was removed leaves no limits for the same one made again', async () => {
     const page = await openWindow();
     await make(page, FIRST, 'first password');
@@ -235,13 +212,12 @@ describe('a stored wallet', { timeout: 60_000 }, () => {
     expect(browser.local.all()[ROOT]).toMatchObject({ agentPolicy: { policies: {} } });
   });
 
-  it('of a state without an id keeps its bytes and its password', async () => {
+  it('that is opened keeps its bytes and its password', async () => {
     await make(await openWindow(), FIRST, 'first password');
     const { [ROOT]: root } = browser.local.all();
     browser = browserStorage({ local: { [ROOT]: root } });
     Object.assign(chrome, { storage: browser.chromeStorage });
     const page = await openWindow();
-    expect(browser.local.writes[0]).toEqual({ [ID]: page.wallet.ownWalletId() });
     await page.flush();
     const { softwareKeys } = page.store.getState();
     expect(JSON.stringify(browser.local.all()[ROOT])).toBe(JSON.stringify(root));
@@ -250,7 +226,7 @@ describe('a stored wallet', { timeout: 60_000 }, () => {
     expect(page.keysInMemory()).toEqual([FIRST_FINGERPRINT]);
   });
 
-  it('is removed with its id and its session, and only the settings are stored after', async () => {
+  it('is removed with its session, and only the settings are stored after', async () => {
     const page = await openWindow();
     await make(page, FIRST, 'first password');
     expect(browser.session.all()).toHaveProperty('encryptionKey');
@@ -319,8 +295,8 @@ describe('a wallet restored in place of the stored one', { timeout: 60_000 }, ()
     // A window stores its whole state once when it starts, also over accounts that another one
     // makes meanwhile. The accounts here are made after that write.
     await page.flush();
-    first.addAccount();
-    first.addAccount();
+    await first.addAccount();
+    await first.addAccount();
     await first.flush();
     expect(first.lastAccount()).toBe(2);
     expect(page.lastAccount()).toBe(0);
@@ -381,7 +357,7 @@ describe('a wallet restored in place of the stored one', { timeout: 60_000 }, ()
     await page.flush();
     expect(page.store.getState().agentPolicy.policies).toEqual({});
     const { [ROOT]: root, ...rest } = browser.local.all();
-    expect(rest).toEqual({ [ID]: page.wallet.ownWalletId(), 'cat21:spend-ledger': { sats: 9 } });
+    expect(rest).toEqual({ 'cat21:spend-ledger': { sats: 9 } });
     expect(JSON.stringify(root)).not.toContain(FIRST_FINGERPRINT);
     expect(localStorage.getItem('cat21-session-bc1p')).toBeNull();
   });
@@ -440,12 +416,12 @@ describe('a wallet restored in place of the stored one', { timeout: 60_000 }, ()
     const isEnding = label === 'the window ended before';
     // The worker locks the first one before: the window ends once the new one is stored.
     browser[area].before.set('remove', () =>
-      isEnding && browser.local.all()[ID] === firstId ? undefined : remove()
+      isEnding && storedName(page) === firstId ? undefined : remove()
     );
     // The new wallet is not unlocked either: that would write over the session.
     browser.session.before.set('set', () => Promise.reject(new Error('IO error')));
     const setting = page.setPassword('new password');
-    await vi.waitFor(() => expect(browser.local.all()[ID]).not.toBe(firstId), 30_000);
+    await vi.waitFor(() => expect(storedName(page)).not.toBe(firstId), 30_000);
 
     if (isEnding) {
       // With the window goes the lock it holds.
@@ -476,7 +452,6 @@ describe('a wallet restored in place of the stored one', { timeout: 60_000 }, ()
     await expect(page.setPassword('new password')).rejects.toMatchObject({ refusal: 'silent' });
     browser.local.before.delete('set');
     expect(JSON.stringify(browser.local.all()[ROOT])).toBe(JSON.stringify(before[ROOT]));
-    expect(browser.local.all()[ID]).toBe(before[ID]);
     const next = await openWindow();
     await next.unlock('first password');
     expect(next.keysInMemory()).toEqual([FIRST_FINGERPRINT]);

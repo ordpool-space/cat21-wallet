@@ -13,7 +13,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const ID = 'cat21:wallet-generation';
+import { walletIdOf } from '@shared/storage/wallet-of-window';
+
 const ROOT = 'persist:root';
 /** How long a window waits for each step of its start. */
 const LIMIT_MS = 4_000;
@@ -86,8 +87,8 @@ let browser: ReturnType<typeof browserStorage>;
 
 function start(root?: unknown) {
   browser = browserStorage({
-    local: root === undefined ? {} : { [ROOT]: root, [ID]: 'one' },
-    session: { encryptionKey: 'key', walletUnlockId: 'one:this unlock' },
+    local: root === undefined ? {} : { [ROOT]: root },
+    session: { encryptionKey: 'key', walletUnlockId: `${walletIdOf(today)}:this unlock` },
   });
   vi.stubGlobal('chrome', { ...chrome, storage: browser.chromeStorage });
 }
@@ -136,8 +137,7 @@ async function openWindow() {
 type Page = Awaited<ReturnType<typeof openWindow>>;
 
 function stored() {
-  const { [ROOT]: root, [ID]: id } = browser.local.all();
-  return JSON.stringify([root, id]);
+  return JSON.stringify([browser.local.all()[ROOT]]);
 }
 
 /** The page says so in place of every other, and nothing this window does is stored. */
@@ -158,7 +158,7 @@ async function expectStopped(page: Page, was: string) {
     await expect(page.wallet.writeOwnState(state)).rejects.toMatchObject(refused);
     await expect(page.wallet.createStoredWallet(state, whileShown)).rejects.toMatchObject(refused);
     const replacing = page.wallet.replaceStoredWallet(state, {
-      replacedId: 'one',
+      replacedId: walletIdOf(today) ?? '',
       other: null,
       beforeWrite: whileShown,
     });

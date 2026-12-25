@@ -1,5 +1,6 @@
 import { type BrowserContext, type Page, type Route } from '@playwright/test';
 import { getTestSoftwareAccountDefaultWalletState } from '@tests/page-object-models/onboarding.page';
+import { storedWalletId } from '@tests/stored-wallet-id';
 import { execFileSync } from 'node:child_process';
 import {
   type ClassifyOutpointOptions,
@@ -1087,14 +1088,10 @@ export async function stashCat21Request(
   intent: unknown,
   transport = 'mcp-nmh'
 ): Promise<void> {
-  await page.evaluate(
-    async ({ key, value }) => {
-      const id = 'cat21:wallet-generation';
-      const { [id]: walletId = null } = await chrome.storage.local.get(id);
-      await chrome.storage.session.set({ [key]: { ...value, walletId } });
-    },
-    { key: `cat21-request-${requestId}`, value: { intent, transport } }
-  );
+  await page.evaluate(({ key, value }) => chrome.storage.session.set({ [key]: value }), {
+    key: `cat21-request-${requestId}`,
+    value: { intent, transport, walletId: await storedWalletId(page) },
+  });
 }
 
 /**

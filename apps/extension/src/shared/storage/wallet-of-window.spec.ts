@@ -7,7 +7,6 @@
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const ID = 'cat21:wallet-generation';
 const ROOT = 'persist:root';
 
 function walletRoot(encryptedSecretKey: string, theme = 'light') {
@@ -21,6 +20,10 @@ function walletRoot(encryptedSecretKey: string, theme = 'light') {
     wallets: { ids: ['e87a850b'], entities: { e87a850b: { fingerprint: 'e87a850b' } } },
     _persist: { version: 3, rehydrated: true },
   };
+}
+/** The same words stored anew, under another password: the salt and the key are new. */
+function restored(encryptedSecretKey: string) {
+  return walletRoot(`${encryptedSecretKey}, stored again`);
 }
 /** As another window stores it once an unlock told the fingerprint. */
 function withFingerprint(root: ReturnType<typeof walletRoot>, fingerprint: string) {
@@ -57,6 +60,10 @@ async function openWindow() {
 }
 const whenLeft = vi.fn<(cause: unknown) => void>();
 const everything = { keep: ['cat21:spend-ledger'], isOfSession: () => true, whenLeft };
+async function nameOf(root: unknown) {
+  return (await newWindow()).walletIdOf(root);
+}
+
 /** The service worker, asked by a window. */
 async function workerRemoves(id: string | null) {
   const worker = await newWindow();
@@ -109,21 +116,12 @@ describe('the start of a window', () => {
   });
 });
 
-describe('the id of the stored wallet', () => {
-  it('is set once for a wallet that has none, and the wallet itself is not written', async () => {
+describe('the name of the stored wallet', () => {
+  it('is read from the state, which stays as it is', async () => {
     const before = browser.local.all();
-    const [first, second] = [await newWindow(), await newWindow()];
-    await Promise.all([first.openStoredWallet(), second.openStoredWallet()]);
-    const id = browser.local.all()[ID];
-    expect(id).toMatch(/^[0-9a-f-]{36}$/u);
-    expect(browser.local.writes).toEqual([{ [ID]: id }]);
-    expect(browser.local.all()).toEqual({ ...before, [ID]: id });
-    expect([first.ownWalletId(), second.ownWalletId()]).toEqual([id, id]);
-    expect([first.oldWindow(), second.oldWindow()]).toEqual([null, null]);
-
-    const next = await openWindow();
-    expect(next.ownWalletId()).toBe(id);
-    expect(browser.local.writes).toHaveLength(1);
+    const page = await openWindow();
+    expect(page.ownWalletId()).toBe(page.walletIdOf(before[ROOT]));
+    expect(browser.local.writes).toEqual([]);
   });
 
   it('goes with the wallet', async () => {
@@ -134,7 +132,7 @@ describe('the id of the stored wallet', () => {
     expect(page.oldWindow()).toBeNull();
   });
 
-  it('is not made for settings alone', async () => {
+  it('is none for settings alone', async () => {
     start({ [ROOT]: emptyRoot });
     const page = await openWindow();
     expect(page.ownWalletId()).toBeNull();
@@ -145,241 +143,237 @@ describe('the id of the stored wallet', () => {
     const page = await openWindow();
     const before = page.ownWalletId();
     await page.removeOwnWallet(workerRemoves);
-    await page.createStoredWallet(walletRoot('first'), whileShown);
+    await page.createStoredWallet(restored('first'), whileShown);
     expect(page.ownWalletId()).toEqual(expect.any(String));
     expect(page.ownWalletId()).not.toBe(before);
-    expect(browser.local.all()).toEqual({ [ROOT]: walletRoot('first'), [ID]: page.ownWalletId() });
+    expect(browser.local.all()).toEqual({ [ROOT]: restored('first') });
     expect(page.oldWindow()).toBeNull();
   });
 });
 
-describe('a wallet whose id the storage does not take', () => {
-  function takeNoWrite() {
-    browser.local.before.set('set', () => Promise.reject(new Error('QUOTA_BYTES')));
-  }
-  function takeWrites() {
-    browser.local.before.delete('set');
-  }
+const first = walletRoot('first');
+/** The states another window can store beside the one this window was opened with. */
+const nextStates: [string, unknown, boolean][] = [
+  ['its other settings', walletRoot('first', 'dark'), true],
+  ['its corrected fingerprint', withFingerprint(first, '73c5da0a'), true],
+  [
+    'the same key with another salt',
+    { ...first, softwareKeys: { ...first.softwareKeys, salt: 'another salt' } },
+    false,
+  ],
+  [
+    'another key with the same salt',
+    {
+      ...first,
+      softwareKeys: { ...walletRoot('other').softwareKeys, salt: first.softwareKeys.salt },
+    },
+    false,
+  ],
+  ['the same words with a new password', restored('first'), false],
+];
 
-  it('is opened, and nothing is signed or written with it', async () => {
-    takeNoWrite();
-    const before = browser.local.all();
-    const page = await newWindow();
-    await expect(page.openStoredWallet()).resolves.toEqual(walletRoot('first'));
-    page.endStart('loaded');
-    expect([page.isWithoutStoredId(), page.ownWalletId()]).toEqual([true, undefined]);
-    expect([page.oldWindow(), page.hasLostWallet()]).toEqual([null, false]);
-
-    const refused = { refusal: 'silent' };
-    const step = vi.fn(() => Promise.resolve());
-    const worker = vi.fn(workerRemoves);
+describe('what another window stores', () => {
+  it.each(
+    nextStates.flatMap(([name, root, isSame]) =>
+      [true, false].map(isTold => ({ name, root, isSame, isTold }))
+    )
+  )('is the own wallet: $isSame, for $name, told: $isTold', async ({ root, isSame, isTold }) => {
+    const page = await openWindow();
+    if (!isTold) browser.stopTelling();
+    await browser.local.put({ [ROOT]: root });
+    if (isTold) expect(page.oldWindow()).toBe(isSame ? null : 'changed');
+    if (isSame) {
+      await page.assertOwnWallet();
+      await page.writeOwnState(walletRoot('first', 'dark'));
+      expect(page.oldWindow()).toBeNull();
+      expect(browser.local.all()).toEqual({ [ROOT]: walletRoot('first', 'dark') });
+      return;
+    }
+    const refused = { refusal: 'changed' };
     await expect(page.assertOwnWallet()).rejects.toMatchObject(refused);
-    await expect(page.whileOwnWallet(step)).rejects.toMatchObject(refused);
     await expect(page.writeOwnState(walletRoot('first', 'dark'))).rejects.toMatchObject(refused);
-    await expect(page.createStoredWallet(walletRoot('new'), whileShown)).rejects.toMatchObject(
-      refused
-    );
-    await expect(
-      page.replaceStoredWallet(walletRoot('new'), {
-        replacedId: '',
-        other: everything,
+    expect(page.oldWindow()).toBe('changed');
+    expect(browser.local.all()).toEqual({ [ROOT]: root });
+  });
+
+  it.each([
+    ['another wallet', walletRoot('second'), 'changed'],
+    ['settings alone', emptyRoot, 'removed'],
+    ['a wallet nobody can name', { ...first, softwareKeys: { ids: ['a'] } }, 'changed'],
+  ])(
+    'makes the window old for good, also when its own comes back after %s',
+    async (_, root, is) => {
+      const page = await openWindow();
+      const told = vi.fn<() => void>();
+      page.subscribeToOldWindow(told);
+      await browser.local.put({ [ROOT]: walletRoot('first', 'dark') });
+      expect(page.oldWindow()).toBeNull();
+      await browser.local.put({ [ROOT]: root });
+      expect(page.oldWindow()).toBe(is);
+      await browser.local.put({ [ROOT]: first });
+      const refused = { refusal: 'changed' };
+      await expect(page.assertOwnWallet()).rejects.toMatchObject(refused);
+      await expect(page.whileOwnWallet(() => Promise.resolve())).rejects.toMatchObject(refused);
+      await expect(page.writeOwnState(walletRoot('first', 'dark'))).rejects.toMatchObject(refused);
+      expect([page.oldWindow(), page.ownWalletId()]).toEqual([is, undefined]);
+      expect(told).toHaveBeenCalledTimes(1);
+      expect(browser.local.all()).toEqual({ [ROOT]: first });
+    }
+  );
+});
+
+describe('the own new wallet of a window', () => {
+  it('is its own as soon as the browser tells of it', async () => {
+    const page = await openWindow();
+    const old = vi.fn<() => void>();
+    page.subscribeToOldWindow(old);
+    // Whatever the window is told of its own step comes while that step still runs.
+    browser.local.before.set('set', () => {
+      expect(page.ownWalletId()).toBe(page.walletIdOf(walletRoot('second')));
+    });
+    await page.replaceStoredWallet(walletRoot('second'), {
+      replacedId: page.walletIdOf(first) ?? '',
+      other: null,
+      beforeWrite: whileShown,
+    });
+    browser.local.before.delete('set');
+    expect(old).not.toHaveBeenCalled();
+    await page.writeOwnState(walletRoot('second', 'dark'));
+    expect(browser.local.all()).toEqual({ [ROOT]: walletRoot('second', 'dark') });
+    await browser.local.put({ [ROOT]: first });
+    expect(page.oldWindow()).toBe('changed');
+  });
+
+  it.each([
+    ['in place of another one', first, walletRoot('first', 'dark')],
+    ['where none was', emptyRoot, { ...emptyRoot, settings: { theme: 'dark' } }],
+  ])('stays its own when an earlier write is told late: %s', async (_, stored, earlier) => {
+    start({ [ROOT]: stored });
+    const page = await openWindow();
+    browser.local.before.set('set', () => browser.local.put({ [ROOT]: earlier }));
+    const next = walletRoot('second');
+    const { ownWalletId } = page;
+    if (stored === first)
+      await page.replaceStoredWallet(next, {
+        replacedId: ownWalletId() ?? '',
+        other: null,
         beforeWrite: whileShown,
-      })
-    ).rejects.toMatchObject(refused);
-    await expect(page.removeOwnWallet(worker)).rejects.toMatchObject(refused);
-    await expect(page.lookAtStoredWallet()).rejects.toMatchObject(refused);
-    expect(step).not.toHaveBeenCalled();
-    expect(worker).not.toHaveBeenCalled();
+      });
+    else await page.createStoredWallet(next, whileShown);
+    expect([page.oldWindow(), ownWalletId()]).toEqual([null, page.walletIdOf(next)]);
+    expect(browser.local.all()).toEqual({ [ROOT]: next });
+  });
+
+  it('is not taken when nobody can name it', async () => {
+    const page = await openWindow();
+    const refused = { refusal: 'unreadable' };
+    const nameless = { ...first, softwareKeys: { ...first.softwareKeys, salt: null } };
+    const replacing = page.replaceStoredWallet(nameless, {
+      replacedId: page.ownWalletId() ?? '',
+      other: null,
+      beforeWrite: whileShown,
+    });
+    await expect(replacing).rejects.toMatchObject(refused);
+    await expect(page.writeOwnState(nameless)).rejects.toMatchObject(refused);
+    expect(browser.local.writes).toEqual([]);
+    await page.assertOwnWallet();
+  });
+
+  it('comes by its own step only, not with a state', async () => {
+    const page = await openWindow();
+    await expect(page.writeOwnState(walletRoot('second'))).rejects.toMatchObject({
+      refusal: 'changed',
+    });
+    expect(browser.local.all()).toEqual({ [ROOT]: first });
+    await page.assertOwnWallet();
+  });
+});
+
+describe('a stored wallet nobody can name', () => {
+  const [id] = first.softwareKeys.ids;
+  const [stored] = Object.values(first.softwareKeys.entities);
+  function withKeys(change: object, salt: unknown = first.softwareKeys.salt) {
+    const key = { ...stored, ...change };
+    return { ...first, softwareKeys: { ids: [id], entities: { [id]: key }, salt } };
+  }
+  const ledger = { wallets: { ids: ['a'], entities: { a: { type: 'ledger' } } } };
+  const older = { ids: ['default'], entities: { default: { type: 'software', salt: 'salt' } } };
+  const damages: [string, unknown][] = [
+    ['the salt is nothing', withKeys({}, null)],
+    ['the salt in the key is no text', withKeys({ salt: 7 })],
+    ['the salt is no text', withKeys({}, 7)],
+    ['the salt is empty', withKeys({}, '')],
+    ['the key is missing', withKeys({ encryptedSecretKey: undefined })],
+    ['the key is no text', withKeys({ encryptedSecretKey: { a: 1 } })],
+    ['the key and the salt are no text', withKeys({ encryptedSecretKey: null }, null)],
+    ['the keys are no list', { ...first, softwareKeys: 'no keys' }],
+    [
+      'a software wallet has no key',
+      {
+        softwareKeys: { ids: [], entities: {} },
+        wallets: { ids: [id], entities: { [id]: { type: 'software' } } },
+      },
+    ],
+    ['the key of an older layout is missing', { keys: older }],
+    ['the text of the first version has none', JSON.stringify({ keys: JSON.stringify(older) })],
+  ];
+
+  it.each(damages)('stops the start of a window, and is not written over: %s', async (_, root) => {
+    start({ [ROOT]: root });
+    const page = await newWindow();
+    await expect(page.openStoredWallet()).rejects.toMatchObject({ refusal: 'unreadable' });
+    page.endStart('loaded');
+    const refused = { refusal: 'unreadable' };
+    await expect(page.assertOwnWallet()).rejects.toMatchObject(refused);
+    for (const state of [root, first, ledger, emptyRoot])
+      await expect(page.writeOwnState(state)).rejects.toMatchObject(refused);
+    await expect(page.createStoredWallet(first, whileShown)).rejects.toMatchObject(refused);
+    await expect(workerRemoves(page.walletIdOf(root))).rejects.toMatchObject({
+      refusal: 'changed',
+    });
+    expect(await page.storedWalletId()).toBeNull();
+    expect(browser.local.all()).toEqual({ [ROOT]: root });
+  });
+
+  it.each(
+    damages.flatMap(([damage, root]) =>
+      [first, ledger].flatMap(own => [true, false].map(isTold => ({ damage, root, own, isTold })))
+    )
+  )('is not the own one of a window, told: $isTold, $damage', async ({ root, own, isTold }) => {
+    start({ [ROOT]: own });
+    const page = await openWindow();
+    if (!isTold) browser.stopTelling();
+    await browser.local.put({ [ROOT]: root });
+    const before = browser.local.all();
+    expect(page.oldWindow()).toBe(isTold ? 'changed' : null);
+    const refused = { refusal: isTold ? 'changed' : 'unreadable' };
+    await expect(page.assertOwnWallet()).rejects.toMatchObject(refused);
+    await expect(page.writeOwnState(own)).rejects.toMatchObject(refused);
+    await expect(page.whileOwnWallet(() => Promise.resolve())).rejects.toMatchObject(refused);
     expect(browser.local.all()).toEqual(before);
   });
 
-  const nextSteps: [string, (page: Awaited<ReturnType<typeof openWindow>>) => Promise<unknown>][] =
-    [
-      ['a signature', page => page.assertOwnWallet()],
-      ['a step beside it', page => page.whileOwnWallet(() => Promise.resolve())],
-      ['a new state', page => page.writeOwnState(walletRoot('first'))],
-      ['a look at it', page => page.lookAtStoredWallet()],
-    ];
-  it.each(nextSteps)('gets it with %s, once the storage takes it', async (_name, step) => {
-    takeNoWrite();
+  it('is not one whose key was stored without a salt, which the password alone opens', async () => {
+    const { salt: _salt, ...keys } = first.softwareKeys;
+    const saltless = { ...first, softwareKeys: keys };
+    start({ [ROOT]: saltless });
     const page = await openWindow();
-    const heldBack = vi.fn(() => Promise.resolve());
-    const told = vi.fn<() => void>();
-    page.onceIdIsStored(heldBack);
-    page.subscribeToStoredId(told);
-    await expect(page.storeMissingId()).rejects.toMatchObject({ refusal: 'silent' });
-    expect(told).not.toHaveBeenCalled();
-    takeWrites();
-    await step(page);
-    const id = browser.local.all()[ID];
-    expect(id).toEqual(expect.any(String));
-    expect([page.ownWalletId(), page.isWithoutStoredId()]).toEqual([id, false]);
-    expect([told.mock.calls.length, heldBack.mock.calls.length]).toEqual([1, 1]);
-    await page.writeOwnState(walletRoot('first', 'dark'));
-    expect(browser.local.all()).toEqual({ [ROOT]: walletRoot('first', 'dark'), [ID]: id });
-    expect(page.oldWindow()).toBeNull();
-    expect(heldBack).toHaveBeenCalledTimes(1);
-  });
-
-  it('has it with another read that stores it', async () => {
-    takeNoWrite();
-    const page = await openWindow();
-    const told = vi.fn<() => void>();
-    page.subscribeToStoredId(told);
-    takeWrites();
-    await expect(page.openStoredWallet()).resolves.toEqual(walletRoot('first'));
-    const id = browser.local.all()[ID];
-    expect(id).toEqual(expect.any(String));
-    expect([page.ownWalletId(), page.isWithoutStoredId()]).toEqual([id, false]);
-    expect(told).toHaveBeenCalledTimes(1);
-  });
-
-  it('is removed once the storage takes it', async () => {
-    takeNoWrite();
-    const page = await openWindow();
-    takeWrites();
-    await page.removeOwnWallet(workerRemoves);
-    expect(browser.local.all()).toEqual({});
-    expect(page.ownWalletId()).toBeNull();
-  });
-
-  it('is opened too when the storage never answers, also when the id lands later', async () => {
-    vi.useFakeTimers();
-    const answer = Promise.withResolvers<void>();
-    browser.local.before.set('set', () => answer.promise);
-    const page = await newWindow();
-    const opening = page.openStoredWallet();
-    await vi.advanceTimersByTimeAsync(60_000);
-    await expect(opening).resolves.toEqual(walletRoot('first'));
-    page.endStart('loaded');
-    answer.resolve();
-    await vi.advanceTimersByTimeAsync(0);
-    const id = browser.local.all()[ID];
-    expect([page.ownWalletId(), page.oldWindow()]).toEqual([undefined, null]);
-    await page.assertOwnWallet();
-    expect(page.ownWalletId()).toBe(id);
-    expect(browser.local.writes).toEqual([{ [ID]: id }]);
-  });
-
-  it.each(['told', 'not told'])('is another one once it changed elsewhere, %s', async how => {
-    takeNoWrite();
-    const page = await openWindow();
-    takeWrites();
-    if (how === 'not told') browser.stopTelling();
-    await browser.local.put({ [ROOT]: walletRoot('second'), [ID]: 'two' });
-    expect(page.oldWindow()).toBe(how === 'told' ? 'changed' : null);
-    const refused = { refusal: 'changed' };
-    await expect(page.assertOwnWallet()).rejects.toMatchObject(refused);
-    await expect(page.writeOwnState(walletRoot('first'))).rejects.toMatchObject(refused);
+    const next = { ...saltless, settings: { theme: 'dark' } };
+    await page.writeOwnState(next);
+    expect(browser.local.all()).toEqual({ [ROOT]: next });
+    await browser.local.put({ [ROOT]: first });
     expect(page.oldWindow()).toBe('changed');
-    expect(browser.local.all()).toEqual({ [ROOT]: walletRoot('second'), [ID]: 'two' });
   });
 
-  it.each(['changed', 'removed'])('has no missing id any more once it %s elsewhere', async how => {
-    takeNoWrite();
-    const page = await openWindow();
-    const told = vi.fn<() => void>();
-    page.subscribeToStoredId(told);
-    expect(page.isWithoutStoredId()).toBe(true);
-    if (how === 'changed') {
-      await browser.local.put({ [ROOT]: walletRoot('second'), [ID]: 'two' });
-    } else {
-      await browser.chromeStorage.local.remove(ROOT);
-      await expect(page.assertOwnWallet()).rejects.toMatchObject({ refusal: 'changed' });
-    }
-    expect([page.oldWindow(), page.isWithoutStoredId()]).toEqual([how, false]);
-    expect(told).toHaveBeenCalledTimes(1);
-    await expect(page.assertOwnWallet()).rejects.toMatchObject({ refusal: 'changed' });
-  });
-
-  it.each([
-    ['told', walletRoot('first')],
-    ['not told', walletRoot('first')],
-    ['told', withFingerprint(walletRoot('first'), '73c5da0a')],
-    ['not told', withFingerprint(walletRoot('first'), '73c5da0a')],
-  ])('takes over the id another window gave the same wallet, %s', async (how, root) => {
-    takeNoWrite();
-    const page = await openWindow();
-    takeWrites();
-    if (how === 'not told') browser.stopTelling();
-    const other = await openWindow();
-    await other.writeOwnState(root);
-    const id = browser.local.all()[ID];
-    expect(other.ownWalletId()).toBe(id);
-    expect([page.oldWindow(), page.isWithoutStoredId()]).toEqual([null, true]);
-    await page.assertOwnWallet();
-    expect([page.oldWindow(), page.isWithoutStoredId()]).toEqual([null, false]);
-    expect(page.ownWalletId()).toBe(id);
-    expect(browser.local.all()).toEqual({ [ROOT]: root, [ID]: id });
-  });
-
-  it('takes over an id told together with the same wallet', async () => {
-    takeNoWrite();
-    const page = await openWindow();
-    takeWrites();
-    await browser.local.put({ [ROOT]: walletRoot('first', 'dark'), [ID]: 'one' });
-    expect(page.oldWindow()).toBeNull();
-    await page.assertOwnWallet();
-    expect([page.oldWindow(), page.ownWalletId()]).toEqual([null, 'one']);
-  });
-
-  const { softwareKeys } = walletRoot('first');
-  it.each([
-    [
-      'the same key with another salt',
-      { ...walletRoot('first'), softwareKeys: { ...softwareKeys, salt: 'another salt' } },
-    ],
-    [
-      'another key with the same salt',
-      {
-        ...walletRoot('other'),
-        softwareKeys: { ...walletRoot('other').softwareKeys, salt: softwareKeys.salt },
-      },
-    ],
-    // As it is after a restore: the fingerprint is the same, the salt and the key are new.
-    ['the same words with a new password', walletRoot('first, by a new password')],
-  ])('takes over no id of %s, and none later', async (_, root) => {
-    for (const isTold of [true, false]) {
-      start({ [ROOT]: walletRoot('first') });
-      takeNoWrite();
-      const page = await openWindow();
-      takeWrites();
-      if (!isTold) browser.stopTelling();
-      await browser.local.put({ [ROOT]: root, [ID]: 'two' });
-      const refused = { refusal: 'changed' };
-      if (isTold) expect(page.oldWindow()).toBe('changed');
-      await expect(page.assertOwnWallet()).rejects.toMatchObject(refused);
-      expect(page.oldWindow()).toBe('changed');
-
-      // Its own wallet is stored again, with an id: it stays old.
-      await browser.local.put({ [ROOT]: walletRoot('first'), [ID]: 'three' });
-      await expect(page.storeMissingId()).resolves.toBeUndefined();
-      await expect(page.assertOwnWallet()).rejects.toMatchObject(refused);
-      await expect(page.writeOwnState(walletRoot('first', 'dark'))).rejects.toMatchObject(refused);
-      expect([page.oldWindow(), page.ownWalletId()]).toEqual(['changed', undefined]);
-      expect(browser.local.all()).toEqual({ [ROOT]: walletRoot('first'), [ID]: 'three' });
-    }
-  });
-
-  it('takes over no id of a Ledger, since all of them look the same', async () => {
-    const ledger = { wallets: { ids: ['a'], entities: { a: { type: 'ledger' } } } };
+  it('is told from a Ledger, which has a name without a key', async () => {
     start({ [ROOT]: ledger });
-    takeNoWrite();
     const page = await openWindow();
-    takeWrites();
-    await browser.local.put({ [ID]: 'one' });
-    await expect(page.assertOwnWallet()).rejects.toMatchObject({ refusal: 'changed' });
+    expect(page.ownWalletId()).toEqual(expect.any(String));
+    // The names alone would not tell the two apart.
+    const bare = withKeys({ encryptedSecretKey: null }, null);
+    expect(page.walletIdOf(bare)).toBe(page.ownWalletId());
+    await browser.local.put({ [ROOT]: bare });
     expect(page.oldWindow()).toBe('changed');
-  });
-
-  it('is none once it went elsewhere', async () => {
-    takeNoWrite();
-    const page = await openWindow();
-    takeWrites();
-    await browser.chromeStorage.local.remove(ROOT);
-    await expect(page.assertOwnWallet()).rejects.toMatchObject({ refusal: 'changed' });
-    expect(page.oldWindow()).toBe('removed');
-    expect(browser.local.all()).toEqual({});
   });
 });
 
@@ -388,7 +382,9 @@ describe('two windows of the same wallet', () => {
     const known = withFingerprint(walletRoot('first'), '73c5da0a');
     const [one, two] = [await openWindow(), await openWindow()];
     vi.useFakeTimers();
-    const slow = () => new Promise<void>(resolve => setTimeout(resolve, 30_000));
+    function slow() {
+      return new Promise<void>(resolve => setTimeout(resolve, 30_000));
+    }
     for (const step of ['get', 'set'] as const) browser.local.before.set(step, slow);
     const steps = Promise.all([
       two.writeOwnState(walletRoot('first', 'dark')),
@@ -457,7 +453,7 @@ const changes: [string, 'removed' | 'changed', () => Promise<void>][] = [
     async () => {
       const other = await openWindow();
       await other.removeOwnWallet(workerRemoves);
-      await other.createStoredWallet(walletRoot('first'), whileShown);
+      await other.createStoredWallet(restored('first'), whileShown);
     },
   ],
   [
@@ -508,12 +504,13 @@ describe.each(changes)('a window, after another one %s,', (_, is, change) => {
     await openWindow();
     await change();
     const page = await openWindow();
-    const { [ID]: id = null } = browser.local.all();
-    expect(page.ownWalletId()).toBe(id);
-    if (id === null) return;
-    await page.writeOwnState(walletRoot('right', 'dark'));
+    const { [ROOT]: root } = browser.local.all();
+    expect(page.ownWalletId()).toBe(page.walletIdOf(root));
+    if (root === undefined) return;
+    const next = Object.assign({}, root, { settings: { theme: 'dark' } });
+    await page.writeOwnState(next);
     await page.assertOwnWallet();
-    expect(browser.local.all()).toEqual({ [ROOT]: walletRoot('right', 'dark'), [ID]: id });
+    expect(browser.local.all()).toEqual({ [ROOT]: next });
   });
 });
 
@@ -532,33 +529,23 @@ describe('a window that was opened before there was a wallet', () => {
     expect(browser.local.all()).toEqual(before);
   });
 
-  it('leaves one that is stored without an id, and so does the service worker', async () => {
-    const page = await openWindow();
-    await browser.local.put({ [ROOT]: walletRoot('first') });
-    const before = browser.local.all();
-    await expect(page.writeOwnState(emptyRoot)).rejects.toMatchObject({ refusal: 'changed' });
-    await expect(workerRemoves(null)).rejects.toMatchObject({ refusal: 'changed' });
-    expect(browser.local.all()).toEqual(before);
-    expect(page.oldWindow()).toBe('changed');
-  });
-
-  it('stores its settings, and a wallet under a new id in one step', async () => {
+  it('stores its settings, and then a wallet that is its own', async () => {
     const page = await openWindow();
     await page.writeOwnState(emptyRoot);
     expect(browser.local.all()).toEqual({ [ROOT]: emptyRoot });
     await page.createStoredWallet(walletRoot('mine'), whileShown);
-    const id = page.ownWalletId();
-    expect(id).toEqual(expect.any(String));
-    expect(browser.local.writes.at(-1)).toEqual({ [ROOT]: walletRoot('mine'), [ID]: id });
+    expect(page.ownWalletId()).toBe(page.walletIdOf(walletRoot('mine')));
+    expect(browser.local.writes.at(-1)).toEqual({ [ROOT]: walletRoot('mine') });
     await page.writeOwnState(walletRoot('mine', 'dark'));
-    expect(browser.local.all()).toEqual({ [ROOT]: walletRoot('mine', 'dark'), [ID]: id });
+    expect(browser.local.all()).toEqual({ [ROOT]: walletRoot('mine', 'dark') });
   });
 
-  it('gives a first Ledger its id in the step that stores it', async () => {
+  it('has a first Ledger for its own in the step that stores it', async () => {
     const page = await openWindow();
     const ledger = { wallets: { ids: ['a'], entities: { a: { type: 'ledger' } } } };
     await page.writeOwnState(ledger);
-    expect(browser.local.writes).toEqual([{ [ROOT]: ledger, [ID]: page.ownWalletId() }]);
+    expect(browser.local.writes).toEqual([{ [ROOT]: ledger }]);
+    expect(page.ownWalletId()).toBe(page.walletIdOf(ledger));
     expect(page.oldWindow()).toBeNull();
   });
 
@@ -576,7 +563,7 @@ describe('a window that was opened before there was a wallet', () => {
 
 describe('a change while the window opens', () => {
   async function anotherWallet() {
-    await browser.local.put({ [ROOT]: walletRoot('second'), [ID]: 'the second' });
+    await browser.local.put({ [ROOT]: walletRoot('second') });
   }
 
   it('before the read: the window has the new wallet', async () => {
@@ -595,7 +582,7 @@ describe('a change while the window opens', () => {
     await expect(page.writeOwnState(walletRoot('first'))).rejects.toMatchObject({
       refusal: 'changed',
     });
-    expect(browser.local.all()).toEqual({ [ROOT]: walletRoot('second'), [ID]: 'the second' });
+    expect(browser.local.all()).toEqual({ [ROOT]: walletRoot('second') });
   });
 });
 
@@ -621,13 +608,6 @@ describe('a storage that cannot be read', () => {
     await expectNothingWritten(page);
   });
 
-  it('has an id that is no text', async () => {
-    start({ [ROOT]: walletRoot('first'), [ID]: 7 });
-    const page = await newWindow();
-    await expect(page.openStoredWallet()).rejects.toMatchObject({ refusal: 'unreadable' });
-    await expectNothingWritten(page);
-  });
-
   it('answers after redux-persist went on without a state', async () => {
     vi.useFakeTimers();
     const page = await newWindow();
@@ -644,11 +624,9 @@ describe('a storage that cannot be read', () => {
 
   it('has a state nobody can read: the window writes none over it', async () => {
     start({ [ROOT]: 'not a state' });
-    const page = await openWindow();
-    await expect(page.writeOwnState(emptyRoot)).rejects.toMatchObject({ refusal: 'unreadable' });
-    await expect(page.createStoredWallet(walletRoot('new'), whileShown)).rejects.toMatchObject({
-      refusal: 'unreadable',
-    });
+    const page = await newWindow();
+    await expect(page.openStoredWallet()).rejects.toMatchObject({ refusal: 'unreadable' });
+    await expectNothingWritten(page);
     expect(browser.local.all()[ROOT]).toBe('not a state');
   });
 });
@@ -771,19 +749,21 @@ describe('a removal', () => {
   });
 
   it('that the storage refuses leaves the wallet with all that belongs to it', async () => {
-    start({ [ROOT]: walletRoot('first'), [ID]: 'one', logs: ['a line'] }, { key: 'k' });
+    start({ [ROOT]: walletRoot('first'), logs: ['a line'] }, { key: 'k' });
     browser.local.before.set('remove', () => Promise.reject(new Error('IO error')));
     const before = browser.local.all();
-    await expect(workerRemoves('one')).rejects.toMatchObject({ refusal: 'unknown' });
+    await expect(workerRemoves(await nameOf(walletRoot('first')))).rejects.toMatchObject({
+      refusal: 'unknown',
+    });
     expect(browser.local.all()).toEqual(before);
     expect(browser.session.all()).toEqual({ key: 'k' });
   });
 
   it('is done when only the session stays, and says so', async () => {
-    start({ [ROOT]: walletRoot('first'), [ID]: 'one', logs: ['a line'] }, { key: 'k' });
+    start({ [ROOT]: walletRoot('first'), logs: ['a line'] }, { key: 'k' });
     const failure = new Error('IO error');
     browser.session.before.set('remove', () => Promise.reject(failure));
-    await workerRemoves('one');
+    await workerRemoves(await nameOf(walletRoot('first')));
     expect(browser.local.all()).toEqual({});
     expect(whenLeft.mock.calls).toEqual([[failure]]);
   });
@@ -805,21 +785,19 @@ describe('a wallet in place of the stored one', () => {
   const other = { keep: ['cat21:spend-ledger'], isOfSession, whenLeft };
 
   it('takes its place in one step, which empties the rest of the other one too', async () => {
-    start({ [ROOT]: walletRoot('first'), [ID]: 'one', ...rest }, { key: 'k', notes: 'n' });
+    start({ [ROOT]: walletRoot('first'), ...rest }, { key: 'k', notes: 'n' });
     const page = await openWindow();
     await page.replaceStoredWallet(walletRoot('second'), {
-      replacedId: 'one',
+      replacedId: page.ownWalletId() ?? '',
       other,
       beforeWrite: whileShown,
     });
-    const id = page.ownWalletId();
-    expect(id).not.toBe('one');
+    expect(page.ownWalletId()).toBe(page.walletIdOf(walletRoot('second')));
     expect(browser.local.all()).toEqual({
       [ROOT]: walletRoot('second'),
-      [ID]: id,
       'cat21:spend-ledger': { sats: 900 },
     });
-    expect(browser.local.writes).toEqual([{ [ROOT]: walletRoot('second'), [ID]: id, logs: null }]);
+    expect(browser.local.writes).toEqual([{ [ROOT]: walletRoot('second'), logs: null }]);
     expect(browser.session.all()).toEqual({ notes: 'n' });
     expect(whenLeft).not.toHaveBeenCalled();
   });
@@ -827,19 +805,18 @@ describe('a wallet in place of the stored one', () => {
   it.each(['local', 'session'] as const)(
     'is there also when the %s rest of the other one could not be removed',
     async area => {
-      start({ [ROOT]: walletRoot('first'), [ID]: 'one', ...rest }, { key: 'k', notes: 'n' });
+      start({ [ROOT]: walletRoot('first'), ...rest }, { key: 'k', notes: 'n' });
       const page = await openWindow();
       const failure = new Error('IO error');
       browser[area].before.set('remove', () => Promise.reject(failure));
       await page.replaceStoredWallet(walletRoot('second'), {
-        replacedId: 'one',
+        replacedId: page.ownWalletId() ?? '',
         other,
         beforeWrite: whileShown,
       });
       expect(whenLeft.mock.calls).toEqual([[failure]]);
       const now = {
         [ROOT]: walletRoot('second'),
-        [ID]: page.ownWalletId(),
         'cat21:spend-ledger': { sats: 900 },
       };
       expect(browser.local.all()).toEqual({ ...now, logs: null });
@@ -854,11 +831,11 @@ describe('a wallet in place of the stored one', () => {
   );
 
   it('keeps what it stored itself while the rest of the other one was removed', async () => {
-    start({ [ROOT]: walletRoot('first'), [ID]: 'one', ...rest }, { key: 'k' });
+    start({ [ROOT]: walletRoot('first'), ...rest }, { key: 'k' });
     const page = await openWindow();
     browser.session.before.set('remove', () => browser.local.put({ logs: ['its own line'] }));
     await page.replaceStoredWallet(walletRoot('second'), {
-      replacedId: 'one',
+      replacedId: page.ownWalletId() ?? '',
       other,
       beforeWrite: whileShown,
     });
@@ -866,20 +843,20 @@ describe('a wallet in place of the stored one', () => {
   });
 
   it('keeps the rest when it is the same one', async () => {
-    start({ [ROOT]: walletRoot('first'), [ID]: 'one', ...rest }, { key: 'k' });
+    start({ [ROOT]: walletRoot('first'), ...rest }, { key: 'k' });
     const page = await openWindow();
     await page.replaceStoredWallet(walletRoot('again'), {
-      replacedId: 'one',
+      replacedId: page.ownWalletId() ?? '',
       other: null,
       beforeWrite: whileShown,
     });
-    const now = { [ROOT]: walletRoot('again'), [ID]: page.ownWalletId(), ...rest };
+    const now = { [ROOT]: walletRoot('again'), ...rest };
     expect(browser.local.all()).toEqual(now);
     expect(browser.session.all()).toEqual({ key: 'k' });
   });
 
   it('is refused when it was confirmed for another wallet', async () => {
-    start({ [ROOT]: walletRoot('first'), [ID]: 'one', ...rest });
+    start({ [ROOT]: walletRoot('first'), ...rest });
     const page = await openWindow();
     const before = browser.local.all();
     await expect(
@@ -893,13 +870,13 @@ describe('a wallet in place of the stored one', () => {
   });
 
   it('is refused when the session of the other wallet cannot be listed', async () => {
-    start({ [ROOT]: walletRoot('first'), [ID]: 'one', ...rest }, { key: 'k' });
+    start({ [ROOT]: walletRoot('first'), ...rest }, { key: 'k' });
     const page = await openWindow();
     const before = browser.local.all();
     browser.session.before.set('get', () => Promise.reject(new Error('IO error')));
     await expect(
       page.replaceStoredWallet(walletRoot('second'), {
-        replacedId: 'one',
+        replacedId: page.ownWalletId() ?? '',
         other,
         beforeWrite: whileShown,
       })
@@ -909,13 +886,13 @@ describe('a wallet in place of the stored one', () => {
   });
 
   it('that could not be stored leaves the stored one byte for byte, with all beside it', async () => {
-    start({ [ROOT]: walletRoot('first'), [ID]: 'one', ...rest }, { key: 'k', notes: 'n' });
+    start({ [ROOT]: walletRoot('first'), ...rest }, { key: 'k', notes: 'n' });
     const page = await openWindow();
     const before = JSON.stringify(browser.local.all());
     browser.local.before.set('set', () => Promise.reject(new Error('QUOTA_BYTES')));
     await expect(
       page.replaceStoredWallet(walletRoot('second'), {
-        replacedId: 'one',
+        replacedId: page.ownWalletId() ?? '',
         other,
         beforeWrite: whileShown,
       })
@@ -923,19 +900,19 @@ describe('a wallet in place of the stored one', () => {
     browser.local.before.delete('set');
     expect(JSON.stringify(browser.local.all())).toBe(before);
     expect(browser.session.all()).toEqual({ key: 'k', notes: 'n' });
-    expect(page.ownWalletId()).toBe('one');
+    expect(page.ownWalletId()).toBe(page.walletIdOf(walletRoot('first')));
     await page.assertOwnWallet();
   });
 
   it('that nobody could read back is not written over with the state before it', async () => {
-    start({ [ROOT]: walletRoot('first'), [ID]: 'one' });
+    start({ [ROOT]: walletRoot('first') });
     const page = await openWindow();
     browser.local.before.set('set', () => {
       browser.local.before.set('get', () => Promise.reject(new Error('IO error')));
     });
     await expect(
       page.replaceStoredWallet(walletRoot('second'), {
-        replacedId: 'one',
+        replacedId: page.ownWalletId() ?? '',
         other: null,
         beforeWrite: whileShown,
       })
@@ -954,7 +931,7 @@ it('asks for one lock only, and runs every step whole inside it', async () => {
   browser.local.before.set('set', () => answer.promise);
   const writing = page.writeOwnState(walletRoot('first', 'dark'));
   const removing = openWindow().then(other => other.removeOwnWallet(workerRemoves));
-  await vi.waitFor(() => expect(browser.local.writes).toHaveLength(2));
+  await vi.waitFor(() => expect(browser.local.writes).toHaveLength(1));
   browser.local.before.delete('set');
   answer.resolve();
   await Promise.all([writing, removing]);

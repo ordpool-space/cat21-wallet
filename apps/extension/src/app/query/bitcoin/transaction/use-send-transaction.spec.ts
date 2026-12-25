@@ -7,10 +7,11 @@ import { pubECDSA } from '@scure/btc-signer/utils';
 import { renderHook } from '@testing-library/react';
 import { lockManager } from '@tests/unit/browser-storage';
 import { sendingWorker } from '@tests/unit/sending-worker';
+import { storedRoot } from '@tests/unit/stored-root';
 import { BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { WALLET_ID_KEY } from '@shared/storage/wallet-of-window';
+import { walletIdOf } from '@shared/storage/wallet-of-window';
 
 import { assertOrderInUse } from '@background/cat21/order-in-use';
 import type { CoinSpend } from '@background/cat21/outspend-read';
@@ -83,7 +84,8 @@ type OnChanged = (changes: Record<string, unknown>, area: string) => void;
 
 /** The one storage of the browser, which tells every window of a change unless it misses it. */
 let stored: {
-  walletId: string | null;
+  /** The word its key is made of, null without a wallet. */
+  wallet: string | null;
   unlockId: string | null;
   wallets: { type: string; fingerprint: string }[];
   /** The account and the network that are set. */
@@ -106,11 +108,15 @@ function setUnlockId(next: string | null, { heardBy = windows }: { heardBy?: OnC
   for (const tell of heardBy) tell({ walletUnlockId: change }, 'session');
 }
 
+function rootOf(wallet: string | null) {
+  return wallet === null ? undefined : storedRoot({ wallet });
+}
+
 /** Another window removes the wallet, and stores the next one when there is one. */
-function setWalletId(next: string | null, { heardBy = windows }: { heardBy?: OnChanged[] } = {}) {
-  const change = { oldValue: stored.walletId ?? undefined, newValue: next ?? undefined };
-  stored.walletId = next;
-  for (const tell of heardBy) tell({ [WALLET_ID_KEY]: change }, 'local');
+function setWallet(next: string | null, { heardBy = windows }: { heardBy?: OnChanged[] } = {}) {
+  const change = { oldValue: rootOf(stored.wallet), newValue: rootOf(next) };
+  stored.wallet = next;
+  for (const tell of heardBy) tell({ 'persist:root': change }, 'local');
 }
 
 /** A page of the wallet, with modules of its own, which read the key of the session as it opens. */
@@ -145,7 +151,7 @@ beforeEach(() => {
     namedBySite: '',
   });
   stored = {
-    walletId: 'one',
+    wallet: 'one',
     unlockId: 'first',
     wallets: [software],
     account: { fingerprint: 'aabbccdd', accountIndex: 1 },
@@ -166,7 +172,7 @@ beforeEach(() => {
     order =>
       assertOrderInUse(order, {
         readUnlockId: () => Promise.resolve(stored.unlockId),
-        readWalletId: () => Promise.resolve(stored.walletId),
+        readWalletId: () => Promise.resolve(walletIdOf(rootOf(stored.wallet))),
         readRoot: () =>
           Promise.resolve({
             wallets: { entities: Object.fromEntries(stored.wallets.entries()) },
@@ -185,7 +191,7 @@ beforeEach(() => {
     runtime: { connect: worker.connect },
     storage: {
       onChanged: { addListener: (listener: OnChanged) => windows.push(listener) },
-      local: { get: () => Promise.resolve({ [WALLET_ID_KEY]: stored.walletId ?? undefined }) },
+      local: { get: () => Promise.resolve({ 'persist:root': rootOf(stored.wallet) }) },
     },
   });
 });
@@ -344,7 +350,7 @@ describe('a window sends what it signed', () => {
   ])('not once %s, the same Secret Key or not', async (_label, next, isHeard) => {
     const window = await openWindow();
     const { rawTx } = window.sign();
-    setWalletId(next, isHeard ? {} : { heardBy: [] });
+    setWallet(next, isHeard ? {} : { heardBy: [] });
     await expect(window.send(rawTx)).rejects.toMatchObject({ reason: 'wallet-changed' });
     expectNothingLeft();
   });
