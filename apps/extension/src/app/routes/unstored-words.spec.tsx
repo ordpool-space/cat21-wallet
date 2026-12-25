@@ -255,6 +255,7 @@ beforeEach(() => {
     characterData: true,
     attributes: true,
   });
+  noteListeners();
   // jsdom would end the whole test with it.
   vi.spyOn(window, 'close').mockImplementation(() => {
     closing.push(pathOfWindow());
@@ -299,6 +300,19 @@ async function ended() {
   });
 }
 
+/** Ends what the pages listen to at the window, which all windows of this spec share. */
+const listened: (() => void)[] = [];
+function noteListeners() {
+  const targets: EventTarget[] = [window, document];
+  for (const target of targets) {
+    const add = target.addEventListener.bind(target);
+    vi.spyOn(target, 'addEventListener').mockImplementation((...parts) => {
+      listened.push(() => target.removeEventListener(...parts));
+      add(...parts);
+    });
+  }
+}
+
 /** The window goes, once it has ended its work. What it does after that fails the spec. */
 async function closeApp() {
   act(() => opened.roots.splice(0).forEach(root => root.unmount()));
@@ -306,6 +320,8 @@ async function closeApp() {
   await waitFor(() => expect(windows.left()).toEqual([]));
   windows.end();
   expect(windows.tooLate).toEqual([]);
+  // A closed window hears nothing any more, and nothing of it stays in the memory.
+  listened.splice(0).forEach(end => end());
 }
 
 const quietMs = 1000;
@@ -539,12 +555,21 @@ async function expectHomePage() {
   expect(crashedPages()).toEqual([]);
 }
 
+/** What a window left in the browser that stored the wallet and was closed. */
+let stored: ReturnType<typeof browser.local.all> | null = null;
 /** A window opened over a stored wallet whose key the browser session does not have. */
 async function lockedApp(address: string, session: Record<string, unknown> = {}) {
-  const maker = await openApp('/index.html#/');
-  await makeWords(maker);
-  await storeWords(maker);
-  await closeApp();
+  if (stored === null) {
+    const maker = await openApp('/index.html#/');
+    await makeWords(maker);
+    await storeWords(maker);
+    await closeApp();
+    expect(browser.session.all()).toEqual({});
+    stored = browser.local.all();
+  } else {
+    // Each test has a copy of its own.
+    await browser.local.put(stored);
+  }
   await browser.session.put(session);
   opened.entries = window.history.length;
   const app = await openApp(address);
