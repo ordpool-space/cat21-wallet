@@ -1131,6 +1131,25 @@ describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
     expect(src).toMatch(/agentPolicy:\s*agentPolicySlice\.reducer/);
   });
 
+  it('a new part of the stored wallet state needs a decision where it is stored', () => {
+    const source = liveCode(read(join(EXTENSION_ROOT, 'src/shared/storage/redux-persist.ts')));
+    const list = /\bwhitelist: \[([^\]]*)\]/u.exec(source)?.[1] ?? '';
+    expect([...list.matchAll(/'([^']+)'/gu)].map(([, part]) => part).sort()).toEqual([
+      'active',
+      // The limits have an entry of their own (`agent-limits-keys.ts`).
+      'agentPolicy',
+      'analytics',
+      'appPermissions',
+      'chains',
+      'keychains',
+      'manageTokens',
+      'networks',
+      'settings',
+      'softwareKeys',
+      'wallets',
+    ]);
+  });
+
   it('the limits have one place and one writer, the service worker', () => {
     const src = join(EXTENSION_ROOT, 'src');
     function filesNaming(pattern: RegExp) {

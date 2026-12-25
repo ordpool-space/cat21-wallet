@@ -62,7 +62,9 @@ function createArea(name: string, changed: Set<Changed>) {
         .map(([key, value]) => [key, sorted(value)] as const);
       function store() {
         Object.assign(area.data, Object.fromEntries(copies));
-        changed.forEach(tell => tell(Object.fromEntries(copies.map(([key]) => [key, {}])), name));
+        changed.forEach(tell =>
+          tell(Object.fromEntries(copies.map(([key, newValue]) => [key, { newValue }])), name)
+        );
       }
       const write = Object.keys(items).some(key => key.startsWith('cat21'))
         ? (area.writes.shift() ?? (area.isFull ? full : undefined))
