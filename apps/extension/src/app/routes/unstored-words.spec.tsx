@@ -497,6 +497,25 @@ async function storeWords({ store }: OpenApp) {
   );
 }
 
+async function paste(phrase: string) {
+  const input = await screen.findByTestId('mnemonic-input-1');
+  input.focus();
+  fireEvent.paste(input, { clipboardData: { getData: () => phrase } });
+  await waitFor(() => {
+    const isAsking = screen.queryByText('Remove and restore') !== null;
+    const { pathname } = opened.routers.at(-1)?.state.location ?? {};
+    expect(isAsking || pathname === RouteUrls.SetPassword).toBe(true);
+  });
+  await ended();
+}
+async function restoreOther({ router }: OpenApp) {
+  await act(() => router.navigate(RouteUrls.ForgotPassword));
+  await paste(otherWords);
+  for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box);
+  fireEvent.click(screen.getByRole('button', { name: 'Remove and restore' }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(RouteUrls.SetPassword));
+}
+
 async function expectHomePage() {
   await screen.findAllByTestId(HomePageSelectors.HomePageContainer);
   await screen.findAllByTestId(SettingsSelectors.CurrentAccountDisplayName);
@@ -596,17 +615,6 @@ describe('a Secret Key this window has not stored', { timeout: 180_000 }, () => 
     expect(addressesDrawn().join('\n')).toContain(address);
   });
 
-  async function paste(phrase: string) {
-    const input = await screen.findByTestId('mnemonic-input-1');
-    input.focus();
-    fireEvent.paste(input, { clipboardData: { getData: () => phrase } });
-    await waitFor(() => {
-      const isAsking = screen.queryByText('Remove and restore') !== null;
-      const { pathname } = opened.routers.at(-1)?.state.location ?? {};
-      expect(isAsking || pathname === RouteUrls.SetPassword).toBe(true);
-    });
-    await ended();
-  }
   async function makeNew() {
     fireEvent.click(await screen.findByTestId(OnboardingSelectors.SignUpBtn));
     await screen.findByTestId(OnboardingSelectors.BackUpSecretKeyBtn);
@@ -633,13 +641,7 @@ describe('a Secret Key this window has not stored', { timeout: 180_000 }, () => 
     },
     'entered in place of a forgotten password': {
       start: () => lockedApp('/index.html#/'),
-      async enter({ router }: OpenApp) {
-        await act(() => router.navigate(RouteUrls.ForgotPassword));
-        await paste(otherWords);
-        for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box);
-        fireEvent.click(screen.getByRole('button', { name: 'Remove and restore' }));
-        await waitFor(() => expect(router.state.location.pathname).toBe(RouteUrls.SetPassword));
-      },
+      enter: restoreOther,
       leadsTo: RouteUrls.SetPassword,
       // It is dropped as its page is left, and the stored wallet is locked.
       staysAt: RouteUrls.Unlock,
@@ -1381,6 +1383,37 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
       await screen.findByTestId('kept-toast');
       expect(message()).toContain(told.unknown);
       expect(message()).toContain(txid);
+    });
+
+    it('says that it is about another wallet once a restored one took its place', async () => {
+      const { app, answer, txid } = await sendOnItsWay();
+      await loseKey(app);
+      await expectAsked(app);
+      await unlock();
+      await hear(() => answer(answers.unknown()));
+      expect(message()).toContain(txid);
+      expect(message()).not.toContain(elsewhere);
+      const { selectCurrentAccount } = await import(
+        '@app/store/software-keys/software-key.selectors'
+      );
+      const before = selectCurrentAccount(app.store.getState()).fingerprint;
+      await loseKey(app);
+      await expectAsked(app);
+
+      await restoreOther(app);
+      answerAtOnce();
+      fireEvent.change(await screen.findByTestId(OnboardingSelectors.NewPasswordInput), {
+        target: { value: `${password} again` },
+      });
+      await screen.findByText('Strong');
+      const set = screen.getByTestId<HTMLButtonElement>(OnboardingSelectors.SetPasswordBtn);
+      await waitFor(() => expect(set.disabled).toBe(false));
+      fireEvent.click(set);
+      await screen.findByTestId('kept-toast');
+      expect(selectCurrentAccount(app.store.getState()).fingerprint).not.toBe(before);
+      expect(message()).toContain(told.unknown);
+      expect(message()).toContain(txid);
+      expect(message()).toContain(elsewhere);
     });
 
     describe('a page that holds the payment', () => {
