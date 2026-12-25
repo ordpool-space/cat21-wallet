@@ -64,6 +64,7 @@ const collaborators = vi.hoisted(() => ({
   sentBytes: vi.fn(),
   named: { current: { descendants: [{ txid: 'e'.repeat(64), feeSats: 0 }], feeSats: 0 } },
   verify: vi.fn(),
+  createReplacement: vi.fn<(locktime: number) => btc.Transaction>(),
 }));
 
 vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
@@ -103,6 +104,11 @@ vi.mock('./cat21-rbf-descendants', async importOriginal => ({
   ...(await importOriginal<object>()),
   readEvictableDescendants: collaborators.readDescendants,
 }));
+vi.mock('./cat21-rbf-replacement', async importOriginal => {
+  const real = await importOriginal<typeof import('./cat21-rbf-replacement')>();
+  collaborators.createReplacement.mockImplementation(real.createLocktimePreservingReplacement);
+  return { ...real, createLocktimePreservingReplacement: collaborators.createReplacement };
+});
 vi.mock('./use-own-addresses', () => ({ useReadOwnAddresses: () => () => ownAddresses.current }));
 vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin-payer', () => ({
   useBitcoinPayerFromInput: () => () => ({
@@ -592,6 +598,32 @@ describe('useBtcIncreaseFee', () => {
       'The fee of this transaction cannot be raised, because this wallet did not sign all of it in the usual way.'
     );
     expect(collaborators.sign).not.toHaveBeenCalled();
+  });
+
+  function withoutLocktime() {
+    return new btc.Transaction();
+  }
+  function withAnOutputMore(locktime: number) {
+    const tx = new btc.Transaction({ lockTime: locktime });
+    tx.addOutput({ script: payment.script, amount: 600n });
+    return tx;
+  }
+  it.each([
+    ['another locktime than the original', withoutLocktime, /locktime/i],
+    [
+      'another fee than the one shown',
+      withAnOutputMore,
+      /^The fee of the replacement is not the fee shown. Nothing was signed.$/,
+    ],
+  ])('a replacement with %s is not signed', async (_name, create, message) => {
+    const { result } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+    collaborators.createReplacement.mockImplementationOnce(create);
+    await result.current.onSubmit({ feeRate: '10' }, () => '10');
+    expect(collaborators.createReplacement.mock.calls).toEqual([[21]]);
+    expect(collaborators.toastError.mock.calls).toEqual([[expect.stringMatching(message)]]);
+    expect(collaborators.sign).not.toHaveBeenCalled();
+    expect(collaborators.broadcast).not.toHaveBeenCalled();
   });
 
   it('names the bytes it stands behind, and whether a server gave them', async () => {
