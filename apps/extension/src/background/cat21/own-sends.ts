@@ -16,7 +16,7 @@
 import type { WalletDefaultNetworkConfigurationIds as NetworkIds } from '@leather.io/models';
 
 import type { BroadcastOutcome } from '@shared/cat21/after-broadcast';
-import type { OwnSendLine, TriesToScript } from '@shared/cat21/own-send-lines';
+import type { OwnSendLine, SendOutcome, TriesToScript } from '@shared/cat21/own-send-lines';
 import type { SendOrder } from '@shared/cat21/send-order';
 import {
   type Payout,
@@ -24,6 +24,7 @@ import {
   isFixedNetworkId,
   isOutpoint,
   isTxid,
+  lockTimeOf,
   payoutsOf,
 } from '@shared/cat21/spent-outpoints';
 import { logger } from '@shared/logger';
@@ -31,14 +32,18 @@ import { OWN_SENDS_KEY, SEND_AGAIN_KEY } from '@shared/storage/own-sends-keys';
 
 import type { createOneAtATime } from './one-at-a-time';
 import type { TransactionQuestion, Whereabouts } from './outspend-read';
+import { type NetworkTransaction, isSamePayment } from './same-payment';
 import { type AlsoStored, RELEASE_MS, type createSpentCoins } from './spent-coins';
 
 /**
  * `open`: nobody knows. `sent`: the network took it or has known it. `overtaken`: a block
- * holds another transaction with one of its coins, so it can never go through; `pays` are
- * those of its scripts the other one pays too.
+ * holds another transaction (`by`) with one of its coins, so it can never go through; the
+ * other one is the same payment or not (`isSamePayment`).
  */
-type Outcome = { is: 'open' } | { is: 'sent' } | { is: 'overtaken'; pays: string[] };
+type Outcome =
+  | { is: 'open' }
+  | { is: 'sent' }
+  | { is: 'overtaken'; by: string; isSamePayment: boolean };
 
 interface OwnSend {
   txid: string;
@@ -46,6 +51,7 @@ interface OwnSend {
   replacedTxid: string | null;
   accountId: string;
   network: NetworkIds;
+  lockTime: number;
   outpoints: string[];
   payouts: Payout[];
   /** When it was sent last, or when its outcome was known. */
@@ -80,8 +86,8 @@ interface OwnSendsDeps {
   >;
   /** Asks the fixed server of `network` where a transaction is; rejects when it cannot tell. */
   readWhereabouts(network: NetworkIds, question: TransactionQuestion): Promise<Whereabouts>;
-  /** The scripts a transaction pays; rejects when that cannot be read. */
-  readPaidScripts(network: NetworkIds, txid: string): Promise<string[]>;
+  /** What a transaction spends and pays; rejects when that cannot be read. */
+  readTransaction(network: NetworkIds, txid: string): Promise<NetworkTransaction>;
   readUnlockId(): Promise<string | null>;
 }
 
@@ -92,7 +98,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function isOutcome(value: unknown): value is Outcome {
   if (!isRecord(value)) return false;
   if (value.is === 'overtaken') {
-    return Array.isArray(value.pays) && value.pays.every(script => typeof script === 'string');
+    return isTxid(value.by) && typeof value.isSamePayment === 'boolean';
   }
   return value.is === 'open' || value.is === 'sent';
 }
@@ -108,6 +114,7 @@ function isOwnSend(value: unknown): value is OwnSend {
     (value.replacedTxid === null || isTxid(value.replacedTxid)) &&
     typeof value.accountId === 'string' &&
     isFixedNetworkId(value.network) &&
+    Number.isSafeInteger(value.lockTime) &&
     Array.isArray(value.outpoints) &&
     value.outpoints.every(isOutpoint) &&
     Array.isArray(value.payouts) &&
@@ -141,10 +148,26 @@ function ended(send: OwnSend, outcome: Exclude<Outcome, { is: 'open' }>, at: num
   return { ...send, outcome, at, payouts: [], isOffHome: true };
 }
 
+/** What became of a try; null while nobody knows. */
+function outcomeOf({ txid, outcome }: OwnSend): SendOutcome | null {
+  switch (outcome.is) {
+    case 'open':
+      return null;
+    case 'sent':
+      return { txid, became: 'sent', by: null };
+    case 'overtaken':
+      return { txid, became: outcome.isSamePayment ? 'sent' : 'never', by: outcome.by };
+    default: {
+      const exhaustive: never = outcome;
+      return exhaustive;
+    }
+  }
+}
+
 const MINUTE_MS = 60_000;
 
 export function createOwnSends(deps: OwnSendsDeps) {
-  const { area, inTurn, now, coins, readWhereabouts, readPaidScripts, readUnlockId } = deps;
+  const { area, inTurn, now, coins, readWhereabouts, readTransaction, readUnlockId } = deps;
   const underway = new Set<string>();
   const looks = new Map<string, Promise<Map<string, Whereabouts>>>();
 
@@ -225,15 +248,16 @@ export function createOwnSends(deps: OwnSendsDeps) {
     if (found.is === 'known') {
       await changeOne(keyOf(send), one => ended(one, { is: 'sent' }, now()));
     } else if (found.is === 'overtaken') {
-      const scripts = await readPaidScripts(network, found.by).catch((err: unknown) => {
+      const { by } = found;
+      const other = await readTransaction(network, by).catch((err: unknown) => {
         // It stays open for a new send to the same recipient, which is the safe side.
         logger.error('What another transaction pays could not be read', err);
         return null;
       });
       await changeOne(keyOf(send), one => {
-        if (scripts === null) return { ...one, isOffHome: true };
-        const pays = one.payouts.map(({ script }) => script).filter(s => scripts.includes(s));
-        return ended(one, { is: 'overtaken', pays }, now());
+        if (other === null) return { ...one, isOffHome: true };
+        const isSame = isSamePayment(one, other);
+        return ended(one, { is: 'overtaken', by, isSamePayment: isSame }, now());
       });
     }
     return found;
@@ -326,6 +350,7 @@ export function createOwnSends(deps: OwnSendsDeps) {
         replacedTxid: order.replacedTxid,
         accountId,
         network,
+        lockTime: lockTimeOf(order.rawTx),
         outpoints,
         payouts: payoutsOf(order.rawTx),
         at: now(),
@@ -407,11 +432,7 @@ export function createOwnSends(deps: OwnSendsDeps) {
         open: sends
           .filter(send => isOpen(send) && send.payouts.some(payout => payout.script === script))
           .map(({ txid }) => txid),
-        ended: sends.flatMap(({ txid, outcome }) => {
-          if (outcome.is === 'open') return [];
-          const isPaid = outcome.is === 'sent' || outcome.pays.includes(script);
-          return [{ txid, became: isPaid ? 'sent' : 'never' } as const];
-        }),
+        ended: sends.map(outcomeOf).filter(ended => ended !== null),
       };
     },
 

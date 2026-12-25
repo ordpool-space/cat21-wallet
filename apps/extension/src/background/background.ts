@@ -65,7 +65,7 @@ import { assertOrderInUse } from './cat21/order-in-use';
 import {
   readCoinSpend,
   readCoinSpenders,
-  readPaidScripts,
+  readTransaction,
   readWhereabouts,
 } from './cat21/outspend-read';
 import { createOwnSends } from './cat21/own-sends';
@@ -285,8 +285,8 @@ const ownSends = createOwnSends({
   coins: spentCoins,
   readWhereabouts: (network, question) =>
     readWhereabouts(defaultNetworksKeyedById[network].chain.bitcoin.bitcoinUrl, question),
-  readPaidScripts: (network, txid) =>
-    readPaidScripts(defaultNetworksKeyedById[network].chain.bitcoin.bitcoinUrl, txid),
+  readTransaction: (network, txid) =>
+    readTransaction(defaultNetworksKeyedById[network].chain.bitcoin.bitcoinUrl, txid),
   readUnlockId: () => keyAccess.readUnlockId(),
 });
 // HACK -- Cat21: a session whose unlock has no id is locked once (`lockSessionWithoutId`).

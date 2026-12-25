@@ -297,7 +297,7 @@ describe('while the window is open', () => {
     answers(onHome(FIRST), { open: [FIRST] });
     open({ next });
     await isSaid(before);
-    answers([], { ended: [{ txid: FIRST, became: 'sent' }] });
+    answers([], { ended: [{ txid: FIRST, became: 'sent', by: null }] });
     await recordsChange();
     await isSaid('The transaction was sent.');
     expect(isHeld()).toBe(false);
@@ -309,8 +309,14 @@ describe('while the window is open', () => {
   });
 
   it.each<[string, TriesToScript['ended']]>([
-    ['one that can never go through ends the notice', [{ txid: FIRST, became: 'never' }]],
-    ['another one that was sent is not the one told about', [{ txid: SECOND, became: 'sent' }]],
+    [
+      'one that can never go through ends the notice',
+      [{ txid: FIRST, became: 'never', by: SECOND }],
+    ],
+    [
+      'another one that was sent is not the one told about',
+      [{ txid: SECOND, became: 'sent', by: null }],
+    ],
   ])('%s', async (_, ended) => {
     answers(onHome(FIRST), { open: [FIRST] });
     open({ next: 'payment' });

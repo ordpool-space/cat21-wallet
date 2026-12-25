@@ -110,6 +110,11 @@ export function payoutsOf(rawHex: string): Payout[] {
   }));
 }
 
+/** The lock time of a raw transaction; throws on bytes that are no transaction. */
+export function lockTimeOf(rawHex: string): number {
+  return RawTx.decode(hex.decode(rawHex)).lockTime;
+}
+
 export function isFixedNetworkId(value: unknown): value is NetworkIds {
   return typeof value === 'string' && Object.hasOwn(defaultNetworksKeyedById, value);
 }

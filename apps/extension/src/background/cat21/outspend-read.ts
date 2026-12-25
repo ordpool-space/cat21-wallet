@@ -1,5 +1,7 @@
-import { isTxid } from '@shared/cat21/spent-outpoints';
+import { isOutpoint, isTxid } from '@shared/cat21/spent-outpoints';
 import { logger } from '@shared/logger';
+
+import type { NetworkTransaction } from './same-payment';
 
 /** How long one outspend read may take: an agent's call and a send wait for it. */
 export const OUTSPEND_TIMEOUT_MS = 5_000;
@@ -202,21 +204,51 @@ export async function readWhereabouts(
   return { is: 'unknown', isReplacedKnown: isKnown(replacedTxid) };
 }
 
-/** The scripts a transaction pays (`GET /tx/<txid>`), as hex; rejects on any other answer. */
-export async function readPaidScripts(bitcoinUrl: string, txid: string): Promise<string[]> {
+/** What a transaction spends and pays (`GET /tx/<txid>`); rejects on any other answer. */
+export async function readTransaction(
+  bitcoinUrl: string,
+  txid: string
+): Promise<NetworkTransaction> {
   const response = await fetch(`${bitcoinUrl}/tx/${txid}`, {
     cache: 'no-store',
     signal: AbortSignal.timeout(OUTSPEND_TIMEOUT_MS),
   });
   if (!response.ok) throw new Error(`tx: HTTP ${response.status}`);
   const answer: unknown = await response.json();
-  if (!isRecord(answer) || answer.txid !== txid || !Array.isArray(answer.vout)) {
+  if (
+    !isRecord(answer) ||
+    answer.txid !== txid ||
+    typeof answer.locktime !== 'number' ||
+    !Array.isArray(answer.vin) ||
+    !Array.isArray(answer.vout)
+  ) {
     throw new Error('tx: the answer does not match the question');
   }
-  return answer.vout.map((output: unknown) => {
-    if (!isRecord(output) || typeof output.scriptpubkey !== 'string') {
-      throw new Error('tx: an output has no script');
+  const inputs = answer.vin.map((input: unknown) => {
+    if (
+      !isRecord(input) ||
+      !isRecord(input.prevout) ||
+      typeof input.prevout.scriptpubkey !== 'string'
+    ) {
+      throw new Error('tx: an input does not name its coin');
     }
-    return output.scriptpubkey;
+    const outpoint = `${String(input.txid)}:${String(input.vout)}`;
+    if (!isOutpoint(outpoint)) throw new Error('tx: an input does not name its coin');
+    return { outpoint, script: input.prevout.scriptpubkey };
   });
+  return {
+    lockTime: answer.locktime,
+    outpoints: inputs.map(({ outpoint }) => outpoint),
+    inputScripts: inputs.map(({ script }) => script),
+    payouts: answer.vout.map((output: unknown) => {
+      if (
+        !isRecord(output) ||
+        typeof output.scriptpubkey !== 'string' ||
+        typeof output.value !== 'number'
+      ) {
+        throw new Error('tx: an output has no script or no amount');
+      }
+      return { script: output.scriptpubkey, sats: output.value };
+    }),
+  };
 }

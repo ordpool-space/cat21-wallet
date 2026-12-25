@@ -76,7 +76,7 @@ export function sendingWorker(
     now: () => Date.now(),
     coins,
     readWhereabouts,
-    readPaidScripts: () => Promise.reject(new Error('the network is not asked here')),
+    readTransaction: () => Promise.reject(new Error('the network is not asked here')),
     readUnlockId: () => Promise.resolve(null),
   });
   const conditions = [vi.fn(condition)];

@@ -202,7 +202,7 @@ async function harness(
     now: () => clock.ms,
     coins: spentCoins,
     readWhereabouts: () => Promise.reject(new Error('the network is not asked here')),
-    readPaidScripts: () => Promise.reject(new Error('the network is not asked here')),
+    readTransaction: () => Promise.reject(new Error('the network is not asked here')),
     readUnlockId: () => Promise.resolve(unlock.id),
   });
   const sendDeps = {

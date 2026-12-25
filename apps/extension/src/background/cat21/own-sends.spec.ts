@@ -11,12 +11,13 @@ import {
 import type { TriesToScript } from '@shared/cat21/own-send-lines';
 import type { SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
-import { spendOf } from '@shared/cat21/spent-outpoints';
+import { lockTimeOf, payoutsOf, spendOf } from '@shared/cat21/spent-outpoints';
 import { OWN_SENDS_KEY as KEY, SEND_AGAIN_KEY } from '@shared/storage/own-sends-keys';
 
 import { createOneAtATime } from './one-at-a-time';
 import type { CoinSpend, TransactionQuestion, Whereabouts } from './outspend-read';
 import { createOwnSends } from './own-sends';
+import type { NetworkTransaction } from './same-payment';
 import { createSendTransaction } from './send-transaction';
 import { RELEASE_MS, SECOND_LOOK_MS, createSpentCoins } from './spent-coins';
 
@@ -37,6 +38,17 @@ function output(script: string, sats: number) {
 function rawTx(script: string, sats: number, parent = '11'): string {
   const outputs = output(script, sats) + output(CHANGE, 700);
   return `0200000001${parent.repeat(32)}0500000000ffffffff02${outputs}${'00'.repeat(4)}`;
+}
+/** The same transaction as the network tells it; its coins are of the change address. */
+function onNetwork(raw: string, changes: Partial<NetworkTransaction> = {}): NetworkTransaction {
+  const { outpoints } = spendOf(raw);
+  return {
+    lockTime: lockTimeOf(raw),
+    outpoints,
+    inputScripts: outpoints.map(() => CHANGE),
+    payouts: payoutsOf(raw),
+    ...changes,
+  };
 }
 const TO_ALICE = rawTx(ALICE, 1_000);
 const TO_BOB = rawTx(BOB, 1_000, '22');
@@ -80,8 +92,8 @@ function browserSession() {
   const readWhereabouts = vi.fn((_network: NetworkIds, _question: TransactionQuestion) =>
     Promise.resolve<Whereabouts>({ is: 'unknown', isReplacedKnown: false })
   );
-  const readPaidScripts = vi.fn((_network: NetworkIds, _txid: string) =>
-    Promise.resolve<string[]>([])
+  const readTransaction = vi.fn((_network: NetworkIds, _txid: string) =>
+    Promise.reject<NetworkTransaction>(new Error('tx: HTTP 404'))
   );
   const ownSends = createOwnSends({
     area,
@@ -89,7 +101,7 @@ function browserSession() {
     now: () => Date.now(),
     coins,
     readWhereabouts,
-    readPaidScripts,
+    readTransaction,
     readUnlockId: () => Promise.resolve(unlock.id),
   });
   const post = vi.fn((_url: string, raw: string) =>
@@ -124,7 +136,7 @@ function browserSession() {
     letCoinsGoFree,
     ownSends,
     post,
-    readPaidScripts,
+    readTransaction,
     readSpend,
     readWhereabouts,
     send,
@@ -347,13 +359,17 @@ describe('a higher fee', () => {
   });
 
   it('is over once the first one is in a block, and does not count as sent itself', async () => {
-    const { ownSends, readPaidScripts, readWhereabouts, send, sendUnclear } = browserSession();
+    const { ownSends, readTransaction, readWhereabouts, send, sendUnclear } = browserSession();
     const first = await send(order(TO_ALICE));
     const txid = await sendUnclear(HIGHER, { replacedTxid: first });
     readWhereabouts.mockResolvedValue({ is: 'overtaken', by: first });
-    readPaidScripts.mockResolvedValue([CHANGE]);
+    readTransaction.mockResolvedValue(onNetwork(TO_ALICE));
     expect(await ownSends.linesOf(OWNER)).toEqual([]);
-    expect((await ownSends.triesTo(OWNER, ALICE)).ended).toContainEqual({ txid, became: 'never' });
+    expect((await ownSends.triesTo(OWNER, ALICE)).ended).toContainEqual({
+      txid,
+      became: 'never',
+      by: first,
+    });
   });
 });
 
@@ -464,29 +480,46 @@ describe('earlier sends to a script', () => {
     readWhereabouts.mockResolvedValue({ is: 'known' });
     expect(await ownSends.triesTo(OWNER, ALICE)).toEqual({
       open: [],
-      ended: [{ txid, became: 'sent' }],
+      ended: [{ txid, became: 'sent', by: null }],
     });
   });
 
   const OTHER_TXID = 'ee'.repeat(32);
 
-  it.each([
-    ['and pays the same recipient: sent', [ALICE], 'sent'],
-    ['and pays somebody else: it can never go through', [BOB], 'never'],
-  ])('a block holds another one with its coin %s', async (_label, scripts, became) => {
-    const { ownSends, readPaidScripts, readWhereabouts, sendUnclear } = browserSession();
+  it.each<[string, NetworkTransaction, 'sent' | 'never']>([
+    [
+      'and pays the same for a higher fee: sent',
+      onNetwork(TO_ALICE, {
+        payouts: [
+          { script: ALICE, sats: 1_000 },
+          { script: CHANGE, sats: 200 },
+        ],
+      }),
+      'sent',
+    ],
+    [
+      'and pays the same recipient another amount: it can never go through',
+      onNetwork(rawTx(ALICE, 900)),
+      'never',
+    ],
+    ['and pays somebody else: it can never go through', onNetwork(rawTx(BOB, 1_000)), 'never'],
+  ])('a block holds another one with its coin %s', async (_label, other, became) => {
+    const { ownSends, readTransaction, readWhereabouts, sendUnclear } = browserSession();
     const txid = await sendUnclear(TO_ALICE);
     readWhereabouts.mockResolvedValue({ is: 'overtaken', by: OTHER_TXID });
-    readPaidScripts.mockResolvedValue(scripts);
-    expect(await ownSends.triesTo(OWNER, ALICE)).toEqual({ open: [], ended: [{ txid, became }] });
-    expect(readPaidScripts).toHaveBeenCalledWith(NetworkIds.mainnet, OTHER_TXID);
+    readTransaction.mockResolvedValue(other);
+    expect(await ownSends.triesTo(OWNER, ALICE)).toEqual({
+      open: [],
+      ended: [{ txid, became, by: OTHER_TXID }],
+    });
+    expect(readTransaction).toHaveBeenCalledWith(NetworkIds.mainnet, OTHER_TXID);
   });
 
   it('a block holds another one that cannot be read: it stays open, Home says nothing', async () => {
-    const { ownSends, readPaidScripts, readWhereabouts, sendUnclear } = browserSession();
+    const { ownSends, readTransaction, readWhereabouts, sendUnclear } = browserSession();
     const txid = await sendUnclear(TO_ALICE);
     readWhereabouts.mockResolvedValue({ is: 'overtaken', by: OTHER_TXID });
-    readPaidScripts.mockRejectedValue(new Error('tx: HTTP 502'));
+    readTransaction.mockRejectedValue(new Error('tx: HTTP 502'));
     expect(await ownSends.triesTo(OWNER, ALICE)).toEqual({ open: [txid], ended: [] });
     expect(await ownSends.linesOf(OWNER)).toEqual([]);
   });
@@ -501,7 +534,7 @@ describe('the wallet is locked while a transaction is on its way', () => {
       'sent',
       () => Promise.resolve(new Response(txid)),
       [],
-      { open: [], ended: [{ txid, became: 'sent' }] },
+      { open: [], ended: [{ txid, became: 'sent', by: null }] },
     ],
     [
       'turned down',

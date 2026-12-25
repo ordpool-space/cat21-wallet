@@ -21,12 +21,23 @@ export type OwnSendLine =
   /** The network said twice that it does not know it, and its coins are free. */
   | { state: 'freed'; txid: string; at: number };
 
+/**
+ * What became of a transaction this wallet sent. `never`: it can never go through, since a
+ * block holds another one, `by`, with one of its coins. `sent`: the network took it, or `by`
+ * is the same payment. `by` is null when no other one took its place.
+ */
+export interface SendOutcome {
+  txid: string;
+  became: 'sent' | 'never';
+  by: string | null;
+}
+
 /** What the wallet knows of its sends that paid one script. */
 export interface TriesToScript {
   /** Which may have been sent, newest first. */
   open: string[];
-  /** Which are decided: sent, or can never go through any more. */
-  ended: { txid: string; became: 'sent' | 'never' }[];
+  /** Which are decided. */
+  ended: SendOutcome[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -44,14 +55,18 @@ export function isOwnSendLine(value: unknown): value is OwnSendLine {
   );
 }
 
+function isSendOutcome(value: unknown): value is SendOutcome {
+  if (!isRecord(value) || !isTxid(value.txid)) return false;
+  if (value.became === 'never') return isTxid(value.by);
+  return value.became === 'sent' && (value.by === null || isTxid(value.by));
+}
+
 export function isTriesToScript(value: unknown): value is TriesToScript {
   return (
     isRecord(value) &&
     Array.isArray(value.open) &&
     value.open.every(isTxid) &&
     Array.isArray(value.ended) &&
-    value.ended.every(
-      one => isRecord(one) && isTxid(one.txid) && (one.became === 'sent' || one.became === 'never')
-    )
+    value.ended.every(isSendOutcome)
   );
 }

@@ -4,7 +4,7 @@ import {
   OUTSPEND_TIMEOUT_MS,
   readCoinSpend,
   readCoinSpenders,
-  readPaidScripts,
+  readTransaction,
   readWhereabouts,
 } from './outspend-read';
 
@@ -215,7 +215,8 @@ describe(readCoinSpenders.name, () => {
 
 /**
  * Answers of https://api.ordpool.space/api on 2026-12-24: `/txs/outspends` for the first CAT-21
- * mint and for a txid nobody has, and `/tx/<txid>` of the mint, shortened to what is read.
+ * mint and for a txid nobody has, and on 2026-12-25 `/tx/<txid>` of the mint, shortened to what
+ * is read.
  */
 const MINT = '98316dcb21daaa221865208fe0323616ee6dd84e6020b78bc6908e914ac03892';
 const MINT_SPENDS = [
@@ -235,9 +236,23 @@ const MINT_SPENDS = [
 const NOBODY_HAS: unknown[] = [];
 const MINT_TX = {
   txid: MINT,
+  locktime: 21,
+  vin: [
+    {
+      prevout: {
+        scriptpubkey: 'a914f15d0dc87fc1cd6d2395870a7c6a6788854c03ec87',
+        value: 634426,
+      },
+      txid: '97b4ecfe7c015aa35f3a2e0299be09a0dc3d02c6dbcff31a23c80f806a19af9a',
+      vout: 11,
+    },
+  ],
   vout: [
-    { scriptpubkey: '51203d07d2d99aed4e465abb056e679dc6b697152db27149fedf23464d626e188f1d' },
-    { scriptpubkey: 'a9148042770d5c6df6139944e63a368228131f117c1a87' },
+    {
+      scriptpubkey: '51203d07d2d99aed4e465abb056e679dc6b697152db27149fedf23464d626e188f1d',
+      value: 546,
+    },
+    { scriptpubkey: 'a9148042770d5c6df6139944e63a368228131f117c1a87', value: 593046 },
   ],
 };
 
@@ -331,22 +346,38 @@ describe(readWhereabouts.name, () => {
   });
 });
 
-describe(readPaidScripts.name, () => {
-  it('reads the script of every output', async () => {
+describe(readTransaction.name, () => {
+  it('reads what it spends and what it pays', async () => {
     const fetched = answering(MINT_TX);
-    expect(await readPaidScripts(API, MINT)).toEqual(
-      MINT_TX.vout.map(({ scriptpubkey }) => scriptpubkey)
-    );
+    expect(await readTransaction(API, MINT)).toEqual({
+      lockTime: 21,
+      outpoints: ['97b4ecfe7c015aa35f3a2e0299be09a0dc3d02c6dbcff31a23c80f806a19af9a:11'],
+      inputScripts: ['a914f15d0dc87fc1cd6d2395870a7c6a6788854c03ec87'],
+      payouts: [
+        {
+          script: '51203d07d2d99aed4e465abb056e679dc6b697152db27149fedf23464d626e188f1d',
+          sats: 546,
+        },
+        { script: 'a9148042770d5c6df6139944e63a368228131f117c1a87', sats: 593_046 },
+      ],
+    });
     expect(fetched.mock.calls[0][0]).toBe(`${API}/tx/${MINT}`);
   });
 
+  const [input] = MINT_TX.vin;
+  const [output] = MINT_TX.vout;
   it.each([
     ['a transaction it does not know', 'Transaction not found', 404],
     ['another transaction', { ...MINT_TX, txid: TX_A }, 200],
-    ['no outputs', { txid: MINT }, 200],
-    ['an output without a script', { ...MINT_TX, vout: [{}] }, 200],
+    ['no lock time', { ...MINT_TX, locktime: undefined }, 200],
+    ['no inputs', { ...MINT_TX, vin: undefined }, 200],
+    ['an input without a coin', { ...MINT_TX, vin: [{ ...input, vout: undefined }] }, 200],
+    ['an input without its script', { ...MINT_TX, vin: [{ ...input, prevout: null }] }, 200],
+    ['no outputs', { ...MINT_TX, vout: undefined }, 200],
+    ['an output without a script', { ...MINT_TX, vout: [{ value: 546 }] }, 200],
+    ['an output without an amount', { ...MINT_TX, vout: [{ ...output, value: '546' }] }, 200],
   ])('rejects on %s', async (_label, body, status) => {
     answering(body, status);
-    await expect(readPaidScripts(API, MINT)).rejects.toThrow('tx:');
+    await expect(readTransaction(API, MINT)).rejects.toThrow('tx:');
   });
 });

@@ -51,7 +51,13 @@ const LINE: OwnSendLine = {
   minutes: 11,
   isFirstWaiting: false,
 };
-const TRIES: TriesToScript = { open: [TXID], ended: [{ txid: 'e1'.repeat(32), became: 'never' }] };
+const TRIES: TriesToScript = {
+  open: [TXID],
+  ended: [
+    { txid: 'e1'.repeat(32), became: 'never', by: 'e2'.repeat(32) },
+    { txid: 'e3'.repeat(32), became: 'sent', by: null },
+  ],
+};
 const SHOWN: ShownWallet = { accountId: 'aabbccdd:0', networkId: NetworkIds.testnet4 };
 const OWNER = { accountId: 'aabbccdd:0', network: NetworkIds.testnet4 };
 const SCRIPT = `0014${'a1'.repeat(20)}`;

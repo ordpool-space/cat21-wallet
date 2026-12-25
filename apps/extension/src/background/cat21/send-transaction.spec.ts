@@ -100,7 +100,7 @@ function browserSession() {
       now: () => Date.now(),
       coins,
       readWhereabouts: () => Promise.reject(new Error('the network is not asked here')),
-      readPaidScripts: () => Promise.reject(new Error('the network is not asked here')),
+      readTransaction: () => Promise.reject(new Error('the network is not asked here')),
       readUnlockId: () => Promise.resolve(null),
     });
     const deps = {
@@ -326,7 +326,7 @@ describe('between the note of the coins and the sending', () => {
       now: () => Date.now(),
       coins,
       readWhereabouts: () => Promise.reject(new Error('the network is not asked here')),
-      readPaidScripts: () => Promise.reject(new Error('the network is not asked here')),
+      readTransaction: () => Promise.reject(new Error('the network is not asked here')),
       readUnlockId: () => Promise.resolve(null),
     });
     const send = createSendTransaction({
