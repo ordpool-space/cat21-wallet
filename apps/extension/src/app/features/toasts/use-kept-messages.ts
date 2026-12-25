@@ -32,9 +32,5 @@ export function useKeptMessages() {
     []
   );
   const closeKept = useCallback(() => setKept(all => without(all, () => true)), []);
-  const closeOthers = useCallback(
-    () => setKept(all => without(all, ({ sentFrom }) => sentFrom === undefined)),
-    []
-  );
-  return { kept, keep, endKept, closeKept, closeOthers };
+  return { kept, keep, endKept, closeKept };
 }

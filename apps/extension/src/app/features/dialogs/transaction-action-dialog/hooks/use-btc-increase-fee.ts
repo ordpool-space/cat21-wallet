@@ -36,6 +36,7 @@ import { useCurrentBtcBalanceWithFallback } from '@app/query/bitcoin/balance/btc
 import { useBitcoinFeeRates } from '@app/query/bitcoin/fees/bitcoin-fee-rates.hooks';
 import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
+import { useSentFrom } from '@app/routes/hooks/use-send-result';
 import { useBitcoinScureLibNetworkConfig } from '@app/store/accounts/blockchain/bitcoin/bitcoin-keychain';
 /* HACK -- Cat21: the inputs' keys come from the bump check (use-bump-check.ts).
 import { useBitcoinPayerFromInput } from '@app/store/accounts/blockchain/bitcoin/bitcoin-payer';
@@ -71,6 +72,8 @@ import {
 
 export function useBtcIncreaseFee(btcTx: BitcoinTx) {
   const toast = useToast();
+  // HACK -- Cat21: see `onSubmit`.
+  const sentFrom = useSentFrom();
   const navigate = useNavigate();
   const networkMode = useBitcoinScureLibNetworkConfig();
 
@@ -274,9 +277,16 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
     return { tx: newTx, signingConfig };
   }
 
+  /* HACK -- Cat21: `of` names what it is sent from. Upstream:
   async function initiateTransaction(
     unsignedTx: btc.Transaction,
     signingConfig: BitcoinInputSigningConfig[]
+  ) {
+  */
+  async function initiateTransaction(
+    unsignedTx: btc.Transaction,
+    signingConfig: BitcoinInputSigningConfig[],
+    of: string
   ) {
     const tx = await signTransaction(unsignedTx.toPSBT(), signingConfig);
     tx.finalize();
@@ -302,7 +312,8 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
       */
       onError(error) {
         if (!isOutcomeUnknown(error)) return onError(error);
-        toast.keep({ message: outcomeUnknownText.line, txids: [btcTx.txid, tx.id] });
+        const txids = [btcTx.txid, tx.id];
+        toast.keep({ message: outcomeUnknownText.line, txids, sentFrom: of });
         void navigate(RouteUrls.Home);
       },
       delayTime: 5000,
@@ -318,6 +329,8 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
     values: { feeRate: string },
     readFeeRate: () => string | undefined
   ): Promise<void> {
+    // Read at the click, since the wallet may be locked or switched while it is sent.
+    const of = sentFrom();
     setHasFeeChanged(false);
     const shown = quoteFee(values.feeRate);
     if (shown.feeSats === null) return;
@@ -341,7 +354,7 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
         tx: btcTx,
         inputs: checked.inputs,
       });
-      await initiateTransaction(tx, signingConfig);
+      await initiateTransaction(tx, signingConfig, of);
     } catch (e) {
       onError(e);
     }
