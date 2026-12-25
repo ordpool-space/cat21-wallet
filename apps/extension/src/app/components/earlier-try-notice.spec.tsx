@@ -327,6 +327,21 @@ describe('while the window is open', () => {
     expect(isHeld()).toBe(false);
   });
 
+  it.each<[string, () => void]>([
+    ['account', () => (asked.account.current = { fingerprint: 'aabbccdd', accountIndex: 1 })],
+    ['network', () => (asked.network.current = { ...asked.network.current, id: 'another' })],
+  ])('the answer for one %s does not count for another', async (_, change) => {
+    const { showAgain } = open({ next: 'payment' });
+    await isAnswered();
+    expect(isHeld()).toBe(false);
+    answers(onHome(FIRST), { open: [FIRST] });
+    change();
+    showAgain();
+    expect(isHeld()).toBe(true);
+    await isSaid(`${PAYMENT}${PAYMENT_BOX}`);
+    expect(isHeld()).toBe(true);
+  });
+
   it('its own transaction under way is no earlier one', async () => {
     const { showAgain } = open({ next: 'mint' });
     await isAnswered();
