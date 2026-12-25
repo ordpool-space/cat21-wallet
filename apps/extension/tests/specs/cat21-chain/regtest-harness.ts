@@ -158,11 +158,13 @@ export function ensureMinerWallet(): void {
 }
 
 export function minerNewAddress(): string {
+  ensureMinerWallet();
   return bitcoinCli(['getnewaddress'], MINER_WALLET);
 }
 
 /** A fresh regtest address controlled by the miner wallet (transfer recipient). */
 export function newRegtestAddress(kind: 'bech32' | 'bech32m' = 'bech32m'): string {
+  ensureMinerWallet();
   return bitcoinCli(['getnewaddress', '', kind], MINER_WALLET);
 }
 
