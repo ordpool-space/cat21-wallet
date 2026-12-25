@@ -111,22 +111,29 @@ describe('a wallet that was not stored', () => {
     expect(phraseOnScreen()).toBe('unsaved');
   });
 
-  it('leads to its Secret Key when another window changed the wallet', async () => {
-    mocks.setPassword.mockRejectedValue(new StoredWalletError('changed'));
-    await setPassword();
-    expect((await screen.findByRole('alert')).textContent).toBe(
-      'Your wallet was changed in another window. This Secret Key was not saved in this browser. Write it down now, this window may be the only place that shows it.'
-    );
-    expect(screen.queryByTestId(OnboardingSelectors.SecretKey)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Show Secret Key' }));
-    expect(
-      screen.getAllByTestId(OnboardingSelectors.SecretKey).map(({ textContent }) => textContent)
-    ).toEqual(PHRASE.split(' '));
-    expect(mocks.setPassword).toHaveBeenCalledTimes(1);
-    expect(continueButton().disabled).toBe(true);
-    expect(mocks.navigate).not.toHaveBeenCalled();
-    expect(phraseOnScreen()).toBe('unsaved');
-  });
+  it.each(['made here', 'entered'])(
+    'leads to words %s when another window changed the wallet',
+    async how => {
+      if (how === 'entered') {
+        mocks.secretKey.current = '';
+        keepPhraseToRestore({ secretKey: PHRASE, replacedId: 'one', isSameWallet: false });
+      }
+      mocks.setPassword.mockRejectedValue(new StoredWalletError('changed'));
+      await setPassword();
+      expect((await screen.findByRole('alert')).textContent).toBe(
+        'Your wallet was changed in another window. This Secret Key was not saved in this browser. Write it down now, this window may be the only place that shows it.'
+      );
+      expect(screen.queryByTestId(OnboardingSelectors.SecretKey)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Show Secret Key' }));
+      expect(
+        screen.getAllByTestId(OnboardingSelectors.SecretKey).map(({ textContent }) => textContent)
+      ).toEqual(PHRASE.split(' '));
+      expect(mocks.setPassword).toHaveBeenCalledTimes(1);
+      expect(continueButton().disabled).toBe(true);
+      expect(mocks.navigate).not.toHaveBeenCalled();
+      expect(phraseOnScreen()).toBe('unsaved');
+    }
+  );
 
   it('can be tried again when nothing was written', async () => {
     mocks.setPassword.mockRejectedValueOnce(new StoredWalletError('silent'));
@@ -149,8 +156,8 @@ describe('a wallet that was not stored', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it.each(['unknown' as const, 'changed' as const])(
-    'shows no Secret Key that the person typed: %s',
+  it.each(['unknown' as const, 'unreadable' as const])(
+    'shows no Secret Key that the person typed while the window can say no more: %s',
     async refusal => {
       mocks.secretKey.current = '';
       keepPhraseToRestore({ secretKey: PHRASE, replacedId: 'one', isSameWallet: false });

@@ -15,6 +15,7 @@ import {
   phraseOnScreen,
   subscribeToPhraseOnScreen,
 } from '@app/common/phrase-on-screen';
+import { phraseToRestore } from '@app/common/phrase-to-restore';
 import { reloadWindow } from '@app/common/reload-window';
 import { isRequestWindow } from '@app/common/request-window';
 import { StoredWalletNotice } from '@app/common/stored-wallet-notice';
@@ -53,12 +54,15 @@ function Notice({
   const isTyped = useSyncExternalStore(subscribeToPhraseOnScreen, isBeingTyped);
   const hasSent = useSendsOfWindow().length > 0;
 
-  // It is gone with this window, so nothing here leads out of it.
-  if (inMemory && !hasSoftwareKey) {
+  // Entered in place of the window's own wallet, or made in a window without one.
+  const wordsOnlyHere = phraseToRestore()?.secretKey ?? (hasSoftwareKey ? null : inMemory);
+
+  // They are gone with this window, so nothing here leads out of it.
+  if (wordsOnlyHere) {
     return (
       <>
         <styled.p textStyle="label.02">{phraseOnlyHereText}</styled.p>
-        <UnstoredSecretKey secretKey={inMemory} />
+        <UnstoredSecretKey secretKey={wordsOnlyHere} />
         {isTyped && <styled.p textStyle="label.02">{typedNotSavedText}</styled.p>}
       </>
     );

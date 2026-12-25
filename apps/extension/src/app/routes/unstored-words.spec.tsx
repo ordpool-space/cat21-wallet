@@ -229,6 +229,8 @@ describe('a Secret Key this window has not stored', { timeout: 180_000 }, () => 
   });
 });
 
+const lastWords = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
+
 describe('a window whose wallet is not the stored one any more', { timeout: 180_000 }, () => {
   const ROOT = 'persist:root';
   const ID = 'cat21:wallet-generation';
@@ -682,6 +684,74 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
       const { getMnemonicRootKeyFingerprint } = await import('@leather.io/crypto');
       const left = JSON.stringify(browser.local.all()[ROOT]);
       expect(left).toContain(getMnemonicRootKeyFingerprint(own));
+      expect(left).not.toContain(getMnemonicRootKeyFingerprint(otherWords));
+    }
+  );
+
+  it.each(['at the click that answers it', 'before the password', 'with the password'])(
+    'keeps the wallet another window stores after the question about its own, %s, and a new window goes on',
+    async when => {
+      const another = await walletOfAnotherWindow();
+      const { router } = await appWithWallet();
+      await act(() => router.navigate(RouteUrls.ForgotPassword));
+      await screen.findByTestId('mnemonic-input-1');
+      await pasteWords(lastWords);
+      for (const box of await screen.findAllByRole('checkbox')) fireEvent.click(box);
+      const answer = screen.getByRole('button', { name: 'Remove and restore' });
+      function storeAnother() {
+        return act(() => browser.local.put(another));
+      }
+      if (when === 'at the click that answers it') {
+        await act(async () => {
+          const stored = browser.local.put(another);
+          fireEvent.click(answer);
+          await stored;
+        });
+      } else {
+        fireEvent.click(answer);
+      }
+      await screen.findByTestId(OnboardingSelectors.NewPasswordInput);
+      expect(router.state.location.pathname).toBe(RouteUrls.SetPassword);
+      if (when === 'before the password') await storeAnother();
+      if (when !== 'with the password') {
+        const notice = within(screen.getByTestId('old-window'));
+        expect(notice.getByRole('button', { name: 'Show Secret Key' })).toBeTruthy();
+        expect(notice.getAllByRole('button')).toHaveLength(1);
+      }
+      await submitPassword();
+      if (when === 'with the password') await storeAnother();
+      await screen.findByRole('button', { name: 'Show Secret Key' });
+      await vi.waitFor(() => expect(screen.queryByTestId('old-window')).toBeNull(), {
+        timeout: 10_000,
+      });
+      expect(browser.local.all()[ROOT]).toEqual(another[ROOT]);
+      expect(browser.local.all()[ID]).toBe(another[ID]);
+      fireEvent.click(screen.getByRole('button', { name: 'Show Secret Key' }));
+      const written = screen
+        .getAllByTestId(OnboardingSelectors.SecretKey)
+        .map(({ textContent }) => textContent)
+        .join(' ');
+      expect(written).toBe(lastWords);
+      expect(await screen.findByText(cases['and stays'].whatNow)).toBeTruthy();
+      expect(document.body.textContent).not.toMatch(/\breload\b/iu);
+      expect(close).not.toHaveBeenCalled();
+
+      closeApp();
+      const next = await cases['and stays'].enter(written);
+      await submitPassword();
+      await vi.waitFor(() => expect(next.state.location.pathname).toBe(RouteUrls.Home), {
+        timeout: 10_000,
+      });
+      await act(() => next.navigate('/receive/btc'));
+      const { getNativeSegwitMainnetAddressFromMnemonic } = await import(
+        '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks'
+      );
+      expect(
+        (await screen.findByTestId(SharedComponentsSelectors.AddressDisplayer)).textContent
+      ).toBe(getNativeSegwitMainnetAddressFromMnemonic(lastWords)(0).address);
+      const { getMnemonicRootKeyFingerprint } = await import('@leather.io/crypto');
+      const left = JSON.stringify(browser.local.all()[ROOT]);
+      expect(left).toContain(getMnemonicRootKeyFingerprint(lastWords));
       expect(left).not.toContain(getMnemonicRootKeyFingerprint(otherWords));
     }
   );

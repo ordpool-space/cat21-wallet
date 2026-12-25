@@ -228,6 +228,31 @@ describe('a Secret Key on the screen', () => {
     }
   );
 
+  it('that was entered in place of its wallet can be written down, and no button leads away', async () => {
+    const { showPhrase } = await openWindow('typed');
+    const { forgetPhraseToRestore, keepPhraseToRestore } = await import(
+      '@app/common/phrase-to-restore'
+    );
+    await storeAnother();
+    keepPhraseToRestore({ secretKey: 'letter advice', replacedId: 'one', isSameWallet: false });
+    act(() => showPhrase('unsaved'));
+    const notice = within(screen.getByRole('alert'));
+    expect(
+      notice.getByText(
+        'Your wallet was changed in another window. This Secret Key was not saved in this browser. Write it down now, this window may be the only place that shows it.'
+      )
+    ).toBeTruthy();
+    expect(namesOfButtons()).toEqual(['Show Secret Key']);
+    fireEvent.click(notice.getByRole('button', { name: 'Show Secret Key' }));
+    expect(notice.getByText('letter')).toBeTruthy();
+    expect(notice.getByText('advice')).toBeTruthy();
+    expectNothingByItself();
+    // Its own wallet is within reach again after that page.
+    forgetPhraseToRestore();
+    act(() => showPhrase());
+    expect(namesOfButtons()).toEqual(['View Secret Key', 'Reload']);
+  });
+
   it('keeps the page from one with a Secret Key to the next, and lets it go after that', async () => {
     const { showPhrase } = await openWindow('unsaved');
     await storeAnother();

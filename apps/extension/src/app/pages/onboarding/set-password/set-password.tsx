@@ -70,12 +70,13 @@ export function SetPasswordPage() {
   // HACK -- Cat21: a Secret Key that is not stored yet.
   usePhraseOnScreen('unsaved', !!secretKey || phraseToRestore() !== null);
   // HACK -- Cat21: this window can't store it any more, and no other place has it.
-  const isOnlyHere =
+  const wordsOnlyHere =
     failure !== null &&
     failure.error instanceof StoredWalletError &&
-    failure.error.refusal === 'changed' &&
-    !!secretKey &&
-    phraseToRestore() === null;
+    failure.error.refusal === 'changed'
+      ? (phraseToRestore()?.secretKey ?? secretKey)
+      : null;
+  const isOnlyHere = !!wordsOnlyHere;
   usePhraseOnScreen('told', isOnlyHere);
 
   /* HACK -- Cat21: whoever leaves this page before the wallet begins to be stored has decided
@@ -230,7 +231,7 @@ export function SetPasswordPage() {
                         {isOnlyHere ? phraseOnlyHereText : saveFailedText(failure.error)}
                       </ErrorLabel>
                     )}
-                    {isOnlyHere && secretKey && <UnstoredSecretKey secretKey={secretKey} />}
+                    {wordsOnlyHere && <UnstoredSecretKey secretKey={wordsOnlyHere} />}
                     {!isOnlyHere && isKeyNeeded && secretKey && phraseToRestore() === null && (
                       <UnsavedSecretKey secretKey={secretKey} />
                     )}

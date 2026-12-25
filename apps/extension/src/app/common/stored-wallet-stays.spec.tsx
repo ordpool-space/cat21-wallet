@@ -846,6 +846,7 @@ describe('a stored wallet stays', { timeout: 60_000 }, () => {
     await ended();
     expect(view.getByRole('alert').textContent).toContain('was not saved in this browser');
     expect(stored()).toEqual(before);
+    expect(wordsShown()).toBe(otherWords);
     // Entered again, it is not taken either: this tab is no longer one of the stored wallet.
     fireEvent.click(view.getByText('forgot'));
     await paste(otherWords);
