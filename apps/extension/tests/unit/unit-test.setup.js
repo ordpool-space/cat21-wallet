@@ -28,6 +28,18 @@ globalThis.VERSION = '';
 
 const dom = new JSDOM('', { url: 'http://localhost/' });
 
+/* HACK -- Cat21: by the HTML standard an <a> without an href is no link, so a click on it goes
+   nowhere. jsdom follows it to the address without its hash, the first page of a hash router. */
+const anchor = dom.window.document.createElement('a');
+for (const symbol of Object.getOwnPropertySymbols(anchor)) {
+  const implementation = Object.getPrototypeOf(anchor[symbol]);
+  const follow = implementation._followAHyperlink;
+  if (!follow) continue;
+  implementation._followAHyperlink = function followAHyperlink() {
+    if (this.hasAttributeNS(null, 'href')) follow.call(this);
+  };
+}
+
 globalThis.window = dom.window;
 globalThis.document = dom.window.document;
 
