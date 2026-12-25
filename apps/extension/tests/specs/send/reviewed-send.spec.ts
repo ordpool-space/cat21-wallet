@@ -21,8 +21,8 @@ import { takeUxPicture } from '../../fixtures/ux-picture';
  * coins was signed for before, and it belongs to the unlock it was signed in. After
  * the wallet was locked and unlocked the form is there with the same recipient and
  * amount. A review that was loaded again sends nothing and says so, and "Start again"
- * leads to the fee page, from where exactly one newly signed transaction goes out. When its outcome is unknown, the page after
- * it says so.
+ * leads to the fee page, from where exactly one newly signed transaction goes out. When
+ * its outcome is unknown, the page after it says so.
  *
  * The coins, the ords' answers for them, the fee rates and the broadcast are
  * answered by routes; the transaction is the one the wallet signed and posted.
@@ -77,8 +77,16 @@ test('a send reviewed before the wallet was locked starts again', async ({
   await sendPage.previewSendTxButton.click();
   await sendPage.feesListItem.filter({ hasText: 'High' }).click();
   await expect(sendPage.confirmationDetails).toBeVisible();
+  const reviewUrl = page.url();
   await page.reload();
   await expect(sendPage.confirmationDetails).toBeVisible();
+  // The coins are read anew here too: the form tells when the wallet knows them, and the
+  // way back leads to the page that was reviewed.
+  await page.evaluate(() => (window.location.hash = '#/send/btc'));
+  await expect(sendPage.previewSendTxButton).toHaveText('Continue', { timeout: 60_000 });
+  await page.goBack();
+  await expect(sendPage.confirmationDetails).toBeVisible();
+  expect(page.url()).toBe(reviewUrl);
   await sendPage.clickInfoCardButton();
   await expect(
     page.getByText(
