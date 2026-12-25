@@ -6,6 +6,8 @@
  *         the address of the page, the keys of the window, the place that shows a Secret Key
  * Proves: what a person sees in a window whose wallet is not the stored one any more
  */
+import type { ReactNode } from 'react';
+
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
 import { givePagesTime } from '@tests/unit/whole-page';
@@ -64,10 +66,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function openWindow(phrase?: 'unsaved' | 'stored') {
+async function openWindow(phrase?: 'unsaved' | 'stored', inSheet?: ReactNode) {
   const { openStoredWallet } = await import('@shared/storage/wallet-of-window');
   const { usePhraseOnScreen } = await import('@app/common/phrase-on-screen');
   const { OldWindow } = await import('./old-window');
+  // Of the same modules as the page around it.
+  const { Sheet } = await import('@leather.io/ui');
   await openStoredWallet();
   function Phrase({ is }: { is: 'unsaved' | 'stored' }) {
     usePhraseOnScreen(is);
@@ -79,6 +83,7 @@ async function openWindow(phrase?: 'unsaved' | 'stored') {
         {shown && <Phrase key={shown} is={shown} />}
         <input aria-label="typed" />
         <button>Confirm</button>
+        <Sheet isShowing={inSheet !== undefined}>{inSheet}</Sheet>
       </OldWindow>
     );
   }
@@ -232,6 +237,27 @@ describe('the window of a request', () => {
     expect(notice.getByText('Your wallet was changed in another window.')).toBeTruthy();
     expect(notice.queryByText(/start again/u)).toBeNull();
     expect(namesOfButtons()).toEqual(['View Secret Key', 'Close']);
+  });
+
+  it('has no sheet over the notice, and the notice takes clicks', async () => {
+    mocks.params.set('requestKey', '7');
+    const { showPhrase } = await openWindow(undefined, <p>bc1q of an account</p>);
+    expect(screen.getByRole('dialog').textContent).toContain('bc1q of an account');
+    await storeAnother();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('bc1q of an account')).toBeNull();
+    expect(screen.getByRole('alert').closest('[aria-hidden]')).toBeNull();
+    expect(document.body.style.pointerEvents).not.toBe('none');
+    expect(document.body.textContent).not.toMatch(/bc1/u);
+    expect(namesOfButtons()).toEqual(['View Secret Key', 'Close']);
+    fireEvent.click(screen.getByRole('button', { name: 'View Secret Key' }));
+    expect(screen.getByLabelText('asked')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(mocks.closeAsAsked).toHaveBeenCalledTimes(1);
+    // Nor over a page that stays for its Secret Key.
+    act(() => showPhrase('stored'));
+    expect(screen.getByText('abandon abandon about').closest('[inert]')).toBeNull();
+    expect(screen.queryByText('bc1q of an account')).toBeNull();
   });
 
   it('takes clicks while its wallet is the stored one', async () => {

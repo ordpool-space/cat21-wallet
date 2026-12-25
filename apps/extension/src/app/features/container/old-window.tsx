@@ -2,7 +2,7 @@ import { type ReactNode, useLayoutEffect, useState, useSyncExternalStore } from 
 
 import { Stack, styled } from 'leather-styles/jsx';
 
-import { Button } from '@leather.io/ui';
+import { Button, ClosedOverlays } from '@leather.io/ui';
 
 import { oldWindow, subscribeToOldWindow } from '@shared/storage/wallet-of-window';
 import { closeWindowAsAsked } from '@shared/utils';
@@ -97,7 +97,8 @@ function NoticeOfLeaving() {
  * shows the Secret Key of its wallet, so it goes only when the person closes or reloads it.
  * This stands in place of every page, so that nobody sends to an address of that wallet; only
  * a page with a Secret Key on it stays. The page of a request is hidden and goes on, because
- * it still answers its site when a transaction was on its way.
+ * it still answers its site when a transaction was on its way. No sheet or menu stays
+ * open, because it would lie over the notice, and the one with the accounts shows addresses.
  */
 export function OldWindow({ children }: { children: ReactNode }) {
   const old = useSyncExternalStore(subscribeToOldWindow, oldWindow);
@@ -137,7 +138,7 @@ export function OldWindow({ children }: { children: ReactNode }) {
       )}
       {(!isStopped || isRequest) && (
         <div style={{ display: isStopped ? 'none' : 'contents' }} inert={isStopped}>
-          {children}
+          <ClosedOverlays areClosed={old !== null}>{children}</ClosedOverlays>
         </div>
       )}
     </>

@@ -7,6 +7,8 @@ import { SystemProperties } from 'leather-styles/types';
 import { CheckmarkCircleIcon } from '../../icons/checkmark-circle-icon.web';
 import { ErrorTriangleIcon } from '../../icons/error-triangle-icon.web';
 import { InfoCircleIcon } from '../../icons/info-circle-icon.web';
+// HACK -- Cat21: see its use below.
+import { useAreOverlaysClosed } from '../../utils/closable-portal.web';
 import { renderIntoPortal } from '../../utils/render-into-portal.web';
 
 const defaultPortalElementId = 'callout-portal';
@@ -71,6 +73,7 @@ export function Callout({
   portalElementId = defaultPortalElementId,
   ...rest
 }: CalloutProps) {
+  const areClosed = useAreOverlaysClosed();
   const content = (
     <Box className={calloutRecipe({ variant })} role="status" {...rest}>
       <Flex
@@ -95,7 +98,8 @@ export function Callout({
   );
 
   if (portal) {
-    return renderIntoPortal(content, portalElementId);
+    // HACK -- Cat21: closes with the page, see ClosedOverlays.
+    return areClosed ? null : renderIntoPortal(content, portalElementId);
   }
 
   return content;

@@ -4842,6 +4842,51 @@ describe('a window writes only the wallet it was opened with', () => {
     expect(code).not.toMatch(/\b(?:chrome|console|localStorage|sessionStorage|import\()/u);
   });
 
+  it('everything drawn outside its page closes with the page', () => {
+    const ui = join(EXTENSION_ROOT, '../../packages/ui/src');
+    const code = [
+      ...sources,
+      ...findFiles([ui], ['.ts', '.tsx'])
+        .filter(file => !/\.(?:spec|native)\./u.test(file))
+        .map(file => ({ file: `ui/${relative(ui, file)}`, code: liveCode(read(file)) })),
+    ];
+    function placesOf(pattern: RegExp) {
+      return code.flatMap(({ file, code: text }) =>
+        [...text.matchAll(pattern)].map(([found]) => `${file}: ${found}`)
+      );
+    }
+    // Every portal of a library goes through `closablePortal`, see ClosedOverlays.
+    expect(
+      placesOf(
+        /(?<!closablePortal\()\b(?!(?:DropdownMenu|HoverCard|Popover|Select|Tooltip)\.)\w+\.Portal\b/gu
+      )
+    ).toEqual([]);
+    // Those names are ours: a library is imported under another one, and no portal alone.
+    expect(
+      placesOf(
+        /import \{[^}]*\b(?:DropdownMenu|HoverCard|Popover|Portal|Select|Tooltip)\b(?! as)[^}]*\} from '@?radix-ui[^']*'/gu
+      )
+    ).toEqual([]);
+    expect(placesOf(/\bclosablePortal\(\w+\.Portal\)/gu).sort()).toEqual([
+      'app/ui/components/tooltip/tooltip.tsx: closablePortal(RadixTooltip.Portal)',
+      'ui/components/dropdown-menu/dropdown-menu.web.tsx: closablePortal(RadixDropdownMenu.Portal)',
+      'ui/components/hover-card/hover-card.web.tsx: closablePortal(RadixHoverCard.Portal)',
+      'ui/components/popover/popover.web.tsx: closablePortal(RadixPopover.Portal)',
+      'ui/components/select/select.web.tsx: closablePortal(RadixSelect.Portal)',
+      'ui/components/sheet/sheet.web.tsx: closablePortal(RadixDialog.Portal)',
+      'ui/components/tooltip/tooltip.web.tsx: closablePortal(RadixTooltip.Portal)',
+    ]);
+    expect(placesOf(/\b(?:createPortal|renderIntoPortal)\(/gu).sort()).toEqual([
+      'ui/components/callout/callout.web.tsx: renderIntoPortal(',
+      'ui/utils/render-into-portal.web.ts: createPortal(',
+      'ui/utils/render-into-portal.web.ts: renderIntoPortal(',
+    ]);
+    // Short messages without a button; the kept one stands above the page and covers nothing.
+    expect(placesOf(/<Toast\.Viewport\b/gu)).toEqual([
+      'app/features/toasts/toasts-provider.tsx: <Toast.Viewport',
+    ]);
+  });
+
   it('every page that stays below the notice of an old window is known', () => {
     // It stays for the Secret Key on it, so it shows no address, no QR code and no way to
     // copy one: nobody pays to a wallet that may be gone.
