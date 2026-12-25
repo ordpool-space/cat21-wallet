@@ -301,11 +301,12 @@ test.describe('Bitcoin RBF increase fee', () => {
         await expectWholeAndUncovered(heldBack);
         await takeUxPicture(page, `increase-fee-longest-${position + 1}-${width}`);
       }
-      // A rate that is not taken has a reason in the place of the fee; the field with the
-      // focus stays in view beside it.
-      await field.click();
-      await page.keyboard.press('End');
-      await page.keyboard.type('00x');
+      // A rate that is not taken has a reason in the place of the fee. The reason can be the
+      // longer one: the field with the focus, at the lower edge, stays whole in view above it.
+      await field.focus();
+      await field.evaluate(element => element.scrollIntoView({ block: 'end' }));
+      await expectWholeAndUncovered(feeField(page));
+      await page.keyboard.type('x');
       await expect(field).toBeFocused();
       await expect(fee).toHaveCount(0);
       await expectWholeAndUncovered(feeField(page));
