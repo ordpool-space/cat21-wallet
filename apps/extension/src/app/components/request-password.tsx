@@ -12,6 +12,7 @@ import { RouteUrls } from '@shared/route-urls';
 import { StoredWalletError } from '@shared/storage/wallet-of-window';
 import { analytics } from '@shared/utils/analytics';
 
+import { asTyped } from '@app/common/as-typed';
 import { useKeyActions } from '@app/common/hooks/use-key-actions';
 import { buildEnterKeyEvent } from '@app/common/hooks/use-modifier-key';
 import { WaitingMessages, useWaitingMessage } from '@app/common/hooks/use-waiting-message';
@@ -116,8 +117,10 @@ export function RequestPassword({ onSuccess, showForgotPassword = false }: Reque
             <Input.Label>Enter your password</Input.Label>
             <Input.Field
               autoFocus
+              /* HACK -- Cat21: with the spell check off too. Upstream:
               autoCapitalize="off"
-              autoComplete="off"
+              autoComplete="off" */
+              {...asTyped}
               type="password"
               data-testid={SettingsSelectors.EnterPasswordInput}
               value={password}

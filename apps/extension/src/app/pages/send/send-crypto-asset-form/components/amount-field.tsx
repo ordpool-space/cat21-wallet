@@ -7,6 +7,7 @@ import { Box, Flex, Stack, styled } from 'leather-styles/jsx';
 import { STX_DECIMALS, TOKEN_NAME_LENGTH } from '@leather.io/constants';
 import type { Money } from '@leather.io/models';
 
+import { asTyped } from '@app/common/as-typed';
 import { useShowFieldError } from '@app/common/form-utils';
 import { linearInterpolation } from '@app/common/utils';
 import { ErrorLabel } from '@app/components/error-label';
@@ -34,7 +35,8 @@ function getAmountModifiedFontSize(props: GetAmountModifiedFontSize) {
 }
 
 interface AmountFieldProps {
-  autoComplete?: 'on' | 'off';
+  // HACK -- Cat21: an amount is kept as typed. Upstream: autoComplete?: 'on' | 'off';
+  autoComplete?: 'off';
   autofocus?: boolean;
   balance: Money;
   bottomInputOverlay?: React.JSX.Element;
@@ -44,7 +46,8 @@ interface AmountFieldProps {
   onSetIsSendingMax?(value: boolean): void;
 }
 export function AmountField({
-  autoComplete = 'on',
+  // HACK -- Cat21: see `AmountFieldProps`. Upstream: autoComplete = 'on',
+  autoComplete = asTyped.autoComplete,
   autofocus = false,
   balance,
   bottomInputOverlay,
@@ -185,6 +188,8 @@ export function AmountField({
             // marginInlineStart={!field.value?.length ? 0 : -25 + 'px'}
             autoFocus={autofocus}
             fontWeight={500}
+            // HACK -- Cat21: see `AmountFieldProps`.
+            {...asTyped}
             autoComplete={autoComplete}
             {...field}
             onChange={onChange}

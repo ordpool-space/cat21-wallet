@@ -2,6 +2,7 @@ import { type ChangeEvent } from 'react';
 
 import { Flex, styled } from 'leather-styles/jsx';
 
+import { asTyped } from '@app/common/as-typed';
 import { ErrorLabel } from '@app/components/error-label';
 
 /**
@@ -57,6 +58,7 @@ export function Cat21FormField(props: Cat21FormFieldProps) {
       </styled.label>
       {as === 'textarea' ? (
         <styled.textarea
+          {...asTyped}
           id={name}
           name={name}
           value={value}
@@ -70,6 +72,7 @@ export function Cat21FormField(props: Cat21FormFieldProps) {
         />
       ) : (
         <styled.input
+          {...asTyped}
           id={name}
           name={name}
           type={type ?? 'text'}

@@ -1,7 +1,8 @@
 /**
  * Checks a production build of the extension, the folder the zip is packed
- * from: which pages it has, that its manifest names files that are there, that
- * the licence texts are in it, that no text names Leather unlisted and that text uses the font
+ * from: which pages it has, that no field in them is spell checked, that its
+ * manifest names files that are there, that the licence texts are in it, that
+ * no text names Leather unlisted and that text uses the font
  * of the system.
  *
  *   node scripts/check-built-extension.js [folder]
@@ -70,6 +71,15 @@ function otherFamilies(text) {
   return [...new Set(asked)].filter(name => name !== '' && !fontFamilies.has(name));
 }
 
+/** Whether a page turns the spell check off for every field in it, and nothing in it back on. */
+export function saysNoSpellCheck(page) {
+  const live = page.replace(/<!--[^]*?-->/gu, '');
+  const attribute = /\sspellcheck(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?(?=[\s/>])/giu;
+  const values = text => [...text.matchAll(attribute)].map(([, ...value]) => value.join(''));
+  const [html = ''] = /<html(?=[\s>])[^>]*>/iu.exec(live) ?? [];
+  return values(html).length === 1 && values(live).every(value => value === 'false');
+}
+
 /** Every file the manifest names by its path. */
 function filesOfManifest(value) {
   if (typeof value === 'string')
@@ -98,6 +108,8 @@ export function checkBuiltExtension(folder) {
       problems.push(`${file} is not the font of the build`);
     if (!/\.(?:css|html|js|json|map)$/u.test(file)) continue;
     const text = fs.readFileSync(path.join(folder, file), 'utf8');
+    if (file.endsWith('.html') && !saysNoSpellCheck(text))
+      problems.push(`${file} does not turn the spell check off for its fields`);
     for (const mark of testBuildMarks)
       if (text.includes(mark)) problems.push(`${file} names ${mark}`);
     for (const name of otherFamilies(text))

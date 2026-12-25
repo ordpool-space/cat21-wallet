@@ -14,6 +14,9 @@ import { miscountedExceptions } from '../../scripts/leathers-name-in-build.js';
  */
 let folder: string;
 
+const pageText = '<!doctype html><html class="light" spellcheck="false"></html>';
+const titledPage = '<html spellcheck="false"><title>Leather</title>';
+
 function write(file: string, text = '') {
   const target = path.join(folder, file);
   fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -26,7 +29,7 @@ function read(file: string) {
 
 beforeEach(() => {
   folder = fs.mkdtempSync(path.join(os.tmpdir(), 'built-extension-'));
-  for (const page of ['action-popup.html', 'index.html', 'popup.html']) write(page);
+  for (const page of ['action-popup.html', 'index.html', 'popup.html']) write(page, pageText);
   write('background.js');
   write('licenses/cat21-wallet.txt', read('../../../../LICENSE'));
   write('licenses/fira-code.txt', read('../../public/licenses/fira-code.txt'));
@@ -63,7 +66,7 @@ it.each([
   ['capitals', 'a.js', 'const title = `LEATHER ${version}`;', 'LEATHER'],
   ['the bare name on a screen', 'a.js', 'jsx("p", { children: "Leather" });', 'children: Leather'],
   ['a page of Leather', 'a.js', 'open("https://leather.io/blog");', 'https://leather.io/blog'],
-  ['the page', 'popup.html', '<title>Leather</title>', '<title>Leather</title>'],
+  ['the page', 'popup.html', titledPage, titledPage],
   ['a style sheet', 'a.css', 'p::after { content: "Leather" }', 'p::after { content: "Leather" }'],
   [
     'a word a style sheet shows',
@@ -197,8 +200,18 @@ it('takes the files of Fira Code', () => {
   expect(checkBuiltExtension(folder)).toEqual([]);
 });
 
+it.each([
+  ['index.html', '<html class="light"></html>'],
+  ['popup.html', '<html spellcheck="false"><input spellcheck="true"></html>'],
+])('refuses %s with a field that is spell checked', (file, text) => {
+  write(file, text);
+  expect(checkBuiltExtension(folder)).toEqual([
+    `${file} does not turn the spell check off for its fields`,
+  ]);
+});
+
 it('refuses a page that is not one of the wallet', () => {
-  write('other.html');
+  write('other.html', pageText);
   expect(checkBuiltExtension(folder)).toEqual([
     'The pages are action-popup.html, index.html, other.html, popup.html, not action-popup.html, index.html, popup.html',
   ]);
