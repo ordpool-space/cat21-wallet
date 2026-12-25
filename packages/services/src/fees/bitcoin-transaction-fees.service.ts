@@ -7,6 +7,7 @@ import { BitcoinCoinSelectionService } from '../coin-selection/bitcoin-coin-sele
 /* HACK -- Cat21: the fee rates come from `OrdpoolFeeRatesClient` (ordpool on mainnet,
  * the public test APIs elsewhere); no request goes to the Leather API. */
 import { OrdpoolFeeRatesClient } from '../infrastructure/api/ordpool/ordpool-fee-rates.client';
+import type { PreciseFeeRates } from '../infrastructure/api/ordpool/precise-fee-rates';
 import { AccountRequest } from '../types';
 import { createBitcoinTransactionFeeQuote } from './bitcoin-transaction-fees.utils';
 
@@ -16,6 +17,11 @@ export class BitcoinTransactionFeesService {
     private readonly feeRatesClient: OrdpoolFeeRatesClient,
     private readonly coinSelectionService: BitcoinCoinSelectionService
   ) {}
+
+  /* HACK -- Cat21: the rate of each tier alone, for a caller that has no transaction yet. */
+  async getBitcoinFeeRates(signal?: AbortSignal): Promise<PreciseFeeRates> {
+    return this.feeRatesClient.fetchBitcoinFeeRates({ signal });
+  }
 
   async getBitcoinTransactionFees(
     account: AccountRequest,
