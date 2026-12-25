@@ -15,6 +15,9 @@ import {
 import { Card, Content, Page, SummaryFooter } from '@app/components/layout';
 import { PageHeader } from '@app/features/container/headers/page.header';
 import { useToast } from '@app/features/toasts/use-toast';
+// HACK -- Cat21: see its use below.
+import { useSendOutcome } from '@app/routes/hooks/use-send-outcome';
+import { LateResult } from '@app/routes/late-result';
 
 import { TxDone } from '../send-crypto-asset-form/components/tx-done';
 
@@ -39,6 +42,9 @@ export function BtcSentSummary() {
 
   const { onCopy } = useClipboard(txId);
   const { handleOpenBitcoinTxLink: handleOpenTxLink } = useBitcoinExplorerLink();
+
+  // HACK -- Cat21: the send was over once its own page was gone.
+  if (useSendOutcome().outcome === 'late') return <LateResult />;
 
   function onClickLink() {
     analytics.track('view_transaction_confirmation', { symbol: 'BTC' });

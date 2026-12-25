@@ -2,6 +2,8 @@ import { type KeyboardEvent, type MouseEvent, useEffect, useState } from 'react'
 
 import { secondsInMs } from '@leather.io/utils';
 
+import { useIsMovedByMessage } from '@app/features/toasts/use-is-moved-by-message';
+
 /** How long something is on the screen before it can be approved. */
 const HOLD = secondsInMs(1);
 
@@ -11,11 +13,12 @@ const HOLD = secondsInMs(1);
  * place of the one before. `shown` names what the button approves.
  *
  * For the first second the button is off (`isHeld`), and again after every
- * change of `shown`. After it a click counts only when it is the first of its
- * series, and a held key does not count.
+ * change of `shown` and when a message moves the page. After it a click counts
+ * only when it is the first of its series, and a held key does not count.
  */
 export function useDeliberatePress(shown: string) {
   const [released, setReleased] = useState<string | null>(null);
+  const isMoved = useIsMovedByMessage();
   // State adjusted during render, React's pattern for a changed input.
   if (released != null && released !== shown) setReleased(null);
   useEffect(() => {
@@ -24,7 +27,7 @@ export function useDeliberatePress(shown: string) {
   }, [shown]);
 
   return {
-    isHeld: released === null,
+    isHeld: released === null || isMoved,
     pressProps(onPress: () => unknown) {
       return {
         onClick(event: MouseEvent) {

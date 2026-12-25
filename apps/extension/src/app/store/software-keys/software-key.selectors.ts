@@ -56,7 +56,7 @@ export const selectCurrentAccount = createSelector(
   }
 );
 
-const selectActiveSoftwareKey = createSelector(
+export const selectActiveSoftwareKey = createSelector(
   selectKeysSlice,
   selectCurrentAccount,
   (keysState, currentAccount) => keysState.entities[currentAccount.fingerprint]

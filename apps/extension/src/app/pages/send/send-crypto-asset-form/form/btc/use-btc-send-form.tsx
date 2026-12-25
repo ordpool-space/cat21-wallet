@@ -41,13 +41,16 @@ import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
 import { useCalculateMaxBitcoinSpend } from '../../../../../common/hooks/balance/use-calculate-max-spend';
 import { useSendFormNavigate } from '../../hooks/use-send-form-navigate';
+// HACK -- Cat21: see its use below.
+import { useSendFormRouteState } from '../../hooks/use-send-form-route-state';
 
 /* HACK -- Cat21: takes the account balance, which `BtcSendForm` has read as
    known; the form never runs against an unread one. Upstream:
 export function useBtcSendForm() {
 */
 export function useBtcSendForm(balance: BtcBalance) {
-  const [isSendingMax, setIsSendingMax] = useState(false);
+  // HACK -- Cat21: a form that comes back after an unlock sends all again. Upstream: useState(false)
+  const [isSendingMax, setIsSendingMax] = useState(useSendFormRouteState().isSendingMax === true);
   const formRef = useRef<FormikProps<BitcoinSendFormValues>>(null);
   const currentNetwork = useCurrentNetwork();
   /* HACK -- Cat21: the coins come from `usePlainSendCoins`; the account set is
@@ -61,7 +64,7 @@ export function useBtcSendForm(balance: BtcBalance) {
   */
   const sendFormNavigate = useSendFormNavigate();
   const calcMaxSpend = useCalculateMaxBitcoinSpend();
-  const { onFormStateChange } = useUpdatePersistedSendFormValues();
+  const { onFormStateChange } = useUpdatePersistedSendFormValues(isSendingMax);
 
   // HACK -- Cat21: why the coins are not enough for this amount in BTC.
   function notEnoughFor(amount: BigNumber): string {

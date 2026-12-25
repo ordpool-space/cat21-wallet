@@ -13,7 +13,7 @@ import { createMoney, isError, sumMoney } from '@leather.io/utils';
 
 /* HACK -- Cat21: `requestAnswers` answers only the requesting document. Upstream a6460b4d answers
  * with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
-import { requestErrorState } from '@shared/cat21/outcome-unknown';
+import { lateState, requestErrorState, resultOfError } from '@shared/cat21/outcome-unknown';
 import { refusalForSite, signingFailure } from '@shared/cat21/send-refusals';
 import { RouteUrls } from '@shared/route-urls';
 import { closeWindow } from '@shared/utils';
@@ -45,6 +45,7 @@ import {
   useCalculateBitcoinFiatValue,
   useCryptoCurrencyMarketDataMeanAverage,
 } from '@app/query/common/market-data/market-data.hooks';
+import { useSentFrom } from '@app/routes/hooks/use-send-result';
 
 import { useSignDescriptorPsbt } from './descriptor-psbt.hooks';
 
@@ -53,6 +54,8 @@ interface BroadcastSignedPsbtTxArgs {
   fee: Money;
   tx: string;
   psbt: string;
+  /** HACK -- Cat21: the wallet, account and network it is sent from. */
+  of: string;
 }
 export function useRpcSignPsbt() {
   const navigate = useNavigate();
@@ -81,6 +84,8 @@ export function useRpcSignPsbt() {
   const keys = useOwnPublicKeys();
   const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
   const calculateBitcoinFiatValue = useCalculateBitcoinFiatValue();
+  // HACK -- Cat21: for the page of the result.
+  const sentFrom = useSentFrom();
   // HACK -- Cat21: names the api that is asked after a window closed while sending.
   const { bitcoinUrl } = useSigningNetwork();
 
@@ -96,7 +101,7 @@ export function useRpcSignPsbt() {
 
   async function broadcastSignedPsbtTx(
     approved: ApprovedRequest,
-    { amountSent, fee, tx, psbt }: BroadcastSignedPsbtTxArgs
+    { amountSent, fee, tx, psbt, of }: BroadcastSignedPsbtTxArgs
   ) {
     analytics.track('user_approved_sign_and_broadcast_psbt', {
       origin: origin || 'no_origin',
@@ -147,7 +152,14 @@ export function useRpcSignPsbt() {
           txValue: formatCurrency(amountSent),
         };
 
-        void navigate(RouteUrls.RpcSignPsbtSummary, { state: psbtTxSummaryState });
+        // HACK -- Cat21: once the page of the request is gone, nobody has read the result.
+        // Upstream: void navigate(RouteUrls.RpcSignPsbtSummary, { state: psbtTxSummaryState });
+        void navigate(
+          RouteUrls.RpcSignPsbtSummary,
+          isOpen()
+            ? { state: psbtTxSummaryState }
+            : { replace: true, state: lateState({ result: 'sent', of, txid }) }
+        );
       },
       async onError(e) {
         /* HACK -- Cat21: an open outcome is told as open, the answer is recorded, and it
@@ -173,10 +185,17 @@ export function useRpcSignPsbt() {
           /* HACK -- Cat21: a transaction that may be out is not called failed. Upstream:
           state: { message: isError(e) ? e.message : '', title: 'Failed to broadcast' },
           */
-          state: requestErrorState(e, isError(told) ? told.message : ''),
+          state: isOpen()
+            ? requestErrorState(e, isError(told) ? told.message : '', of)
+            : lateState({ result: resultOfError(e), of }),
         });
       },
     });
+  }
+
+  // HACK -- Cat21: nothing was sent, which nobody has read once the page of the request is gone.
+  function failedState(state: { message: string; title: string }, of: string) {
+    return isOpen() || !broadcast ? state : lateState({ result: 'failed', of });
   }
 
   return {
@@ -194,6 +213,8 @@ export function useRpcSignPsbt() {
     async onSignPsbt({ amountSent, approvedCoins = [], fee, shown = nothingShown }: SignPsbtArgs) {
       // HACK -- Cat21: the person cancelled already.
       if (!isOpen()) return;
+      // HACK -- Cat21: read now, since the window may be switched while it is sent.
+      const of = sentFrom();
       // Descriptor signing adds the current account's partial signature for the
       // input(s) the descriptor locks. With broadcast requested, we additionally
       // try to satisfy the whole policy from what the PSBT already carries (other
@@ -248,6 +269,7 @@ export function useRpcSignPsbt() {
                 fee: descriptorDetails?.fee ?? createMoney(0, 'BTC'),
                 tx: rawTx,
                 psbt: signedPsbtHex,
+                of,
               });
               return;
             }
@@ -288,7 +310,7 @@ export function useRpcSignPsbt() {
           return navigate(RouteUrls.RequestError, {
             replace: true,
             // HACK -- Cat21: a refusal says that nothing was signed. Upstream: isError(e) ? e.message : ''
-            state: { message: signingFailure(e), title: 'Failed to sign' },
+            state: failedState({ message: signingFailure(e), title: 'Failed to sign' }, of),
           });
         }
       }
@@ -351,14 +373,15 @@ export function useRpcSignPsbt() {
               fee,
               tx: signedTx.hex,
               psbt: bytesToHex(psbt),
+              of,
             });
           } catch (e) {
             return navigate(RouteUrls.RequestError, {
               replace: true,
-              state: {
-                message: isError(e) ? e.message : '',
-                title: 'Failed to finalize tx',
-              },
+              state: failedState(
+                { message: isError(e) ? e.message : '', title: 'Failed to finalize tx' },
+                of
+              ),
             });
           }
 
@@ -374,7 +397,7 @@ export function useRpcSignPsbt() {
         return navigate(RouteUrls.RequestError, {
           replace: true,
           // HACK -- Cat21: a refusal says that nothing was signed. Upstream: isError(e) ? e.message : ''
-          state: { message: signingFailure(e), title: 'Failed to sign' },
+          state: failedState({ message: signingFailure(e), title: 'Failed to sign' }, of),
         });
       }
     },

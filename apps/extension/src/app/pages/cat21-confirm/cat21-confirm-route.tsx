@@ -73,6 +73,7 @@ import {
   mintLandingOf,
 } from '@app/features/cat21-confirmation/cat21-mint-landing';
 import { Cat21ProceedsLine } from '@app/features/cat21-confirmation/cat21-proceeds-line';
+import { useIsMovedByMessage } from '@app/features/toasts/use-is-moved-by-message';
 import { useSignedBefore } from '@app/query/bitcoin/utxos/use-signed-before';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 import { useHasActiveInMemoryWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
@@ -138,6 +139,7 @@ function Cat21ConfirmRoute() {
   const location = useLocation();
   const navigate = useNavigate();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isMovedByMessage = useIsMovedByMessage();
   const [error, setError] = useState<string | null>(null);
   // What `error` is about (`refusalCode`).
   const [errorCode, setErrorCode] = useState<string | null>(null);
@@ -970,6 +972,7 @@ function Cat21ConfirmRoute() {
     outcomeUnknown ||
     catUnitHoldsApprove(catUnit) ||
     signedBefore.isReading ||
+    isMovedByMessage ||
     consentRequestOpen;
   // The button names the action and its amount once the amount is known; an
   // accept whose coin cannot be accepted says so instead.

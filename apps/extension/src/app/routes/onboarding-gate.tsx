@@ -5,10 +5,12 @@ import { RouteUrls } from '@shared/route-urls';
 
 // HACK -- Cat21: see isForRestored.
 import { phraseToRestore } from '@app/common/phrase-to-restore';
-import { useHasActiveInMemoryWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
-import { useHasLedgerKeys } from '@app/store/ledger/ledger.selectors';
-import { useActiveSoftwareKey } from '@app/store/software-keys/software-key.selectors';
 
+// HACK -- Cat21: see OnboardingGate.
+import { useWalletDoor } from './hooks/use-wallet-door';
+import { ToUnlock } from './to-unlock';
+
+/* HACK -- Cat21: `use-wallet-door.ts` answers this for all gates. Upstream:
 function hasAlreadyMadeWalletAndPlaintextKeyInMemory(
   hasInMemorySecretKey: boolean,
   encryptedKey?: string
@@ -19,6 +21,7 @@ function hasAlreadyMadeWalletAndPlaintextKeyInMemory(
 function keyDetailsExistsWalletAlreadyCreatedSoPreventOnboarding(keyDetails: unknown) {
   return !!keyDetails;
 }
+*/
 
 interface OnboardingGateProps {
   children: ReactNode;
@@ -26,13 +29,12 @@ interface OnboardingGateProps {
   isForRestored?: boolean;
 }
 export function OnboardingGate({ children, isForRestored = false }: OnboardingGateProps) {
-  const keyDetails = useActiveSoftwareKey();
-  const hasInMemorySecretKey = useHasActiveInMemoryWalletSecretKey();
-  const isLedger = useHasLedgerKeys();
+  const door = useWalletDoor();
 
   // HACK -- Cat21: see `phrase-to-restore.ts`.
   if (isForRestored && phraseToRestore() !== null) return <>{children}</>;
 
+  /* HACK -- Cat21: see `use-wallet-door.ts`. Upstream:
   if (
     (keyDetails?.type === 'software' &&
       hasAlreadyMadeWalletAndPlaintextKeyInMemory(
@@ -46,6 +48,10 @@ export function OnboardingGate({ children, isForRestored = false }: OnboardingGa
 
   if (keyDetailsExistsWalletAlreadyCreatedSoPreventOnboarding(keyDetails))
     return <Navigate to={RouteUrls.Unlock} />;
+  */
+  if (door === 'open') return <Navigate to={RouteUrls.Home} />;
+
+  if (door === 'locked') return <ToUnlock />;
 
   return <>{children}</>;
 }

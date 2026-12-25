@@ -21,7 +21,7 @@ interface GenericErrorProps extends FlexProps {
   title: string;
 }
 export function GenericErrorLayout(props: GenericErrorProps) {
-  const { body, helpTextList, imageAlt = 'Error', onClose, title, ...rest } = props;
+  const { body, children, helpTextList, imageAlt = 'Error', onClose, title, ...rest } = props;
 
   return (
     <Flex alignItems="center" flexDirection="column" px="space.05" width="100%" {...rest}>
@@ -38,6 +38,12 @@ export function GenericErrorLayout(props: GenericErrorProps) {
       >
         {body}
       </styled.h2>
+      {/* HACK -- Cat21: more below it. */}
+      {children && (
+        <styled.p mt="space.04" textAlign="center" textStyle="body.02">
+          {children}
+        </styled.p>
+      )}
       {helpTextList && (
         <styled.ul
           border="default"

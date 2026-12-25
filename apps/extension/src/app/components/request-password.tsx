@@ -41,7 +41,8 @@ function notOpenedText(error: unknown, hasTwoWallets: boolean) {
 }
 
 interface RequestPasswordProps {
-  onSuccess(): void;
+  // HACK -- Cat21: the password page goes on by itself. Upstream: onSuccess(): void;
+  onSuccess?(): void;
   showForgotPassword?: boolean;
 }
 export function RequestPassword({ onSuccess, showForgotPassword = false }: RequestPasswordProps) {
@@ -62,7 +63,7 @@ export function RequestPassword({ onSuccess, showForgotPassword = false }: Reque
     setError('');
     try {
       await unlockWallet(password);
-      onSuccess();
+      onSuccess?.();
     } catch (error) {
       /* HACK -- Cat21: see notOpenedText. Upstream:
       setError('The password you entered is invalid');

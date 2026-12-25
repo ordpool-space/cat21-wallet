@@ -90,7 +90,8 @@ interface BtcSendFormWithBalanceProps {
 export function BtcSendForm() {
 */
 function BtcSendFormWithBalance({ balance: knownBalance }: BtcSendFormWithBalanceProps) {
-  const routeState = useSendFormRouteState();
+  // HACK -- Cat21: "send max" is no entry of the form. Upstream: const routeState = …
+  const { isSendingMax: _, ...routeState } = useSendFormRouteState();
   const isPrivate = useIsPrivateMode();
   const marketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
   const {

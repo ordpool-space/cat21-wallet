@@ -22,6 +22,8 @@ import {
 */
 import { createMoney, createMoneyFromDecimal, satToBtc } from '@leather.io/utils';
 
+// HACK -- Cat21: see `initiateTransaction`.
+import { resultOfError } from '@shared/cat21/outcome-unknown';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { RouteUrls } from '@shared/route-urls';
 import { analytics } from '@shared/utils/analytics';
@@ -52,6 +54,7 @@ import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/u
 import { useSignedBefore } from '@app/query/bitcoin/utxos/use-signed-before';
 import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
+import { useSendResult } from '@app/routes/hooks/use-send-result';
 
 import {
   type ConfirmationRouteBtcArgs,
@@ -110,6 +113,8 @@ export function BtcSendFormConfirmation() {
   );
 
   const nav = useSendFormNavigate();
+  // HACK -- Cat21: also tells a result that comes when this page is gone.
+  const { sentFrom, tellLate } = useSendResult();
 
   const transferAmount = satToBtc(decodedTx.outputs[0].amount.toString()).toString();
   /* HACK -- Cat21: no fiat value (and no symbol) when no price is known; the
@@ -141,6 +146,8 @@ export function BtcSendFormConfirmation() {
   const summaryFee = formatCurrency(createMoney(Number(fee), symbol), { preset: 'pad-decimals' });
 
   async function initiateTransaction() {
+    // HACK -- Cat21: read now, since the wallet may be switched while it is sent.
+    const of = sentFrom();
     setIsBroadcasting(true);
     await broadcastTx({
       tx: transaction.hex,
@@ -152,10 +159,12 @@ export function BtcSendFormConfirmation() {
           inputs: decodedTx.inputs.length,
           outputs: decodedTx.inputs.length,
         });
+        // HACK -- Cat21: the page may be gone before the coins are read, or meanwhile.
+        const summary = RouteUrls.SentBtcTxSummary.replace(':txId', `${txid}`);
+        const isTold = tellLate(summary, { result: 'sent', txid, of });
         await refetchUtxos();
-        void navigate(RouteUrls.SentBtcTxSummary.replace(':txId', `${txid}`), {
-          state: formBtcTxSummaryState(txid),
-        });
+        if (!isTold && !tellLate(summary, { result: 'sent', txid, of }))
+          void navigate(summary, { state: formBtcTxSummaryState(txid) });
 
         // invalidate txs query after some time to ensure that the new tx will be shown in the list
         setTimeout(
@@ -167,9 +176,12 @@ export function BtcSendFormConfirmation() {
         analytics.track('broadcast_btc_error', {
           error: e,
         });
+        // HACK -- Cat21: nobody would read this page any more.
+        const { id: txid } = transaction;
+        if (tellLate(RouteUrls.SendBtcError, { result: resultOfError(e), txid, of })) return;
         // HACK -- Cat21: the way on is a new signature for the same send.
         if (e instanceof SendRefusedError && e.reason === 'locked') return setRefusal(e.message);
-        void nav.toErrorPage(e);
+        void nav.toErrorPage(e, of);
       },
     });
     setIsBroadcasting(false);

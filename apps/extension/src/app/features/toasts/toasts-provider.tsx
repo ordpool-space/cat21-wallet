@@ -22,7 +22,7 @@ function ToastsProvider(props: HasChildren) {
   } = useToastHandlers();
 
   // HACK -- Cat21: shown by `KeptToast`.
-  const { kept, keep, endKept, closeKept } = useKeptMessages();
+  const { kept, keep, endKept, closeKept, closeOthers } = useKeptMessages();
 
   return (
     <ToastContext.Provider
@@ -36,6 +36,7 @@ function ToastsProvider(props: HasChildren) {
           keep,
           endKept,
           closeKept,
+          closeOthers,
         }),
         [
           handleDispatchError,
@@ -46,6 +47,7 @@ function ToastsProvider(props: HasChildren) {
           keep,
           endKept,
           closeKept,
+          closeOthers,
         ]
       )}
     >

@@ -19,6 +19,8 @@ import { useActiveAccountScansFirst } from '@app/query/bitcoin/use-active-accoun
 import { useOnChangeAccount } from '@app/routes/hooks/use-on-change-account';
 import { useOnSignOut } from '@app/routes/hooks/use-on-sign-out';
 import { useOnWalletLock } from '@app/routes/hooks/use-on-wallet-lock';
+// HACK -- Cat21: see its use below.
+import { OpenPageProvider } from '@app/routes/to-unlock';
 import { useHasStateRehydrated } from '@app/store';
 
 import { useSyncAddressMonitor } from '../address-monitor/use-sync-address-monitor';
@@ -66,7 +68,12 @@ export function Container() {
       {/* HACK -- Cat21: the message that stays until it is closed. */}
       <KeptToast />
       <ContainerLayout>
+        {/* HACK -- Cat21: tells the gates which page is open. Upstream:
         <Outlet context={{ isShowingSwitchAccount, setIsShowingSwitchAccount }} />
+        */}
+        <OpenPageProvider>
+          <Outlet context={{ isShowingSwitchAccount, setIsShowingSwitchAccount }} />
+        </OpenPageProvider>
       </ContainerLayout>
     </>
   );

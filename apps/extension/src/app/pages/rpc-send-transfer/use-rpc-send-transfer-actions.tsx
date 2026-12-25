@@ -10,7 +10,7 @@ import { createRpcSuccessResponse } from '@leather.io/rpc';
 import { createMoney, delay } from '@leather.io/utils';
 
 // HACK -- Cat21: what the page after a send is opened with.
-import { errorPageState } from '@shared/cat21/outcome-unknown';
+import { errorPageState, lateState, resultOfError } from '@shared/cat21/outcome-unknown';
 import { refusalForSite } from '@shared/cat21/send-refusals';
 import { logger } from '@shared/logger';
 import { RouteUrls } from '@shared/route-urls';
@@ -45,6 +45,7 @@ import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/u
 import { useCheckTaprootUtxos } from '@app/query/bitcoin/transaction/use-check-taproot-utxos';
 // HACK -- Cat21: whether a coin of the shown transaction was signed for before.
 import { useSignedBefore } from '@app/query/bitcoin/utxos/use-signed-before';
+import { useSentFrom } from '@app/routes/hooks/use-send-result';
 import { useSignBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 
 import { buildFailureOf } from './build-failure';
@@ -75,6 +76,8 @@ export function useRpcSendTransferActions() {
   const { peek, readNow } = useFeeRatesAtClick();
   const { amount, documentId, isLoadingBalance, kept, recipients, requestId, tabId, utxos } =
     useRpcSendTransferContext();
+  // HACK -- Cat21: for the page of the result.
+  const sentFrom = useSentFrom();
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const generateTx = useGenerateUnsignedBitcoinTx({ throwError: true });
@@ -183,6 +186,9 @@ export function useRpcSendTransferActions() {
     async function signAndBroadcast() {
       // HACK -- Cat21: what the error page and the site are told depends on it.
       let progress: Progress = 'unsigned';
+      let txid: string | undefined;
+      // HACK -- Cat21: read now, since the window may be switched while it is sent.
+      const of = sentFrom();
       /* HACK -- Cat21: a valid fee needs no present rates; after that nothing is
          approved with rates that are too old. */
       const isValid = shown.calculatedAt != null && isCurrent(shown.calculatedAt);
@@ -220,18 +226,25 @@ export function useRpcSendTransferActions() {
 
       setIsBroadcasting(true);
 
-      function onError(e: unknown) {
+      function onError(e: unknown, cause = e) {
         setIsBroadcasting(false);
         logger.error('Error broadcasting tx', e);
         void navigate(RouteUrls.SendBtcError, {
           // HACK -- Cat21: the way back does not lead to the request.
           replace: true,
-          state: {
-            // HACK -- Cat21: with whether the outcome is unknown. Upstream: error: e,
-            ...errorPageState(e),
-            // HACK -- Cat21: what is certain about the transaction.
-            ...headingsAt[progress],
-          },
+          // HACK -- Cat21: once the page of the request is gone, nobody has read the result.
+          state: isOpen()
+            ? {
+                // HACK -- Cat21: with whether the outcome is unknown. Upstream: error: e,
+                ...errorPageState(e, of),
+                // HACK -- Cat21: what is certain about the transaction.
+                ...headingsAt[progress],
+              }
+            : lateState({
+                result: progress === 'sending' ? resultOfError(cause) : 'failed',
+                of,
+                txid,
+              }),
         });
       }
 
@@ -264,6 +277,7 @@ export function useRpcSendTransferActions() {
         await approved.signedNotSent();
 
         tx.finalize();
+        txid = tx.id;
 
         progress = 'sending';
         await broadcastTx({
@@ -299,7 +313,7 @@ export function useRpcSendTransferActions() {
           // onError,
           onError(e) {
             void approved.sendingFailed(tx.hex, e);
-            onError(refusalForSite(e));
+            onError(refusalForSite(e), e);
           },
         });
       } catch (error) {
@@ -373,6 +387,7 @@ export function useRpcSendTransferActions() {
     assertPickedCoinsOnNetwork,
     checkIfInputsIncludeTaproot,
     broadcastTx,
+    sentFrom,
     tabId,
     requestId,
     run,

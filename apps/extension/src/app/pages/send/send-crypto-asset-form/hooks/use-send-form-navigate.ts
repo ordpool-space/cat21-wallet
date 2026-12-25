@@ -122,16 +122,19 @@ export function useSendFormNavigate() {
           } as ConfirmationRouteState,
         });
       },
-      toErrorPage(error: unknown) {
+      // HACK -- Cat21: with the wallet, account and network of the send. Upstream:
+      // toErrorPage(error: unknown) {
+      toErrorPage(error: unknown, sentFrom: string) {
         // without this processing, navigate does not work
         const processedError = error instanceof AxiosError ? new Error(error.message) : error;
 
-        return navigate('../error', {
-          relative: 'path',
+        // HACK -- Cat21: the whole address, since another page may be open by then. Upstream:
+        // return navigate('../error', { relative: 'path', …
+        return navigate(RouteUrls.SendBtcError, {
           replace: true,
           // HACK -- Cat21: with whether the outcome is unknown. Upstream:
           // state: { error: processedError },
-          state: errorPageState(processedError),
+          state: errorPageState(processedError, sentFrom),
         });
       },
     }),
