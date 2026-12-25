@@ -27,6 +27,7 @@ import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
 import {
   DAY_NOT_CHECKED_NOTICE,
   DAY_NOT_CHECKED_TICK,
+  type OpensAt,
   agentLockedDetail,
   agentWindowLockedSentence,
 } from '@shared/cat21/damaged-spend-record';
@@ -512,11 +513,14 @@ describe('the Path-3 autoconfirm and today’s booked spend', () => {
     expect(mocks.sign).not.toHaveBeenCalled();
   });
 
-  it('answers a damaged ledger as the daily limit used up, with the day it opens', async () => {
+  it.each([
+    ['the day it opens', Date.now() + 86_400_000],
+    ['the earliest it can open', { atLeast: Date.now() + 86_400_000 }],
+    ['no day', null],
+  ])('answers a damaged ledger as the daily limit used up, with %s', async (_label, opensAt) => {
     policy();
     renderRoute();
     await ledgerAsked();
-    const opensAt = Date.now() + 86_400_000;
     await answerLedger({ ok: false, reason: 'record-damaged', opensAt });
     await waitFor(() => expect(answers()).toHaveLength(1));
     expect(answers()[0]).toMatchObject({
@@ -1218,8 +1222,9 @@ describe('a tick before the coins are read again', () => {
     ['an ask', askForTheCat, false],
   ];
   describe.each(onDamaged)('%s while the spend ledger is damaged', (_, request, isHeld) => {
-    const OPENS_AT = Date.now() + 86_400_000;
-    async function open(transport: 'mcp-nmh' | 'popup', opensAt: number | null = OPENS_AT) {
+    // So far ahead that the sentence names its year, whatever day the test runs on.
+    const OPENS_AT = Date.UTC(2099, 0, 3);
+    async function open(transport: 'mcp-nmh' | 'popup', opensAt: OpensAt = OPENS_AT) {
       policy({ dailyCapSats: 1_000_000, allowedCounterparties: [] });
       onCatCoin = [];
       mocks.request = { mode: 'manual', transport, ...request() };
@@ -1245,11 +1250,24 @@ describe('a tick before the coins are read again', () => {
     }, 30_000);
 
     it.each([
-      ['with the day it opens', OPENS_AT],
-      ['with no day to name', null],
+      [
+        'with the day it opens',
+        OPENS_AT,
+        "spend-above-daily-cap: The wallet's record of what was spent is damaged. Agent spending is locked until 3 January 2099, 00:00 (UTC).",
+      ],
+      [
+        'with the earliest it can',
+        { atLeast: OPENS_AT },
+        "spend-above-daily-cap: The wallet's record of what was spent is damaged. Agent spending is locked at least until 3 January 2099, 00:00 (UTC). Trying again before then does not help.",
+      ],
+      [
+        'with no day to name',
+        null,
+        "spend-above-daily-cap: The wallet's record of what was spent is damaged, and a new one could not be stored yet, so nothing was signed.",
+      ],
     ])(
       'an agent, %s: "Cancel" answers it with the lock',
-      async (_label, opensAt) => {
+      async (_label, opensAt, detail) => {
         await open('mcp-nmh', opensAt);
         expect(screen.queryByTestId('cat21-unchecked-day-notice')).toBeNull();
         if (!isHeld) {
@@ -1263,15 +1281,12 @@ describe('a tick before the coins are read again', () => {
         expect(isApproveOn()).toBe(false);
         fireEvent.click(screen.getByTestId('cat21-confirmation-reject'));
         expect(answers()).toEqual([
-          expect.objectContaining({
-            result: {
-              ok: false,
-              value: { reason: 'policy-denied', detail: agentLockedDetail(opensAt) },
-            },
-          }),
+          {
+            source: 'cat21-result-bus',
+            requestId: REQUEST_ID,
+            result: { ok: false, value: { reason: 'policy-denied', detail } },
+          },
         ]);
-        // Nothing in it sends the agent into another try.
-        expect(JSON.stringify(answers())).not.toMatch(/user-rejected|again|retry|moment/iu);
       },
       30_000
     );
@@ -2402,19 +2417,27 @@ describe('an action by hand that the limits refuse', () => {
     'This is over your daily spending limit. Raise it in settings and start again, or try tomorrow. Nothing was signed this time.';
   const DAMAGED =
     "The wallet's record of what you spent today is damaged, so nothing was signed this time. Do not remove the extension: that would delete the wallet stored here.";
+  const LOCKED_TO = Date.parse('2026-12-14T00:00:00Z');
   async function booking() {
     await waitFor(() => expect(mocks.ledger?.request).toMatchObject({ kind: 'book-manual' }));
   }
 
-  it.each([
+  it.each<[string, string, string, OpensAt?]>([
     ['storage does not answer', 'persist-failed', NOT_CHECKED],
     ['the ledger cannot be read', 'read-failed', NOT_CHECKED],
     ['the stored state cannot be read', 'storage-failed', NOT_CHECKED],
     ['the ledger is damaged', 'record-damaged', DAMAGED],
     ['an agent is locked out', 'agent-locked', agentWindowLockedSentence(null)],
+    ['locked out to a day', 'agent-locked', agentWindowLockedSentence(LOCKED_TO), LOCKED_TO],
+    [
+      'locked out at least to a day',
+      'agent-locked',
+      agentWindowLockedSentence({ atLeast: LOCKED_TO }),
+      { atLeast: LOCKED_TO },
+    ],
     ['another account or network by then', 'account-changed', otherOwnerText],
     ['the day is spent meanwhile', 'spend-above-daily-cap', OVER_THE_DAY],
-  ])('the booking is refused, %s: nothing is signed', async (_, reason, sentence) => {
+  ])('the booking is refused, %s: nothing is signed', async (_, reason, sentence, opensAt) => {
     policy({ dailyCapSats: 1_000_000 });
     renderByHand();
     await approve();
@@ -2425,7 +2448,7 @@ describe('an action by hand that the limits refuse', () => {
       requestId: null,
       isTicked: false,
     });
-    await answerLedger({ ok: false, reason });
+    await answerLedger({ ok: false, reason, opensAt });
     expect((await screen.findByTestId('cat21-confirmation-error')).textContent).toBe(sentence);
     expect(mocks.sign).not.toHaveBeenCalled();
   });

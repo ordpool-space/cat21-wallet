@@ -534,14 +534,64 @@ describe('spend ledger: a damaged one', () => {
     }
   );
 
-  it.each(['fails', 'is lost'])('a mark whose write %s: locked, no day named', async how => {
+  it.each(['fails', 'is lost'])(
+    'a mark whose write %s: locked, the earliest end named',
+    async how => {
+      const local = damagedArea();
+      local.set.mockImplementation(() =>
+        how === 'fails' ? Promise.reject(new Error('full')) : Promise.resolve()
+      );
+      const ledger = createSpendLedger({ local, now: clockAt(AT_NOON).now });
+      expect(await refusals(ledger)).toEqual([{ atLeast: OPENS }, { atLeast: OPENS }]);
+      expect(local.set).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it.each([
+    ['the last moment of a day', '2026-12-12T23:59:59.999Z', '2026-12-14T00:00:00.000Z'],
+    ['the first moment of the next', '2026-12-13T00:00:00.000Z', '2026-12-15T00:00:00.000Z'],
+  ])('found in %s, not stored: it opens no earlier than named', async (_, found, opens) => {
     const local = damagedArea();
-    local.set.mockImplementation(() =>
-      how === 'fails' ? Promise.reject(new Error('full')) : Promise.resolve()
-    );
-    const ledger = createSpendLedger({ local, now: clockAt(AT_NOON).now });
-    expect(await refusals(ledger)).toEqual([null, null]);
-    expect(local.set).toHaveBeenCalledTimes(2);
+    const clock = clockAt(found);
+    const ledger = createSpendLedger({ local, now: clock.now });
+    local.set.mockRejectedValueOnce(new Error('full'));
+    const named: unknown = await ledger.spentToday(ACCOUNT).catch((e: unknown) => e);
+    expect(named).toMatchObject({ opensAt: { atLeast: Date.parse(opens) } });
+    // Stored by the next read, in the same moment: the earliest it can be.
+    expect(await refusals(ledger)).toEqual([Date.parse(opens), Date.parse(opens)]);
+    clock.set(new Date(Date.parse(opens) - 1).toISOString());
+    expect(await refusals(ledger)).toEqual([Date.parse(opens), Date.parse(opens)]);
+    clock.set(opens);
+    expect(await ledger.spentToday(ACCOUNT)).toBe(0);
+  });
+
+  it('a mark that lands late, after midnight: no day is named while it is open', async () => {
+    vi.useFakeTimers();
+    try {
+      const local = damagedArea();
+      const clock = clockAt('2026-12-12T23:59:59.000Z');
+      const ledger = createSpendLedger({ local, now: clock.now });
+      const answers: (() => void)[] = [];
+      local.set.mockImplementationOnce(
+        items =>
+          new Promise(resolve => {
+            answers.push(() => {
+              for (const [key, value] of Object.entries(items)) local.store.set(key, value);
+              resolve();
+            });
+          })
+      );
+      const first = ledger.spentToday(ACCOUNT).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await first).toMatchObject({ opensAt: { atLeast: OPENS } });
+      clock.set('2026-12-13T00:00:04.000Z');
+      expect(await refusals(ledger)).toEqual([null, null]);
+      answers[0]();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await refusals(ledger)).toEqual([OPENS, OPENS]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a readable ledger under the key by then: the mark counts to its end, then that ledger', async () => {

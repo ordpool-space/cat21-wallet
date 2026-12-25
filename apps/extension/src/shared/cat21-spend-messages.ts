@@ -1,3 +1,5 @@
+import { type OpensAt, isOpensAt } from './cat21/damaged-spend-record';
+
 /**
  * The popup's three questions to the service worker's spend ledger, the one
  * counter of the daily limits for manual and autonomous actions (HARD RULE
@@ -35,8 +37,8 @@ export type Cat21SpendRequest =
 
 export type Cat21SpendReply =
   | { ok: true; sats: number }
-  /** `opensAt`: for a damaged ledger, when a new one begins, or null while that is not known. */
-  | { ok: false; reason: string; opensAt?: number | null };
+  /** `opensAt`: for a damaged ledger, when a new one begins. */
+  | { ok: false; reason: string; opensAt?: OpensAt };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -67,10 +69,8 @@ export function isCat21SpendRequest(message: unknown): message is Cat21SpendRequ
 function isCat21SpendReply(value: unknown): value is Cat21SpendReply {
   if (!isRecord(value)) return false;
   if (value.ok === true) return typeof value.sats === 'number';
-  const { opensAt } = value;
   return (
-    typeof value.reason === 'string' &&
-    (opensAt === undefined || opensAt === null || typeof opensAt === 'number')
+    typeof value.reason === 'string' && (value.opensAt === undefined || isOpensAt(value.opensAt))
   );
 }
 
@@ -86,6 +86,12 @@ export async function askCat21Spend(
   return isCat21SpendReply(reply) ? reply : { ok: false, reason: 'no-answer' };
 }
 
+/** The end of a lock in the text of a refusal, read again by the window's error copy. */
+function opensText(opensAt: OpensAt | undefined): string {
+  if (typeof opensAt === 'number') return `, opens at ${opensAt}`;
+  return opensAt ? `, opens at least at ${opensAt.atLeast}` : '';
+}
+
 /**
  * Books a manual signature's spend through the service worker before the popup
  * signs; a refusal or a missing or malformed answer throws, so the signature
@@ -97,8 +103,7 @@ export async function bookOrRefuse(
 ): Promise<void> {
   const reply = await askCat21Spend(sendMessage, request);
   if (reply.ok) return;
-  const opens = typeof reply.opensAt === 'number' ? `, opens at ${reply.opensAt}` : '';
-  throw new Error(`spend-refused: ${reply.reason}${opens}`);
+  throw new Error(`spend-refused: ${reply.reason}${opensText(reply.opensAt)}`);
 }
 
 /** Throws unless the wallet is still on the account and network of `request`. */

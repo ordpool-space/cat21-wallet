@@ -33,6 +33,7 @@ describe('bookOrRefuse: the popup signs only after the service worker booked', (
 
   it.each([
     [5, 'spend-refused: agent-locked, opens at 5'],
+    [{ atLeast: 5 }, 'spend-refused: agent-locked, opens at least at 5'],
     [null, 'spend-refused: agent-locked'],
     ['soon', 'spend-refused: no-answer'],
   ])('a damaged ledger that opens at %j', async (opensAt, message) => {

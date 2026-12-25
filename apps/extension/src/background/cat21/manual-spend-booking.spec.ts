@@ -354,7 +354,7 @@ describe('a manual spend while the ledger is damaged', () => {
     const byAgent = booking({ requestId: 'kept', isTicked: true });
     expect(await answerCat21SpendRequest(byAgent, OWN_PAGE, wires)).toEqual({
       ...AGENT_LOCKED,
-      opensAt: null,
+      opensAt: { atLeast: OPENS },
     });
     expect(await answerCat21SpendRequest(booking({ isTicked: true }), OWN_PAGE, wires)).toEqual(
       GOES_ON

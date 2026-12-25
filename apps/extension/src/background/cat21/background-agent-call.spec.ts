@@ -49,7 +49,7 @@ import { createOneAtATime } from './one-at-a-time';
 import { assertOrderInUse } from './order-in-use';
 import type { CoinSpend } from './outspend-read';
 import { createNoteTransaction, createSendTransaction } from './send-transaction';
-import { createSpendLedger } from './spend-ledger';
+import { RecordDamagedError, createSpendLedger } from './spend-ledger';
 import { RELEASE_MS, SECOND_LOOK_MS, createSpentCoins } from './spent-coins';
 import type { Cat21Intent } from './types';
 
@@ -430,6 +430,24 @@ describe('a call while the spend ledger is damaged', () => {
     const result = await runAutonomousCat21Call({ type, payload }, early);
     expect(result).toMatchObject({ ok: false });
     expect(JSON.stringify(result)).toContain(LOCKED);
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the earliest end', { atLeast: Date.parse('2026-12-14T00:00:00Z') }],
+    ['no end that is known', null],
+  ])('%s reaches the agent, asked for first or while booking', async (_, opensAt) => {
+    const { wires, broadcast } = await harness({ storedLedger: 'corrupt' });
+    const [[type, intent]] = calls;
+    const payload = { ...intent, mode: 'autonomous' as const };
+    const early = {
+      ...wires,
+      spentToday: () => Promise.reject(new RecordDamagedError(opensAt)),
+    };
+    expect(await runAutonomousCat21Call({ type, payload }, early)).toEqual({
+      ok: false,
+      value: { reason: 'policy-denied', detail: agentLockedDetail(opensAt) },
+    });
     expect(broadcast).not.toHaveBeenCalled();
   });
 });

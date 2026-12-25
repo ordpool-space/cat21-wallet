@@ -54,6 +54,8 @@ import {
 
 import { getBtcSignerLibNetworkConfigByMode } from '@leather.io/bitcoin';
 
+import type { OpensAt } from '@shared/cat21/damaged-spend-record';
+
 import { finalizeRemainingInputs } from '@app/pages/cat21-confirm/finalize-remaining-inputs';
 
 import type { SignedTx } from './cat21-rpc.service';
@@ -106,7 +108,7 @@ export class SignerError extends Error {
   constructor(
     public readonly reason: SignerRefusal,
     /** For a damaged ledger (`record-damaged`, `agent-locked`): when a new one begins. */
-    public readonly opensAt: number | null = null
+    public readonly opensAt: OpensAt = null
   ) {
     super(reason);
     this.name = 'SignerError';

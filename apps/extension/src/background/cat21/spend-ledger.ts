@@ -31,8 +31,10 @@
  * it. The ledger stays locked for the marked day and all of the next, also if a
  * readable ledger lies under its key by then. After that no booking of the damaged
  * ledger can belong to the current day, and a new one begins, in one write with the
- * end of the mark. A mark that cannot be read counts as set today; without a stored
- * mark the ledger is locked with no day to name. Only a value that was read is
+ * end of the mark. A mark that cannot be read counts as set today. A mark that could not
+ * be stored is set by a later read, on that day or a later one, so its day names the
+ * earliest end; while an earlier write is unanswered, or the new ledger could not be
+ * stored, nothing is named. Only a value that was read is
  * damaged: storage that does not answer marks nothing.
  *
  * Residual risk, accepted: `chrome.storage.local` is writable from every
@@ -50,6 +52,7 @@
  * the popup's `agentPolicy.spentToday` of today (or of a later day the clock
  * already passed), and records that it carried over.
  */
+import type { OpensAt } from '@shared/cat21/damaged-spend-record';
 import { SPEND_LEDGER_DAMAGED_KEY, SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
 import { within } from '@shared/storage/within';
 
@@ -82,10 +85,10 @@ export class SpendLedgerError extends Error {
   }
 }
 
-/** The ledger is damaged; `opensAt` is when a new one begins, null while that is not stored. */
+/** The ledger is damaged; `opensAt` is when a new one begins. */
 export class RecordDamagedError extends SpendLedgerError {
   constructor(
-    public readonly opensAt: number | null,
+    public readonly opensAt: OpensAt,
     options?: { cause: unknown }
   ) {
     super('record-damaged', options);
@@ -276,16 +279,21 @@ export function createSpendLedger(deps: {
     return ledger;
   }
 
-  /** Marks the ledger as damaged on `day`. Without the stored mark no day can be named. */
-  async function mark(day: string): Promise<void> {
+  /**
+   * Marks the ledger as damaged on `day`, which would end it at `opensAt`. Without the stored
+   * mark that is the earliest it can end; an earlier write that may still land names no day.
+   */
+  async function mark(day: string, opensAt: number): Promise<void> {
+    if (isWriteOpen) throw new RecordDamagedError(null);
+    const earliest = { atLeast: opensAt };
     let stored: string | null | undefined;
     try {
       await store({ [SPEND_LEDGER_DAMAGED_KEY]: { day } });
       stored = decodeMark(await readKey(SPEND_LEDGER_DAMAGED_KEY));
     } catch (cause) {
-      throw new RecordDamagedError(null, { cause });
+      throw new RecordDamagedError(earliest, { cause });
     }
-    if (stored !== day) throw new RecordDamagedError(null);
+    if (stored !== day) throw new RecordDamagedError(earliest);
   }
 
   /** Ends the mark in one write with the ledger that counts from now on. */
@@ -310,9 +318,11 @@ export function createSpendLedger(deps: {
     let markedDay = decodeMark(storedMark);
     if (markedDay === null && !isDamaged) return ledger ?? carryOver(today);
     if (markedDay === null || markedDay === undefined) {
-      if (startOfDay(today) === null) throw new RecordDamagedError(null);
-      markedDay = latestDayIn([storedMark, stored], today);
-      await mark(markedDay);
+      const named = latestDayIn([storedMark, stored], today);
+      const found = startOfDay(named);
+      if (found === null) throw new RecordDamagedError(null);
+      await mark(named, found + 2 * DAY_MS);
+      markedDay = named;
     }
     const marked = startOfDay(markedDay);
     if (marked === null) throw new RecordDamagedError(null);

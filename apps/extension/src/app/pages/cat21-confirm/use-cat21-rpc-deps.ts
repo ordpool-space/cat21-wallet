@@ -19,6 +19,7 @@ import type { AccountLimits } from '@shared/cat21/agent-limits';
 import { staysKept } from '@shared/cat21/bid-refusals';
 import { bidToNote } from '@shared/cat21/bid-to-note';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
+import type { OpensAt } from '@shared/cat21/damaged-spend-record';
 import { type KeptBid, bidRequestOf, canBeNotedLater } from '@shared/cat21/kept-bids';
 import { readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
 
@@ -95,7 +96,7 @@ export function useCat21SpentToday() {
   const accountKey = accountIdToSliceKey(useCurrentAccountId());
   return useQuery({
     queryKey: ['cat21-spent-today', accountKey],
-    queryFn: async (): Promise<number | { opensAt: number | null }> => {
+    queryFn: async (): Promise<number | { opensAt: OpensAt }> => {
       const reply = await askCat21Spend(
         message => askOverCat21SpendPort(connectToServiceWorker, message),
         {
