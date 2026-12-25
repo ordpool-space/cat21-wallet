@@ -116,10 +116,15 @@ const copy = makeCat21ConfirmationCopy(
   { recipient: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq', feeRate: 5, mode: 'manual' },
   null
 );
-function dialog({ shown = 'cost', price = '$1', submitError = '' } = {}) {
+function dialog({
+  shown = 'cost',
+  price = '$1',
+  submitError = '',
+  label = copy.approveButtonLabel,
+} = {}) {
   return (
     <Cat21ConfirmationDialog
-      copy={copy}
+      copy={{ ...copy, approveButtonLabel: label }}
       shown={shown}
       submitError={submitError || undefined}
       costLine={<p>{price}</p>}
@@ -216,4 +221,14 @@ describe.each<RequestWindow>([
     rerender(same());
     expect(button(name).disabled).toBe(false);
   });
+});
+
+it('the cat21 dialog begins again with another amount on its button', () => {
+  const { rerender } = render(dialog({ label: 'Mint for 1 311 sats' }));
+  pass(1_000);
+  expect(button('Mint for 1 311 sats').disabled).toBe(false);
+  rerender(dialog({ label: 'Mint for 1 500 sats' }));
+  expect(button('Mint for 1 500 sats').disabled).toBe(true);
+  pass(1_000);
+  expect(button('Mint for 1 500 sats').disabled).toBe(false);
 });

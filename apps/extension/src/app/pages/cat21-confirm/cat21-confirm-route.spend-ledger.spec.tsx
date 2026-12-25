@@ -820,6 +820,8 @@ describe('a manual mint in a wallet without the funds', () => {
   const COIN = { txid: 'aa'.repeat(32), vout: 0, value: 100_000, address: PAYMENT };
   const SMALL_COIN = { ...COIN, txid: 'bb'.repeat(32), value: 1_500 };
   const SAME_SIZED_COIN = { ...COIN, txid: 'cc'.repeat(32) };
+  /** All that a mint of COIN costs, so its rest goes to the fee and the amount stays. */
+  const WHOLE_COIN = { ...COIN, txid: 'dd'.repeat(32), value: 1_311 };
   const SIMULATED = { timeout: 4_000 };
 
   function plainOutput(value: number) {
@@ -837,6 +839,7 @@ describe('a manual mint in a wallet without the funds', () => {
         [`${COIN.txid}:0`]: plainOutput(COIN.value),
         [`${SMALL_COIN.txid}:0`]: plainOutput(SMALL_COIN.value),
         [`${SAME_SIZED_COIN.txid}:0`]: plainOutput(SAME_SIZED_COIN.value),
+        [`${WHOLE_COIN.txid}:0`]: plainOutput(WHOLE_COIN.value),
       })
     );
   });
@@ -936,13 +939,20 @@ describe('a manual mint in a wallet without the funds', () => {
     await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SIMULATED);
   }, 20_000);
 
+  /** The coin that pays, as the details of the cost name it. */
+  function payingCoin() {
+    if (!screen.queryByTestId('cat21-cost-details'))
+      fireEvent.click(screen.getByTestId('cat21-cost-details-toggle'));
+    return screen.getByTestId('cat21-cost-paid-from').title;
+  }
+
   it.each([
-    // The way back is to a coin that was read before.
-    ['another amount', [SMALL_COIN, COIN]],
-    ['the same amount from a coin it has to read', [SAME_SIZED_COIN]],
+    ['another amount', SMALL_COIN, false],
+    ['another fee in the same amount', WHOLE_COIN, true],
+    ['another coin for the same amount', SAME_SIZED_COIN, true],
   ])(
-    'takes the press one second after the cost shows %s',
-    async (_, coins) => {
+    'begins the second again with %s, also on the way back',
+    async (_, coin, isLabelKept) => {
       hold.isReal = true;
       policy();
       mocks.request = { mode: 'manual', transport: 'popup' };
@@ -951,16 +961,15 @@ describe('a manual mint in a wallet without the funds', () => {
       await ledgerAsked();
       await answerLedger({ ok: true, sats: 0 });
       await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SIMULATED);
-      fireEvent.click(screen.getByTestId('cat21-cost-details-toggle'));
-      for (const next of coins) {
-        const cost = screen.getByTestId('cat21-cost-line').textContent;
+      // The way back is to a coin that was read before.
+      for (const next of [coin, COIN]) {
+        const label = approve().textContent;
         await setCoins(client, [next]);
-        await waitFor(
-          () => expect(screen.getByTestId('cat21-cost-line').textContent).not.toBe(cost),
-          SIMULATED
-        );
-        expect(approve().hasAttribute('disabled')).toBe(true);
+        await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(true), SIMULATED);
         await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SIMULATED);
+        expect(payingCoin()).toBe(`${next.txid}:0`);
+        expect(hold.shown).toContain(next.txid);
+        expect(approve().textContent === label).toBe(isLabelKept);
       }
     },
     20_000
@@ -1656,6 +1665,7 @@ describe('a tick before the coins are read again', () => {
       else fireEvent.click(screen.getByTestId('cat21-confirmation-try-again'));
       await until(() => !approve().hasAttribute('disabled'));
       expect(approve().textContent).toMatch(/^List for 21\s000\ssat$/u);
+      expect(hold.shown).toMatch(/totalSats\W+21000\b/u);
       expect(shown('cat21-confirmation-held')).toBe(false);
       expectCancelWorks();
     },
