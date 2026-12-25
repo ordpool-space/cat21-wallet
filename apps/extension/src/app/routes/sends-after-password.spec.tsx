@@ -455,7 +455,9 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
         expect(crashedPages()).toEqual([]);
         if (then === stays) return;
         // The payment is not one step back either.
+        const { key } = app.router.state.location;
         act(() => window.history.back());
+        await waitFor(() => expect(app.router.state.location.key).not.toBe(key));
         await ended();
         expect(app.router.state.location.state).toBeNull();
         expect(app.router.state.location.pathname).toBe(RouteUrls.Home);
