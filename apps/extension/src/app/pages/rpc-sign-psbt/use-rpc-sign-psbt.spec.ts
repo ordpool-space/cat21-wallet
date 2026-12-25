@@ -14,6 +14,7 @@ import { RouteUrls } from '@shared/route-urls';
 import { RpcErrorMessage } from '@shared/rpc/methods/validation.utils';
 
 import type { ApprovedCoin } from '@app/features/psbt-signer/psbt-signing.types';
+import { FeeKnownError } from '@app/features/psbt-signer/signature-not-given';
 
 import { useRpcSignPsbt } from './use-rpc-sign-psbt';
 
@@ -619,6 +620,24 @@ describe(useRpcSignPsbt.name, () => {
     // The service worker notes it in the step that sends it.
     expect(mocks.broadcastTx).toHaveBeenCalledTimes(1);
     expect(mocks.noteTransaction).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['a fee that is known by now asks for no report', new FeeKnownError('Known now.'), false],
+    ['any other end asks for one', new Error('Not signed.'), undefined],
+  ])('a descriptor psbt that is not signed: %s', async (_, error, isToReport) => {
+    const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
+    setRpcSignPsbtParams({ broadcast: false, descriptor: singleSigDescriptor, psbtHex });
+    mocks.signDescriptorPsbt.mockRejectedValue(error);
+
+    await useRpcSignPsbt().onSignPsbt({ inputs: [], approvedCoins });
+
+    expect(mocks.navigate.mock.calls).toEqual([
+      [
+        RouteUrls.RequestError,
+        { replace: true, state: { message: error.message, title: 'Failed to sign', isToReport } },
+      ],
+    ]);
   });
 
   test('responds with an error and navigates when descriptor signing fails', async () => {
