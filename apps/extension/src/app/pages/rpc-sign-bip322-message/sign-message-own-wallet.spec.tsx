@@ -12,6 +12,7 @@ import * as btc from '@scure/btc-signer';
 import { pubECDSA } from '@scure/btc-signer/utils';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const ID = 'cat21:wallet-generation';
@@ -168,6 +169,42 @@ it.each([
   const said = logged.flatMap(({ mock }) => mock.calls);
   expect(said.length).toBeGreaterThan(0);
   expect(JSON.stringify([kept, said])).not.toContain(signature);
+});
+
+it('signs no message while the storage does not take the id of the wallet, and one once it does', async () => {
+  const root = storedRoot();
+  browser = browserStorage({ local: { 'persist:root': root } });
+  vi.stubGlobal('chrome', { ...chrome, storage: browser.chromeStorage });
+  browser.local.before.set('set', () => Promise.reject(new Error('QUOTA_BYTES')));
+  const { approve } = await openRequest();
+  const { assertSigningOwnWallet } = await import('@app/common/assert-signing-own-wallet');
+  const sign = mocks.sign.getMockImplementation();
+  const signedPsbts = vi.fn<(psbt: Uint8Array) => void>();
+  // The check every signature of the account passes first.
+  mocks.sign.mockImplementation(async psbt => {
+    await assertSigningOwnWallet({
+      accountId: 'aabbccdd:0',
+      isAccountNamedByRequest: false,
+      networkId: 'mainnet',
+      isNetworkNamedBySite: false,
+    });
+    signedPsbts(psbt);
+    return sign?.(psbt);
+  });
+  await approve();
+  expect(mocks.error.mock.calls).toEqual([
+    [
+      'The wallet could not save to its storage, so nothing was signed. Restart the browser and try again.',
+    ],
+  ]);
+  expect(signedPsbts).not.toHaveBeenCalled();
+  expect(mocks.answer).not.toHaveBeenCalled();
+  expect(mocks.closeWindow).not.toHaveBeenCalled();
+
+  browser.local.before.delete('set');
+  await approve();
+  expect(mocks.answer).toHaveBeenCalledTimes(1);
+  expect(mocks.answer.mock.calls[0][1]).toHaveProperty('result');
 });
 
 it('says why the signer signed nothing, and keeps the request', async () => {

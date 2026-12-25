@@ -322,6 +322,8 @@ export async function runAutonomousCat21Call(
     if (!(await wires.isUnlocked())) return denied('agent-disabled', 'wallet-locked');
     // Read before any key, so a lock from here on is seen before anything is sent.
     signedIn = { unlockId: await wires.readUnlockId(), walletId: await wires.readWalletId() };
+    // Without an id nothing would be sent, and a bid or an ask would be signed before that.
+    if (signedIn.walletId === null) return denied('agent-disabled', 'wallet-locked');
     keptBids = wires.keptBids.forCall();
     root = await wires.readRoot();
   } catch {

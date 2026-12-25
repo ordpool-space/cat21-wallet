@@ -211,6 +211,22 @@ it.each([
   expectNothingSigned(hasSignedHere);
 });
 
+it.each(['software', 'ledger'])(
+  'it signs nothing with a %s wallet whose id the storage does not take, and again once it does',
+  async type => {
+    await browser.chromeStorage.local.remove(ID);
+    browser.local.before.set('set', () => Promise.reject(new Error('QUOTA_BYTES')));
+    const { sign, hasSignedHere } = await openWindow(type);
+    await expect(sign()).rejects.toThrow(
+      'The wallet could not save to its storage, so nothing was signed. Restart the browser and try again.'
+    );
+    expectNothingSigned(hasSignedHere);
+    browser.local.before.delete('set');
+    await sign();
+    expect(hasSignedHere()).toBe(true);
+  }
+);
+
 it('hands out nothing a device signed when the wallet changed meanwhile', async () => {
   const { sign } = await openWindow('ledger');
   browser.stopTelling();

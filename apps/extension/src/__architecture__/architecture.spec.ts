@@ -4636,7 +4636,7 @@ describe('a window writes only the wallet it was opened with', () => {
     'shared/storage/get-root-state.ts': 1,
     'shared/storage/migrations/migrate-0-1.ts': 1,
     // persist:root and cat21:wallet-generation: replaced.
-    [owner]: 11,
+    [owner]: 12,
   };
 
   it('one file has the lock and the id of the stored wallet', () => {

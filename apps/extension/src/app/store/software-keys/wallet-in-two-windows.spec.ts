@@ -186,6 +186,32 @@ const policy: AgentPolicy = {
 };
 
 describe('a stored wallet', { timeout: 60_000 }, () => {
+  it('opens with its password while the storage takes no write, in that window alone', async () => {
+    await make(await openWindow(), FIRST, 'first password');
+    await browser.chromeStorage.local.remove(ID);
+    await browser.chromeStorage.session.remove(Object.keys(browser.session.all()));
+    browser.local.before.set('set', () => Promise.reject(new Error('QUOTA_BYTES')));
+    const before = browser.local.all();
+    const page = await openWindow();
+    expect(page.wallet.stateAtStart()).toBe('loaded');
+    await expect(page.unlock('another password')).rejects.toThrow();
+    expect(page.keysInMemory()).toEqual([]);
+    await page.unlock('first password');
+    expect(page.keysInMemory()).toEqual([FIRST_FINGERPRINT]);
+    expect(browser.local.all()).toEqual(before);
+    expect(browser.session.all()).toEqual({});
+
+    browser.local.before.delete('set');
+    await page.wallet.assertOwnWallet();
+    expect(browser.local.all()[ID]).toBe(page.wallet.ownWalletId());
+    const { readUnlock } = await import('@shared/storage/goes-with-wallet');
+    expect(await readUnlock()).toMatchObject({ walletUnlocked: true });
+    const next = await openWindow();
+    const { restoreWalletSession } = await import('@app/store/session-restore');
+    await restoreWalletSession();
+    expect(next.keysInMemory()).toEqual([FIRST_FINGERPRINT]);
+  });
+
   it('that was removed leaves no limits for the same one made again', async () => {
     const page = await openWindow();
     await make(page, FIRST, 'first password');

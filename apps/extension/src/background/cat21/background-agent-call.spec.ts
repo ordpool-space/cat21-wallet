@@ -2289,3 +2289,51 @@ describe('a stored state that cannot be read any more once the agent signed', ()
     }
   );
 });
+
+describe('while the wallet has no stored id', () => {
+  const type = 'autonomous' as const;
+  const bid = { expectedCatIds: [CAT_ID], expectedInscriptionIds: [] };
+  it.each([
+    ['cat21_mint', { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: type }],
+    ['cat21_transfer', { catId: CAT_ID, recipient: BIP84_SECOND_ADDRESS, feeRate: 2, mode: type }],
+    [
+      'cat21_create_ask',
+      {
+        ...bid,
+        catId: CAT_ID,
+        priceSats: 50_000,
+        paymentAddress: BIP84_FIRST_ADDRESS,
+        mode: type,
+      },
+    ],
+    [
+      'cat21_place_bid',
+      {
+        ...bid,
+        catId: CAT_ID,
+        catNumber: 7,
+        bidSats: 30_000,
+        sellerPaymentAddress: BIP84_SECOND_ADDRESS,
+        feeRate: 2,
+        mode: type,
+      },
+    ],
+    ['cat21_accept_bid', bidToAccept().accept.payload],
+  ])(
+    '%s is refused before a key is opened, and the wallet counts as locked',
+    async (name, payload) => {
+      const { wires, broadcast, postBid, publishAsk, ledger } = await harness();
+      const result = await runAutonomousCat21Call(
+        { type: name, payload },
+        { ...wires, readWalletId: () => Promise.resolve(null) }
+      );
+      expect(result).toEqual({
+        ok: false,
+        value: { reason: 'agent-disabled', detail: 'wallet-locked' },
+      });
+      expect(decryptMnemonic).not.toHaveBeenCalled();
+      for (const sent of [broadcast, postBid, publishAsk]) expect(sent).not.toHaveBeenCalled();
+      expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+    }
+  );
+});

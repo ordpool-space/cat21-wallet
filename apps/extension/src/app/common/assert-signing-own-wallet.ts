@@ -1,12 +1,16 @@
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 import type { SignedFor } from '@shared/cat21/signed-for';
-import { StoredWalletError, assertOwnWallet } from '@shared/storage/wallet-of-window';
+import {
+  StoredWalletError,
+  assertOwnWallet,
+  isWithoutStoredId,
+} from '@shared/storage/wallet-of-window';
 
 import { changeInRoot } from '@background/cat21/change-in-root';
 import { isAccountInRoot } from '@background/cat21/order-in-use';
 import { isRootUnreadable } from '@background/cat21/stored-root';
 
-import { nothingSignedText, stateUnreadableText } from './nothing-signed';
+import { nothingSignedText, stateUnreadableText, storageRefusesText } from './nothing-signed';
 import { otherOwnerTextHere } from './request-window';
 
 function isChanged(cause: unknown) {
@@ -24,6 +28,7 @@ export async function assertSigningOwnWallet(signedFor: SignedFor) {
   try {
     root = await assertOwnWallet();
   } catch (cause) {
+    if (isWithoutStoredId()) throw new Error(storageRefusesText, { cause });
     throw new Error(isChanged(cause) ? nothingSignedText : stateUnreadableText, { cause });
   }
   if (isRootUnreadable(root)) throw new Error(stateUnreadableText);
