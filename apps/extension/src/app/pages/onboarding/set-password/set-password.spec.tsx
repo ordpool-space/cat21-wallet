@@ -116,14 +116,22 @@ describe('a wallet that was not stored', () => {
   });
 
   it('can be tried again when nothing was written', async () => {
-    mocks.setPassword.mockRejectedValueOnce(new StoredWalletError('silent')).mockResolvedValue();
+    mocks.setPassword.mockRejectedValueOnce(new StoredWalletError('silent'));
     await setPassword();
     expect((await screen.findByRole('alert')).textContent).toBe(
       'The wallet could not be saved. Write down your Secret Key before you close this window, then try again.'
     );
-    expect(screen.queryByTestId(OnboardingSelectors.SecretKey)).toBeNull();
+    expect(screen.getAllByTestId(OnboardingSelectors.SecretKey)).toHaveLength(12);
+    fireEvent.click(screen.getByRole('button', { name: 'Show key' }));
+    expect(screen.getByText('abandon')).toBeTruthy();
     await waitFor(() => expect(continueButton().disabled).toBe(false));
+    const stored = Promise.withResolvers<void>();
+    mocks.setPassword.mockReturnValue(stored.promise);
     fireEvent.click(continueButton());
+    await waitFor(() => expect(mocks.setPassword).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('abandon')).toBeTruthy();
+    stored.resolve();
+    await waitFor(() => expect(screen.queryByTestId(OnboardingSelectors.SecretKey)).toBeNull());
     await waitFor(() => expect(mocks.navigate).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('alert')).toBeNull();
   });

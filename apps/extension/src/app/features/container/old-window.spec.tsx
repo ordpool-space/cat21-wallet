@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   closeAsAsked: vi.fn<() => void>(),
   reload: vi.fn<() => void>(),
   params: new URLSearchParams(),
+  hasSigned: false,
   holds: 'wallet' as 'wallet' | 'unsaved' | 'ledger' | 'nothing',
 }));
 vi.mock('@shared/utils', async importOriginal => ({
@@ -39,6 +40,7 @@ vi.mock('@app/store/software-keys/software-key.selectors', () => ({
 vi.mock('@app/store/ledger/ledger.selectors', () => ({
   useHasLedgerKeys: () => mocks.holds === 'ledger',
 }));
+vi.mock('@app/store/unlock-id', () => ({ hasSignedHere: () => mocks.hasSigned }));
 vi.mock('./secret-key-of-window', () => ({
   SecretKeyOfWindow: () => <input aria-label="asked" />,
 }));
@@ -49,6 +51,7 @@ beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
   mocks.holds = 'wallet';
+  mocks.hasSigned = false;
   for (const name of [...mocks.params.keys()]) mocks.params.delete(name);
   Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
   browser = browserStorage({ local: { [ID]: 'one' } });
@@ -91,6 +94,9 @@ function removeWallet() {
 
 const text =
   'Another window changed the wallet in this browser. First write down the Secret Key of the wallet you see here, if you do not have it yet. Then reload: after that, this window may not be able to show it again.';
+
+const requestText =
+  'Another window changed the wallet in this browser. First write down the Secret Key of the wallet you see here, if you do not have it yet. Then close this window and start again on the site: after that, this wallet may not be shown again.';
 
 function namesOfButtons() {
   return within(screen.getByRole('alert'))
@@ -205,16 +211,27 @@ describe('the window of a request', () => {
       await openWindow();
       await storeAnother();
       expectNothingByItself();
-      const said = screen.getByRole('alert').textContent ?? '';
-      expect(said.startsWith(text)).toBe(true);
-      expect(said).toContain('Your wallet was changed in another window, so nothing was signed.');
-      expect(namesOfButtons()).toEqual(['View Secret Key', 'Reload', 'Close']);
+      expect(within(screen.getByRole('alert')).getByText(requestText)).toBeTruthy();
+      expect(namesOfButtons()).toEqual(['View Secret Key', 'Close']);
+      expect(document.activeElement).toBe(document.body);
       const page = screen.getByText('Confirm').closest<HTMLElement>('[inert]');
       expect(page?.style.display).toBe('none');
       fireEvent.click(screen.getByRole('button', { name: 'Close' }));
       expect(mocks.closeAsAsked).toHaveBeenCalledTimes(1);
+      expect(mocks.reload).not.toHaveBeenCalled();
     }
   );
+
+  it('that signed already asks nobody to start again', async () => {
+    mocks.params.set('requestKey', '7');
+    mocks.hasSigned = true;
+    await openWindow();
+    await storeAnother();
+    const notice = within(screen.getByRole('alert'));
+    expect(notice.getByText('Your wallet was changed in another window.')).toBeTruthy();
+    expect(notice.queryByText(/start again/u)).toBeNull();
+    expect(namesOfButtons()).toEqual(['View Secret Key', 'Close']);
+  });
 
   it('takes clicks while its wallet is the stored one', async () => {
     mocks.params.set('requestKey', '7');

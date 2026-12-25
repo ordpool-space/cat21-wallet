@@ -59,6 +59,8 @@ export function SetPasswordPage() {
   const navigate = useNavigate();
   // HACK -- Cat21: what keeps the wallet from being stored. After a final one no try can help.
   const [failure, setFailure] = useState<{ text: string; isFinal: boolean } | null>(null);
+  // HACK -- Cat21: from the first try that did not store the Secret Key until one did.
+  const [isKeyNeeded, setIsKeyNeeded] = useState(false);
   const secretKey = useActiveWalletSecretKey();
 
   // HACK -- Cat21: a Secret Key that is not stored yet.
@@ -117,11 +119,13 @@ export function SetPasswordPage() {
         setFailure(null);
         try {
           await save(password);
+          setIsKeyNeeded(false);
         } catch (error) {
           // Not the text of the error: it can name what it failed on.
           logger.error('The wallet was not saved', {
             error: error instanceof Error ? error.name : typeof error,
           });
+          setIsKeyNeeded(true);
           setFailure({
             text: saveFailedText(error),
             isFinal: !canSaveAgain(error),
@@ -209,13 +213,9 @@ export function SetPasswordPage() {
                   >
                     <PasswordField strengthResult={strengthResult} isDisabled={loading} />
                     {/* HACK -- Cat21: with the Secret Key of a wallet that may not be stored. */}
-                    {failure !== null && (
-                      <Stack gap="space.04">
-                        <ErrorLabel role="alert">{failure.text}</ErrorLabel>
-                        {failure.isFinal && secretKey && phraseToRestore() === null && (
-                          <UnsavedSecretKey secretKey={secretKey} />
-                        )}
-                      </Stack>
+                    {failure !== null && <ErrorLabel role="alert">{failure.text}</ErrorLabel>}
+                    {isKeyNeeded && secretKey && phraseToRestore() === null && (
+                      <UnsavedSecretKey secretKey={secretKey} />
                     )}
                     <Button
                       data-testid={OnboardingSelectors.SetPasswordBtn}

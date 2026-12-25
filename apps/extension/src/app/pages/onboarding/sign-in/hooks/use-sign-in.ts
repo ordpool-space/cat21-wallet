@@ -19,7 +19,7 @@ import { analytics } from '@shared/utils/analytics';
 // HACK -- Cat21: see submitMnemonicForm.
 import { compareStoredWallet, keepPhraseToRestore } from '@app/common/phrase-to-restore';
 import {
-  storageUnreadableText,
+  unreadableWithWordsText,
   walletChangedText,
   walletThereText,
 } from '@app/common/wallet-change-texts';
@@ -106,7 +106,7 @@ export function useSignIn(canReplace: boolean) {
         return null;
       });
       if (!isShown.current) return;
-      if (stored === null) return handleSetError(storageUnreadableText);
+      if (stored === null) return handleSetError(unreadableWithWordsText);
       if (!holdsWallet(stored.root)) {
         dispatch(inMemoryKeyActions.forgetWalletKeys());
         dispatch(inMemoryKeyActions.generateWalletKey(parsedKeyInput));

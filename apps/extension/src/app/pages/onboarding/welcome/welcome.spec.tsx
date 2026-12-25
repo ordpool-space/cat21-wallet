@@ -13,6 +13,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { RouteUrls } from '@shared/route-urls';
 
+import { phraseOnScreen } from '@app/common/phrase-on-screen';
+
 import { WelcomePage } from './welcome';
 import type { WelcomeLayout } from './welcome.layout';
 
@@ -23,6 +25,10 @@ const mocks = vi.hoisted(() => ({
   generateWalletKey: vi.fn<() => void>(),
   navigate: vi.fn<(to: string) => void>(),
   reload: vi.fn<() => void>(),
+  secretKey: { current: '' },
+}));
+vi.mock('@app/store/in-memory-key/in-memory-key.selectors', () => ({
+  useActiveWalletSecretKey: () => mocks.secretKey.current || null,
 }));
 vi.mock('react-router', async importOriginal => ({
   ...(await importOriginal<object>()),
@@ -57,6 +63,7 @@ let browser: ReturnType<typeof browserStorage>;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.secretKey.current = '';
   Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
 });
 afterEach(() => {
@@ -103,8 +110,20 @@ it.each(buttons)('"%s" leaves a stored wallet and offers to open it', async name
 it.each(buttons)('"%s" stops when the storage cannot be read', async name => {
   await press(name, {}, false);
   expect(screen.getByRole('alert').textContent).toContain(
-    'The wallet could not read what is stored in this browser, so nothing was changed. Restart the browser and try again.'
+    'The wallet could not read what is stored in this browser, so nothing was changed. Try again. If this message stays, close the browser completely and open it again. Do not remove the extension: that would delete a wallet stored here.'
   );
   expect(mocks.navigate).not.toHaveBeenCalled();
+  expect(mocks.generateWalletKey).not.toHaveBeenCalled();
+});
+
+it('shows a Secret Key that is stored nowhere when the storage cannot be read', async () => {
+  mocks.secretKey.current = 'legal winner thank';
+  await press('Create new wallet', {}, false);
+  expect(screen.getByRole('alert').textContent).toContain(
+    'The wallet could not read what is stored in this browser, so nothing was changed. Before you close this window, make sure you have your Secret Key written down. Then try again.'
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Show key' }));
+  for (const word of ['legal', 'winner', 'thank']) expect(screen.getByText(word)).toBeTruthy();
+  expect(phraseOnScreen()).toBe('unsaved');
   expect(mocks.generateWalletKey).not.toHaveBeenCalled();
 });

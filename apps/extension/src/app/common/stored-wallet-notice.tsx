@@ -7,8 +7,15 @@ import { Button, Callout } from '@leather.io/ui';
 import { logger } from '@shared/logger';
 import { holdsWallet, lookAtStoredWallet } from '@shared/storage/wallet-of-window';
 
+import { UnsavedSecretKey } from '@app/pages/onboarding/set-password/components/unsaved-secret-key';
+
+import { usePhraseOnScreen } from './phrase-on-screen';
 import { reloadWindow } from './reload-window';
-import { storageUnreadableText, walletThereText } from './wallet-change-texts';
+import {
+  unreadableWithWordsText,
+  unreadableWithoutWordsText,
+  walletThereText,
+} from './wallet-change-texts';
 
 type Stop = 'there' | 'unreadable';
 
@@ -31,13 +38,20 @@ export function useOnlyWithoutWallet() {
   return { isFree, stop };
 }
 
-export function StoredWalletNotice({ stop }: { stop: Stop | null }) {
+interface StoredWalletNoticeProps {
+  stop: Stop | null;
+  /** The one this window holds and no storage has, null without one. */
+  unsavedSecretKey: string | null;
+}
+export function StoredWalletNotice({ stop, unsavedSecretKey }: StoredWalletNoticeProps) {
+  const isKeyShown = stop === 'unreadable' && unsavedSecretKey !== null;
+  usePhraseOnScreen('unsaved', isKeyShown);
+  const unreadableText = isKeyShown ? unreadableWithWordsText : unreadableWithoutWordsText;
   if (stop === null) return null;
   return (
     <Stack gap="space.04" role="alert">
-      <Callout variant="warning">
-        {stop === 'there' ? walletThereText : storageUnreadableText}
-      </Callout>
+      <Callout variant="warning">{stop === 'there' ? walletThereText : unreadableText}</Callout>
+      {isKeyShown && <UnsavedSecretKey secretKey={unsavedSecretKey} />}
       {stop === 'there' && (
         <Button variant="outline" onClick={reloadWindow}>
           Open it

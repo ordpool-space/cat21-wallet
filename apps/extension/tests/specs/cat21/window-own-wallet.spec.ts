@@ -155,7 +155,7 @@ test.describe('a wallet that ends in another window', () => {
       await expect(
         request.popup
           .getByTestId('old-window')
-          .getByText('Your wallet was changed in another window, so nothing was signed.')
+          .getByText(/Then close this window and start again on the site/u)
       ).toBeVisible();
       await closeOnceAnswered(request.popup);
       const refused = await request.answer;

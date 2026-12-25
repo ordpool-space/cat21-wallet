@@ -590,6 +590,35 @@ test('a request that waits for the network stays when the wallet is locked', asy
   expect(browser.answers).toEqual([]);
 });
 
+describe('a window a person closes after its wallet was changed', () => {
+  beforeEach(async () => {
+    await keepRequest(key, { ...rejection, windowId: browser.windowId });
+  });
+
+  test('gives its site the one rejection, and leaves the request of another window', async () => {
+    await keepRequest('two', { ...rejection, response: 'other', windowId: 12 });
+    answerClosedRequests();
+    // The window of the other one is there still.
+    vi.spyOn(browser.chrome.windows, 'getAll').mockResolvedValue([{ id: 12 }]);
+    await settle();
+    browser.close();
+    await settle();
+    expect(browser.answers).toEqual(['rejected']);
+    browser.showIn(12);
+    expect(await readRequestEnd('two')).toBeNull();
+  });
+
+  test('gives nothing more once the end of the wallet gave it', async () => {
+    answerClosedRequests();
+    await settle();
+    await dropUndelivered();
+    expect(browser.answers).toEqual(['rejected']);
+    browser.close();
+    await settle();
+    expect(browser.answers).toEqual(['rejected']);
+  });
+});
+
 describe('a wallet that is removed', () => {
   const lookUp = { kind: 'look-up', bitcoinUrl: 'https://api.example/api', txid: 'ab' } as const;
   beforeEach(async () => {

@@ -3,6 +3,9 @@ import { StoredWalletError } from '@shared/storage/wallet-of-window';
 /** What a person reads when the stored wallet is not this window's any more, or was not changed. */
 export const oldWindowText =
   'Another window changed the wallet in this browser. First write down the Secret Key of the wallet you see here, if you do not have it yet. Then reload: after that, this window may not be able to show it again.';
+/** In the window of a request, which starts again on its site. */
+export const oldRequestWindowText =
+  'Another window changed the wallet in this browser. First write down the Secret Key of the wallet you see here, if you do not have it yet. Then close this window and start again on the site: after that, this wallet may not be shown again.';
 /** Above the way to the Secret Key and the one to reload, on the page after a crash. */
 export const beforeReloadText =
   'Before you reload, make sure you have your Secret Key written down.';
@@ -15,7 +18,13 @@ export const walletThereText = 'A wallet is already stored in this browser.';
 
 const storageSilentText =
   'The wallet could not reach its storage, so nothing was changed. Restart the browser and try again.';
-export const storageUnreadableText =
+/** Beside words that are stored nowhere yet. */
+export const unreadableWithWordsText =
+  'The wallet could not read what is stored in this browser, so nothing was changed. Before you close this window, make sure you have your Secret Key written down. Then try again.';
+/** On the welcome page of a window that holds no Secret Key. */
+export const unreadableWithoutWordsText =
+  'The wallet could not read what is stored in this browser, so nothing was changed. Try again. If this message stays, close the browser completely and open it again. Do not remove the extension: that would delete a wallet stored here.';
+const storageUnreadableText =
   'The wallet could not read what is stored in this browser, so nothing was changed. Restart the browser and try again.';
 /** In place of every page, while what is stored was not read. */
 export const stateUnreadableText =

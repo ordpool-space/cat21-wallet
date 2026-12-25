@@ -1,6 +1,6 @@
 import { type ReactNode, useState, useSyncExternalStore } from 'react';
 
-import { Flex, Stack, styled } from 'leather-styles/jsx';
+import { Stack, styled } from 'leather-styles/jsx';
 
 import { Button } from '@leather.io/ui';
 
@@ -12,7 +12,11 @@ import { phraseOnScreen, subscribeToPhraseOnScreen } from '@app/common/phrase-on
 import { reloadWindow } from '@app/common/reload-window';
 import { isRequestWindow } from '@app/common/request-window';
 import { StoredWalletNotice } from '@app/common/stored-wallet-notice';
-import { oldWindowText, walletChangedText } from '@app/common/wallet-change-texts';
+import {
+  oldRequestWindowText,
+  oldWindowText,
+  walletChangedText,
+} from '@app/common/wallet-change-texts';
 import { useActiveWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
 import { useHasLedgerKeys } from '@app/store/ledger/ledger.selectors';
 import { useActiveSoftwareKey } from '@app/store/software-keys/software-key.selectors';
@@ -21,21 +25,34 @@ import { hasSignedHere } from '@app/store/unlock-id';
 import { SecretKeyOfWindow } from './secret-key-of-window';
 
 /** What the person has to know, and to do in this order. */
-function Notice({ hasPhraseOnScreen }: { hasPhraseOnScreen: boolean }) {
+function Notice({
+  hasPhraseOnScreen,
+  isRequest,
+}: {
+  hasPhraseOnScreen: boolean;
+  isRequest: boolean;
+}) {
   const hasSoftwareKey = !!useActiveSoftwareKey();
   const isUnsaved = !!useActiveWalletSecretKey() && !hasSoftwareKey;
   const isLedger = useHasLedgerKeys();
   const [views, setViews] = useState(0);
   const canView = hasSoftwareKey || isUnsaved;
 
+  function text() {
+    // What this window signed may be sent, so nobody is asked to start again.
+    if (isRequest && hasSignedHere()) return walletChangedText;
+    if (!canView && !hasPhraseOnScreen) return isRequest ? nothingSignedText : walletChangedText;
+    return isRequest ? oldRequestWindowText : oldWindowText;
+  }
+
   // A window without a wallet and without a Secret Key has nothing to lose.
-  if (!canView && !hasPhraseOnScreen && !isLedger) return <StoredWalletNotice stop="there" />;
+  if (!canView && !hasPhraseOnScreen && !isLedger && !isRequest) {
+    return <StoredWalletNotice stop="there" unsavedSecretKey={null} />;
+  }
 
   return (
     <>
-      <styled.p textStyle="label.02">
-        {canView || hasPhraseOnScreen ? oldWindowText : walletChangedText}
-      </styled.p>
+      <styled.p textStyle="label.02">{text()}</styled.p>
       {canView && (
         <Button fullWidth onClick={() => setViews(views + 1)}>
           View Secret Key
@@ -43,9 +60,16 @@ function Notice({ hasPhraseOnScreen }: { hasPhraseOnScreen: boolean }) {
       )}
       {/* Each click asks for the password anew. */}
       {views > 0 && <SecretKeyOfWindow key={views} />}
-      <Button fullWidth variant="outline" onClick={reloadWindow}>
-        Reload
-      </Button>
+      {isRequest ? (
+        // Loaded again it would ask the same for the wallet that is stored now.
+        <Button fullWidth variant="outline" onClick={closeWindowAsAsked}>
+          Close
+        </Button>
+      ) : (
+        <Button fullWidth variant="outline" onClick={reloadWindow}>
+          Reload
+        </Button>
+      )}
     </>
   );
 }
@@ -76,17 +100,7 @@ export function OldWindow({ children }: { children: ReactNode }) {
           p="space.05"
           width="100%"
         >
-          <Notice hasPhraseOnScreen={hasPhraseOnScreen} />
-          {isStopped && isRequest && (
-            <Flex alignItems="center" gap="space.04">
-              <styled.span flexGrow={1} textStyle="label.02">
-                {hasSignedHere() ? walletChangedText : nothingSignedText}
-              </styled.span>
-              <Button variant="outline" onClick={closeWindowAsAsked}>
-                Close
-              </Button>
-            </Flex>
-          )}
+          <Notice hasPhraseOnScreen={hasPhraseOnScreen} isRequest={isRequest} />
         </Stack>
       )}
       {(!isStopped || isRequest) && (
