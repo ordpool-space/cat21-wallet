@@ -26,7 +26,9 @@ export function useOnOriginTabClose(handler: () => void) {
 
     chrome.runtime.onMessage.addListener(messageHandler);
 
-    return () => chrome.runtime.onMessage.removeListener(handler);
+    // HACK -- Cat21: another page of this window does not close it. Upstream:
+    // return () => chrome.runtime.onMessage.removeListener(handler);
+    return () => chrome.runtime.onMessage.removeListener(messageHandler);
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
