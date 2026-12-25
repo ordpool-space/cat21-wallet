@@ -26,7 +26,8 @@ import {
   uncheckedAmountText,
 } from '@app/components/balance/unchecked-coins-line';
 // HACK -- Cat21: whether the end of the list was in the window.
-import { useSeen } from '@app/features/psbt-signer/hooks/use-seen';
+import { EndOfShown, scrollToSee } from '@app/features/shown-fee/end-of-shown';
+import { useSeen } from '@app/features/shown-fee/use-seen';
 /* HACK -- Cat21: the field shows the replacement's own fee (`ReplacementFeeInput`). Upstream:
 import { BitcoinCustomFeeInput } from '@app/components/bitcoin-custom-fee/bitcoin-custom-fee-input';
 */
@@ -289,7 +290,7 @@ function IncreaseFeeOf({ txid }: { txid: string }) {
                       />
                       {isToScroll && (
                         <Caption id={waitId} data-testid="increase-fee-to-read">
-                          Scroll down to see the whole transaction.
+                          {scrollToSee.transaction}
                         </Caption>
                       )}
                     </Stack>
@@ -355,14 +356,7 @@ function IncreaseFeeOf({ txid }: { txid: string }) {
                       {offersBump && originalFeeSats !== null && (
                         <Stack gap="space.01" position="relative">
                           {/* HACK -- Cat21: the end of the list, for useSeen. */}
-                          <Box
-                            ref={setEnd}
-                            data-testid="increase-fee-list-end"
-                            position="absolute"
-                            top={0}
-                            height="1px"
-                            width="1px"
-                          />
+                          <EndOfShown end={setEnd} data-testid="increase-fee-list-end" top={0} />
                           {/* HACK -- Cat21: Upstream:
                           <BitcoinCustomFeeInput
                             isSendingMax={false}

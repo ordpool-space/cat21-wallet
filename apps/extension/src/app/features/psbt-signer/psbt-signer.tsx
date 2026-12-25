@@ -23,7 +23,9 @@ import {
   useNamedContents,
 } from '@app/features/plain-send-coins/psbt-signed-inputs-content';
 import { ApproveButton } from '@app/features/shown-fee/approve-button';
+import { EndOfShown, scrollToSee } from '@app/features/shown-fee/end-of-shown';
 import { textOfShown } from '@app/features/shown-fee/text-of-shown';
+import { useSeen } from '@app/features/shown-fee/use-seen';
 import { useBreakOnNonCompliantEntity } from '@app/query/common/compliance-checker/compliance-checker.query';
 import { useOnOriginTabClose } from '@app/routes/hooks/use-on-tab-closed';
 import { useCurrentAccountNativeSegwitIndexZeroPayer } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
@@ -37,7 +39,6 @@ import { usePsbtSigner } from './hooks/use-psbt-signer';
 import { usePsbtSigningReview } from './hooks/use-psbt-signing-review';
 import { useReadBeforeSigning } from './hooks/use-read-before-signing';
 import { useRunOnce } from './hooks/use-run-once';
-import { useSeen } from './hooks/use-seen';
 import { useTellRefusal } from './hooks/use-tell-refusal';
 import { PsbtRefusal, PsbtRequestNetwork } from './psbt-request-network';
 import { PsbtSignerContext, PsbtSignerProvider } from './psbt-signer.context';
@@ -236,7 +237,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     if (review.isReadingAddresses) return 'Checking your addresses.';
     if (review.fastestRate.isReading) return 'Checking the present fee rate.';
     if (isReading) return 'Checking your coins.';
-    if (!isSeen) return 'Scroll down to see the whole request.';
+    if (!isSeen) return scrollToSee.request;
     if (!isEveryBoxTicked) {
       return `Tick ${boxes.length === 1 ? 'the' : 'every'} box above before you confirm.`;
     }
@@ -480,7 +481,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
           {/* HACK -- Cat21: the end of the request, for useSeen. */}
           <Box position="relative">
             <Psbt.PsbtRequestAdvice />
-            <Box ref={setEnd} position="absolute" bottom={0} height="1px" width="1px" />
+            <EndOfShown end={setEnd} bottom={0} />
           </Box>
         </Psbt.PsbtRequestDetailsLayout>
       </Card>
