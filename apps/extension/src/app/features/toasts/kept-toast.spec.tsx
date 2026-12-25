@@ -12,19 +12,16 @@ const wallet = vi.hoisted(() => ({
   network: 'mainnet',
   isUnlocked: true,
 }));
-vi.mock('@app/store/accounts/account', () => ({ useCurrentAccountId: () => wallet.account }));
-vi.mock('@app/store/networks/networks.hooks', () => ({
-  useCurrentNetworkState: () => ({ id: wallet.network }),
-}));
-vi.mock('@app/store/in-memory-key/in-memory-key.selectors', () => ({
-  useHasActiveInMemoryWalletSecretKey: () => wallet.isUnlocked,
-}));
-
 vi.mock('@app/routes/hooks/use-wallet-door', () => ({
   useWalletDoor: () => (wallet.isUnlocked ? 'open' : 'locked'),
 }));
-vi.mock('react-redux', () => ({
-  useSelector: () => JSON.stringify([wallet.account, wallet.network]),
+function sentFrom() {
+  return JSON.stringify([wallet.account, wallet.network]);
+}
+// The one selector it reads is `shownWallet`.
+vi.mock('react-redux', async original => ({
+  ...(await original<object>()),
+  useSelector: () => sentFrom(),
 }));
 
 function Page() {
@@ -34,24 +31,17 @@ function Page() {
       <KeptToast />
       {['A', 'B'].map(txid => (
         <div key={txid}>
-          <button onClick={() => toast.keep({ message: 'Open', txids: [txid, `new ${txid}`] })}>
+          <button
+            onClick={() =>
+              toast.keep({ message: 'Open', txids: [txid, `new ${txid}`], sentFrom: sentFrom() })
+            }
+          >
             keep {txid}
           </button>
           <button onClick={() => toast.endKept(txid)}>end {txid}</button>
           <button onClick={() => toast.endKept(`new ${txid}`)}>end new {txid}</button>
         </div>
       ))}
-      <button
-        onClick={() =>
-          toast.keep({
-            message: 'Sent',
-            txids: ['S'],
-            sentFrom: JSON.stringify([wallet.account, wallet.network]),
-          })
-        }
-      >
-        keep result
-      </button>
       <button onClick={() => toast.success('Copied')}>copy</button>
     </>
   );
@@ -109,16 +99,35 @@ it('stays until the person closes it, while any other toast goes after two secon
   expect(screen.queryByText('Open')).toBeNull();
 });
 
-it.each(['end B', 'end new B'])('is said once of two transactions, and ends with both', endB => {
+/** What each line says: the words, and the transaction to look for. */
+function lines() {
+  return screen.queryAllByText('Open').map(({ parentElement }) => parentElement?.textContent);
+}
+
+it.each(['end B', 'end new B'])('has a line for each of two transactions, and ends each', endB => {
+  render(wholeApp());
+  press('keep A');
+  press('keep B');
+  expect(lines()).toEqual(['Opennew A', 'Opennew B']);
+  press(endB);
+  expect(lines()).toEqual(['Opennew A']);
+  press('end A');
+  expect(lines()).toEqual([]);
+});
+
+it('has one line for the same transaction told twice', () => {
   render(wholeApp());
   press('keep A');
   press('keep A');
+  expect(lines()).toEqual(['Opennew A']);
+});
+
+it('keeps the second of two lines when the first ends', () => {
+  render(wholeApp());
+  press('keep A');
   press('keep B');
-  expect(screen.getAllByText('Open')).toHaveLength(1);
-  press(endB);
-  expect(screen.getAllByText('Open')).toHaveLength(1);
   press('end A');
-  expect(screen.queryByText('Open')).toBeNull();
+  expect(lines()).toEqual(['Opennew B']);
 });
 
 it('stays when it is another transaction that ends', () => {
@@ -156,10 +165,11 @@ it.each<[string, string[][], string]>([
   ],
 ])('ends whole with %s, and leaves another line', (_, tries, ended) => {
   const { result } = renderHook(() => useKeptMessages());
-  const other = { message: 'Open', txids: ['X', 'Y'] };
+  const other = { message: 'Open', txids: ['X', 'Y'], sentFrom: sentFrom() };
   act(() => {
     result.current.keep(other);
-    for (const txids of tries) result.current.keep({ message: 'Open', txids });
+    for (const txids of tries)
+      result.current.keep({ message: 'Open', txids, sentFrom: sentFrom() });
   });
   expect(result.current.kept).toHaveLength(2);
   act(() => result.current.endKept(ended));
@@ -174,45 +184,34 @@ it('is closed for all transactions at once', () => {
   expect(screen.queryByText('Open')).toBeNull();
 });
 
-const changes = [
-  ['a lock', { isUnlocked: false }],
-  ['another account', { account: { fingerprint: 'aa', accountIndex: 1 } }],
-  ['another wallet', { account: { fingerprint: 'bb', accountIndex: 0 } }],
-  ['another network', { network: 'regtest' }],
-] as const;
-it.each(changes)('ends with %s, and does not come back', (_, change) => {
+const elsewhere =
+  'The wallet may be on another account or network now. Go back to the one you sent from before you check.';
+it.each([
+  ['a lock', { isUnlocked: false }, ''],
+  ['another account', { account: { fingerprint: 'aa', accountIndex: 1 } }, elsewhere],
+  ['another wallet', { account: { fingerprint: 'bb', accountIndex: 0 } }, elsewhere],
+  ['another network', { network: 'regtest' }, elsewhere],
+] as const)('stays over %s, and names where it belongs', (_, change, addition) => {
   const before = { ...wallet };
+  function told() {
+    return screen.getByRole('status').textContent;
+  }
   const { rerender } = render(wholeApp());
   press('keep A');
   rerender(wholeApp());
-  expect(screen.getByText('Open')).toBeTruthy();
-  Object.assign(wallet, change);
+  expect(told()).toBe('Opennew AClose');
+
+  // Nothing is shown in a locked wallet, whichever it is.
+  Object.assign(wallet, change, { isUnlocked: false });
   rerender(wholeApp());
-  expect(screen.queryByText('Open')).toBeNull();
+  expect(told()).toBe('');
+  Object.assign(wallet, { isUnlocked: true });
+  rerender(wholeApp());
+  expect(told()).toBe(`Opennew A${addition}Close`);
+
   Object.assign(wallet, before);
   rerender(wholeApp());
-  expect(screen.queryByText('Open')).toBeNull();
-});
-
-it.each(changes)('keeps the result of a send over %s, and nothing beside it', (_, change) => {
-  const elsewhere =
-    'The wallet may be on another account or network now. Go back to the one you sent from before you check.';
-  const before = { ...wallet };
-  const { rerender } = render(wholeApp());
-  press('keep A');
-  press('keep result');
-  rerender(wholeApp());
-  expect(screen.getByRole('status').textContent).toBe('SentSOpenClose');
-
-  Object.assign(wallet, change);
-  rerender(wholeApp());
-  // Nothing is shown while the wallet is locked.
-  expect(screen.getByRole('status').textContent).toBe(
-    wallet.isUnlocked ? `SentS${elsewhere}Close` : ''
-  );
-  Object.assign(wallet, before);
-  rerender(wholeApp());
-  expect(screen.getByRole('status').textContent).toBe('SentSClose');
+  expect(told()).toBe('Opennew AClose');
   press('Close');
-  expect(screen.getByRole('status').textContent).toBe('');
+  expect(told()).toBe('');
 });

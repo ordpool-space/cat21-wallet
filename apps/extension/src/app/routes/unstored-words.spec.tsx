@@ -9,8 +9,12 @@
  */
 import '@tests/unit/jsdom-bytes';
 
-import type { RouteObject } from 'react-router';
+import { type RouteObject, useLocation } from 'react-router';
 
+import { hexToBytes } from '@noble/hashes/utils';
+import { HDKey } from '@scure/bip32';
+import { mnemonicToSeedSync } from '@scure/bip39';
+import * as btc from '@scure/btc-signer';
 import { act, configure, fireEvent, screen, waitFor } from '@testing-library/react';
 import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
@@ -22,6 +26,8 @@ import { tabsAtWork } from '@tests/unit/tab-work';
 import http from 'node:http';
 import https from 'node:https';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { BitcoinTx } from '@leather.io/models';
 
 import { InternalMethods } from '@shared/message-types';
 import { RouteUrls } from '@shared/route-urls';
@@ -86,6 +92,55 @@ vi.mock('@app/common/reload-window', () => ({
   reloadWindow: () => void reloaded.from.push(window.location.hash),
 }));
 
+/**
+ * In place of the dialog for a higher fee: one button over its hook, with a coin that is checked.
+ * Named anew for each window, since every window loads its modules anew.
+ */
+function replaceFeeDialog() {
+  vi.doMock('@app/features/dialogs/transaction-action-dialog/hooks/use-bump-check', async () => {
+    const { useCurrentAccountNativeSegwitIndexZeroPayer } = await import(
+      '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks'
+    );
+    function useBumpCheck({ vin }: BitcoinTx) {
+      const { payment, keyOrigin } = useCurrentAccountNativeSegwitIndexZeroPayer();
+      const inputs = vin.map(({ txid, vout, prevout }) => ({
+        txid,
+        vout,
+        valueSats: prevout.value,
+        script: payment.script,
+        keyOrigin,
+      }));
+      const answer = { status: 'allowed', inputs, descendantFeeSats: 0 };
+      return { state: answer, check: () => Promise.resolve(answer) };
+    }
+    return { useBumpCheck };
+  });
+  vi.doMock(
+    '@app/features/dialogs/transaction-action-dialog/hooks/use-replacement-descendants',
+    async original => ({
+      ...(await original<object>()),
+      useReplacementDescendants: () => ({ status: 'known', descendants: [], feeSats: 0 }),
+    })
+  );
+  vi.doMock('@app/features/dialogs/transaction-action-dialog/increase-btc-fee-dialog', async () => {
+    const { useBtcIncreaseFee } = await import(
+      '@app/features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee'
+    );
+    function IncreaseBtcFeeSheet() {
+      const { onSubmit } = useBtcIncreaseFee(useLocation().state.btcTx);
+      return (
+        <button onClick={() => void onSubmit({ feeRate: '10' }, () => '10')}>Raise the fee</button>
+      );
+    }
+    return { IncreaseBtcFeeSheet };
+  });
+}
+function restoreFeeDialog() {
+  vi.doUnmock('@app/features/dialogs/transaction-action-dialog/hooks/use-bump-check');
+  vi.doUnmock('@app/features/dialogs/transaction-action-dialog/hooks/use-replacement-descendants');
+  vi.doUnmock('@app/features/dialogs/transaction-action-dialog/increase-btc-fee-dialog');
+}
+
 const password = 'the first passphrase with 9 Words!';
 /** BIP39 reference vector. */
 const words = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
@@ -123,6 +178,8 @@ let messages: string[] = [];
 /** Answers a message over a port; the service worker of a test that sets none stays silent. */
 let answerPort: (message: unknown, reply: (answer: unknown) => void) => void;
 let copied: string[] = [];
+/** Whether the windows of the test have `replaceFeeDialog`. */
+let isRaising = false;
 /** Everything that was in the page at any moment, also what was taken away at once. */
 let drawn: string[] = [];
 /** Each address whose page gave way to the error page. */
@@ -168,6 +225,7 @@ beforeEach(() => {
   asked = [];
   messages = [];
   answerPort = () => undefined;
+  isRaising = false;
   copied = [];
   drawn = [];
   crashed = [];
@@ -192,6 +250,7 @@ beforeEach(() => {
 afterEach(async () => {
   observer.disconnect();
   await closeApp();
+  restoreFeeDialog();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -253,6 +312,7 @@ async function quiet() {
  */
 async function openApp(address?: string) {
   if (address !== undefined) window.history.replaceState(null, '', address);
+  if (isRaising) replaceFeeDialog();
   await loadPasswordWorker();
   Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
   Object.defineProperty(navigator, 'clipboard', {
@@ -1159,6 +1219,96 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
         expect(document.body.textContent).toContain(elsewhere);
       }
     );
+  });
+
+  describe.each(['index', 'popup'])('a higher fee from %s.html', page => {
+    const told = 'The transaction may have been sent. Check your activity before you try again.';
+
+    /** The payment address of the first account. */
+    function ownAddress() {
+      const { publicKey } = HDKey.fromMasterSeed(mnemonicToSeedSync(words)).derive(
+        "m/84'/0'/0'/0/0"
+      );
+      if (!publicKey) throw new Error('The key has no public key');
+      return btc.p2wpkh(publicKey).address ?? '';
+    }
+
+    /** Raises the fee of a waiting transaction; the service worker has the new one. */
+    async function raiseOnItsWay() {
+      const order = Promise.withResolvers<{ rawTx: string; answer(): void }>();
+      answerPort = (message, reply) => {
+        const { kind, order: sent } = Object(message);
+        if (kind === 'touched') reply({ kind, held: [], freed: [] });
+        if (kind !== 'send') return;
+        const answer = { result: 'unknown', detail: 'no answer' };
+        order.resolve({ rawTx: sent.rawTx, answer: () => reply({ kind, answer }) });
+      };
+      isRaising = true;
+      const app = await lockedApp(`/${page}.html#/`);
+      await unlock();
+      const own = ownAddress();
+      const recipient = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
+      const waiting = {
+        ...btcTx,
+        fee: 1_000,
+        vin: [
+          { txid: 'ab'.repeat(32), vout: 1, prevout: { scriptpubkey_address: own, value: 80_000 } },
+        ],
+        vout: [
+          { scriptpubkey_address: recipient, value: 30_000 },
+          { scriptpubkey_address: own, value: 49_000 },
+        ],
+      };
+      await act(() => app.router.navigate(RouteUrls.IncreaseBtcFee, { state: { btcTx: waiting } }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Raise the fee' }));
+      // The coins are not known in this window, so it asks before it sends.
+      fireEvent.click(await screen.findByRole('button', { name: 'I understand, continue' }));
+      const { rawTx, answer } = await order.promise;
+      async function answerNow() {
+        await act(async () => {
+          answer();
+          await Promise.resolve();
+        });
+      }
+      return { app, txid: btc.Transaction.fromRaw(hexToBytes(rawTx)).id, answerNow };
+    }
+    async function expectTold({ router }: OpenApp, txid: string) {
+      const message = await screen.findByTestId('kept-toast');
+      expect(message.textContent).toBe(`${told}${txid}Close`);
+      await ended();
+      expect(router.state.location.pathname).toBe(RouteUrls.Home);
+      expect(passwordField()).toBeNull();
+    }
+
+    it('tells its result after the password when it came at the password page', async () => {
+      const { app, txid, answerNow } = await raiseOnItsWay();
+      await loseKey(app);
+      await expectAsked(app);
+      await answerNow();
+      await expectAsked(app);
+      expect(document.body.textContent).not.toContain(told);
+      await unlock();
+      await expectTold(app, txid);
+    });
+
+    it('tells its result that comes after the password', async () => {
+      const { app, txid, answerNow } = await raiseOnItsWay();
+      await loseKey(app);
+      await expectAsked(app);
+      await unlock();
+      await answerNow();
+      await expectTold(app, txid);
+    });
+
+    it('tells its result in a wallet that stays open, and again after a lock', async () => {
+      const { app, txid, answerNow } = await raiseOnItsWay();
+      await answerNow();
+      await expectTold(app, txid);
+      await loseKey(app);
+      await expectAsked(app);
+      await unlock();
+      await expectTold(app, txid);
+    });
   });
 
   describe('a request of a site', () => {

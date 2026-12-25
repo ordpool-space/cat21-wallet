@@ -49,9 +49,11 @@ const collaborators = vi.hoisted(() => ({
   toastEndKept: vi.fn(),
   invalidateQueries: vi.fn(),
   bitcoinMode: { current: 'mainnet' },
+  sentFrom: vi.fn(() => 'the wallet at the click'),
 }));
 
 vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
+vi.mock('@app/routes/hooks/use-send-result', () => ({ useSentFrom: () => collaborators.sentFrom }));
 vi.mock('@app/store/networks/networks.selectors', () => ({
   useCurrentNetwork: () => ({
     chain: {
@@ -256,13 +258,17 @@ describe('useBtcIncreaseFee', () => {
     );
     const { result } = renderBump(original);
     await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
-    await result.current.onSubmit({ feeRate: '10' }, () => '10');
+    const submitted = result.current.onSubmit({ feeRate: '10' }, () => '10');
+    // Read at the click, whatever the wallet shows by the time of the answer.
+    expect(collaborators.sentFrom).toHaveBeenCalledTimes(1);
+    await submitted;
+    expect(collaborators.sentFrom).toHaveBeenCalledTimes(1);
     const [{ tx: raw }] = collaborators.broadcast.mock.calls[0];
     // About the transaction and the one that takes its place.
     const txids = [original.txid, btc.Transaction.fromRaw(hex.decode(raw)).id];
     expect(collaborators.toastError.mock.calls.flat()).toEqual(errors);
     expect(collaborators.toastKeep.mock.calls.flat()).toEqual(
-      messages.map(message => ({ message, txids }))
+      messages.map(message => ({ message, txids, sentFrom: 'the wallet at the click' }))
     );
     expect(collaborators.toastEndKept).not.toHaveBeenCalled();
   });
