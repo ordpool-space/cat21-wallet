@@ -56,6 +56,7 @@ async function saveActionLimit(page: Page, extensionId: string, sats: string) {
   await page.getByTestId('cat21-agent-policy-form').waitFor();
   await page.locator('[name="maxSpendPerActionSats"]').fill(sats);
   await page.getByTestId('cat21-agent-policy-save').click();
+  await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'detached' });
 }
 
 /** Fills the mint form and opens the confirmation dialog. */
@@ -99,6 +100,7 @@ test.describe('CAT-21 caps bind the real manual (Path 2) pipeline', () => {
     const capField = page.locator('[name="maxSpendPerActionSats"]');
     await capField.fill('200');
     await page.getByTestId('cat21-agent-policy-save').click();
+    await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'detached' });
 
     // 2. Drive a MANUAL mint (spend = 546 postage) via the real mint form.
     //    Submitting client-navigates to the confirm route with the intent.
@@ -137,6 +139,7 @@ test.describe('CAT-21 caps bind the real manual (Path 2) pipeline', () => {
     await page.getByTestId('cat21-agent-policy-form').waitFor();
     await page.locator('[name="maxSpendPerActionSats"]').fill('10000');
     await page.getByTestId('cat21-agent-policy-save').click();
+    await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'detached' });
 
     await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-mint`);
     await page.getByTestId('cat21-mint-form').waitFor();
