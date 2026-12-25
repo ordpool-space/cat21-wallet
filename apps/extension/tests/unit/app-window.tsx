@@ -178,6 +178,9 @@ interface Served {
 }
 /** What a test sets for its windows. */
 export const served: Served = { answerPort: () => undefined, isRaising: false };
+type OnMessage = (message: object, sender: object, answer: () => void) => void;
+/** What listens in the newest window for the messages of the others. */
+export const heard: OnMessage[] = [];
 export const copied: string[] = [];
 /** Everything that was in the page at any moment, also what was taken away at once. */
 export const drawn: string[] = [];
@@ -377,6 +380,7 @@ export async function openApp(address?: string) {
     return setTimeout(() => run(performance.now()), 0);
   }
   const cancelAnimationFrame = clearTimeout;
+  heard.length = 0;
   vi.stubGlobal('requestIdleCallback', requestIdleCallback);
   vi.stubGlobal('requestAnimationFrame', requestAnimationFrame);
   vi.stubGlobal('cancelAnimationFrame', cancelAnimationFrame);
@@ -407,7 +411,10 @@ export async function openApp(address?: string) {
       id: 'cat21',
       getURL: (path: string) => path,
       getManifest: () => ({ version: '0.0.0' }),
-      onMessage: { addListener: () => undefined, removeListener: () => undefined },
+      onMessage: {
+        addListener: (listener: OnMessage) => void heard.push(listener),
+        removeListener: () => undefined,
+      },
       connect() {
         const listeners: ((answer: unknown) => void)[] = [];
         return {
@@ -424,7 +431,7 @@ export async function openApp(address?: string) {
       },
       sendMessage(message: unknown) {
         messages.push(JSON.stringify(message));
-        return Promise.resolve();
+        return Promise.resolve({ result: 'done' });
       },
     },
   });

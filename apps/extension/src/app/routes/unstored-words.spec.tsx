@@ -5,7 +5,8 @@
  *         queries and services behind the pages
  * Faked:  chrome, the network (it records and refuses), argon2
  * Proves: a page shows an address, or asks for one, only of a wallet that this window stored
- *         or read at its start
+ *         or read at its start, and that is still the stored one. A window whose wallet is not
+ *         keeps the way to its Secret Key
  */
 import '@tests/unit/jsdom-bytes';
 
@@ -26,19 +27,22 @@ import {
   drawn,
   ended,
   expectHomePage,
+  heard,
   lockedApp,
   makeWords,
   messages,
   noteWhatIsLeft,
   openApp,
   opened,
+  password,
   paste,
   quiet,
   restoreOther,
   storeWords,
   words,
 } from '@tests/unit/app-window';
-import { describe, expect, it } from 'vitest';
+import { answerAtOnce } from '@tests/unit/password-worker';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { InternalMethods } from '@shared/message-types';
 import { RouteUrls } from '@shared/route-urls';
@@ -46,14 +50,16 @@ import { RouteUrls } from '@shared/route-urls';
 function stateFor(path: string) {
   return path === RouteUrls.IncreaseBtcFee ? { state: { btcTx } } : undefined;
 }
-async function visitAll({ router }: OpenApp) {
+async function visitAll({ router }: OpenApp, look: () => void = () => undefined) {
   for (const path of addressesOf(router)) {
     await act(() => router.navigate(path, stateFor(path)));
     await ended();
+    look();
     if (!path.startsWith(`/${RouteUrls.Receive}`)) continue;
     // Opened from the home page, which then stays behind it.
     await act(() => router.navigate(path, { state: { backgroundLocation: { pathname: '/' } } }));
     await ended();
+    look();
   }
   await quiet();
 }
@@ -216,5 +222,234 @@ describe('a Secret Key this window has not stored', { timeout: 180_000 }, () => 
     expect(opened.visited).toEqual([RouteUrls.Onboarding, RouteUrls.Home, RouteUrls.Onboarding]);
     expect(asked.filter(request => request.match(addressLike))).toEqual([]);
     expect(addressesDrawn()).toEqual([]);
+  });
+});
+
+describe('a window whose wallet is not the stored one any more', { timeout: 180_000 }, () => {
+  const ROOT = 'persist:root';
+  const ID = 'cat21:wallet-generation';
+  const nextFingerprint = '0a1b2c3d';
+  const nextWallet = {
+    active: { account: { fingerprint: nextFingerprint, accountIndex: 0 } },
+    wallets: {
+      ids: [nextFingerprint],
+      entities: { [nextFingerprint]: { fingerprint: nextFingerprint, type: 'software' } },
+    },
+    softwareKeys: {
+      ids: [nextFingerprint],
+      entities: {
+        [nextFingerprint]: { type: 'software', id: nextFingerprint, encryptedSecretKey: 'ab' },
+      },
+      salt: 'cd',
+    },
+  };
+
+  /** What another window does to the storage. */
+  const ways = {
+    'was replaced': () => browser.local.put({ [ROOT]: nextWallet, [ID]: 'the next one' }),
+    'was removed': () => browser.chromeStorage.local.remove([ROOT, ID]),
+  };
+  /** A message of another window. */
+  async function hear(message: object) {
+    expect(heard).not.toHaveLength(0);
+    act(() => heard.forEach(listener => listener(message, {}, () => undefined)));
+    await quiet();
+  }
+  /** Changes the storage as another window does, and waits until this one says so. */
+  async function noticed(change: () => Promise<unknown>) {
+    await act(change);
+    await screen.findByTestId('old-window');
+    await ended();
+  }
+  async function storedName() {
+    const { walletIdOf } = await import('@shared/storage/wallet-of-window');
+    return walletIdOf(browser.local.all()[ROOT]);
+  }
+  async function appWithWallet() {
+    const app = await openApp('/index.html#/');
+    await makeWords(app);
+    await storeWords(app);
+    await ended();
+    expect(screen.queryByTestId('old-window')).toBeNull();
+    const { getMnemonicRootKeyFingerprint } = await import('@leather.io/crypto');
+    return { ...app, fingerprint: getMnemonicRootKeyFingerprint(words) };
+  }
+  function buttons() {
+    return screen.queryAllByRole('button').map(({ textContent }) => textContent?.trim());
+  }
+  function addressesOnScreen() {
+    return document.body.innerHTML.match(addressLike);
+  }
+  function wordsOnScreen() {
+    const show = screen.queryByRole('button', { name: 'Show key' });
+    if (show) fireEvent.click(show);
+    return screen
+      .getAllByTestId(OnboardingSelectors.SecretKey)
+      .map(({ textContent }) => textContent?.trim())
+      .join(' ');
+  }
+  let close: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    close = vi.fn();
+    vi.spyOn(window, 'close').mockImplementation(close);
+  });
+
+  it.each(Object.entries(ways))(
+    'has the notice in place of every page, with no address, once it %s',
+    async (_, change) => {
+      const app = await appWithWallet();
+      await noticed(change);
+      noteWhatIsLeft();
+      drawn.length = 0;
+      const seen = new Set<string>();
+      await visitAll(app, () => void seen.add(JSON.stringify(buttons())));
+      // No way to copy an address or to open its QR code either.
+      expect([...seen]).toEqual([JSON.stringify(['View Secret Key', 'Reload'])]);
+      expect({ crashed: crashedPages(), drawn: addressesDrawn(), copied }).toEqual({
+        crashed: [],
+        drawn: [],
+        copied: [],
+      });
+      expect(close).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(
+    Object.entries(ways).flatMap(([name, change]) => [
+      { name, change, as: 'a page', state: undefined },
+      {
+        name,
+        change,
+        as: 'a sheet over the home page',
+        state: { backgroundLocation: { pathname: '/' } },
+      },
+    ])
+  )('takes its address off the screen, on $as, when it $name', async ({ change, state }) => {
+    const { router } = await appWithWallet();
+    await act(() => router.navigate('/receive/btc', state && { state }));
+    await ended();
+    expect(screen.getByTestId(SharedComponentsSelectors.AddressDisplayer).textContent).toMatch(
+      /^bc1q/u
+    );
+    await noticed(change);
+    expect(buttons()).toEqual(['View Secret Key', 'Reload']);
+    expect(addressesOnScreen()).toBeNull();
+  });
+
+  it.each(Object.entries({ 'is still the stored one': null, ...ways }))(
+    'shows the address of an account made in it only while the wallet %s',
+    async (_, change) => {
+      const { router, store, fingerprint } = await appWithWallet();
+      if (change) await noticed(change);
+      const { createNewAccount } = await import('@app/store/chains/stx-chain.actions');
+      const { getNativeSegwitMainnetAddressFromMnemonic } = await import(
+        '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks'
+      );
+      const { address } = getNativeSegwitMainnetAddressFromMnemonic(words)(1);
+      act(() => void store.dispatch(createNewAccount(fingerprint)));
+      expect(store.getState().active.account).toEqual({ fingerprint, accountIndex: 1 });
+      await act(() => router.navigate('/receive/btc'));
+      await ended();
+      const displayed = screen
+        .queryAllByTestId(SharedComponentsSelectors.AddressDisplayer)
+        .map(({ textContent }) => textContent);
+      expect(displayed).toEqual(change ? [] : [address]);
+      if (change) expect(addressesOnScreen()).toBeNull();
+      const left = JSON.stringify(browser.local.all()[ROOT] ?? null);
+      expect(left.includes(fingerprint)).toBe(change === null);
+    }
+  );
+
+  it.each([0, 1])(
+    'stays on its account when the next wallet switches to its account %i',
+    async accountIndex => {
+      const { router, store, fingerprint } = await appWithWallet();
+      await act(ways['was replaced']);
+      const { account } = store.getState().active;
+      expect(account).toEqual({ fingerprint, accountIndex: 0 });
+      await hear({
+        method: InternalMethods.AccountChanged,
+        payload: { fingerprint: nextFingerprint, accountIndex },
+      });
+      expect(store.getState().active.account).toEqual(account);
+      expect(router.state.location.pathname).toBe(RouteUrls.Home);
+      fireEvent.click(screen.getByRole('button', { name: 'View Secret Key' }));
+      fireEvent.change(await screen.findByLabelText('Enter your password'), {
+        target: { value: password },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      await screen.findByRole('button', { name: 'Show key' }, { timeout: 5_000 });
+      expect(wordsOnScreen()).toBe(words);
+    }
+  );
+
+  it('keeps the words of a new wallet when the stored one switches its account', async () => {
+    const { router, store } = await openApp('/index.html#/');
+    await act(() => router.navigate(RouteUrls.Onboarding));
+    fireEvent.click(await screen.findByTestId(OnboardingSelectors.SignUpBtn));
+    await screen.findByTestId(OnboardingSelectors.BackUpSecretKeyBtn);
+    const made = wordsOnScreen();
+    expect(made.split(' ')).toHaveLength(24);
+    const { account } = store.getState().active;
+    await act(ways['was replaced']);
+    await hear({
+      method: InternalMethods.AccountChanged,
+      payload: { fingerprint: nextFingerprint, accountIndex: 0 },
+    });
+    expect(store.getState().active.account).toEqual(account);
+    expect(router.state.location.pathname).toBe(RouteUrls.BackUpSecretKey);
+    expect(wordsOnScreen()).toBe(made);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  async function hearLock(walletId: string | null) {
+    const { inMemoryKeyActions } = await import('@app/store/in-memory-key/in-memory-key.actions');
+    await hear({ method: inMemoryKeyActions.lockWallet.type, walletId });
+  }
+
+  it('closes with a lock of its wallet, but not while a typed Secret Key is on the page', async () => {
+    const { router } = await appWithWallet();
+    await act(() => router.navigate(RouteUrls.ForgotPassword));
+    const input = await screen.findByTestId<HTMLInputElement>('mnemonic-input-1');
+    fireEvent.change(input, { target: { value: 'letter' } });
+    await hearLock(await storedName());
+    expect(close).not.toHaveBeenCalled();
+    expect(screen.getByTestId<HTMLInputElement>('mnemonic-input-1').value).toBe('letter');
+    // The same message closes it once the page is left.
+    await act(() => router.navigate(RouteUrls.Home));
+    await hearLock(await storedName());
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays with words that may not be stored when the wallet stored since is locked', async () => {
+    const { router } = await openApp('/index.html#/');
+    await act(() => router.navigate(RouteUrls.Onboarding));
+    fireEvent.click(await screen.findByTestId(OnboardingSelectors.SignUpBtn));
+    fireEvent.click(await screen.findByTestId(OnboardingSelectors.BackUpSecretKeyBtn));
+    answerAtOnce();
+    fireEvent.change(await screen.findByTestId(OnboardingSelectors.NewPasswordInput), {
+      target: { value: password },
+    });
+    await screen.findByText('Strong');
+    const button = screen.getByTestId<HTMLButtonElement>(OnboardingSelectors.SetPasswordBtn);
+    await vi.waitFor(() => expect(button.disabled).toBe(false));
+    // The write fails, and so does the read after it.
+    browser.local.before.set('set', () => {
+      browser.local.before.set('get', () => Promise.reject(new Error('IO error')));
+      return Promise.reject(new Error('IO error'));
+    });
+    fireEvent.click(button);
+    await screen.findByText(
+      'This browser did not confirm that your wallet was saved. Make sure you have your Secret Key written down, then close the browser completely and open it again.',
+      undefined,
+      { timeout: 10_000 }
+    );
+    const made = wordsOnScreen();
+    expect(made.split(' ')).toHaveLength(24);
+    browser.local.before.clear();
+    await act(ways['was replaced']);
+    await hearLock(await storedName());
+    expect(close).not.toHaveBeenCalled();
+    expect(wordsOnScreen()).toBe(made);
   });
 });
