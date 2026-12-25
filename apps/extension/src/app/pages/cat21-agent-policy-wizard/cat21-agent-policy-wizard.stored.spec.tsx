@@ -201,6 +201,10 @@ async function otherChanges() {
   act(() => void store.dispatch(userSwitchesAccount(account)));
   await lastWrites();
 }
+/** An answer of the storage: a state without the sites counts as one that cannot be read. */
+function readBack(agentPolicy: object) {
+  return { [ROOT]: { appPermissions: { ids: [], entities: {} }, agentPolicy } };
+}
 /** Limits stored meanwhile. */
 function storeMeanwhile(limits: unknown) {
   disk.root = {
@@ -457,6 +461,7 @@ describe('limits that are not stored', () => {
     disk.read = () =>
       Promise.resolve({
         [ROOT]: {
+          appPermissions: { ids: [], entities: {} },
           settings: { ...settings, isPrivateMode: !settings.isPrivateMode },
           agentPolicy: {
             policies: { [KEY]: storedNow, [other]: storedNow },
@@ -558,7 +563,7 @@ describe('limits that are not stored', () => {
     await startWith({ ...old, enabled: false });
     open();
     disk.writes.push(done => fails(done));
-    disk.read = () => Promise.resolve({ [ROOT]: { agentPolicy: { policies: { [KEY]: old } } } });
+    disk.read = () => Promise.resolve(readBack({ policies: { [KEY]: old } }));
     tighter();
     await click('cat21-agent-policy-save');
     await waitFor(() => expect(notSaved()).toBe(STILL_ON));
@@ -1011,7 +1016,7 @@ describe('the form opened again while its limits are being saved', () => {
     const latest = { ...old, maxSpendPerActionSats: 5 };
     store.dispatch(setPolicyForAccount({ accountId: KEY, policy: latest }));
     beginTurn(KEY);
-    disk.read = () => Promise.resolve({ [ROOT]: { agentPolicy: { policies: { [KEY]: old } } } });
+    disk.read = () => Promise.resolve(readBack({ policies: { [KEY]: old } }));
     write.end();
     expect(await before).toEqual({ known: old, isStored: false });
     expect(inThePage()).toEqual(latest);

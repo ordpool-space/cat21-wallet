@@ -964,8 +964,10 @@ describe('an account made in a tab with another wallet than the stored one', () 
   it('is not told as created, and the tab does not show it', { timeout: 60_000 }, async () => {
     const { other, words } = await twoTabsWithTwoWallets();
     goTo(other);
-    // It has the keys for a new account.
-    expect(await viewWords(first)).toBe(words);
+    // It has the keys for a new account, as after an unlock before the other wallet was stored.
+    const [fingerprint] = other.store.getState().softwareKeys.ids;
+    const unlocked = [{ fingerprint, secretKey: words }];
+    act(() => void other.store.dispatch({ type: 'inMemoryKey/setWalletKeys', payload: unlocked }));
     const before = stored();
     const { account } = other.store.getState().active;
     if (!account) throw new Error('The tab has no account');

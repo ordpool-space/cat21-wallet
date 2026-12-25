@@ -153,6 +153,41 @@ test('a stored wallet stays through "Forgot password?" until another one is stor
   expect(await readStored(context)).toEqual(next);
 });
 
+test('another Secret Key entered in a new window of a locked wallet needs both ticks first', async ({
+  context,
+}) => {
+  const maker = await openTabWithoutWallet(context);
+  await maker.onboarding.signInExistingUser(firstWords);
+  await maker.home.lock();
+  const stored = await readStored(context);
+  expect(stored.wallets).toHaveLength(1);
+
+  const { page, onboarding } = await openTab(context);
+  await expect(page.getByTestId(SettingsSelectors.EnterPasswordInput)).toBeVisible();
+  await page.getByText('Forgot password?').click();
+  await onboarding.enterMnemonicKey(otherWords);
+  await page.getByTestId(OnboardingSelectors.SignInBtn).click();
+
+  const goesOn = page.getByRole('button', { name: 'Remove and restore' });
+  await expect(goesOn).toBeDisabled();
+  const ticks = page.getByRole('checkbox');
+  await expect(ticks).toHaveCount(2);
+  for (const only of [0, 1]) {
+    await ticks.nth(only).check();
+    await expect(goesOn).toBeDisabled();
+    await ticks.nth(only).uncheck();
+  }
+  await expect(page.getByTestId(OnboardingSelectors.NewPasswordInput)).toHaveCount(0);
+  expect(await readStored(context)).toEqual(stored);
+
+  await ticks.nth(0).check();
+  await ticks.nth(1).check();
+  await goesOn.click();
+  await expect(page.getByTestId(OnboardingSelectors.NewPasswordInput)).toBeVisible();
+  // It gives way when the new password is set, not before.
+  expect(await readStored(context)).toEqual(stored);
+});
+
 test('a tab with another wallet than the stored one stays open, whatever the other tab does', async ({
   context,
 }) => {

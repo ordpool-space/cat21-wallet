@@ -229,7 +229,7 @@ describe('a Secret Key this window has not stored', { timeout: 180_000 }, () => 
   });
 });
 
-const lastWords = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
+const lastWords = 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong';
 
 describe('a window whose wallet is not the stored one any more', { timeout: 180_000 }, () => {
   const ROOT = 'persist:root';
@@ -669,7 +669,8 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
       await closeApp();
       const next = await enter(written);
       await submitPassword();
-      await vi.waitFor(() => expect(next.state.location.pathname).toBe(RouteUrls.Home), {
+      // The home page has the last word on the address once a wallet was set up.
+      await vi.waitFor(() => expect(next.state.location.state).toEqual({ fromOnboarding: false }), {
         timeout: 10_000,
       });
       await act(() => next.navigate('/receive/btc'));
@@ -739,7 +740,8 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
       closeApp();
       const next = await cases['and stays'].enter(written);
       await submitPassword();
-      await vi.waitFor(() => expect(next.state.location.pathname).toBe(RouteUrls.Home), {
+      // The home page has the last word on the address once a wallet was set up.
+      await vi.waitFor(() => expect(next.state.location.state).toEqual({ fromOnboarding: false }), {
         timeout: 10_000,
       });
       await act(() => next.navigate('/receive/btc'));
@@ -755,4 +757,114 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
       expect(left).not.toContain(getMnemonicRootKeyFingerprint(otherWords));
     }
   );
+});
+
+describe('"Forgot password?" in a new window of a locked wallet', { timeout: 180_000 }, () => {
+  /** The wallet has two accounts. */
+  async function forgotten() {
+    const maker = await openApp('/index.html#/');
+    await makeWords(maker);
+    await storeWords(maker);
+    const { getMnemonicRootKeyFingerprint } = await import('@leather.io/crypto');
+    const fingerprint = getMnemonicRootKeyFingerprint(words);
+    const { createNewAccount } = await import('@app/store/chains/stx-chain.actions');
+    act(() => void maker.store.dispatch(createNewAccount(fingerprint)));
+    await vi.waitFor(() =>
+      expect(JSON.stringify(browser.local.all()['persist:root'])).toContain(
+        '"highestAccountIndex":1'
+      )
+    );
+    closeApp();
+    const app = await openApp(`/index.html#${RouteUrls.Unlock}`);
+    fireEvent.click(await screen.findByText('Forgot password?'));
+    await screen.findByTestId('mnemonic-input-1');
+    return { ...app, fingerprint };
+  }
+  async function enterWords(secretKey: string) {
+    const input = screen.getByTestId('mnemonic-input-1');
+    input.focus();
+    fireEvent.paste(input, { clipboardData: { getData: () => secretKey } });
+    // Longer than the page waits after a Secret Key was entered.
+    await wait(1_000);
+  }
+  function stored() {
+    return JSON.stringify(browser.local.all());
+  }
+  async function addressAt(router: OpenApp['router']) {
+    await act(() => router.navigate('/receive/btc'));
+    return (await screen.findByTestId(SharedComponentsSelectors.AddressDisplayer)).textContent;
+  }
+
+  it.each([
+    ['the password it had', password],
+    ['a new password', 'the second passphrase with 9 Words!'],
+  ])('asks nothing for the Secret Key it has, and keeps its accounts with %s', async (_, next) => {
+    const { router, store, fingerprint } = await forgotten();
+    const before = stored();
+    await enterWords(words);
+    expect(router.state.location.pathname).toBe(RouteUrls.SetPassword);
+    expect(screen.queryAllByRole('checkbox')).toEqual([]);
+    expect(stored()).toBe(before);
+
+    answerAtOnce();
+    fireEvent.change(await screen.findByTestId(OnboardingSelectors.NewPasswordInput), {
+      target: { value: next },
+    });
+    await screen.findByText('Strong');
+    const button = screen.getByTestId<HTMLButtonElement>(OnboardingSelectors.SetPasswordBtn);
+    await vi.waitFor(() => expect(button.disabled).toBe(false));
+    fireEvent.click(button);
+    // The home page has the last word on the address once a wallet was set up.
+    await vi.waitFor(() => expect(router.state.location.state).toEqual({ fromOnboarding: false }), {
+      timeout: 10_000,
+    });
+    const { getNativeSegwitMainnetAddressFromMnemonic } = await import(
+      '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks'
+    );
+    // A Secret Key that was entered opens with the first account.
+    const { address } = getNativeSegwitMainnetAddressFromMnemonic(words)(0);
+    expect(await addressAt(router)).toBe(address);
+    expect(store.getState().chains.stx[fingerprint].highestAccountIndex).toBe(1);
+
+    // A browser that starts again has the stored wallet alone.
+    closeApp();
+    newBrowser(browser.local.all());
+    const again = await openApp(`/index.html#${RouteUrls.Unlock}`);
+    fireEvent.change(await screen.findByTestId(SettingsSelectors.EnterPasswordInput), {
+      target: { value: next },
+    });
+    fireEvent.click(screen.getByTestId(SettingsSelectors.UnlockWalletBtn));
+    await vi.waitFor(() => expect(again.router.state.location.pathname).toBe(RouteUrls.Home), {
+      timeout: 10_000,
+    });
+    expect(await addressAt(again.router)).toBe(address);
+    expect(again.store.getState().wallets.ids).toEqual([fingerprint]);
+    expect(again.store.getState().chains.stx[fingerprint].highestAccountIndex).toBe(1);
+  });
+
+  it('asks for both ticks before another Secret Key, and what is stored stays until then', async () => {
+    const { router } = await forgotten();
+    const before = stored();
+    await enterWords(otherWords);
+    expect(router.state.location.pathname).toBe(RouteUrls.ForgotPassword);
+    const goesOn = screen.getByRole<HTMLButtonElement>('button', { name: 'Remove and restore' });
+    const ticks = screen.getAllByRole('checkbox');
+    expect(ticks).toHaveLength(2);
+    expect(goesOn.disabled).toBe(true);
+    for (const only of ticks) {
+      fireEvent.click(only);
+      expect(goesOn.disabled).toBe(true);
+      fireEvent.click(goesOn);
+      fireEvent.click(only);
+    }
+    await wait(50);
+    expect(router.state.location.pathname).toBe(RouteUrls.ForgotPassword);
+    expect(stored()).toBe(before);
+
+    ticks.forEach(tick => fireEvent.click(tick));
+    fireEvent.click(goesOn);
+    await screen.findByTestId(OnboardingSelectors.NewPasswordInput);
+    expect(router.state.location.pathname).toBe(RouteUrls.SetPassword);
+    expect(stored()).toBe(before);
+  });
 });
