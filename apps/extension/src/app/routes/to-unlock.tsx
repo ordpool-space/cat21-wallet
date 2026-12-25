@@ -3,6 +3,7 @@ import { useStore } from 'react-redux';
 import { type Location, Navigate, useLocation, useNavigate } from 'react-router';
 
 import { RouteUrls } from '@shared/route-urls';
+import { oldWindow } from '@shared/storage/wallet-of-window';
 
 import { useOnMount } from '@app/common/hooks/use-on-mount';
 import { initialSearchParams } from '@app/common/initial-search-params';
@@ -49,7 +50,8 @@ function LeadOn() {
     await navigate({ pathname, search }, { replace: true, state: entries });
     // A request is read from the address the window was loaded with.
     const isLoadedWith = new URLSearchParams(search).toString() === initialSearchParams.toString();
-    if (search !== '' && !isLoadedWith) reloadWindow();
+    // An old window stays: it may be the only place with the Secret Key of its wallet.
+    if (search !== '' && !isLoadedWith && oldWindow() === null) reloadWindow();
   });
   return null;
 }
