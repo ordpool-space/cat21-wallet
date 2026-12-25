@@ -273,6 +273,15 @@ test.describe('Bitcoin RBF increase fee', () => {
     await expectWholeAndUncovered(notice);
     const field = page.getByTestId(ActivitySelectors.TransactionActionFeeInput);
     const submit = page.getByTestId(ActivitySelectors.TransactionSubmitAction);
+    // Submit waits for the end of the list, and says so in a place that is in view.
+    const toScroll = page.getByTestId('increase-fee-to-read');
+    await expect(toScroll).toHaveText('Scroll down to see the whole transaction.');
+    await expectWholeAndUncovered(toScroll);
+    await expect(submit).toBeDisabled();
+    await takeUxPicture(page, 'increase-fee-to-read-390');
+    await page.getByTestId('increase-fee-list-end').scrollIntoViewIfNeeded();
+    await expect(submit).toBeEnabled();
+    await expect(toScroll).toHaveCount(0);
     await field.fill('25');
     count = 2;
     await submit.click();
@@ -281,6 +290,7 @@ test.describe('Bitcoin RBF increase fee', () => {
     const dropped = page.getByTestId('increase-fee-descendants-dropped');
     await expect(dropped).toContainText('2 transactions that spend this one');
     expect(sent).toEqual([]);
+    await page.getByTestId('increase-fee-list-end').scrollIntoViewIfNeeded();
 
     const fee = page.getByTestId('increase-fee-new-fee');
     const reason = page.getByTestId('increase-fee-error');

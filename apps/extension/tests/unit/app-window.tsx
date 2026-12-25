@@ -9,6 +9,7 @@ import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
 import { connectToLimits, limitsOf } from '@tests/unit/limits-port';
 import { answerAtOnce, loadPasswordWorker } from '@tests/unit/password-worker';
+import { openWindow } from '@tests/unit/scrolled-window';
 import { tabsAtWork } from '@tests/unit/tab-work';
 import http from 'node:http';
 import https from 'node:https';
@@ -416,6 +417,8 @@ async function startApp(address?: string) {
   }
   const cancelAnimationFrame = clearTimeout;
   heard.length = 0;
+  // Every page is in it as a whole. The observer of sizes is the one above.
+  openWindow();
   vi.stubGlobal('requestIdleCallback', requestIdleCallback);
   vi.stubGlobal('requestAnimationFrame', requestAnimationFrame);
   vi.stubGlobal('cancelAnimationFrame', cancelAnimationFrame);

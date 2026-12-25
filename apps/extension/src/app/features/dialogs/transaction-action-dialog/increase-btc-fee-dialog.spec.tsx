@@ -2,10 +2,11 @@
 import { MemoryRouter } from 'react-router';
 
 import * as RadixTooltip from '@radix-ui/react-tooltip';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ActivitySelectors } from '@tests/selectors/activity.selectors';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { openWindow, scrollToEnd, setContentHeight } from '@tests/unit/scrolled-window';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createBtcBalance, createMoney } from '@leather.io/utils';
 
@@ -60,16 +61,15 @@ const TXID = 'aa'.repeat(32);
 const routeTxid: { current: unknown } = { current: TXID };
 const RECIPIENT = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
 const OWN_ADDRESS = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
-const originalState = {
-  current: {
-    locktime: 0,
-    outputs: [
-      { address: RECIPIENT, valueSats: 30_000 },
-      { address: RECIPIENT, valueSats: 1_234 },
-      { address: OWN_ADDRESS, valueSats: 49_000 },
-    ],
-  },
+const originalWaiting = {
+  locktime: 0,
+  outputs: [
+    { address: RECIPIENT, valueSats: 30_000 },
+    { address: RECIPIENT, valueSats: 1_234 },
+    { address: OWN_ADDRESS, valueSats: 49_000 },
+  ],
 };
+const originalState = { current: originalWaiting };
 const isReadFromServerState = { current: false };
 const asked = vi.fn();
 /** The unconfirmed descendants the hook read; `known` with none unless a test sets it. */
@@ -106,8 +106,13 @@ vi.mock('@app/query/common/account-balance/use-retry-btc-reads', () => ({
   useRetryBtcReads: () => ({ isRetrying: false, retry: retryBtcReads }),
 }));
 vi.mock('./components/transaction-actions', () => ({
-  TransactionActions: ({ isDisabled, onSubmit }: { isDisabled: boolean; onSubmit(): void }) => (
-    <button data-testid="bump-submit" disabled={isDisabled} onClick={onSubmit} />
+  TransactionActions: (props: { isDisabled: boolean; describedBy?: string; onSubmit(): void }) => (
+    <button
+      data-testid="bump-submit"
+      disabled={props.isDisabled}
+      aria-describedby={props.describedBy}
+      onClick={props.onSubmit}
+    />
   ),
 }));
 
@@ -131,26 +136,33 @@ const knownCoins = {
   data: { available: [], confirmed: [], inbound: [], outbound: [] },
 };
 
+// The whole dialog is in the window unless a test opens a smaller one.
+beforeEach(() => openWindow());
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   descendantsState.current = { status: 'known', descendants: [], feeSats: 0 };
   bumpCheckState.current = { status: 'allowed', inputs: [] };
   heldBackState.current = null;
   routeTxid.current = TXID;
   isReadFromServerState.current = false;
-  originalState.current = { ...originalState.current, locktime: 0 };
+  originalState.current = originalWaiting;
   asked.mockReset();
   submitted.mockReset();
 });
 
-function renderSheet() {
-  render(
+function sheet() {
+  return (
     <RadixTooltip.Provider>
       <MemoryRouter initialEntries={[RouteUrls.IncreaseBtcFee]}>
         <IncreaseBtcFeeSheet />
       </MemoryRouter>
     </RadixTooltip.Provider>
   );
+}
+
+function renderSheet() {
+  return render(sheet());
 }
 
 describe('IncreaseBtcFeeSheet', () => {
@@ -498,5 +510,158 @@ describe('IncreaseBtcFeeSheet: who gets what in the replacement', () => {
     renderKnown();
     expect(screen.queryByTestId('bump-submit')).toBeNull();
     expect(asked).not.toHaveBeenCalled();
+  });
+});
+
+describe('IncreaseBtcFeeSheet: Submit waits for the end of the list', () => {
+  const sentence = 'Scroll down to see the whole transaction.';
+  function openIn({ isInView }: { isInView: boolean }) {
+    openWindow({ isInView });
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    coinQuery.signing = knownCoins;
+    return renderSheet();
+  }
+  function submit() {
+    return screen.getByTestId<HTMLButtonElement>('bump-submit');
+  }
+  function field() {
+    return screen.getByTestId<HTMLInputElement>(ActivitySelectors.TransactionActionFeeInput);
+  }
+  function expectWaiting() {
+    const said = screen.getByTestId('increase-fee-to-read');
+    expect(said.textContent).toBe(sentence);
+    expect(submit().disabled).toBe(true);
+    expect(submit().getAttribute('aria-describedby')).toBe(said.id);
+    // It stands with the new fee, where it is in view.
+    expect(screen.getByTestId('increase-fee-content').contains(said)).toBe(false);
+  }
+  function expectLive() {
+    expect(submit().disabled).toBe(false);
+    expect(screen.queryByTestId('increase-fee-to-read')).toBeNull();
+    expect(submit().hasAttribute('aria-describedby')).toBe(false);
+  }
+  /** The end was seen, and the person scrolled back up. */
+  function seenAndBackUp() {
+    const view = openIn({ isInView: false });
+    act(scrollToEnd);
+    expectLive();
+    openWindow({ isInView: false });
+    return view;
+  }
+
+  it('is live at once when everything is in view', () => {
+    openIn({ isInView: true });
+    expectLive();
+  });
+
+  it('says so until the end was in view, and signs nothing before', () => {
+    openIn({ isInView: false });
+    expectWaiting();
+    fireEvent.click(submit());
+    expect(submitted).not.toHaveBeenCalled();
+    act(scrollToEnd);
+    expectLive();
+  });
+
+  it('the end stands after the recipients and what is replaced too, before the field', () => {
+    descendantsState.current = {
+      status: 'known',
+      descendants: [{ txid: 'bb'.repeat(32), feeSats: 1_000 }],
+      feeSats: 1_000,
+    };
+    openIn({ isInView: false });
+    const end = screen.getByTestId('increase-fee-list-end');
+    const before = [
+      ...screen.getAllByTestId('increase-fee-output'),
+      screen.getByTestId('increase-fee-descendants-dropped'),
+    ];
+    for (const part of before) {
+      expect(part.compareDocumentPosition(end)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    }
+    expect(end.compareDocumentPosition(field())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it.each(['3', '25', '3x', ''])('stays live while the person types another fee: %j', rate => {
+    const { rerender } = seenAndBackUp();
+    fireEvent.change(field(), { target: { value: rate } });
+    expectLive();
+    // Also once the dialog draws itself again, as after a read of the coins.
+    rerender(sheet());
+    expectLive();
+  });
+
+  it('waits again when the typed fee moves the end out of view', () => {
+    seenAndBackUp();
+    fireEvent.change(field(), { target: { value: '25' } });
+    act(() => setContentHeight(screen.getByTestId('increase-fee-list-end'), 40));
+    expectWaiting();
+    act(scrollToEnd);
+    expectLive();
+  });
+
+  function spender(name: string) {
+    return { txid: name.repeat(32), feeSats: 1_000 };
+  }
+  const [first, second, change] = originalWaiting.outputs;
+  const changes: [string, () => void][] = [
+    [
+      'another recipient',
+      () => {
+        const outputs = [{ ...first, address: OWN_ADDRESS }, second, change];
+        originalState.current = { ...originalWaiting, outputs };
+      },
+    ],
+    [
+      'another amount to somebody else',
+      () => {
+        const outputs = [first, { ...second, valueSats: 1_235 }, change];
+        originalState.current = { ...originalWaiting, outputs };
+      },
+    ],
+    [
+      'the notice of a mint',
+      () => {
+        originalState.current = { ...originalWaiting, locktime: 21 };
+      },
+    ],
+    [
+      'the notice about the server',
+      () => {
+        isReadFromServerState.current = true;
+      },
+    ],
+    [
+      'another transaction that is replaced',
+      () => {
+        descendantsState.current = {
+          status: 'known',
+          descendants: [spender('bb'), spender('cc')],
+          feeSats: 2_000,
+        };
+      },
+    ],
+  ];
+  it.each(changes)('waits again with the end out of view: %s', (_label, happen) => {
+    const { rerender } = seenAndBackUp();
+    happen();
+    rerender(sheet());
+    expectWaiting();
+    act(scrollToEnd);
+    expectLive();
+  });
+
+  it.each(changes)('stays live with the end in view: %s', (_label, happen) => {
+    const { rerender } = openIn({ isInView: true });
+    happen();
+    rerender(sheet());
+    expectLive();
+  });
+
+  it('says nothing of it while the fee may not be raised', () => {
+    bumpCheckState.current = { status: 'checking' };
+    openIn({ isInView: false });
+    expect(submit().disabled).toBe(true);
+    expect(screen.queryByTestId('increase-fee-to-read')).toBeNull();
   });
 });

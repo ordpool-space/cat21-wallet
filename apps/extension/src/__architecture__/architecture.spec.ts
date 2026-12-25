@@ -312,7 +312,9 @@ describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
     expect(hook).not.toMatch(/zeroIndexDerivationPath|p2wpkh/u);
     const dialog = liveCode(read(join(EXTENSION_ROOT, dir, 'increase-btc-fee-dialog.tsx')));
     expect(dialog).toMatch(/bumpCheck\.status === 'allowed'/u);
-    expect(dialog).toMatch(/isDisabled=\{isBroadcasting \|\| isSubmitting \|\| !offersBump\}/u);
+    expect(dialog).toMatch(
+      /isDisabled=\{isBroadcasting \|\| isSubmitting \|\| !offersBump \|\| !isSeen\}/u
+    );
   });
 
   it('a fee bump keeps a transaction a later one depends on, read anew on every check', () => {

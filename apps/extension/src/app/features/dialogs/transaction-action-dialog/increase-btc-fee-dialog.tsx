@@ -1,4 +1,4 @@
-import { type ReactNode, Suspense, useRef } from 'react';
+import { type ReactNode, Suspense, useId, useRef } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 
 import { Formik, type FormikProps } from 'formik';
@@ -25,6 +25,8 @@ import {
   UncheckedCoinsLine,
   uncheckedAmountText,
 } from '@app/components/balance/unchecked-coins-line';
+// HACK -- Cat21: whether the end of the list was in the window.
+import { useSeen } from '@app/features/psbt-signer/hooks/use-seen';
 /* HACK -- Cat21: the field shows the replacement's own fee (`ReplacementFeeInput`). Upstream:
 import { BitcoinCustomFeeInput } from '@app/components/bitcoin-custom-fee/bitcoin-custom-fee-input';
 */
@@ -83,7 +85,14 @@ function DroppedDescendants({ message }: { message: string | null }) {
    around content it wraps itself; its shadow stays under this part, so it veils nothing. */
 const contentMinHeight = '160px';
 
-function FeeDialogBody({ result, children }: { result: ReactNode; children: ReactNode }) {
+interface FeeDialogBodyProps {
+  result: ReactNode;
+  /** The ref of the element around everything that scrolls. */
+  setContent(element: HTMLElement | null): void;
+  children: ReactNode;
+}
+
+function FeeDialogBody({ result, setContent, children }: FeeDialogBodyProps) {
   return (
     <Flex
       flexDirection="column"
@@ -102,7 +111,7 @@ function FeeDialogBody({ result, children }: { result: ReactNode; children: Reac
         overflowY="auto"
         style={{ minHeight: contentMinHeight }}
       >
-        <Stack gap="space.05" px="space.05" pb="space.05">
+        <Stack ref={setContent} gap="space.05" px="space.05" pb="space.05">
           {children}
         </Stack>
       </Box>
@@ -176,6 +185,25 @@ function IncreaseFeeOf({ txid }: { txid: string }) {
         bumpCheck.message !== replacementDescendantsMessage(descendants)
       ));
 
+  /* HACK -- Cat21: Submit waits until the end of the list was in the window, as the list is
+     now. The typed fee and "Back to you", which follows from it, are not part of it: the new
+     fee stands in the row that is always in view. */
+  const droppedMessage =
+    descendants.status === 'known' ? droppedDescendantsMessage(descendants) : null;
+  const list =
+    offersBump && original !== null && originalFeeSats !== null
+      ? JSON.stringify([
+          txid,
+          original.outputs.slice(0, -1),
+          original.locktime,
+          isReadFromServer,
+          droppedMessage,
+        ])
+      : null;
+  const { setEnd, setContent, isSeen } = useSeen(list);
+  const isToScroll = list !== null && !isSeen;
+  const waitId = useId();
+
   /* HACK -- Cat21: the balance line reads "Balance unknown" for an unread
      balance; the fee increase itself comes out of the transaction's own
      change. Upstream:
@@ -231,7 +259,8 @@ function IncreaseFeeOf({ txid }: { txid: string }) {
                   /* HACK -- Cat21: Upstream:
                   isDisabled={isBroadcasting}
                   */
-                  isDisabled={isBroadcasting || isSubmitting || !offersBump}
+                  isDisabled={isBroadcasting || isSubmitting || !offersBump || !isSeen}
+                  describedBy={isToScroll ? waitId : undefined}
                   /* HACK -- Cat21: busy during the check before signing too. Upstream:
                   isBroadcasting={isBroadcasting}
                   */
@@ -248,14 +277,22 @@ function IncreaseFeeOf({ txid }: { txid: string }) {
               <Stack gap="space.05" px="space.05" pb="space.05">
               */}
               <FeeDialogBody
+                setContent={setContent}
                 result={
                   offersBump &&
                   originalFeeSats !== null && (
-                    <ReplacementFeeResult
-                      originalFeeSats={originalFeeSats}
-                      quoteFee={quoteFee}
-                      heldBack={heldBack}
-                    />
+                    <Stack gap="space.02">
+                      <ReplacementFeeResult
+                        originalFeeSats={originalFeeSats}
+                        quoteFee={quoteFee}
+                        heldBack={heldBack}
+                      />
+                      {isToScroll && (
+                        <Caption id={waitId} data-testid="increase-fee-to-read">
+                          Scroll down to see the whole transaction.
+                        </Caption>
+                      )}
+                    </Stack>
                   )
                 }
               >
@@ -313,10 +350,19 @@ function IncreaseFeeOf({ txid }: { txid: string }) {
                       )}
                       {/* HACK -- Cat21: what the replacement drops along with the original. */}
                       {offersBump && descendants.status === 'known' && (
-                        <DroppedDescendants message={droppedDescendantsMessage(descendants)} />
+                        <DroppedDescendants message={droppedMessage} />
                       )}
                       {offersBump && originalFeeSats !== null && (
-                        <Stack gap="space.01">
+                        <Stack gap="space.01" position="relative">
+                          {/* HACK -- Cat21: the end of the list, for useSeen. */}
+                          <Box
+                            ref={setEnd}
+                            data-testid="increase-fee-list-end"
+                            position="absolute"
+                            top={0}
+                            height="1px"
+                            width="1px"
+                          />
                           {/* HACK -- Cat21: Upstream:
                           <BitcoinCustomFeeInput
                             isSendingMax={false}
