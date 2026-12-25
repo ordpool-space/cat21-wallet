@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { Route } from 'react-router';
+import { Outlet, Route } from 'react-router';
 
 import { RouteUrls } from '@shared/route-urls';
 
@@ -52,8 +52,18 @@ const broadcastErrorSheetRoute = (
   <Route path="confirm/broadcast-error" element={<BroadcastErrorSheet />} />
 );
 
-export const sendCryptoAssetFormRoutes = (
+/* HACK -- Cat21: a send page asks for coins only of a wallet that this window stored or read
+   at its start, and that is unlocked. Upstream:
   <Route>
+*/
+export const sendCryptoAssetFormRoutes = (
+  <Route
+    element={
+      <AccountGate>
+        <Outlet />
+      </AccountGate>
+    }
+  >
     <Route
       path={RouteUrls.SendCryptoAsset}
       element={

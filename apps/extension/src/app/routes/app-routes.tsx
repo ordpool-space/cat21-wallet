@@ -130,7 +130,17 @@ function useAppRoutes() {
                 </Route>
                 <Route path={`${RouteUrls.IncreaseStacksFee}/${RouteUrls.BroadcastError}`} element={<BroadcastError />} />
             */}
+            {/* HACK -- Cat21: behind the gate like the other pages of an account. Upstream:
             <Route path={RouteUrls.IncreaseBtcFee} element={<IncreaseBtcFeeSheet />}>
+            */}
+            <Route
+              path={RouteUrls.IncreaseBtcFee}
+              element={
+                <AccountGate>
+                  <IncreaseBtcFeeSheet />
+                </AccountGate>
+              }
+            >
               {/* HACK -- Cat21: ledger-tx-signing child routes hidden per ADR-7. Originals: {ledgerBitcoinTxSigningRoutes} */}
             </Route>
 
