@@ -71,8 +71,25 @@ interface TestOptions {
   keepsLeftPages: boolean;
 }
 
-function profileWithNativeHost(hostPath: string, extensionId: string): string {
+/**
+ * A fresh profile without a spell check language: Chromium fetches the
+ * dictionary of each listed language from a server of its own, also while the
+ * spell check is off. It fills an empty list from `dictionary`, so both are empty.
+ */
+function freshProfile(): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'cat21-profile-'));
+  mkdirSync(path.join(dir, 'Default'));
+  writeFileSync(
+    path.join(dir, 'Default', 'Preferences'),
+    JSON.stringify({
+      browser: { enable_spellchecking: false },
+      spellcheck: { dictionaries: [], dictionary: '' },
+    })
+  );
+  return dir;
+}
+
+function addNativeHost(dir: string, hostPath: string, extensionId: string) {
   mkdirSync(path.join(dir, 'NativeMessagingHosts'));
   writeFileSync(
     path.join(dir, 'NativeMessagingHosts', 'space.cat21.wallet.json'),
@@ -84,7 +101,6 @@ function profileWithNativeHost(hostPath: string, extensionId: string): string {
       allowed_origins: [`chrome-extension://${extensionId}/`],
     })
   );
-  return dir;
 }
 
 /**
@@ -112,15 +128,14 @@ export const test = base.extend<TestFixtures & TestOptions>({
        On macOS the Linux-only `--use-gl=egl` crashes the GPU process, so it
        is dropped when an override binary is supplied (local dev). */
     const overrideExe = process.env.PW_CHROMIUM_EXE || undefined;
-    /* HACK -- Cat21: a test with a native host runs in a profile that carries
-       its manifest; every other test keeps Playwright's own temporary profile.
+    /* HACK -- Cat21: every test runs in a fresh profile of its own, one with a
+       native host in a profile that carries its manifest.
        Upstream:
     const context = await chromium.launchPersistentContext('', {
     */
     const expectedExtensionId = unpackedExtensionId(pathToExtension);
-    const userDataDir = nativeHostPath
-      ? profileWithNativeHost(nativeHostPath, expectedExtensionId)
-      : '';
+    const userDataDir = freshProfile();
+    if (nativeHostPath) addNativeHost(userDataDir, nativeHostPath, expectedExtensionId);
     const context = await chromium.launchPersistentContext(userDataDir, {
       headless: false,
       permissions: ['clipboard-read'],
@@ -287,8 +302,8 @@ export const test = base.extend<TestFixtures & TestOptions>({
       `LIVE-NET ${testInfo.titlePath.join(' > ')} :: ${JSON.stringify({ live, unstubbed, refusedStacks, served })}`
     );
     await context.close();
-    // HACK -- Cat21: the profile made for a native host is ours to remove.
-    if (userDataDir) rmSync(userDataDir, { recursive: true, force: true });
+    // HACK -- Cat21: the profile is ours to remove.
+    rmSync(userDataDir, { recursive: true, force: true });
     await context.browser()?.close();
     if (live.length > 0 || unstubbed.length > 0) {
       throw new Error(
