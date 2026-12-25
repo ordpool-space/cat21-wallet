@@ -147,7 +147,7 @@ describe('before the next one leaves, an earlier transaction that may have been 
     ['a mint, nothing earlier', 'mint', [], [], null, null],
     ['a mint to the same address', 'mint', onHome(FIRST), [FIRST], MINT, MINT_BOX],
     ['a mint, the earlier one to another address', 'mint', onHome(FIRST), [], null, null],
-    ['a mint, the earlier one is over on Home', 'mint', [], [FIRST], null, null],
+    ['a mint, over on Home only', 'mint', [], [FIRST], MINT, MINT_BOX],
     ['a payment, nothing earlier', 'payment', [], [], null, null],
     ['a payment to the same address', 'payment', onHome(FIRST), [FIRST], PAYMENT, PAYMENT_BOX],
     ['a payment, over on Home only', 'payment', [], [FIRST], PAYMENT, PAYMENT_BOX],

@@ -71,8 +71,8 @@ interface EarlierTriesArgs {
  * with another account, network, recipient or earlier transaction, and with `spendTick` at the
  * click.
  *
- * A mint tells about an earlier one for as long as Home does. A payment does until the outcome
- * is known, also after its coins are free, and names one to another recipient too.
+ * An earlier one counts until its outcome is known, also after its coins are free and its line
+ * on Home is closed. Before a payment, one to another recipient is named too while Home does.
  */
 export function useEarlierTries({ recipients, next, isPaused }: EarlierTriesArgs) {
   const wallet = useShownWallet();
@@ -89,12 +89,11 @@ export function useEarlierTries({ recipients, next, isPaused }: EarlierTriesArgs
       askOpenSends(connect, wallet),
       ...scripts.map(script => askTriesTo(connect, wallet, script)),
     ]);
-    const open = [...new Set(answers.flatMap(tries => tries.open))];
+    const same = [...new Set(answers.flatMap(tries => tries.open))];
     const ended = answers.flatMap(tries => tries.ended);
     const before = client.getQueryData<Tries>(queryKey);
     const onHome = lines.map(({ txid }) => txid);
-    const same = next === 'mint' ? open.filter(txid => onHome.includes(txid)) : open;
-    const elsewhere = next === 'payment' ? onHome.filter(txid => !open.includes(txid)) : [];
+    const elsewhere = next === 'payment' ? onHome.filter(txid => !same.includes(txid)) : [];
     const told = before?.told ?? [];
     const isSent =
       before?.isSent === true ||
