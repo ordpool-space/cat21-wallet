@@ -55,7 +55,7 @@ export function isOwnSendLine(value: unknown): value is OwnSendLine {
   );
 }
 
-function isSendOutcome(value: unknown): value is SendOutcome {
+export function isSendOutcome(value: unknown): value is SendOutcome {
   if (!isRecord(value) || !isTxid(value.txid)) return false;
   if (value.became === 'never') return isTxid(value.by);
   return value.became === 'sent' && (value.by === null || isTxid(value.by));

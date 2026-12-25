@@ -437,6 +437,15 @@ export function createOwnSends(deps: OwnSendsDeps) {
     },
 
     /**
+     * What became of these transactions, whatever their account; one nobody knows the outcome
+     * of, or that has no record, is not in the answer. It asks no server.
+     */
+    async outcomesOf(txids: readonly string[]): Promise<SendOutcome[]> {
+      const sends = (await inTurn(load)).filter(({ txid }) => txids.includes(txid));
+      return sends.map(outcomeOf).filter(ended => ended !== null);
+    },
+
+    /**
      * Whether anything is known of `txid`, or of a send to `script` that may be out. Rejects
      * when that cannot be read.
      */

@@ -6,11 +6,12 @@ import {
   defaultNetworksKeyedById,
 } from '@leather.io/models';
 
-import type { OwnSendLine, TriesToScript } from '@shared/cat21/own-send-lines';
+import type { OwnSendLine, SendOutcome, TriesToScript } from '@shared/cat21/own-send-lines';
 import {
   SEND_PORT,
   type ShownWallet,
   askOpenSends,
+  askOutcomes,
   askSentBytes,
   askStandingOf,
   askTouchedAmong,
@@ -97,6 +98,7 @@ function connected() {
         Promise.resolve<SendOrder | null>(ORDER)
       ),
       close: vi.fn((_owner: unknown, _txid: string) => Promise.resolve()),
+      outcomesOf: vi.fn((_txids: readonly string[]) => Promise.resolve<SendOutcome[]>(TRIES.ended)),
       triesTo: vi.fn((_owner: unknown, _script: string) => Promise.resolve(TRIES)),
       hasTrace: vi.fn((_owner: unknown, _txid: string, _script: string) => Promise.resolve(true)),
     },
@@ -296,6 +298,19 @@ const questions: [
   ],
 ];
 
+/** A connection on which every question gets `answer`. */
+function answeredWith(answer: unknown): Parameters<typeof sendOverPort>[0] {
+  return () => {
+    const listeners: ((message: unknown) => void)[] = [];
+    return {
+      postMessage: () => queueMicrotask(() => listeners.forEach(listener => listener(answer))),
+      disconnect: () => undefined,
+      onMessage: { addListener: listener => listeners.push(listener) },
+      onDisconnect: { addListener: () => undefined },
+    };
+  };
+}
+
 describe('a window takes no answer of another shape', () => {
   const answers: unknown[] = [
     undefined,
@@ -322,14 +337,7 @@ describe('a window takes no answer of another shape', () => {
 
   it.each(questions)('%s', async (_label, askWith, told) => {
     for (const answer of answers) {
-      const listeners: ((message: unknown) => void)[] = [];
-      const asked = askWith(() => ({
-        postMessage: () => queueMicrotask(() => listeners.forEach(listener => listener(answer))),
-        disconnect: () => undefined,
-        onMessage: { addListener: listener => listeners.push(listener) },
-        onDisconnect: { addListener: () => undefined },
-      }));
-      await expect(asked, JSON.stringify(answer)).rejects.toEqual(told);
+      await expect(askWith(answeredWith(answer)), JSON.stringify(answer)).rejects.toEqual(told);
     }
   });
 });
@@ -444,6 +452,25 @@ describe('a window asks about the sends of its account', () => {
     expect(wires.ownSends.triesTo).toHaveBeenCalledWith(OWNER, SCRIPT);
   });
 
+  it('what became of some, of any account', async () => {
+    const { wires, connect } = connected();
+    const txids = TRIES.ended.map(({ txid }) => txid);
+    expect(await askOutcomes(connect, txids)).toEqual(TRIES.ended);
+    expect(wires.ownSends.outcomesOf).toHaveBeenCalledWith(txids);
+  });
+
+  it.each([
+    { txid: TXID, became: 'open', by: null },
+    { txid: TXID, became: 'never', by: null },
+    { txid: TXID, became: 'sent', by: 'another one' },
+    { txid: 'no txid', became: 'sent', by: null },
+  ])('and takes no outcome of another shape: %j', async outcome => {
+    const connect = answeredWith({ kind: 'outcomes', outcomes: [outcome] });
+    await expect(askOutcomes(connect, [TXID])).rejects.toThrow(
+      'The wallet could not check whether an earlier transaction was sent.'
+    );
+  });
+
   it('whether anything is known of one', async () => {
     const { wires, connect } = connected();
     expect(await askTrace(connect, SHOWN, { txid: TXID, script: SCRIPT })).toBe(true);
@@ -496,6 +523,7 @@ describe('questions about the sends are cut off', () => {
     { kind: 'send-again', wallet: SHOWN, txid: TXID },
     { kind: 'close-line', wallet: SHOWN, txid: TXID },
     { kind: 'tries-to', wallet: SHOWN, script: SCRIPT },
+    { kind: 'outcomes', txids: [TXID] },
     { kind: 'trace', wallet: SHOWN, txid: TXID, script: SCRIPT },
   ];
   function expectNothingAsked(wires: ReturnType<typeof connected>['wires']) {
@@ -511,7 +539,11 @@ describe('questions about the sends are cut off', () => {
   });
 
   it.each([
-    ...asked.map(({ kind, ...rest }) => ({ kind, ...rest, wallet: { accountId: 'aabbccdd:0' } })),
+    ...asked
+      .filter(({ kind }) => kind !== 'outcomes')
+      .map(({ kind, ...rest }) => ({ kind, ...rest, wallet: { accountId: 'aabbccdd:0' } })),
+    { kind: 'outcomes', txids: TXID },
+    { kind: 'outcomes', txids: ['11'] },
     { kind: 'send-again', wallet: SHOWN, txid: '11' },
     { kind: 'close-line', wallet: SHOWN },
     { kind: 'tries-to', wallet: SHOWN, script: 'an address' },

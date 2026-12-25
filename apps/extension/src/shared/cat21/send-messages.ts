@@ -13,8 +13,10 @@ import { BroadcastNotSentError, BroadcastOutcomeUnknownError } from 'ordpool-sdk
 
 import {
   type OwnSendLine,
+  type SendOutcome,
   type TriesToScript,
   isOwnSendLine,
+  isSendOutcome,
   isTriesToScript,
 } from './own-send-lines';
 import type { NoteOptions, SendAnswer, SendOrder } from './send-order';
@@ -50,6 +52,8 @@ export type SendRequest =
   | { kind: 'close-line'; wallet: ShownWallet; txid: string }
   /** The sends that paid a script, as hex. */
   | { kind: 'tries-to'; wallet: ShownWallet; script: string }
+  /** What became of these transactions, of any account. */
+  | { kind: 'outcomes'; txids: string[] }
   /** Whether anything is known of a transaction, or of an open send to the script. */
   | { kind: 'trace'; wallet: ShownWallet; txid: string; script: string };
 
@@ -62,6 +66,7 @@ export type SendReply =
   | { kind: 'open-sends'; lines: OwnSendLine[] }
   | { kind: 'close-line' }
   | { kind: 'tries-to'; tries: TriesToScript }
+  | { kind: 'outcomes'; outcomes: SendOutcome[] }
   | { kind: 'trace'; hasTrace: boolean };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -125,6 +130,8 @@ export function isSendRequest(message: unknown): message is SendRequest {
       return isShownWallet(message.wallet) && isTxid(message.txid);
     case 'tries-to':
       return isShownWallet(message.wallet) && isScript(message.script);
+    case 'outcomes':
+      return Array.isArray(message.txids) && message.txids.every(isTxid);
     case 'trace':
       return isShownWallet(message.wallet) && isTxid(message.txid) && isScript(message.script);
     default:
@@ -168,6 +175,9 @@ function isReply(value: unknown): value is SendReply {
   }
   if (value.kind === 'close-line') return true;
   if (value.kind === 'tries-to') return isTriesToScript(value.tries);
+  if (value.kind === 'outcomes') {
+    return Array.isArray(value.outcomes) && value.outcomes.every(isSendOutcome);
+  }
   if (value.kind === 'trace') return typeof value.hasTrace === 'boolean';
   if (value.kind === 'standing') {
     return COIN_STANDINGS.some(one => one === value.standing) && isOutpoints(value.unchecked);
@@ -350,10 +360,9 @@ export async function askSentBytes(
 const SENDS_UNREADABLE = 'The wallet could not check whether an earlier transaction was sent.';
 
 /** The answer of the kind asked for; rejects when there is none. */
-async function askAboutSends<K extends 'open-sends' | 'close-line' | 'tries-to' | 'trace'>(
-  connect: Connect,
-  request: SendRequest & { kind: K }
-): Promise<Extract<SendReply, { kind: K }>> {
+async function askAboutSends<
+  K extends 'open-sends' | 'close-line' | 'tries-to' | 'outcomes' | 'trace',
+>(connect: Connect, request: SendRequest & { kind: K }): Promise<Extract<SendReply, { kind: K }>> {
   function isOfKind(reply: SendReply): reply is Extract<SendReply, { kind: K }> {
     return reply.kind === request.kind;
   }
@@ -376,6 +385,14 @@ export async function closeLine(connect: Connect, wallet: ShownWallet, txid: str
 /** The sends of an account that paid `script`; rejects when that cannot be known. */
 export async function askTriesTo(connect: Connect, wallet: ShownWallet, script: string) {
   return (await askAboutSends<'tries-to'>(connect, { kind: 'tries-to', wallet, script })).tries;
+}
+
+/**
+ * What became of the transactions `txids`, of any account; one that is not in the answer is
+ * not decided or has no record. Rejects when that cannot be known.
+ */
+export async function askOutcomes(connect: Connect, txids: string[]): Promise<SendOutcome[]> {
+  return (await askAboutSends<'outcomes'>(connect, { kind: 'outcomes', txids })).outcomes;
 }
 
 /** Whether `txid`, or a send to `script`, may have been sent; rejects when that cannot be known. */

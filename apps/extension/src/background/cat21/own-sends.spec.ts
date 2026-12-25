@@ -525,6 +525,49 @@ describe('earlier sends to a script', () => {
   });
 });
 
+describe('what became of transactions', () => {
+  it('is told for the decided ones of any account, and asks no server', async () => {
+    const { ownSends, readWhereabouts, send, sendUnclear } = browserSession();
+    const open = await sendUnclear(TO_ALICE);
+    const sent = await send(order(TO_BOB, { accountId: 'aabbccdd:1' }));
+    expect(await ownSends.outcomesOf([open, sent, 'ee'.repeat(32)])).toEqual([
+      { txid: sent, became: 'sent', by: null },
+    ]);
+    expect(await ownSends.outcomesOf([open])).toEqual([]);
+    expect(readWhereabouts).not.toHaveBeenCalled();
+  });
+
+  it('names the one that took its place, once a block holds that', async () => {
+    const { ownSends, readTransaction, readWhereabouts, sendUnclear } = browserSession();
+    const txid = await sendUnclear(TO_ALICE);
+    const by = spendOf(rawTx(BOB, 1_000)).txid;
+    // Another one that waits has not decided anything.
+    readWhereabouts.mockResolvedValue({ is: 'unknown', isReplacedKnown: true });
+    await ownSends.linesOf(OWNER);
+    expect(await ownSends.outcomesOf([txid])).toEqual([]);
+    readWhereabouts.mockResolvedValue({ is: 'overtaken', by });
+    readTransaction.mockResolvedValue(onNetwork(rawTx(BOB, 1_000)));
+    await ownSends.linesOf(OWNER);
+    expect(await ownSends.outcomesOf([txid])).toEqual([{ txid, became: 'never', by }]);
+  });
+
+  it('a closed line decides nothing', async () => {
+    const { letCoinsGoFree, ownSends, sendUnclear } = browserSession();
+    const txid = await sendUnclear(TO_ALICE);
+    await letCoinsGoFree();
+    await ownSends.close(OWNER, txid);
+    expect(await ownSends.linesOf(OWNER)).toEqual([]);
+    expect(await ownSends.outcomesOf([txid])).toEqual([]);
+    expect((await ownSends.triesTo(OWNER, ALICE)).open).toEqual([txid]);
+  });
+
+  it('rejects when the records cannot be read', async () => {
+    const { items, ownSends } = browserSession();
+    items.set(KEY, 'something else');
+    await expect(ownSends.outcomesOf([spendOf(TO_ALICE).txid])).rejects.toThrow();
+  });
+});
+
 describe('the wallet is locked while a transaction is on its way', () => {
   const { txid } = spendOf(TO_ALICE);
   const line = expect.objectContaining({ state: 'unclear', txid, canSendAgain: false });
