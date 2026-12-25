@@ -10,16 +10,20 @@ import type { NextSend, useEarlierTries } from '@app/query/bitcoin/transaction/u
 const UNREADABLE = 'The wallet could not check whether an earlier transaction was sent.';
 const SENT = 'The transaction was sent.';
 
-const texts: Record<NextSend, { mayBeSent: string; box: string }> = {
+const PAYMENT_MAY_BE_SENT =
+  'The transaction may have been sent. Check your activity before you try again.';
+
+const texts: Record<NextSend, { mayBeSent: string; box: string | null }> = {
   mint: {
     mayBeSent:
       'An earlier transaction to this address may have been sent. Check your activity before you mint again.',
     box: 'I know that this may be a second mint',
   },
   payment: {
-    mayBeSent: 'The transaction may have been sent. Check your activity before you try again.',
+    mayBeSent: PAYMENT_MAY_BE_SENT,
     box: 'I know that this may be a second payment',
   },
+  signature: { mayBeSent: PAYMENT_MAY_BE_SENT, box: null },
 };
 
 interface EarlierTryNoticeProps {
@@ -46,7 +50,7 @@ export function EarlierTryNotice({ earlier, next }: EarlierTryNoticeProps) {
   return (
     <Callout variant="warning" data-testid={SharedComponentsSelectors.EarlierTry}>
       <styled.p>{found === 'unreadable' ? UNREADABLE : mayBeSent}</styled.p>
-      {isTickNeeded && (
+      {isTickNeeded && box !== null && (
         <Flex gap="space.03" alignItems="flex-start" mt="space.02">
           <styled.input
             type="checkbox"

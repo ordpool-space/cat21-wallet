@@ -92,7 +92,7 @@ it('without an earlier payment a fee is chosen as ever', async () => {
   render(<BtcChooseFee />);
   expect(screen.queryByTestId(SharedComponentsSelectors.EarlierTry)).toBeNull();
   expect(page.asked).toHaveBeenLastCalledWith({
-    recipient: 'the recipient',
+    recipients: ['the recipient'],
     next: 'payment',
     isPaused: false,
   });

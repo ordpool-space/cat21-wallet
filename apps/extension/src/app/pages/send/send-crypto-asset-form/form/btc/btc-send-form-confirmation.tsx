@@ -131,7 +131,11 @@ export function BtcSendFormConfirmation() {
     decodedTx.inputs.map(({ txid, index }) => `${bytesToHex(txid)}:${index}`)
   );
 
-  const earlierPayment = useEarlierTries({ recipient, next: 'payment', isPaused: isBroadcasting });
+  const earlierPayment = useEarlierTries({
+    recipients: [recipient],
+    next: 'payment',
+    isPaused: isBroadcasting,
+  });
   /* HACK -- Cat21: the send is confirmed once the end of the page was in the window. The
      fiat value changes by itself and is not part of what has to be seen again. */
   const {
@@ -140,7 +144,7 @@ export function BtcSendFormConfirmation() {
     isSeen,
     isToScroll: isEndBelow,
   } = useSeen(
-    signedBefore.isReading
+    signedBefore.isReading || earlierPayment.isReading
       ? null
       : textOfShown([
           tx,

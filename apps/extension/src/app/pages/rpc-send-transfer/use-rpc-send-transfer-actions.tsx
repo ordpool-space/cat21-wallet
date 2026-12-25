@@ -44,6 +44,8 @@ import {
 } from '@app/query/bitcoin/fees/current-fee-rates';
 import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
 import { useCheckTaprootUtxos } from '@app/query/bitcoin/transaction/use-check-taproot-utxos';
+// HACK -- Cat21: an earlier transaction may have been sent.
+import { useEarlierTries } from '@app/query/bitcoin/transaction/use-earlier-tries';
 // HACK -- Cat21: whether a coin of the shown transaction was signed for before.
 import { useSignedBefore } from '@app/query/bitcoin/utxos/use-signed-before';
 import { useSentFrom } from '@app/routes/hooks/use-send-result';
@@ -146,6 +148,13 @@ export function useRpcSendTransferActions({ keptOut }: ShownBeside) {
       ? shown.transaction.tx.inputs.map(({ txid, vout }) => `${txid}:${vout}`)
       : []
   );
+  /* The person is asked, the site is not told: "Approve" waits, and everything the site
+     hears starts with it. A request takes one approval, so the tick is for one signature. */
+  const earlierPayment = useEarlierTries({
+    recipients: recipients.map(({ address }) => address),
+    next: 'payment',
+    isPaused: isBroadcasting || isSubmitted,
+  });
   // A valid fee needs no present rates.
   const isShownFeeValid = useIsCurrent(shown.calculatedAt);
   const isWaitingForRates = currentRates == null && !isShownFeeValid;
@@ -159,8 +168,13 @@ export function useRpcSendTransferActions({ keptOut }: ShownBeside) {
     isSeen,
     isToScroll: isEndBelow,
   } = useSeen(
-    shown.transaction.kind === 'built' && !signedBefore.isReading
-      ? textOfShown([shown.transaction.tx.hex, signedBefore.isSigned, keptOut])
+    shown.transaction.kind === 'built' && !signedBefore.isReading && !earlierPayment.isReading
+      ? textOfShown([
+          shown.transaction.tx.hex,
+          signedBefore.isSigned,
+          earlierPayment.found,
+          keptOut,
+        ])
       : null
   );
   const isHeldBack =
@@ -168,7 +182,8 @@ export function useRpcSendTransferActions({ keptOut }: ShownBeside) {
     endReason !== null ||
     isWaitingForRates ||
     isBuildFailed ||
-    signedBefore.isReading;
+    signedBefore.isReading ||
+    earlierPayment.holdsSend;
   const endId = useId();
 
   function firstShown(): ShownSend {
@@ -383,14 +398,15 @@ export function useRpcSendTransferActions({ keptOut }: ShownBeside) {
       isBroadcasting,
       isSubmitted,
       // HACK -- Cat21: a request that ended is not approved again, none while it
-      // waits for fee rates, for its transaction, for what is known of its coins or until
-      // the end of the page was in the window.
+      // waits for fee rates, for its transaction, for what is known of its coins and of an
+      // earlier transaction, or until the end of the page was in the window.
       isApproveOff: isHeldBack || !isSeen,
       approveDescribedBy: isToScroll ? endId : undefined,
       // HACK -- Cat21: a press meant for what was there before does not approve.
       shown: textOfShown([
         shown.transaction.kind === 'built' ? shown.transaction.tx.hex : null,
         signedBefore.isSigned,
+        earlierPayment.found,
       ]),
       onCancel,
       onApprove,
@@ -404,6 +420,7 @@ export function useRpcSendTransferActions({ keptOut }: ShownBeside) {
     isToScroll,
     endId,
     signedBefore.isSigned,
+    earlierPayment.found,
     isBroadcasting,
     isSubmitted,
     navigate,
@@ -455,5 +472,6 @@ export function useRpcSendTransferActions({ keptOut }: ShownBeside) {
     setBar,
     isToScroll,
     endId,
+    earlierPayment,
   };
 }

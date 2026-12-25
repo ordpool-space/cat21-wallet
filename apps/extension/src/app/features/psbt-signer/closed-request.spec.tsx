@@ -7,8 +7,17 @@ import { Route, Routes, useNavigationType } from 'react-router';
 import { bytesToHex } from '@noble/hashes/utils';
 import * as RadixTooltip from '@radix-ui/react-tooltip';
 import * as btc from '@scure/btc-signer';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { hold } from '@tests/unit/approve-without-hold';
 import {
   type EsploraAnswer,
@@ -20,6 +29,7 @@ import {
   fingerprint,
   foreignKey,
   psbtOf,
+  segwitKey,
   segwitPayment,
   switchToSecondAccount,
   walletWrapper,
@@ -41,10 +51,13 @@ import {
   takeApproval,
 } from '@shared/messaging/answer-on-window-close';
 import { RouteUrls } from '@shared/route-urls';
+import { OWN_SENDS_KEY } from '@shared/storage/own-sends-keys';
 
+import { EarlierTryNotice } from '@app/components/earlier-try-notice';
 import { cleanScan } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 import { useRpcSendTransferActions } from '@app/pages/rpc-send-transfer/use-rpc-send-transfer-actions';
 import { RpcSignPsbt } from '@app/pages/rpc-sign-psbt/rpc-sign-psbt';
+import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
 import { answerClosedRequests } from '@background/messaging/answer-closed-request';
 import { openRequestToApprove } from '@background/messaging/rpc-request-utils';
 
@@ -200,6 +213,7 @@ const it = Object.assign((name: string, body: Body<[]>) => vitestIt(name, tracke
 type Method = 'signPsbt' | 'sendTransfer';
 const network: Record<string, EsploraAnswer> = {};
 let browser: ReturnType<typeof requestWindow>;
+let worker: ReturnType<typeof sendingWorker>;
 
 /** Switches the wallet to its second account, as another window can. */
 function SwitchAccount() {
@@ -208,11 +222,14 @@ function SwitchAccount() {
 }
 
 function SendTransfer() {
-  const { approverActions, endReason, setEnd } = useRpcSendTransferActions({ keptOut: 'nothing' });
+  const { approverActions, earlierPayment, endReason, setEnd } = useRpcSendTransferActions({
+    keptOut: 'nothing',
+  });
   return (
     <>
       <div ref={setEnd} />
       {endReason}
+      <EarlierTryNotice earlier={earlierPayment} next="payment" />
       {approverActions}
     </>
   );
@@ -345,6 +362,13 @@ const openElsewhere = 'This request is open in another window. Continue there.';
 const closedWhileSending =
   'The wallet window was closed while the transaction was being sent. It is not known whether it was sent.';
 
+/** A new window, connected to the service worker. */
+function openBrowser() {
+  browser = requestWindow();
+  Object.assign(browser.chrome.runtime, { connect: worker.connect });
+  vi.stubGlobal('chrome', browser.chrome);
+}
+
 beforeEach(() => {
   for (const key of Object.keys(network)) delete network[key];
   network[txid] = [ownOutput];
@@ -356,11 +380,9 @@ beforeEach(() => {
     },
   ];
   openWindow();
-  browser = requestWindow();
   // The service worker sends what a window hands it.
-  const { connect } = sendingWorker(rawTx => mocks.post(rawTx));
-  Object.assign(browser.chrome.runtime, { connect });
-  vi.stubGlobal('chrome', browser.chrome);
+  worker = sendingWorker(rawTx => mocks.post(rawTx));
+  openBrowser();
   vi.stubGlobal('fetch', esploraTxFetch({ [api]: network }).fetch);
   hold.isReal = false;
   mocks.post.mockReset();
@@ -1594,5 +1616,172 @@ describe('the first second of a sendTransfer request, in which Approve is off', 
     fireEvent.click(screen.getByText('Approve'));
     await settle();
     expect(mocks.post).not.toHaveBeenCalled();
+  });
+});
+
+describe('a sendTransfer after a transaction whose outcome is not known', () => {
+  const other = btc.p2wpkh(segwitKey.publicKey).address ?? '';
+  const mayBeSent = 'The transaction may have been sent. Check your activity before you try again.';
+  const boxText = 'I know that this may be a second payment';
+
+  /** A signed transaction over another coin of the account. */
+  function signedPaymentTo(address: string) {
+    const tx = psbtOf(
+      [{ txid: 'ef'.repeat(32), index: 0, witnessUtxo: { script: own.script, amount: 9_000n } }],
+      [{ script: btc.OutScript.encode(btc.Address(btc.NETWORK).decode(address)), amount: 7_000n }]
+    );
+    tx.sign(segwitKey.privateKey);
+    tx.finalize();
+    return tx.hex;
+  }
+  /** The person sends in the wallet, as its review page does. */
+  async function sendByHand(address: string) {
+    mocks.params = new URLSearchParams();
+    const { result, unmount } = renderHook(() => useBitcoinBroadcastTransaction(), {
+      wrapper: walletWrapper(),
+    });
+    await act(async () => {
+      const tx = signedPaymentTo(address);
+      await result.current.broadcastTx({ tx, skipTaprootWarning: true, delayTime: 0 });
+    });
+    unmount();
+  }
+  async function sendForSite() {
+    await openRequest('sendTransfer');
+    await approve('sendTransfer');
+    await screen.findByTestId('next-page');
+    await closeWindow();
+    openBrowser();
+  }
+  /** The connection breaks before the bitcoin API answers `send`. */
+  async function unclear(send: () => Promise<void>) {
+    mocks.post.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await send();
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+    mocks.post.mockReset();
+  }
+  function notice() {
+    return screen.queryByTestId(SharedComponentsSelectors.EarlierTry)?.textContent ?? null;
+  }
+  function box() {
+    return screen.queryByRole<HTMLInputElement>('checkbox', { name: boxText });
+  }
+  function approveButton() {
+    return screen.getByText('Approve').closest('button');
+  }
+
+  // A sending agent has the same record: background-agent-call.spec.ts.
+  it.each<[string, () => Promise<void>]>([
+    ['by hand', () => sendByHand(recipient ?? '')],
+    ['by a site', sendForSite],
+  ])('to the same recipient, sent %s, waits for the box', async (_, send) => {
+    await unclear(send);
+    await openRequest('sendTransfer');
+    await waitFor(() => expect(notice()).toBe(`${mayBeSent}${boxText}`));
+    await settle();
+    expect(approveButton()).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByText('Approve'));
+    await settle();
+    expect(mocks.post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('checkbox', { name: boxText }));
+    expect(approveButton()).toHaveProperty('disabled', false);
+  });
+
+  it('to one of its recipients waits for the box', async () => {
+    const [first] = sendTransferContext.recipients;
+    sendTransferContext.recipients = [{ ...first, address: other }, first];
+    try {
+      await unclear(() => sendByHand(recipient ?? ''));
+      await openRequest('sendTransfer');
+      await waitFor(() => expect(box()).not.toBeNull());
+      expect(approveButton()).toHaveProperty('disabled', true);
+    } finally {
+      sendTransferContext.recipients = [first];
+    }
+  });
+
+  it('to another recipient says so, and waits for nothing', async () => {
+    await unclear(() => sendByHand(other));
+    await openRequest('sendTransfer');
+    await waitFor(() => expect(notice()).toBe(mayBeSent));
+    await readable('sendTransfer');
+  });
+
+  it('says nothing after one that was sent', async () => {
+    mocks.post.mockImplementationOnce((rawTx: string) =>
+      Promise.resolve(new Response(btc.Transaction.fromRaw(Buffer.from(rawTx, 'hex')).id))
+    );
+    await sendByHand(recipient ?? '');
+    await openRequest('sendTransfer');
+    await readable('sendTransfer');
+    expect(notice()).toBeNull();
+  });
+
+  it('waits for the box when the records cannot be read', async () => {
+    worker.session.set(OWN_SENDS_KEY, 'no records');
+    await openRequest('sendTransfer');
+    await waitFor(() =>
+      expect(notice()).toBe(
+        `The wallet could not check whether an earlier transaction was sent.${boxText}`
+      )
+    );
+    expect(approveButton()).toHaveProperty('disabled', true);
+    await closeWindow();
+    expect(browser.answers).toEqual([rejected]);
+  });
+
+  describe('gives the site the answer it gets without one', () => {
+    /** What the person does with the open window. */
+    const ends = {
+      async approved() {
+        mocks.post.mockImplementationOnce((rawTx: string) =>
+          Promise.resolve(new Response(btc.Transaction.fromRaw(Buffer.from(rawTx, 'hex')).id))
+        );
+        await approve('sendTransfer');
+        await waitFor(() => expect(browser.answers).toHaveLength(1));
+        await closeWindow();
+      },
+      async cancelled() {
+        mocks.closeWindow.mockImplementationOnce(() => browser.close());
+        fireEvent.click(screen.getByText('Cancel'));
+        await settle();
+      },
+      closed: closeWindow,
+    };
+
+    /** The answers to a request, and that nothing left before the person ended it. */
+    async function answersTo(end: () => Promise<void>, isTicked: boolean) {
+      await openRequest('sendTransfer');
+      await settle();
+      const kept = structuredClone(browser.stored());
+      if (isTicked) {
+        await waitFor(() => expect(box()).not.toBeNull());
+        fireEvent.click(screen.getByRole('checkbox', { name: boxText }));
+        await settle();
+      }
+      expect(browser.answers).toEqual([]);
+      expect(browser.stored()).toEqual(kept);
+      expect(mocks.post).not.toHaveBeenCalled();
+      await end();
+      await waitFor(() => expect(browser.answers).not.toEqual([]));
+      return browser.answers;
+    }
+
+    it.each<[keyof typeof ends, boolean, unknown]>([
+      ['approved', true, expect.objectContaining({ result: { txid: expect.any(String) } })],
+      ['cancelled', false, rejected],
+      ['cancelled', true, rejected],
+      ['closed', false, rejected],
+      ['closed', true, rejected],
+    ])('%s (the box is ticked: %s)', async (how, isTicked, answer) => {
+      const without = await answersTo(ends[how], false);
+      expect(without).toEqual([answer]);
+
+      worker = sendingWorker(rawTx => mocks.post(rawTx));
+      openBrowser();
+      mocks.post.mockReset();
+      await unclear(() => sendByHand(recipient ?? ''));
+      expect(await answersTo(ends[how], isTicked)).toEqual(without);
+    });
   });
 });

@@ -155,6 +155,10 @@ vi.mock('@app/store/accounts/blockchain/bitcoin/taproot-account.hooks', () => ({
 vi.mock('@app/query/common/compliance-checker/compliance-checker.query', () => ({
   useBreakOnNonCompliantEntity: () => undefined,
 }));
+// No earlier transaction; psbt-signer.spec.tsx has those.
+vi.mock('@app/query/bitcoin/transaction/use-earlier-tries', () => ({
+  useEarlierTries: () => ({ found: 'none', isReading: false }),
+}));
 vi.mock('@app/routes/hooks/use-on-tab-closed', () => ({ useOnOriginTabClose: () => undefined }));
 vi.mock('@app/features/container/headers/popup.header', () => ({ PopupHeader: () => null }));
 vi.mock('@app/features/psbt-signer/components', () => {

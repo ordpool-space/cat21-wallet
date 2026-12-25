@@ -85,6 +85,7 @@ const mocks = vi.hoisted(() => {
     setBar: vi.fn(),
     isToScroll: false,
     endId: 'end',
+    earlierPayment: { found: 'none', isTickNeeded: false, isTicked: false, onTick: vi.fn() },
   };
   const coins = {};
   const recipients = new Array<unknown>();
@@ -194,6 +195,39 @@ describe('RpcSendTransfer: a coin that was signed for before', () => {
     mocks.shown = { ...mocks.shown, isSignedBefore };
     render(<RpcSendTransfer />);
     expect(screen.queryByTestId('signed-before')?.textContent ?? null).toBe(note);
+  });
+});
+
+describe('RpcSendTransfer: an earlier transaction that may have been sent', () => {
+  const box = 'I know that this may be a second payment';
+
+  it.each([
+    [
+      'same-recipient',
+      true,
+      `The transaction may have been sent. Check your activity before you try again.${box}`,
+    ],
+    [
+      'elsewhere',
+      false,
+      'The transaction may have been sent. Check your activity before you try again.',
+    ],
+    [
+      'unreadable',
+      true,
+      `The wallet could not check whether an earlier transaction was sent.${box}`,
+    ],
+    ['none', false, null],
+  ])('%s', (found, isTickNeeded, text) => {
+    const onTick = vi.fn();
+    const earlierPayment = { found, isTickNeeded, isTicked: false, onTick };
+    mocks.shown = { ...mocks.shown, earlierPayment };
+    render(<RpcSendTransfer />);
+    expect(screen.queryByTestId('earlier-try')?.textContent ?? null).toBe(text);
+    const boxes = screen.queryAllByRole('checkbox', { name: box });
+    expect(boxes).toHaveLength(isTickNeeded ? 1 : 0);
+    for (const one of boxes) fireEvent.click(one);
+    expect(onTick.mock.calls).toEqual(isTickNeeded ? [[true]] : []);
   });
 });
 

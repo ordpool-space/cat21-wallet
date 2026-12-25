@@ -287,6 +287,7 @@ async function harness(
     switchAgentModeOff,
     storePolicy,
     spentCoins,
+    ownSends,
     clock,
     storage,
     root,
@@ -373,6 +374,25 @@ describe('an autonomous call runs in the background: the real service, signer, k
       expect(tx.getInput(i).finalScriptWitness?.length ?? 0).toBeGreaterThan(0);
     }
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(spendOf(rawHex, 546 + FUNDING.value));
+  });
+
+  it('a mint nobody knows the outcome of: a new payment to its recipient is told of it', async () => {
+    const { wires, broadcast, ownSends } = await harness({ broadcastOutcomeUnknown: true });
+    const result = await runAutonomousCat21Call(
+      {
+        type: 'cat21_mint',
+        payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' },
+      },
+      wires
+    );
+    expect(result.ok).toBe(false);
+    const { id } = btc.Transaction.fromRaw(hex.decode(broadcast.mock.calls[0][0]));
+    const script = btc.OutScript.encode(btc.Address(btc.NETWORK).decode(BIP86_FIRST_ADDRESS));
+    const owner = {
+      accountId: ACCOUNT_ID,
+      network: WalletDefaultNetworkConfigurationIds.mainnet,
+    };
+    expect(await ownSends.triesTo(owner, hex.encode(script))).toEqual({ open: [id], ended: [] });
   });
 
   it('a transfer carrying assetConsents: refused, nothing signed or sent', async () => {

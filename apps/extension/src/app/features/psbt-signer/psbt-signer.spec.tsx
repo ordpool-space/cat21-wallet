@@ -12,6 +12,7 @@ import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PsbtSelectors } from '@tests/selectors/requests.selectors';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { hold } from '@tests/unit/approve-without-hold';
 import {
   type EsploraAnswer,
@@ -26,6 +27,7 @@ import { handEncodedPsbt } from '@tests/unit/hand-encoded-psbt';
 import { largeScriptCoin, oversizedInputs } from '@tests/unit/oversized-inputs';
 import {
   coinsSent,
+  fingerprint,
   foreignKey,
   psbtOf,
   secondAccountKeys,
@@ -39,6 +41,7 @@ import {
 } from '@tests/unit/psbt-signing-wallet';
 import { requestWindow } from '@tests/unit/request-window';
 import { isWatched, openWindow, scrollToEnd } from '@tests/unit/scrolled-window';
+import { followSendRecords } from '@tests/unit/send-records';
 import { sendingWorker } from '@tests/unit/sending-worker';
 import { messageCoin, messageOutput } from '@tests/unit/signed-message';
 import { givePagesTime } from '@tests/unit/whole-page';
@@ -53,7 +56,7 @@ import {
 } from '@leather.io/models';
 import { truncateMiddle } from '@leather.io/utils';
 
-import { askTouchedAmong } from '@shared/cat21/send-messages';
+import { askTouchedAmong, sendOverPort } from '@shared/cat21/send-messages';
 import { type SendRefusal, SendRefusedError } from '@shared/cat21/send-refusals';
 import { logger } from '@shared/logger';
 import { keepRequest, requestKeyParam } from '@shared/messaging/answer-on-window-close';
@@ -4940,5 +4943,99 @@ describe('a coin of the wallet that another transaction spends, without a note o
       await expectRefused(waiting);
       expect(spentBox()).toBeNull();
     });
+  });
+});
+
+describe('a request the wallet sends itself, after a transaction whose outcome is not known', () => {
+  const inputs = [paymentInput];
+  const alice = { script: btc.p2wpkh(foreignKey.publicKey).script, amount: 1_000n };
+  const bob = { script: foreignSh.script, amount: 700n };
+  const change = { script: segwitPayment().script, amount: 900n };
+
+  /** The wallet sent a transaction to `alice`, with change; the connection broke. */
+  async function sendToAlice() {
+    const tx = psbtOf([{ ...paymentInput, txid: 'ef'.repeat(32) }], [alice, change]);
+    tx.sign(segwitKey.privateKey);
+    tx.finalize();
+    const order = {
+      rawTx: tx.hex,
+      accountId: `${fingerprint}:0`,
+      isAccountNamedByRequest: false,
+      unlockId: null,
+      walletId: 'this wallet',
+      networkId: 'mainnet',
+      isNetworkNamedBySite: false,
+      replacedTxid: null,
+    };
+    await expect(sendOverPort(worker.connect, order)).rejects.toThrow();
+  }
+  function open(broadcast: boolean, outputs = [alice]) {
+    serveCoins(inputs);
+    const hex = bytesToHex(psbtOf(inputs, outputs).toPSBT());
+    openRequest('signPsbt', { inputs, hex, broadcast });
+  }
+  function notice() {
+    return screen.queryByTestId(SharedComponentsSelectors.EarlierTry)?.textContent ?? null;
+  }
+
+  it('is seen to its end again below a notice that comes later', async () => {
+    const recordsChange = followSendRecords();
+    open(true);
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    expect(notice()).toBeNull();
+    openWindow({ isInView: false });
+    await sendToAlice();
+    recordsChange();
+    await waitFor(() =>
+      expect(notice()).toBe(
+        'The transaction may have been sent. Check your activity before you try again.'
+      )
+    );
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    expect(descriptionOfConfirm()).toBe(toScroll);
+    act(scrollToEnd);
+    expect(confirmButton()).toHaveProperty('disabled', false);
+  });
+
+  it.each([
+    ['an output pays the same recipient', true, [bob, alice], true],
+    ['the site sends it', false, [alice], false],
+    ['it pays somebody else', true, [bob], false],
+    ['only the change goes to the same address', true, [bob, change], false],
+  ])('%s: %s', async (_, broadcast, outputs, isSaid) => {
+    await sendToAlice();
+    open(broadcast, outputs);
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    expect(notice()).toBe(
+      isSaid
+        ? 'The transaction may have been sent. Check your activity before you try again.'
+        : null
+    );
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  it('is not confirmed before that is known', async () => {
+    const held: (() => void)[] = [];
+    const { connect } = worker;
+    Object.assign(chrome.runtime, {
+      connect(info: { name: string }) {
+        const port = connect(info);
+        return {
+          ...port,
+          postMessage(message: unknown) {
+            if (JSON.stringify(message).includes('tries-to'))
+              held.push(() => port.postMessage(message));
+            else port.postMessage(message);
+          },
+        };
+      },
+    });
+    open(true);
+    await waitFor(() => expect(held).toHaveLength(1));
+    await waitFor(() => expect(mocks.scan).toHaveBeenCalled());
+    await act(() => new Promise(resolve => setTimeout(resolve, 100)));
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    act(() => held.forEach(ask => ask()));
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
   });
 });

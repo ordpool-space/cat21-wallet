@@ -135,7 +135,7 @@ function BtcChooseFeeOfOwner() {
 
   // HACK -- Cat21: choosing a fee signs, so it waits for what an earlier transaction asks for.
   const earlierPayment = useEarlierTries({
-    recipient: txValues.recipient,
+    recipients: [txValues.recipient],
     next: 'payment',
     isPaused: false,
   });

@@ -16,8 +16,8 @@ import { LOOK_AGAIN_MS, connect, useOnSendRecordsChange, useShownWallet } from '
 /** Starts with `cat21-ord-`, so the persisted query cache leaves it out: the key holds a script. */
 const earlierTriesQuery = 'cat21-ord-earlier-tries';
 
-/** What the person is about to do. */
-export type NextSend = 'mint' | 'payment';
+/** What the person is about to do; `signature`: a site's transaction, which the wallet sends. */
+export type NextSend = 'mint' | 'payment' | 'signature';
 
 /**
  * `same-recipient` and `elsewhere`: an earlier transaction may have been sent, to the address
@@ -36,8 +36,7 @@ interface Tries {
 }
 
 /** The output script of an address as hex; null without an address of this network. */
-function scriptOf(address: string | null, mode: string): string | null {
-  if (address === null) return null;
+function scriptOf(address: string, mode: string): string | null {
   try {
     const network = toScureNetwork(toSdkNetwork(toNetworkLabel(mode)));
     return hex.encode(btc.OutScript.encode(btc.Address(network).decode(address)));
@@ -55,8 +54,8 @@ function earlierTryOf(tries: Tries | undefined): EarlierTry {
 }
 
 interface EarlierTriesArgs {
-  /** Whom the next transaction pays; null when it needs no look at earlier ones. */
-  recipient: string | null;
+  /** Whom the next transaction pays; empty when it needs no look at earlier ones. */
+  recipients: readonly string[];
   next: NextSend;
   /** This window's own transaction is under way, so its record is no earlier one. */
   isPaused: boolean;
@@ -66,35 +65,40 @@ interface EarlierTriesArgs {
  * Whether an earlier transaction of this account may have been sent, before the next one
  * leaves. Only an outcome nobody knows counts, never a transaction that waits for a block.
  *
- * To the same recipient, or when that cannot be read, the person confirms that they know it
- * (`isTickNeeded`): the send waits for the tick, and for the first answer. The tick is for what
- * the window says at that moment and for one signature. It goes with another account, network,
- * recipient or earlier transaction, and with `spendTick` at the click.
+ * To the same recipient (one of several is enough), or when that cannot be read, the person
+ * confirms that they know it (`isTickNeeded`): the send waits for the tick, and for the first
+ * answer. The tick is for what the window says at that moment and for one signature. It goes
+ * with another account, network, recipient or earlier transaction, and with `spendTick` at the
+ * click.
  *
  * A mint tells about an earlier one for as long as Home does. A payment does until the outcome
- * is known, also after its coins are free.
+ * is known, also after its coins are free, and names one to another recipient too.
  */
-export function useEarlierTries({ recipient, next, isPaused }: EarlierTriesArgs) {
+export function useEarlierTries({ recipients, next, isPaused }: EarlierTriesArgs) {
   const wallet = useShownWallet();
-  const script = scriptOf(recipient, useCurrentNetwork().chain.bitcoin.mode);
+  const { mode } = useCurrentNetwork().chain.bitcoin;
+  const scripts = [...new Set(recipients.map(address => scriptOf(address, mode)))]
+    .filter(script => script !== null)
+    .sort();
   const client = useQueryClient();
-  const queryKey = [earlierTriesQuery, wallet, next, script];
-  const isAsked = script !== null;
+  const queryKey = [earlierTriesQuery, wallet, next, scripts];
+  const isAsked = scripts.length > 0;
 
-  async function read(): Promise<Tries | null> {
-    if (script === null) return null;
-    const [lines, tries] = await Promise.all([
+  async function read(): Promise<Tries> {
+    const [lines, ...answers] = await Promise.all([
       askOpenSends(connect, wallet),
-      askTriesTo(connect, wallet, script),
+      ...scripts.map(script => askTriesTo(connect, wallet, script)),
     ]);
+    const open = [...new Set(answers.flatMap(tries => tries.open))];
+    const ended = answers.flatMap(tries => tries.ended);
     const before = client.getQueryData<Tries>(queryKey);
     const onHome = lines.map(({ txid }) => txid);
-    const same = next === 'mint' ? tries.open.filter(txid => onHome.includes(txid)) : tries.open;
-    const elsewhere = next === 'mint' ? [] : onHome.filter(txid => !tries.open.includes(txid));
+    const same = next === 'mint' ? open.filter(txid => onHome.includes(txid)) : open;
+    const elsewhere = next === 'payment' ? onHome.filter(txid => !open.includes(txid)) : [];
     const told = before?.told ?? [];
     const isSent =
       before?.isSent === true ||
-      tries.ended.some(({ txid, became }) => became === 'sent' && told.includes(txid));
+      ended.some(({ txid, became }) => became === 'sent' && told.includes(txid));
     return { same, elsewhere, told: [...new Set([...told, ...same, ...elsewhere])], isSent };
   }
 
@@ -115,21 +119,24 @@ export function useEarlierTries({ recipient, next, isPaused }: EarlierTriesArgs)
   }, [isAsked, isPaused, refetch]);
   useOnSendRecordsChange(readAgain);
 
-  const found = error ? 'unreadable' : earlierTryOf(data ?? undefined);
+  const found = error ? 'unreadable' : earlierTryOf(data);
   const isTickNeeded = found === 'same-recipient' || found === 'unreadable';
 
-  const about = JSON.stringify([wallet, script, found, data?.same]);
+  const about = JSON.stringify([wallet, scripts, found, data?.same]);
   const [tick, setTick] = useState({ about, isTicked: false });
   if (tick.about !== about) setTick({ about, isTicked: false });
   const isTicked = tick.about === about && tick.isTicked;
 
+  const isReading = isAsked && isPending && !error;
+
   return {
     found,
+    isReading,
     isTickNeeded,
     isTicked,
     onTick: (isSet: boolean) => setTick({ about, isTicked: isSet }),
     /** The tick has served its one signature. */
     spendTick: () => setTick({ about, isTicked: false }),
-    holdsSend: isAsked && ((isPending && !error) || (isTickNeeded && !isTicked)),
+    holdsSend: isAsked && (isReading || (isTickNeeded && !isTicked)),
   };
 }

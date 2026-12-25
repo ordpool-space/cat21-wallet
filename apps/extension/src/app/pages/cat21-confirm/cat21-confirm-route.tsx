@@ -464,10 +464,10 @@ function Cat21ConfirmRoute() {
   // Only a mint can go through twice: a cat and its coin move once. An agent's request
   // without a click has no window to say it in.
   const earlierMint = useEarlierTries({
-    recipient:
+    recipients:
       declared?.kind === 'mint' && declared.intent.mode !== 'autonomous'
-        ? declared.intent.recipient
-        : null,
+        ? [declared.intent.recipient]
+        : [],
     next: 'mint',
     isPaused: isSubmitting,
   });

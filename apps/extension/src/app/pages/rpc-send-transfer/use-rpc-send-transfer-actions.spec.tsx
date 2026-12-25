@@ -30,7 +30,8 @@ import {
   walletWrapper,
 } from '@tests/unit/psbt-signing-wallet';
 import { requestWindow } from '@tests/unit/request-window';
-import { openWindow, scrollToEnd, setContentHeight } from '@tests/unit/scrolled-window';
+import { openWindow, scrollToEnd, scrollUp, setContentHeight } from '@tests/unit/scrolled-window';
+import { followSendRecords } from '@tests/unit/send-records';
 import { walletOfSend } from '@tests/unit/wallet-of-send';
 import { AxiosError } from 'axios';
 import { BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
@@ -71,10 +72,14 @@ const mocks = vi.hoisted(() => ({
   setSelectedFee: vi.fn(),
   declinesTaproot: vi.fn(() => Promise.resolve(false)),
   touched: vi.fn(),
+  openSends: vi.fn(),
+  triesTo: vi.fn(),
 }));
 vi.mock('@shared/cat21/send-messages', async importOriginal => ({
   ...(await importOriginal<object>()),
   askTouchedAmong: (_connect: unknown, outpoints: string[]) => mocks.touched(outpoints),
+  askOpenSends: () => mocks.openSends(),
+  askTriesTo: () => mocks.triesTo(),
 }));
 vi.mock('@app/common/initial-search-params', () => ({
   get initialSearchParams() {
@@ -249,6 +254,9 @@ beforeEach(async () => {
   endOfPage = document.createElement('div');
   mocks.areFeesCurrent = true;
   mocks.touched.mockResolvedValue({ held: new Map(), freed: new Set() });
+  // No earlier transaction; closed-request.spec.tsx has those.
+  mocks.openSends.mockReset().mockResolvedValue([]);
+  mocks.triesTo.mockReset().mockResolvedValue({ open: [], ended: [] });
   mocks.rates.current = networkRates(1, 2, 3);
   site = requestWindow();
   vi.stubGlobal('chrome', site.chrome);
@@ -994,6 +1002,41 @@ describe('the end of the page of a sendTransfer', () => {
     changeCoins(page, [otherTxid]);
     await act(async () => void (await mocks.approve.current()));
     expect(page.result.current.change).toBe('coins');
+    await waitFor(() => expectHeld(page));
+    act(scrollToEnd);
+    expectFree(page);
+  });
+
+  it('counts again below a notice of an earlier transaction that comes later', async () => {
+    const recordsChange = followSendRecords();
+    const page = await openUnseen();
+    act(scrollToEnd);
+    expectFree(page);
+    openWindow({ isInView: false });
+    mocks.openSends.mockResolvedValue([{ state: 'sending', txid: 'ef'.repeat(32), at: 1 }]);
+    recordsChange();
+    await waitFor(() => expect(page.result.current.earlierPayment.found).toBe('elsewhere'));
+    expectHeld(page);
+    act(scrollToEnd);
+    expectFree(page);
+  });
+
+  it('counts for nothing before the first answer about earlier transactions', async () => {
+    const answer = Promise.withResolvers<object>();
+    mocks.triesTo.mockReturnValue(answer.promise);
+    openWindow();
+    const page = openPage('mainnet', api.fetch);
+    await waitFor(() => expect(mocks.touched).toHaveBeenCalled());
+    await act(async () => void (await mocks.touched.mock.results[0].value));
+    expect(page.result.current.earlierPayment.isReading).toBe(true);
+    expect(page.result.current.isToScroll).toBe(false);
+    expect(lastActions()).toMatchObject({ isApproveOff: true, approveDescribedBy: undefined });
+
+    act(scrollUp);
+    await act(async () => {
+      answer.resolve({ open: [], ended: [] });
+      await answer.promise;
+    });
     await waitFor(() => expectHeld(page));
     act(scrollToEnd);
     expectFree(page);

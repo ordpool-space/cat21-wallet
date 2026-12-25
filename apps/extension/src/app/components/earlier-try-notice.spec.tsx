@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
+import '@tests/unit/jsdom-bytes';
+
+import { hex } from '@scure/base';
+import * as btc from '@scure/btc-signer';
 import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
+import { foreignKey } from '@tests/unit/psbt-signing-wallet';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { OwnSendLine, TriesToScript } from '@shared/cat21/own-send-lines';
@@ -32,6 +37,9 @@ vi.mock('@app/store/networks/networks.selectors', () => ({
 
 const ALICE = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
 const ALICE_SCRIPT = '0014751e76e8199196d454941c45d1b3a323f1433bd6';
+/** Another address of mainnet. */
+const BOB = btc.p2wpkh(foreignKey.publicKey).address ?? '';
+const BOB_SCRIPT = hex.encode(btc.OutScript.encode(btc.Address(btc.NETWORK).decode(BOB)));
 const FIRST = 'ab'.repeat(32);
 const SECOND = 'cd'.repeat(32);
 
@@ -76,11 +84,11 @@ afterEach(() => {
 
 interface WindowProps {
   next: NextSend;
-  recipient?: string | null;
+  recipients?: string[];
   isPaused?: boolean;
 }
-function Window({ next, recipient = ALICE, isPaused = false }: WindowProps) {
-  const earlier = useEarlierTries({ recipient, next, isPaused });
+function Window({ next, recipients = [ALICE], isPaused = false }: WindowProps) {
+  const earlier = useEarlierTries({ recipients, next, isPaused });
   return (
     <>
       <EarlierTryNotice earlier={earlier} next={next} />
@@ -145,6 +153,8 @@ describe('before the next one leaves, an earlier transaction that may have been 
     ['a payment, over on Home only', 'payment', [], [FIRST], PAYMENT, PAYMENT_BOX],
     ['a payment to another address', 'payment', onHome(FIRST), [], PAYMENT, null],
     ['one to each', 'payment', onHome(SECOND, FIRST), [FIRST], PAYMENT, PAYMENT_BOX],
+    ['a signature, nothing earlier', 'signature', [], [], null, null],
+    ['a signature, to another address', 'signature', onHome(FIRST), [], null, null],
   ])('%s', async (_, next, lines, open_, notice, label) => {
     answers(lines, { open: open_ });
     open({ next });
@@ -172,6 +182,29 @@ describe('before the next one leaves, an earlier transaction that may have been 
     expect(isHeld()).toBe(false);
   });
 
+  it('a signature that pays the same address: the notice, and no box', async () => {
+    answers(onHome(FIRST), { open: [FIRST] });
+    open({ next: 'signature' });
+    await isSaid(PAYMENT);
+    expect(box()).toBeNull();
+  });
+
+  it.each([
+    ['the first', [ALICE, BOB]],
+    ['the last, and named twice', [BOB, ALICE, ALICE]],
+  ])('one of several recipients is enough: %s', async (_, recipients) => {
+    asked.lines.mockResolvedValue(onHome(FIRST));
+    asked.tries.mockImplementation((_wallet: unknown, script: string) =>
+      Promise.resolve({ open: script === ALICE_SCRIPT ? [FIRST] : [], ended: [] })
+    );
+    open({ next: 'payment', recipients });
+    await isSaid(`${PAYMENT}${PAYMENT_BOX}`);
+    expect(isHeld()).toBe(true);
+    expect(asked.tries.mock.calls.map(([, script]) => script).sort()).toEqual(
+      [ALICE_SCRIPT, BOB_SCRIPT].sort()
+    );
+  });
+
   it('holds nothing back while the browser is offline', async () => {
     onlineManager.setOnline(false);
     open({ next: 'payment' });
@@ -179,10 +212,10 @@ describe('before the next one leaves, an earlier transaction that may have been 
     expect(asked.tries).toHaveBeenCalledTimes(1);
   });
 
-  it.each([null, 'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx', 'no address'])(
+  it.each([[[]], [['tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx']], [['no address']]])(
     'is not asked for without an address of this network (%s)',
-    async recipient => {
-      open({ next: 'mint', recipient });
+    async recipients => {
+      open({ next: 'mint', recipients });
       await act(() => new Promise(resolve => setTimeout(resolve, 0)));
       expect(isHeld()).toBe(false);
       expect(asked.lines).not.toHaveBeenCalled();

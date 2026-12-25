@@ -14,6 +14,8 @@ import { RouteUrls } from '@shared/route-urls';
 import { closeWindow } from '@shared/utils';
 
 import { SignPsbtArgs } from '@app/common/psbt/requests';
+// HACK -- Cat21: an earlier transaction may have been sent.
+import { EarlierTryNotice } from '@app/components/earlier-try-notice';
 import { ButtonRow, Card } from '@app/components/layout';
 import { PopupHeader } from '@app/features/container/headers/popup.header';
 // HACK -- Cat21: names what each signed input carries, from the coin scan.
@@ -26,6 +28,7 @@ import { ApproveButton } from '@app/features/shown-fee/approve-button';
 import { EndOfShown, scrollToSee } from '@app/features/shown-fee/end-of-shown';
 import { textOfShown } from '@app/features/shown-fee/text-of-shown';
 import { useSeen } from '@app/features/shown-fee/use-seen';
+import { useEarlierTries } from '@app/query/bitcoin/transaction/use-earlier-tries';
 import { useBreakOnNonCompliantEntity } from '@app/query/common/compliance-checker/compliance-checker.query';
 import { useOnOriginTabClose } from '@app/routes/hooks/use-on-tab-closed';
 import { useCurrentAccountNativeSegwitIndexZeroPayer } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
@@ -167,6 +170,16 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     ownInputs: review.ownInputs,
   });
   const named = useNamedContents(namedInputs, review.coins);
+  // HACK -- Cat21: the wallet sends, and pays somebody an earlier transaction may have paid.
+  const earlier = useEarlierTries({
+    recipients: willBroadcast
+      ? psbtOutputs
+          .map(({ address }) => address ?? '')
+          .filter(paid => !ownAddresses.some(own => own === paid))
+      : [],
+    next: 'signature',
+    isPaused: signing.isRunning || isBroadcasting === true,
+  });
   const { amounts, change, highFee, unknownFee } = review.shown;
   // HACK -- Cat21: an asset that leaves the account or may leave it needs a tick of its own. A
   // tick is for one statement (its token) and dropped as soon as that is another one: the request,
@@ -213,7 +226,8 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     feeRead.isReading ||
     review.fastestRate.isReading ||
     review.isReadingAddresses ||
-    named.isChecking;
+    named.isChecking ||
+    earlier.isReading;
   const content = textOfShown([
     psbtHex,
     // The account on the screen is the one that signs.
@@ -224,6 +238,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     review.fee,
     review.shown,
     named.contents,
+    earlier.found,
   ]);
   const { setEnd, isSeen } = useSeen(isReading ? null : content);
   const waitsFor = whatConfirmWaitsFor();
@@ -459,6 +474,11 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
               isOff={signing.isRunning}
               onTryAgain={() => onReadAgain(review.standing.readAgain)}
             />
+          ) : null}
+          {/* HACK -- Cat21: said, and not asked. A record nobody can read stops the sending by
+              itself. */}
+          {earlier.found !== 'unreadable' && !isRefused ? (
+            <EarlierTryNotice earlier={earlier} next="signature" />
           ) : null}
           {/* HACK -- Cat21: no amount, not even a folded one, of a request that is refused
               because of its coins: the site alone says it. */}

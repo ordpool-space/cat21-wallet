@@ -303,7 +303,7 @@ describe('BtcSendFormConfirmation', () => {
       );
       expect(note.compareDocumentPosition(button)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
       expect(earlier.asked).toHaveBeenLastCalledWith({
-        recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
+        recipients: ['bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4'],
         next: 'payment',
         isPaused: false,
       });

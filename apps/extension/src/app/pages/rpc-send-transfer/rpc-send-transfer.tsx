@@ -22,6 +22,8 @@ import { AccountBitcoinAddress } from '@app/components/account/account-bitcoin-a
 import { feeRatesUnknown } from '@app/components/bitcoin-custom-fee/custom-fee-rate';
 // HACK -- Cat21: which part of the fee is change.
 import { DroppedChangeLine } from '@app/components/dropped-change-line';
+// HACK -- Cat21: an earlier transaction may have been sent.
+import { EarlierTryNotice } from '@app/components/earlier-try-notice';
 import { FormError } from '@app/components/form-error';
 import { BackgroundOverlay } from '@app/components/loading-overlay';
 import { TransactionActionsTitle } from '@app/components/rpc-transaction-request/transaction-actions-title';
@@ -96,6 +98,7 @@ export function RpcSendTransfer() {
     setBar,
     isToScroll,
     endId,
+    earlierPayment,
   } = useRpcSendTransferActions({ keptOut: keptOutText(sendCoins) });
   const showOverlay = isBroadcasting || isSubmitted;
   /* HACK -- Cat21: the empty room below the last line, in pixels: 12 below the notice, and
@@ -212,6 +215,13 @@ export function RpcSendTransfer() {
               <SignedBeforeNote isSigned />
             </Box>
           ) : null}
+          {/* HACK -- Cat21: an earlier transaction may have been sent; with the box "Approve"
+              may wait for. */}
+          {earlierPayment.found === 'none' ? null : (
+            <Box pb="space.03">
+              <EarlierTryNotice earlier={earlierPayment} next="payment" />
+            </Box>
+          )}
           {/* HACK -- Cat21: why "Approve" is off. */}
           {isWaitingForRates ? (
             <Box pb="space.03">
