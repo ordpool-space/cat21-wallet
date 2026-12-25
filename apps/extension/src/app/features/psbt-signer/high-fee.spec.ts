@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { highFeeCopy, highFeeFrom, highFeeOf, veryHighFeeOf } from './high-fee';
+import type { PossibleTransaction, PossibleTransactions } from './possible-transactions';
 
 function present(satsPerVbyte: number) {
   return { satsPerVbyte, isPresent: true };
@@ -8,14 +9,21 @@ function present(satsPerVbyte: number) {
 function last(satsPerVbyte: number) {
   return { satsPerVbyte, isPresent: false };
 }
+function transaction(fee: bigint, least: number, stated = least, areOutputsOpen = false) {
+  return { fee, areOutputsOpen, vsize: { least, stated } };
+}
+/** What our signatures allow, for a request without a fee of its own. */
+function possibleOf(...highest: PossibleTransaction[]): PossibleTransactions {
+  return { highest, growing: [], request: transaction(0n, 1_000) };
+}
 /** One transaction with this fee, whose size is certain. */
 function possibleWith(fee: bigint, vsize: number) {
-  return [{ fee, areOutputsOpen: false, vsize: { least: vsize, stated: vsize } }];
+  return possibleOf(transaction(fee, vsize));
 }
 type Asked = Parameters<typeof highFeeOf>[0];
 function asked(args: Partial<Asked>): Asked {
   const unread = { fastestRate: null, isReading: false, isNamed: false };
-  return { psbtHex: '00', possible: [], ...unread, ...args };
+  return { psbtHex: '00', possible: null, ...unread, ...args };
 }
 
 describe('a very high fee', () => {
@@ -55,30 +63,120 @@ describe('a very high fee', () => {
   ])('is told apart by size: %s', (_, least, stated, expected) => {
     // At 200 sat/vB, the limit without any rate.
     const fee = expected === null ? 20_000n : 200n * BigInt(stated) + (stated > least ? 0n : 1n);
-    const high = highFeeOf(
-      asked({ possible: [{ fee, areOutputsOpen: false, vsize: { least, stated } }] })
-    );
+    const high = highFeeOf(asked({ possible: possibleOf(transaction(fee, least, stated)) }));
     const seen = high && high.comparison === 'size-not-checked';
     expect(seen).toBe(expected === null ? null : expected === 'at the least size');
   });
 
-  it('is the highest of those that are very high, at the stated size first', () => {
-    function of(fee: bigint, least: number, stated = least) {
-      return { fee, areOutputsOpen: false, vsize: { least, stated } };
+  describe('when several are possible', () => {
+    /** The amount and the sentence of the box at 200 sat/vB, the limit without any rate. */
+    function boxOf(possible: PossibleTransactions) {
+      const high = highFeeOf(asked({ possible }));
+      return high && [high.fee, high.comparison];
     }
-    const low = of(90_000n, 1_000);
-    expect(veryHighFeeOf([low], null)).toBeNull();
-    expect(veryHighFeeOf([], null)).toBeNull();
-    expect(veryHighFeeOf([of(30_000n, 100), low, of(40_000n, 101), of(35_000n, 90)], null)).toEqual(
-      { fee: 40_000n, areOutputsOpen: false, vsize: 101, isAtStatedSize: true }
-    );
-    const onlyAtLeast = of(80_000n, 100, 1_000);
-    expect(veryHighFeeOf([onlyAtLeast, of(30_000n, 100)], null)?.fee).toBe(30_000n);
-    expect(veryHighFeeOf([onlyAtLeast, low], null)).toEqual({
-      fee: 80_000n,
-      areOutputsOpen: false,
-      vsize: 100,
-      isAtStatedSize: false,
+    const high = transaction(30_000n, 130);
+    const usual = transaction(33_000n, 188);
+
+    it('needs one our signatures allow that is very high', () => {
+      expect(highFeeOf(asked({}))).toBeNull();
+      expect(boxOf(possibleOf())).toBeNull();
+      expect(boxOf(possibleOf(usual, transaction(19_999n, 10)))).toBeNull();
+      expect(boxOf({ ...possibleOf(usual), request: high })).toBeNull();
+    });
+
+    it('names the highest amount, whichever of them is very high', () => {
+      expect(boxOf(possibleOf(high, usual))).toEqual([33_000n, 'other-is-high']);
+      expect(boxOf(possibleOf(usual, high))).toEqual([33_000n, 'other-is-high']);
+      expect(boxOf(possibleOf(high, transaction(29_000n, 188)))).toEqual([30_000n, 'no-rate']);
+      const atLeastSize = transaction(80_000n, 100, 1_000);
+      expect(boxOf(possibleOf(high, atLeastSize))).toEqual([80_000n, 'size-not-checked']);
+      expect(boxOf(possibleOf(atLeastSize, transaction(90_000n, 1_000)))).toEqual([
+        90_000n,
+        'other-is-high',
+      ]);
+    });
+
+    it('never names less than the fee of the request', () => {
+      expect(boxOf({ ...possibleOf(high), request: usual })).toEqual([33_000n, 'other-is-high']);
+      expect(boxOf({ ...possibleOf(high), request: transaction(40_000n, 100) })).toEqual([
+        40_000n,
+        'no-rate',
+      ]);
+    });
+
+    it('says that the outputs are open when that amount is as high as any', () => {
+      const open = transaction(30_000n, 130, 130, true);
+      expect(boxOf(possibleOf(high, open))).toEqual([30_000n, 'outputs-open']);
+      expect(boxOf(possibleOf(open, usual))).toEqual([33_000n, 'other-is-high']);
+      expect(boxOf(possibleOf(high, { ...usual, areOutputsOpen: true }))).toEqual([
+        33_000n,
+        'outputs-open',
+      ]);
+    });
+
+    it('has the surest sentence for the same amount', () => {
+      const [stated, least, none] = [
+        transaction(30_000n, 100),
+        transaction(30_000n, 100, 1_000),
+        transaction(30_000n, 1_000),
+      ];
+      expect(boxOf(possibleOf(none, least, stated))).toEqual([30_000n, 'no-rate']);
+      expect(boxOf(possibleOf(none, least))).toEqual([30_000n, 'size-not-checked']);
+    });
+
+    it.each([
+      [
+        'at one of its points',
+        [
+          [30_000, 130],
+          [33_000, 188],
+        ],
+        true,
+      ],
+      [
+        'at none of them',
+        [
+          [25_000, 130],
+          [33_000, 188],
+        ],
+        false,
+      ],
+      [
+        'at too low a fee only',
+        [
+          [19_999, 20],
+          [33_000, 188],
+        ],
+        true,
+      ],
+      [
+        'where the fee is just high enough',
+        [
+          [19_000, 60],
+          [40_000, 800],
+        ],
+        true,
+      ],
+      [
+        'just not there',
+        [
+          [19_000, 60],
+          [40_000, 1_100],
+        ],
+        false,
+      ],
+      [
+        'at too low a fee, and is never high enough',
+        [
+          [10_000, 20],
+          [19_999, 30],
+        ],
+        false,
+      ],
+    ])('has a box when the fee grows and is very high %s', (_, points, isThere) => {
+      const growing = [[[-10_000, 41], ...points].map(([fee, vsize]) => ({ fee, vsize }))];
+      const box = boxOf({ ...possibleOf(transaction(50_000n, 1_000)), growing });
+      expect(box).toEqual(isThere ? [50_000n, 'other-is-high'] : null);
     });
   });
 
@@ -91,9 +189,10 @@ describe('a very high fee', () => {
       { psbtHex: '01' },
       { possible: possibleWith(50_001n, 100) },
       {
-        possible: [{ fee: 50_000n, areOutputsOpen: false, vsize: { least: 100, stated: 5_000 } }],
+        possible: possibleOf(transaction(50_000n, 100, 5_000)),
       },
-      { possible: [{ ...possibleWith(50_000n, 100)[0], areOutputsOpen: true }] },
+      { possible: possibleOf(transaction(50_000n, 100, 100, true)) },
+      { possible: possibleOf(transaction(50_000n, 1_000), transaction(40_000n, 50)) },
       { fastestRate: present(20) },
       { fastestRate: last(10) },
       { fastestRate: last(10), isReading: true },
@@ -106,9 +205,7 @@ describe('a very high fee', () => {
   it('says how many times a fast confirmation it costs, when that is known', () => {
     const args = asked({ possible: possibleWith(1_234_567n, 200) });
     expect(highFeeOf({ ...args, fastestRate: present(5) })?.comparison).toBe(1235);
-    const atStatedSize = [
-      { fee: 1_234_567n, areOutputsOpen: false, vsize: { least: 100, stated: 200 } },
-    ];
+    const atStatedSize = possibleOf(transaction(1_234_567n, 100, 200));
     expect(
       highFeeOf({ ...args, possible: atStatedSize, fastestRate: present(5) })?.comparison
     ).toBe(1235);
@@ -119,8 +216,8 @@ describe('a very high fee', () => {
   });
 
   it('is what others can make of it, with one sentence for every rate and size', () => {
-    const open = [{ fee: 65_000n, areOutputsOpen: true, vsize: { least: 100, stated: 100 } }];
-    const large = [{ ...open[0], vsize: { least: 100, stated: 50_000 } }];
+    const open = possibleOf(transaction(65_000n, 100, 100, true));
+    const large = possibleOf(transaction(65_000n, 100, 50_000, true));
     const boxes = [
       asked({ possible: open, fastestRate: present(10) }),
       asked({ possible: open, fastestRate: last(10), isReading: true }),
@@ -139,23 +236,26 @@ describe('a very high fee', () => {
   it('has a sentence for each case', () => {
     const amount = '0.01234567 BTC ($580.00)';
     function sentences(isNamed: boolean) {
-      return ([1235, 'reading', 'no-rate', 'size-not-checked'] as const).map(comparison =>
-        highFeeCopy.warning(amount, { comparison, isNamed })
+      return ([1235, 'reading', 'no-rate', 'size-not-checked', 'other-is-high'] as const).map(
+        comparison => highFeeCopy.warning(amount, { comparison, isNamed })
       );
     }
     const sizeNotChecked =
       'The fee may be very high: 0.01234567 BTC ($580.00). The size of this transaction could not be checked.';
+    const upTo = 'The fee may be very high: up to 0.01234567 BTC ($580.00).';
     expect(sentences(false)).toEqual([
       'The fee is very high: 0.01234567 BTC ($580.00), about 1,235 times what a fast confirmation costs right now.',
       'The fee is very high: 0.01234567 BTC ($580.00).',
       'The fee is very high: 0.01234567 BTC ($580.00). The current fee rate could not be read.',
       sizeNotChecked,
+      upTo,
     ]);
     expect(sentences(true)).toEqual([
       'The fee the request names is very high: 0.01234567 BTC ($580.00), about 1,235 times what a fast confirmation costs right now.',
       'The fee the request names is very high: 0.01234567 BTC ($580.00).',
       'The fee the request names is very high: 0.01234567 BTC ($580.00). The current fee rate could not be read.',
       sizeNotChecked,
+      upTo,
     ]);
   });
 });

@@ -514,14 +514,15 @@ describe('a very high fee', () => {
     }
 
     it.each([
-      ['ALL with ANYONECANPAY', ALL_ANYONECANPAY, 60_000n],
-      ['SINGLE with ANYONECANPAY', SINGLE_ANYONECANPAY, 65_000n],
-    ])('needs its box next to a coin that %s does not fix', (_, type, fee) => {
+      // With ALL it is the fee of the request, whose other coin adds 330 sats.
+      ['ALL with ANYONECANPAY', ALL_ANYONECANPAY, 60_330n, 60_000n],
+      ['SINGLE with ANYONECANPAY', SINGLE_ANYONECANPAY, 65_000n, 60_330n],
+    ])('needs its box next to a coin that %s does not fix', (_, type, fee, lower) => {
       const checkSeen = checkWith(type);
       checkSeen({}).toThrow(signedAsShownCopy.differs);
       checkSeen({ highFee: boxOf(fee), ticked: ['high'] }).not.toThrow();
       checkSeen({ highFee: boxOf(fee) }).toThrow(signedAsShownCopy.differs);
-      checkSeen({ highFee: boxOf(60_330n), ticked: ['high'] }).toThrow(signedAsShownCopy.differs);
+      checkSeen({ highFee: boxOf(lower), ticked: ['high'] }).toThrow(signedAsShownCopy.differs);
     });
 
     it.each([
@@ -558,6 +559,18 @@ describe('a very high fee', () => {
       const checkSeen = checkRequest([typed, spend(payment, 65_000n)], outputs, [0]);
       checkSeen({}).toThrow(signedAsShownCopy.differs);
       checkSeen({ highFee: boxOf(65_000n), ticked: ['high'] }).not.toThrow();
+    });
+
+    it('needs the box of the highest fee, a usual one next to a very high one too', () => {
+      const coins = [spend(ordinals, 40_000n), spend(payment, 3_000n)];
+      const typed = coins.map(coin => ({ ...coin, type: ALL_ANYONECANPAY }));
+      const five = { script: payment, amount: 5_000n };
+      const checkSeen = checkRequest(typed, [five, five], [0, 1]);
+      // At 200 sat/vB, the limit without any rate.
+      const seen = { fastestRate: null, ticked: ['high'] };
+      checkSeen(seen).toThrow(signedAsShownCopy.differs);
+      checkSeen({ ...seen, highFee: boxOf(30_000n) }).toThrow(signedAsShownCopy.differs);
+      checkSeen({ ...seen, highFee: boxOf(33_000n) }).not.toThrow();
     });
 
     it('needs the box of the highest fee of several', () => {

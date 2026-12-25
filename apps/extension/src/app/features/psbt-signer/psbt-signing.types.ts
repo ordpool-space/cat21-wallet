@@ -1,6 +1,5 @@
 import type { BitcoinNetworkModes } from '@leather.io/models';
 
-import type { HighFeeSentence } from './high-fee';
 import type { InputForm } from './input-form';
 import type { ParentTransaction } from './parent-transaction';
 import type { ScopedInput } from './signature-scope';
@@ -119,6 +118,30 @@ export interface UnknownFee {
    * where none is needed: the request names the fee, and every coin of ours is known.
    */
   token: string | null;
+}
+
+/**
+ * What a fee is compared with in words: how many times the fastest present rate
+ * it is, that one is being read, or that none could be. `size-not-checked`: the
+ * fee is very high only when the transaction can be smaller than the request states.
+ * `other-is-high`: a lower fee others can make of the request is very high, and this
+ * is the highest one. `outputs-open`: it is not the fee of the request but what
+ * others can make of it.
+ */
+export type HighFeeComparison =
+  | number
+  | 'reading'
+  | 'no-rate'
+  | 'size-not-checked'
+  | 'other-is-high'
+  | 'outputs-open';
+
+/** What the dialog says about a very high fee, except for its price in fiat. */
+export interface HighFeeSentence {
+  fee: bigint;
+  /** Only the request says how high the fee is. */
+  isNamed: boolean;
+  comparison: HighFeeComparison;
 }
 
 /**

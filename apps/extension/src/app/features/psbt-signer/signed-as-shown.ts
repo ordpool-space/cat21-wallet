@@ -320,7 +320,7 @@ function toBeShown(
             })),
             isProven: position => inputs[position].isProven,
           })
-        : [],
+        : null,
     change: { open: open(), assets: signed.flatMap(atRisk) },
     amounts: {
       groups: [...(uncounted.length > 0 ? [cardOf([], uncounted, [], null)] : []), ...cards],
@@ -396,15 +396,14 @@ export function assertSignedAsShown(
       ? isFeeKnown
       : unknownFee.named === feeNamed &&
         (unknownFee.token === null ? !needsFeeTick : shown.ticked.includes(unknownFee.token));
-  // The sizes are the ones of the dialog, or above them where a coin has been proven since, so the
-  // fee can only be less high than it said.
-  const veryHigh = veryHighFeeOf(possible, fastestRate);
+  // The sizes are the ones of the dialog, or above them where a coin has been proven since, so a
+  // fee can be less high than it said. The highest one does not depend on them.
+  const allowed = possible ? [...possible.highest, possible.request] : [];
+  const highest = allowed.reduce((most, { fee }) => (fee > most ? fee : most), 0n);
   const isHighFeeAgreed =
     highFee === null
-      ? veryHigh === null
-      : possible.some(({ fee }) => fee === highFee.fee) &&
-        (veryHigh === null || veryHigh.fee <= highFee.fee) &&
-        shown.ticked.includes(highFee.token);
+      ? !possible || veryHighFeeOf(possible, fastestRate) === null
+      : highFee.fee === highest && shown.ticked.includes(highFee.token);
   const boxes = shown.change.assets.map(({ token: _, ...box }) => box);
   if (
     !areInputsShown ||

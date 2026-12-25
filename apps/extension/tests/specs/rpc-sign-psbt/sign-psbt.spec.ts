@@ -174,7 +174,7 @@ test.describe('Sign PSBT', () => {
         await test
           .expect(popup.getByTestId(SendCryptoAssetSelectors.PsbtHighFee))
           .toHaveText(
-            /^The fee is very high: 0\.15859292\sBTC.*, about [\d,]+ times what a fast confirmation costs right now\.$/u,
+            /^The fee is very high: 0\.15859292\sBTC.*, about 29,748 times what a fast confirmation costs right now\.$/u,
             requestReady
           );
         return confirmVeryHighFee(popup);

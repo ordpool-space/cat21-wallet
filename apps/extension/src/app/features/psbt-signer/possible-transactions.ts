@@ -28,7 +28,7 @@ interface PossibleTransactionsArgs {
   isProven(position: number): boolean;
 }
 
-/** A transaction made of what our signatures fix and nothing else. */
+/** A transaction others can make of the request. */
 export interface PossibleTransaction {
   /** What it takes for the fee; below zero when others have to add coins. */
   fee: bigint;
@@ -37,15 +37,41 @@ export interface PossibleTransaction {
   vsize: Vsize;
 }
 
+/** A fee, and a size no transaction with that fee is below. */
+export interface FeeAtSize {
+  fee: number;
+  vsize: number;
+}
+
+export interface PossibleTransactions {
+  /** Of each kind of transaction our signatures fit, the one with the highest fee. */
+  highest: PossibleTransaction[];
+  /**
+   * Of the kinds with a choice of coins, how the fee and the least size grow. Between
+   * two neighbours both grow evenly, and every transaction of that kind is as large as
+   * the line at its fee, or larger.
+   */
+  growing: FeeAtSize[][];
+  /** The request as it is, with the coins of others too. */
+  request: PossibleTransaction;
+}
+
 /** One of our coins whose signature fits a transaction with other inputs. */
 interface LooseCoin extends SignedCoin {
   isNew: boolean;
-  /** What the transaction gains with it for each vbyte. */
-  gain: number;
+  /** What the transaction gains and grows by with it. */
+  net: bigint;
+  vsize: number;
 }
 
 function fixedBy({ scope }: ScopedInput): OutputsFixed {
   return scope.outputs === 'every' ? 'every' : 'one';
+}
+function sumOf(amounts: bigint[]): bigint {
+  return amounts.reduce((sum, amount) => sum + amount, 0n);
+}
+function mostOf(coins: LooseCoin[]): LooseCoin {
+  return coins.reduce((most, coin) => (coin.net > most.net ? coin : most));
 }
 
 /**
@@ -56,14 +82,17 @@ function fixedBy({ scope }: ScopedInput): OutputsFixed {
  *
  * - One without ANYONECANPAY fixes every input, so all of ours are needed with it,
  *   each with its own signature, and together they fix what any of them does.
- * - One with ANYONECANPAY fixes its own input. It can stand alone or with others
- *   of that kind, so the ones that leave the most for their size come first and
- *   each further one makes another transaction.
+ * - One with ANYONECANPAY fixes its own input. It can stand alone or with any others
+ *   of that kind, as long as one we sign now is among them.
  * - SINGLE fixes the output at its position; the others can be dropped. Then only
  *   our own coins count for the fee: what others put in is not ours to lose. A coin
  *   that does not show whose it is counts as ours.
  *
  * A signature the request already carries can be of either kind, so it counts in both.
+ *
+ * With many coins the choices are not gone through one by one. The highest fee of a
+ * kind takes every coin that adds to it. For the highest rate `growing` takes the
+ * coins by what they add for each vbyte.
  */
 export function possibleTransactions({
   tx,
@@ -72,17 +101,22 @@ export function possibleTransactions({
   signed,
   others,
   isProven,
-}: PossibleTransactionsArgs): PossibleTransaction[] {
-  const vsizeWith = transactionMeter(tx, isProven);
+}: PossibleTransactionsArgs): PossibleTransactions {
+  const meter = transactionMeter(tx, isProven);
   const every = { inputs: [...inputAmounts.keys()], outputs: [...outputAmounts.keys()] };
-  const ours = [...signed, ...others].map(({ position }) => position);
+  const ours = new Set([...signed, ...others].map(({ position }) => position));
 
   function feeOf(inputs: number[], outputs: number[]): bigint {
-    const spent = inputs.reduce((sum, position) => sum + inputAmounts[position], 0n);
-    return spent - outputs.reduce((sum, vout) => sum + outputAmounts[vout], 0n);
+    const spent = sumOf(inputs.map(position => inputAmounts[position]));
+    return spent - sumOf(outputs.map(vout => outputAmounts[vout]));
   }
+  const request: PossibleTransaction = {
+    fee: feeOf(every.inputs, every.outputs),
+    areOutputsOpen: false,
+    vsize: meter.sizeOf(every.inputs, every.outputs),
+  };
   function mayBeOurs(position: number): boolean {
-    return ours.includes(position) || hidesItsScript(tx.getInput(position));
+    return ours.has(position) || hidesItsScript(tx.getInput(position));
   }
   function transactionOf(inputs: number[], coins: SignedCoin[]): PossibleTransaction {
     const isEveryOutputFixed = coins.some(({ outputs }) => outputs === 'every');
@@ -92,8 +126,8 @@ export function possibleTransactions({
     const fee = feeOf(isEveryOutputFixed ? inputs : inputs.filter(mayBeOurs), outputs);
     return {
       fee,
-      areOutputsOpen: !isEveryOutputFixed && fee !== feeOf(every.inputs, every.outputs),
-      vsize: vsizeWith(inputs, outputs),
+      areOutputsOpen: !isEveryOutputFixed && fee !== request.fee,
+      vsize: meter.sizeOf(inputs, outputs),
     };
   }
 
@@ -105,41 +139,76 @@ export function possibleTransactions({
     ? [transactionOf(every.inputs, [...news, ...signedBefore])]
     : [];
 
-  function looseCoin(coin: SignedCoin, isNew: boolean, areOutputsPaid: boolean): LooseCoin {
-    const { position, outputs } = coin;
-    const paid = !areOutputsPaid && outputs === 'one' ? outputAmounts[position] : 0n;
-    const { least } = vsizeWith([position], []);
-    return { ...coin, isNew, gain: Number(inputAmounts[position] - paid) / least };
-  }
-  /** The transactions of these coins, which need one we sign now and all of `needed`. */
-  function growing(coins: LooseCoin[], needed: LooseCoin[]): PossibleTransaction[] {
-    const [first] = needed.some(({ isNew }) => isNew) ? [] : coins.filter(({ isNew }) => isNew);
-    const start = first ? [first, ...needed] : needed;
-    const rest = coins.filter(coin => !start.includes(coin));
-    return [...Array(rest.length + 1).keys()].map(count => {
-      const chosen = [...start, ...rest.slice(0, count)];
-      return transactionOf(
-        chosen.map(({ position }) => position),
-        chosen
-      );
-    });
-  }
-  const loose = signed.flatMap(({ scope }, at) => (scope.inputs === 'own' ? [news[at]] : []));
-  if (loose.length === 0) return whole;
   function looseCoins(areOutputsPaid: boolean): LooseCoin[] {
+    function looseCoin(coin: SignedCoin, isNew: boolean): LooseCoin {
+      const { position, outputs } = coin;
+      const isPaying = !areOutputsPaid && outputs === 'one';
+      return {
+        ...coin,
+        isNew,
+        net: inputAmounts[position] - (isPaying ? outputAmounts[position] : 0n),
+        vsize: meter.leastWithInput(position) + (isPaying ? meter.withOutput(position) : 0),
+      };
+    }
     return [
-      ...loose.map(coin => looseCoin(coin, true, areOutputsPaid)),
-      ...signedBefore.map(coin => looseCoin(coin, false, areOutputsPaid)),
-    ].sort((a, b) => b.gain - a.gain);
+      ...signed.flatMap(({ scope }, at) =>
+        scope.inputs === 'own' ? [looseCoin(news[at], true)] : []
+      ),
+      ...signedBefore.map(coin => looseCoin(coin, false)),
+    ];
   }
+  function highestWith(coins: LooseCoin[]): PossibleTransaction {
+    const adding = coins.filter(({ net }) => net > 0n);
+    const chosen = adding.some(({ isNew }) => isNew)
+      ? adding
+      : [...adding, mostOf(coins.filter(({ isNew }) => isNew))];
+    return transactionOf(
+      chosen.map(({ position }) => position),
+      chosen
+    );
+  }
+  /**
+   * Which coins a transaction cannot do without is left aside, because that can only
+   * make it smaller. Only what one we sign now takes from the fee at least stays in.
+   */
+  function growthWith(coins: LooseCoin[], outputs: number[]): FeeAtSize[] {
+    const news = coins.filter(({ isNew }) => isNew);
+    const { net } = mostOf(news);
+    const smallest = news.reduce((least, coin) => (coin.vsize < least.vsize ? coin : least));
+    let fee = net < 0n ? Number(net) : 0;
+    let vsize = meter.empty + (net < 0n ? smallest.vsize : 0);
+    for (const vout of outputs) {
+      fee -= Number(outputAmounts[vout]);
+      vsize += meter.withOutput(vout);
+    }
+    const adding = coins
+      .filter(({ net }) => net > 0n)
+      .sort((a, b) => Number(b.net) / b.vsize - Number(a.net) / a.vsize);
+    return [
+      { fee, vsize },
+      ...adding.map(coin => {
+        fee += Number(coin.net);
+        vsize += coin.vsize;
+        return { fee, vsize };
+      }),
+    ];
+  }
+
   const toEveryOutput = looseCoins(true);
-  const fixing = toEveryOutput.filter(({ outputs }) => outputs === 'every');
-  // One we sign now is needed anyway, so it comes before one that is there already.
-  const [fixesEvery] = [...fixing.filter(({ isNew }) => isNew), ...fixing];
   const toOwnOutputs = looseCoins(false).filter(({ outputs }) => outputs !== 'every');
-  return [
-    ...whole,
-    ...(fixesEvery ? growing(toEveryOutput, [fixesEvery]) : []),
-    ...(toOwnOutputs.some(({ isNew }) => isNew) ? growing(toOwnOutputs, []) : []),
-  ];
+  const kinds = [
+    {
+      coins: toEveryOutput.some(({ outputs }) => outputs === 'every') ? toEveryOutput : [],
+      outputs: every.outputs,
+    },
+    { coins: toOwnOutputs, outputs: [] },
+  ].filter(({ coins }) => coins.some(({ isNew }) => isNew));
+  return {
+    highest: [...whole, ...kinds.map(({ coins }) => highestWith(coins))],
+    // One coin alone leaves no choice, so its own transaction says it all.
+    growing: kinds.flatMap(({ coins, outputs }) =>
+      coins.length > 1 ? [growthWith(coins, outputs)] : []
+    ),
+    request,
+  };
 }

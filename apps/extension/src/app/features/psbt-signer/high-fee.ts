@@ -2,8 +2,14 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 import { FEE_RATE_INPUT_MAX_SAT_PER_VBYTE } from 'ordpool-sdk/core';
 
-import type { PossibleTransaction } from './possible-transactions';
-import type { FastestRate, HighFee } from './psbt-signing.types';
+import type { FeeAtSize, PossibleTransaction, PossibleTransactions } from './possible-transactions';
+import type {
+  FastestRate,
+  HighFee,
+  HighFeeComparison,
+  HighFeeSentence,
+} from './psbt-signing.types';
+import type { Vsize } from './transaction-size';
 
 /**
  * A fee is very high from this amount on, when its rate is also above this many
@@ -11,28 +17,14 @@ import type { FastestRate, HighFee } from './psbt-signing.types';
  */
 export const highFeeFrom = { timesFastestRate: 10, satsPerVbyteWithoutRate: 200, sats: 20_000n };
 
-/**
- * What a fee is compared with in words: how many times the fastest present rate
- * it is, that one is being read, or that none could be. `size-not-checked`: the
- * fee is very high only when the transaction can be smaller than the request states.
- * `outputs-open`: it is not the fee of the request but what others can make of it.
- */
-type HighFeeComparison = number | 'reading' | 'no-rate' | 'size-not-checked' | 'outputs-open';
-
-/** What the dialog says about a very high fee, except for its price in fiat. */
-export interface HighFeeSentence {
-  fee: bigint;
-  /** Only the request says how high the fee is. */
-  isNamed: boolean;
-  comparison: HighFeeComparison;
-}
-
 export const highFeeCopy = {
   warning(amount: string, { comparison, isNamed }: Omit<HighFeeSentence, 'fee'>) {
     const fee = isNamed ? 'The fee the request names' : 'The fee';
     switch (comparison) {
       case 'size-not-checked':
         return `The fee may be very high: ${amount}. The size of this transaction could not be checked.`;
+      case 'other-is-high':
+        return `The fee may be very high: up to ${amount}.`;
       case 'outputs-open':
         return `Up to ${amount} of your coins could go to the fee: this signature does not fix all outputs.`;
       case 'no-rate':
@@ -57,52 +49,82 @@ function limitFor(fastestRate: FastestRate | null): number {
   return fastestRate.isPresent ? limit : Math.min(limit, FEE_RATE_INPUT_MAX_SAT_PER_VBYTE);
 }
 
-/** The very high fee our signatures allow, and the size it is measured with. */
-interface VeryHighFee extends Pick<PossibleTransaction, 'fee' | 'areOutputsOpen'> {
-  vsize: number;
-  /** It is very high at the size the request states too, and not only at the smallest one. */
-  isAtStatedSize: boolean;
+/** Whether one of the transactions between these can have a very high fee. */
+function canBeVeryHigh(growing: FeeAtSize[], limit: number): boolean {
+  const from = Number(highFeeFrom.sats);
+  return growing.some(({ fee, vsize }, at) => {
+    if (fee < from) return false;
+    if (fee / vsize > limit) return true;
+    const before = growing[at - 1];
+    if (!before || before.fee >= from) return false;
+    // The rate falls towards this one, so it is highest where the fee is just high enough.
+    const share = (from - before.fee) / (fee - before.fee);
+    return from / (before.vsize + share * (vsize - before.vsize)) > limit;
+  });
+}
+
+/** The highest fee others can make of a request, and the size it is measured with. */
+interface HighestFee extends PossibleTransaction {
+  /** The size at which this fee is very high, the stated one first; `null` when only another one is. */
+  highAt: keyof Vsize | null;
 }
 
 /**
- * The highest fee that is very high in one of the transactions our signatures fit,
- * or `null` when none is. One that is so at the stated size comes before one that
- * is so only at the smallest. The dialog and the signer both ask here.
+ * The highest fee of a request as it is and as our signatures allow it, or `null`
+ * when nothing our signatures allow can have a very high one. The highest can be a
+ * usual one for its size; it is still what a person agrees to. The dialog and the
+ * signer both ask here.
  */
 export function veryHighFeeOf(
-  possible: PossibleTransaction[],
+  { highest, growing, request }: PossibleTransactions,
   fastestRate: FastestRate | null
-): VeryHighFee | null {
+): HighestFee | null {
   const limit = limitFor(fastestRate);
-  function highestAt(size: 'least' | 'stated'): VeryHighFee | null {
-    const [highest] = possible
-      .map(({ vsize, ...transaction }) => ({
-        ...transaction,
-        vsize: vsize[size],
-        isAtStatedSize: size === 'stated',
-      }))
-      .filter(({ fee, vsize }) => fee >= highFeeFrom.sats && Number(fee) / vsize > limit)
-      .sort((a, b) => Number(b.fee - a.fee));
-    return highest ?? null;
+  function measured(transaction: PossibleTransaction): HighestFee {
+    const { fee, vsize } = transaction;
+    function isVeryHighAt(size: keyof Vsize): boolean {
+      return fee >= highFeeFrom.sats && Number(fee) / vsize[size] > limit;
+    }
+    const sizes = ['stated', 'least'] as const;
+    return { ...transaction, highAt: sizes.find(isVeryHighAt) ?? null };
   }
-  return highestAt('stated') ?? highestAt('least');
+  const allowed = highest.map(measured);
+  if (
+    allowed.every(({ highAt }) => highAt === null) &&
+    !growing.some(line => canBeVeryHigh(line, limit))
+  ) {
+    return null;
+  }
+  const all = [...allowed, measured(request)];
+  const most = all.reduce((most, { fee }) => (fee > most ? fee : most), 0n);
+  const same = all.filter(({ fee }) => fee === most);
+  return (
+    same.find(({ areOutputsOpen }) => areOutputsOpen) ??
+    same.find(({ highAt }) => highAt === 'stated') ??
+    same.find(({ highAt }) => highAt === 'least') ??
+    same[0]
+  );
 }
 
 function compareWithFastest(
-  { areOutputsOpen, fee, isAtStatedSize, vsize }: VeryHighFee,
+  { areOutputsOpen, fee, highAt, vsize }: HighestFee,
   fastestRate: FastestRate | null,
   isReading: boolean
 ): HighFeeComparison {
   if (areOutputsOpen) return 'outputs-open';
-  if (!isAtStatedSize) return 'size-not-checked';
-  if (fastestRate?.isPresent) return Math.round(Number(fee) / vsize / fastestRate.satsPerVbyte);
+  if (highAt === null) return 'other-is-high';
+  if (highAt === 'least') return 'size-not-checked';
+  if (fastestRate?.isPresent) {
+    return Math.round(Number(fee) / vsize.stated / fastestRate.satsPerVbyte);
+  }
   return isReading ? 'reading' : 'no-rate';
 }
 
 interface HighFeeArgs {
   /** The request as it was sent. */
   psbtHex: string;
-  possible: PossibleTransaction[];
+  /** `null` while nothing says how high the fee is. */
+  possible: PossibleTransactions | null;
   fastestRate: FastestRate | null;
   /** The present rate is still asked for. */
   isReading: boolean;
@@ -120,7 +142,7 @@ export function highFeeOf({
   isReading,
   isNamed,
 }: HighFeeArgs): HighFee | null {
-  const high = veryHighFeeOf(possible, fastestRate);
+  const high = possible && veryHighFeeOf(possible, fastestRate);
   if (!high) return null;
   const { fee } = high;
   const comparison = compareWithFastest(high, fastestRate, isReading);

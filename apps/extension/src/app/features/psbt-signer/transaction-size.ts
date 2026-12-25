@@ -173,6 +173,17 @@ function vsizeOf(spends: Spend[], outputs: number[]): number {
   return Math.ceil((4 * base + witnessWeight) / 4);
 }
 
+/** Bytes of a transaction without inputs and outputs: version, lock time and the two counts. */
+const emptyBytes = versionAndLockTimeBytes + 2;
+
+interface TransactionMeter {
+  sizeOf(inputs: number[], outputs: number[]): Vsize;
+  /** Never above what `least` grows by with that input, so sums of it are safe from below. */
+  leastWithInput(position: number): number;
+  withOutput(vout: number): number;
+  empty: number;
+}
+
 /**
  * Measures the finished transaction with some of its inputs and outputs.
  *
@@ -186,13 +197,15 @@ function vsizeOf(spends: Spend[], outputs: number[]): number {
  *
  * `stated` takes the coins, final scripts and leaves as the request gives them.
  *
+ * The other three measure single parts in vbytes, without rounding.
+ *
  * `isProven` says whether the coin at that position has the script the
  * transaction gives it.
  */
 export function transactionMeter(
   tx: btc.Transaction,
   isProven: (position: number) => boolean
-): (inputs: number[], outputs: number[]) => Vsize {
+): TransactionMeter {
   const spends = Array.from({ length: tx.inputsLength }, (_, position) => {
     const input = tx.getInput(position);
     return {
@@ -204,7 +217,7 @@ export function transactionMeter(
     { length: tx.outputsLength },
     (_, vout) => amountBytes + withLength(tx.getOutput(vout).script?.length ?? 0)
   );
-  return (inputs, outputs) => {
+  function sizeOf(inputs: number[], outputs: number[]): Vsize {
     const paid = outputs.map(vout => outputSizes[vout]);
     const least = vsizeOf(
       inputs.map(position => spends[position].least),
@@ -215,5 +228,15 @@ export function transactionMeter(
       paid
     );
     return { least, stated: Math.max(least, stated) };
+  }
+  return {
+    sizeOf,
+    leastWithInput(position) {
+      const { scriptSig, witness } = spends[position].least;
+      const items = witness.length > 0 ? compactSize(witness.length) : 0;
+      return inputBytes + withLength(scriptSig) + (items + sum(witness.map(withLength))) / 4;
+    },
+    withOutput: vout => outputSizes[vout],
+    empty: emptyBytes,
   };
 }

@@ -1832,16 +1832,13 @@ describe('a very high fee', () => {
     }
 
     it.each([
-      ['ALL with ANYONECANPAY', ALL_ANYONECANPAY, '0.00055 BTC'],
-      ['SINGLE with ANYONECANPAY', SINGLE_ANYONECANPAY, null],
-    ])('leaves out a coin that %s does not fix', async (_, type, amountOfFee) => {
+      // The fee of the request with that coin, which is the highest.
+      ['ALL with ANYONECANPAY', ALL_ANYONECANPAY, 'The fee may be very high: up to 0.0005533 BTC.'],
+      ['SINGLE with ANYONECANPAY', SINGLE_ANYONECANPAY, outputsOpen],
+    ])('leaves out a coin that %s does not fix', async (_, type, warning) => {
       openWith(type, [rich, large]);
       fireEvent.click(await payBox());
-      expect(warnings()).toEqual([
-        amountOfFee
-          ? expect.stringContaining(`The fee is very high: ${amountOfFee}, about `)
-          : outputsOpen,
-      ]);
+      expect(warnings()).toEqual([warning]);
       await confirm();
       expect(signatures(await signedPsbt())).toEqual([1, 0]);
     });
@@ -1868,6 +1865,28 @@ describe('a very high fee', () => {
       await confirm();
       expect(signatures(await signedPsbt())).toEqual([1]);
       expect(warnings()).toEqual(isBoxThere ? [outputsOpen] : []);
+    });
+
+    it.each([
+      ['another one is', 3_000n, 'The fee may be very high: up to 0.00033 BTC.'],
+      [
+        'it is itself',
+        30_000n,
+        'The fee is very high: 0.0006 BTC, about 15 times what a fast confirmation costs right now.',
+      ],
+    ])('names the highest amount when %s very high', async (_, second, warning) => {
+      mocks.feeRates.mockResolvedValue({ ...rates, high: { rate: 20 } });
+      const type = { sighashType: ALL_ANYONECANPAY };
+      const inputs = [
+        { ...holding(ordinalsInput, 40_000n), ...type },
+        { ...holding(paymentInput, second), index: ordinalsInput.index === 0 ? 1 : 0, ...type },
+      ];
+      serveCoins(inputs);
+      openTyped({ inputs, outputs: [...outputs, ...outputs] });
+      fireEvent.click(await payBox());
+      expect(warnings()).toEqual([warning]);
+      await confirm();
+      expect(signatures(await signedPsbt())).toEqual([1, 1]);
     });
 
     it('counts a coin of ours that is not signed next to SINGLE', async () => {

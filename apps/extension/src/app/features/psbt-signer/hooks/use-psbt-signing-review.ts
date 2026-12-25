@@ -177,9 +177,9 @@ export function usePsbtSigningReview({
           })),
           isProven: isCoinProven,
         })
-      : [];
+      : null;
   const fastestRate = useFastestFeeRate({
-    enabled: possible.some(({ fee }) => fee >= highFeeFrom.sats),
+    enabled: !!possible?.highest.some(({ fee }) => fee >= highFeeFrom.sats),
   });
   const highFee =
     fastestRate.isReading && fastestRate.rate === null

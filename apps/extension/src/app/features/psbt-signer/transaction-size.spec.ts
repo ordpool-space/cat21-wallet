@@ -87,7 +87,7 @@ function isProven() {
 }
 /** The two sizes with every input and output. */
 function sizesOf(tx: btc.Transaction, isCoinProven: (position: number) => boolean) {
-  return transactionMeter(tx, isCoinProven)(
+  return transactionMeter(tx, isCoinProven).sizeOf(
     [...Array(tx.inputsLength).keys()],
     [...Array(tx.outputsLength).keys()]
   );
@@ -195,11 +195,23 @@ describe('the least size of a transaction', () => {
 
   it('is the one of the inputs and outputs it is asked for', () => {
     const [first, second] = [forms[1][1].input, { ...forms[3][1].input, index: 1 }];
-    const both = transactionMeter(transactionOf([first, second]), isProven);
+    const both = transactionMeter(transactionOf([first, second]), isProven).sizeOf;
     const alone = transactionOf([second]);
     expect(both([1], [0, 1])).toEqual(sizesOf(alone, isProven));
     // Without the P2WPKH output: 8 bytes of amount, one of length and 22 of script.
     expect(both([1], [1]).least).toBe(leastVsize(alone, isProven) - 31);
+  });
+});
+
+describe('the parts of a transaction', () => {
+  it.each(forms)('add up to its least size or little less, for %s', (_, { input }) => {
+    const tx = transactionOf([input, { ...input, index: 1 }]);
+    const { empty, leastWithInput, withOutput } = transactionMeter(tx, isProven);
+    const parts = empty + leastWithInput(0) + leastWithInput(1) + withOutput(0) + withOutput(1);
+    const least = leastVsize(tx, isProven);
+    expect(parts).toBeLessThanOrEqual(least);
+    // The witness flag, the counts of inputs without a witness, and rounding up.
+    expect(parts).toBeGreaterThan(least - 2);
   });
 });
 

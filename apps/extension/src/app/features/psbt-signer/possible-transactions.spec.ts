@@ -10,8 +10,10 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import type { OutputsFixed } from './carried-signatures';
+import { veryHighFeeOf } from './high-fee';
 import { type PossibleTransaction, possibleTransactions } from './possible-transactions';
 import { signatureScopeOf } from './signature-scope';
+import { transactionMeter } from './transaction-size';
 
 const { ALL, ALL_ANYONECANPAY, DEFAULT, SINGLE, SINGLE_ANYONECANPAY } = btc.SigHash;
 const ours = taprootPayment().script;
@@ -52,7 +54,10 @@ function requestOf(spent: Spent[], outputAmounts: bigint[]) {
   };
 }
 function possible(spent: Spent[], outputAmounts: bigint[]) {
-  return possibleTransactions(requestOf(spent, outputAmounts));
+  return possibleTransactions(requestOf(spent, outputAmounts)).highest;
+}
+function byAmount(a: bigint, b: bigint): number {
+  return Number(a - b);
 }
 function feesOf(transactions: PossibleTransaction[]) {
   return transactions.map(({ fee }) => fee);
@@ -103,7 +108,7 @@ describe('what the signatures of a request can be used for', () => {
     const ask = { amount: 546n, type: SINGLE_ANYONECANPAY };
     expect(feesOf(possible([ask], [100_000n]))).toEqual([-99_454n]);
     // Two asks in one request, each with its own price.
-    expect(feesOf(possible([ask, ask], [100_000n, 50_000n]))).toEqual([-49_454n, -148_908n]);
+    expect(feesOf(possible([ask, ask], [100_000n, 50_000n]))).toEqual([-49_454n]);
   });
 
   it('has only our own coins next to those of others when the outputs are open', () => {
@@ -173,25 +178,19 @@ describe('what the signatures of a request can be used for', () => {
       expect(feesOf(possible(spent, [90_000n, 1_000n]))).toEqual([19_000n, 59_000n]);
     });
 
-    it('adds up those with ANYONECANPAY, the ones that leave the most first', () => {
-      const three = [20_000n, 90_000n, 50_000n].map(amount => ({ amount, type: ALL_ANYONECANPAY }));
-      expect(feesOf(possible(three, [30_000n]))).toEqual([60_000n, 110_000n, 130_000n]);
-      const single = [20_000n, 90_000n, 50_000n].map(amount => ({
-        amount,
-        type: SINGLE_ANYONECANPAY,
-      }));
-      expect(feesOf(possible(single, [1_000n, 85_000n, 10_000n]))).toEqual([
-        40_000n,
-        59_000n,
-        64_000n,
-      ]);
+    it('adds up those with ANYONECANPAY that leave something', () => {
+      const amounts = [20_000n, 90_000n, 50_000n];
+      const three = amounts.map(amount => ({ amount, type: ALL_ANYONECANPAY }));
+      expect(feesOf(possible(three, [30_000n]))).toEqual([130_000n]);
+      const single = amounts.map(amount => ({ amount, type: SINGLE_ANYONECANPAY }));
+      expect(feesOf(possible(single, [1_000n, 95_000n, 10_000n]))).toEqual([59_000n]);
     });
 
     it.each<[OutputsFixed, bigint[]]>([
       ['every', [119_000n, 60_000n]],
-      ['one', [60_000n, 119_000n]],
-      ['none', [60_000n, 140_000n]],
-      ['unknown', [60_000n, 140_000n]],
+      ['one', [119_000n]],
+      ['none', [140_000n]],
+      ['unknown', [140_000n]],
     ])('has a coin that is signed already, with a signature that fixes %s', (before, expected) => {
       const spent = [
         { amount: 61_000n, type: SINGLE_ANYONECANPAY },
@@ -199,47 +198,164 @@ describe('what the signatures of a request can be used for', () => {
       ];
       expect(feesOf(possible(spent, [1_000n, 21_000n]))).toEqual(expected);
     });
+
+    it('needs one that is signed now', () => {
+      const spent: Spent[] = [
+        { amount: 546n, type: SINGLE_ANYONECANPAY },
+        { amount: 80_000n, before: 'none' },
+      ];
+      const request = requestOf(spent, [100_000n, 1_000n]);
+      expect(feesOf(possibleTransactions(request).highest)).toEqual([-19_454n]);
+      expect(veryHighFeeOf(possibleTransactions(request), null)).toBeNull();
+    });
   });
 
-  /** Every set of our signatures somebody can use together, one by one. */
-  function everyFeeBySize({ inputAmounts, outputAmounts, signed }: ReturnType<typeof requestOf>) {
-    const best = new Map<string, bigint>();
-    const loose = signed.filter(({ scope }) => scope.inputs === 'own');
-    const sets = Array.from({ length: 2 ** loose.length }, (_, bits) =>
+  it('has the fee of the request with the coins of others', () => {
+    const spent = [{ amount: 70_000n, type: ALL_ANYONECANPAY }, { amount: 330n }];
+    const { highest, request } = possibleTransactions(requestOf(spent, [5_000n]));
+    expect(feesOf(highest)).toEqual([65_000n]);
+    expect(request.fee).toBe(65_330n);
+  });
+
+  /** Version, lock time and counts, without a witness flag. */
+  const empty = 10;
+  it('grows by what each coin adds, the outputs paid first', () => {
+    const spent = [40_000n, 90_000n].map(amount => ({ amount, type: ALL_ANYONECANPAY }));
+    const { growing } = possibleTransactions(requestOf(spent, [30_000n, 5_000n]));
+    const vsize = empty + 2 * output;
+    expect(growing).toEqual([
+      [
+        { fee: -35_000, vsize },
+        { fee: 55_000, vsize: vsize + taproot },
+        { fee: 95_000, vsize: vsize + 2 * taproot },
+      ],
+    ]);
+  });
+
+  it('grows from what a new coin takes at least, each coin with its own output', () => {
+    const spent: Spent[] = [
+      { amount: 546n, type: SINGLE_ANYONECANPAY },
+      { amount: 50_000n, before: 'one' },
+    ];
+    const { growing } = possibleTransactions(requestOf(spent, [1_546n, 10_000n]));
+    expect(growing).toEqual([
+      [
+        { fee: -1_000, vsize: empty + taproot + output },
+        { fee: 39_000, vsize: empty + 2 * (taproot + output) },
+      ],
+    ]);
+  });
+
+  /** Every transaction somebody can make with our signatures that have ANYONECANPAY, one by one. */
+  function everyTransaction(request: ReturnType<typeof requestOf>) {
+    const { inputAmounts, others, outputAmounts, signed, tx } = request;
+    const { sizeOf } = transactionMeter(tx, request.isProven);
+    const loose = [
+      ...signed.map(({ position, scope }) => ({
+        position,
+        fixes: scope.outputs === 'every' ? 'every' : 'one',
+        isNew: true,
+      })),
+      ...others.flatMap(({ position, outputs }) =>
+        outputs === null ? [] : [{ position, fixes: outputs, isNew: false }]
+      ),
+    ];
+    return Array.from({ length: 2 ** loose.length }, (_, bits) =>
       loose.filter((__, at) => (bits >> at) % 2 === 1)
-    ).filter(set => set.length > 0);
-    for (const set of sets) {
-      const isEvery = set.some(({ scope }) => scope.outputs === 'every');
-      const spent = set.reduce((sum, { position }) => sum + inputAmounts[position], 0n);
-      const outputs = isEvery ? outputAmounts : set.map(({ position }) => outputAmounts[position]);
-      const fee = spent - outputs.reduce((sum, amount) => sum + amount, 0n);
-      const size = `${set.length}/${isEvery}`;
-      best.set(
-        size,
-        [best.get(size) ?? fee, fee].reduce((a, b) => (a > b ? a : b))
-      );
-    }
-    return best;
+    )
+      .filter(set => set.some(({ isNew }) => isNew))
+      .map(set => {
+        const inputs = set.map(({ position }) => position);
+        const outputs = set.some(({ fixes }) => fixes === 'every')
+          ? [...outputAmounts.keys()]
+          : set.flatMap(({ fixes, position }) => (fixes === 'one' ? [position] : []));
+        const spent = inputs.reduce((sum, position) => sum + inputAmounts[position], 0n);
+        const fee = outputs.reduce((left, vout) => left - outputAmounts[vout], spent);
+        return { fee, vsize: sizeOf(inputs, outputs).least };
+      });
   }
 
-  it('has the highest fee for every number of coins, whatever is signed', () => {
+  it('finds every very high fee and names the highest one, whatever is signed', () => {
     let state = 21;
     function random(below: number) {
       state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
       return Math.floor((state / 2_147_483_648) * below);
     }
-    for (let round = 0; round < 200; round++) {
-      const spent = Array.from({ length: 1 + random(5) }, () => ({
-        amount: BigInt(1_000 + random(90_000)),
-        type: [ALL_ANYONECANPAY, SINGLE_ANYONECANPAY][random(2)],
-      }));
+    const { script, witnessScript } = largeScriptCoin;
+    const fixing: (OutputsFixed | null)[] = ['every', 'one', 'none', 'unknown', null];
+    const seen = { high: 0, usual: 0 };
+    for (let round = 0; round < 1_500; round++) {
+      const spent = Array.from({ length: 1 + random(5) }, (_, at): Spent => {
+        const amount = BigInt(1_000 + random(random(2) === 0 ? 30_000 : 90_000));
+        // One coin in four takes a very large script to spend.
+        const large = { witnessUtxo: { script, amount }, witnessScript };
+        const extra = random(4) === 0 ? large : undefined;
+        return at === 0 || random(2) === 0
+          ? { amount, type: [ALL_ANYONECANPAY, SINGLE_ANYONECANPAY][random(2)], extra }
+          : { amount, before: fixing[random(fixing.length)], extra };
+      });
       const request = requestOf(
         spent,
-        spent.map(() => BigInt(random(60_000)))
+        spent.map(() => BigInt(random(40_000)))
       );
-      const fees = feesOf(possibleTransactions(request));
-      const missed = [...everyFeeBySize(request).values()].filter(fee => !fees.includes(fee));
-      expect(missed).toEqual([]);
+      const all = everyTransaction(request);
+      const possible = possibleTransactions(request);
+      const highest = all.reduce((most, { fee }) => (fee > most ? fee : most), all[0].fee);
+      const found = feesOf(possible.highest);
+      expect(found).toContain(highest);
+      expect(found.every(fee => fee <= highest)).toBe(true);
+      for (const satsPerVbyte of [0.1, 1, 10, 20, 40]) {
+        const isHigh = all.some(
+          ({ fee, vsize }) => fee >= 20_000n && Number(fee) / vsize > 10 * satsPerVbyte
+        );
+        const high = veryHighFeeOf(possible, { satsPerVbyte, isPresent: true });
+        if (isHigh) expect(high?.fee).toBe([highest, possible.request.fee].sort(byAmount)[1]);
+        seen[isHigh ? 'high' : 'usual']++;
+      }
     }
+    expect(Math.min(seen.high, seen.usual)).toBeGreaterThan(500);
   });
+
+  /** The amounts, and how often one of them is read. */
+  function countReads(amounts: bigint[]) {
+    const counted = { reads: 0 };
+    const watched = new Proxy(amounts, {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && /^\d+$/u.test(key)) counted.reads++;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    return { counted, watched };
+  }
+
+  it.each([
+    ['ALL', ALL_ANYONECANPAY, 500n],
+    // Every other coin leaves 2,000 sats, and the next one takes 1,000.
+    ['SINGLE', SINGLE_ANYONECANPAY, 1_000n],
+  ])(
+    'has the highest fee of very many coins in one pass: %s',
+    (_, type, feeOfEach) => {
+      function readsFor(count: number) {
+        const request = requestOf(
+          Array.from({ length: count }, () => ({ amount: 3_000n, type })),
+          Array.from({ length: count }, (__, vout) => (vout % 2 === 0 ? 1_000n : 4_000n))
+        );
+        const inputs = countReads(request.inputAmounts);
+        const outputs = countReads(request.outputAmounts);
+        const possible = possibleTransactions({
+          ...request,
+          inputAmounts: inputs.watched,
+          outputAmounts: outputs.watched,
+        });
+        expect(feesOf(possible.highest)).toEqual([feeOfEach * BigInt(count)]);
+        expect(veryHighFeeOf(possible, null)).toBeNull();
+        return inputs.counted.reads + outputs.counted.reads;
+      }
+      const reads = readsFor(1_000);
+      expect(reads).toBeGreaterThanOrEqual(2_000);
+      // Ten times the coins, ten times the reads.
+      expect(readsFor(10_000)).toBe(10 * reads);
+    },
+    60_000
+  );
 });
