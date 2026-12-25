@@ -11,23 +11,28 @@ import '@tests/unit/jsdom-bytes';
 
 import type { RouteObject } from 'react-router';
 
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, configure, fireEvent, screen, waitFor } from '@testing-library/react';
 import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
 import { answerAtOnce, loadPasswordWorker } from '@tests/unit/password-worker';
+import { tabsAtWork } from '@tests/unit/tab-work';
 import http from 'node:http';
 import https from 'node:https';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { InternalMethods } from '@shared/message-types';
 import { RouteUrls } from '@shared/route-urls';
 
 interface OpenRouter {
   routes: RouteObject[];
-  state: { location: { pathname: string; state: unknown } };
+  state: {
+    location: { pathname: string; state: unknown };
+    navigation: { state: string };
+    initialized: boolean;
+  };
   navigate(path: string, options?: { state: unknown }): Promise<void>;
   subscribe(listener: (state: OpenRouter['state']) => void): void;
 }
@@ -77,8 +82,9 @@ const words = 'legal winner thank year wave sausage worth useful legal winner th
 const otherWords =
   'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
 /**
- * Also a shortened address or the start of an extended key counts. A salt or an encrypted key has
- * hex digits alone, and neither "q" nor "p" is one.
+ * Two characters after "bc1q" or "bc1p" are enough, so the start of an address counts too, and so
+ * does the start of an extended key. A salt or an encrypted key has hex digits alone, and neither
+ * "q" nor "p" is one.
  */
 const addressLike = /(?:bc1[qp]|BC1[QP])[a-zA-Z0-9]{2,}|[xz]pub[a-zA-Z0-9]{3,}|\bSP[0-9A-Z]{6,}/gu;
 /** A pending transaction, as the activity list hands it to the page that raises its fee. */
@@ -93,6 +99,11 @@ const btcTx = {
   vin: [],
   vout: [],
 };
+// Each wait ends with a state. This only limits it, for a machine that runs many tests at once.
+const limit = { timeout: 30_000 };
+configure({ asyncUtilTimeout: limit.timeout });
+
+const windows = tabsAtWork();
 const crashText = 'The CAT-21 wallet has crashed';
 
 let browser: ReturnType<typeof browserStorage>;
@@ -157,11 +168,14 @@ beforeEach(() => {
   vi.spyOn(https, 'request').mockImplementation(refuse);
   vi.spyOn(XMLHttpRequest.prototype, 'open').mockImplementation(refuse);
 });
-afterEach(() => {
+afterEach(async () => {
   observer.disconnect();
-  closeApp();
+  await closeApp();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+afterAll(() => {
+  expect(windows.tooLate).toEqual([]);
 });
 
 async function wait(ms: number) {
@@ -170,17 +184,44 @@ async function wait(ms: number) {
   });
 }
 
-function closeApp() {
+/** Of the open window: how many of its queries have no answer yet. */
+let queries: { isFetching(): number } | null = null;
+/** Until the window has ended what it began: going to a page, its queries, its steps, its writes. */
+async function ended() {
+  await waitFor(() => {
+    const router = opened.routers.at(-1);
+    const isThere = router?.state.initialized !== false;
+    const isGoing = router !== undefined && router.state.navigation.state !== 'idle';
+    expect({ isThere, isGoing, queries: queries?.isFetching() ?? 0, left: windows.left() }).toEqual(
+      {
+        isThere: true,
+        isGoing: false,
+        queries: 0,
+        left: [],
+      }
+    );
+  });
+}
+
+/** The window goes, once it has ended its work. What it does after that fails the spec. */
+async function closeApp() {
   act(() => opened.roots.splice(0).forEach(root => root.unmount()));
   document.getElementById('app')?.remove();
+  await waitFor(() => expect(windows.left()).toEqual([]));
+  windows.end();
+  expect(windows.tooLate).toEqual([]);
 }
 
 const quietMs = 1000;
-/** Until the pages have asked nothing for a while. */
+/**
+ * Until the pages have ended what they began, and have asked nothing for a while after it. The
+ * tests of a stored wallet wait in the same way, and there each page asks within this time.
+ */
 async function quiet() {
   let before;
   do {
     before = asked.length;
+    await ended();
     await wait(quietMs);
   } while (asked.length > before);
 }
@@ -276,10 +317,16 @@ async function openApp(address: string) {
   container.id = 'app';
   document.body.append(container);
   opened.routers.length = 0;
+  const { storage } = await import('@shared/storage/storage-driver');
+  const work = windows.open({ name: address, storage });
+  const { persistor, store } = await import('@app/store');
+  const { storedPartOf } = await import('@shared/storage/redux-persist');
+  work.follow({ store, persistor, storedPartOf: state => storedPartOf({ ...state }) });
+  const { queryClient } = await import('@app/common/persistence');
+  queries = queryClient;
   await import('@app/index');
-  const { store } = await import('@app/store');
-  await vi.waitFor(() => expect(opened.routers).not.toHaveLength(0));
-  await wait(50);
+  await vi.waitFor(() => expect(opened.routers).not.toHaveLength(0), limit);
+  await ended();
   const router = opened.routers.at(-1);
   if (!router) throw new Error('The app has no router');
   return { router, store };
@@ -308,13 +355,13 @@ function stateFor(path: string) {
 async function visitAll({ router }: OpenApp) {
   for (const path of addressesOf(router)) {
     await act(() => router.navigate(path, stateFor(path)));
-    await wait(20);
+    await ended();
     if (!path.startsWith(`/${RouteUrls.Receive}`)) continue;
     // Opened from the home page, which then stays behind it.
     await act(() => router.navigate(path, { state: { backgroundLocation: { pathname: '/' } } }));
-    await wait(20);
+    await ended();
   }
-  await wait(500);
+  await quiet();
 }
 async function makeWords({ store }: OpenApp) {
   const { inMemoryKeyActions } = await import('@app/store/in-memory-key/in-memory-key.actions');
@@ -343,14 +390,15 @@ async function storeWords({ store }: OpenApp) {
       })
     );
   });
-  // More than the second it has by default, for a machine that runs many tests at once.
   await vi.waitFor(
     () => expect(JSON.stringify(browser.local.all()['persist:root'])).toContain(encryptedSecretKey),
-    { timeout: 10_000 }
+    limit
   );
 }
 
-function expectHomePage() {
+async function expectHomePage() {
+  await screen.findAllByTestId(HomePageSelectors.HomePageContainer);
+  await screen.findAllByTestId(SettingsSelectors.CurrentAccountDisplayName);
   expect(screen.getAllByTestId(HomePageSelectors.HomePageContainer)).toHaveLength(1);
   expect(screen.getAllByTestId(SettingsSelectors.CurrentAccountDisplayName)).not.toHaveLength(0);
   expect(crashedPages()).toEqual([]);
@@ -361,9 +409,15 @@ async function lockedApp(address: string, session: Record<string, unknown> = {})
   const maker = await openApp('/index.html#/');
   await makeWords(maker);
   await storeWords(maker);
-  closeApp();
+  await closeApp();
   await browser.session.put(session);
-  return openApp(address);
+  const app = await openApp(address);
+  await waitFor(() => {
+    expect(app.router.state.location.pathname).toBe(RouteUrls.Unlock);
+    expect(screen.queryByTestId(SettingsSelectors.EnterPasswordInput)).not.toBeNull();
+  });
+  await ended();
+  return app;
 }
 
 describe('what counts as an address', () => {
@@ -414,7 +468,7 @@ describe('a Secret Key this window has not stored', { timeout: 180_000 }, () => 
     expect(watched.at(-1)).toContain(address);
     // The window went to the home page by itself, which asks for the balance.
     expect(app.router.state.location.pathname).toBe(RouteUrls.Home);
-    expectHomePage();
+    await expectHomePage();
     await quiet();
     expect(asked.join('\n')).toContain(address);
     // A page that shows and asks nothing of its own, until the pages before it are done.
@@ -423,11 +477,11 @@ describe('a Secret Key this window has not stored', { timeout: 180_000 }, () => 
     noteWhatIsLeft();
     drawn = [];
     asked = [];
-    await wait(quietMs);
+    await quiet();
     expect([addressesDrawn(), asked]).toEqual([[], []]);
 
     await act(() => app.router.navigate(path, stateFor(path)));
-    await wait(quietMs);
+    await quiet();
     expect(app.router.state.location.pathname).toBe(path);
     expect(crashedPages()).toEqual([]);
     if (!isDrawn) {
@@ -444,8 +498,12 @@ describe('a Secret Key this window has not stored', { timeout: 180_000 }, () => 
     const input = await screen.findByTestId('mnemonic-input-1');
     input.focus();
     fireEvent.paste(input, { clipboardData: { getData: () => phrase } });
-    // Longer than the page waits after a Secret Key was entered.
-    await wait(700);
+    await waitFor(() => {
+      const isAsking = screen.queryByText('Remove and restore') !== null;
+      const { pathname } = opened.routers.at(-1)?.state.location ?? {};
+      expect(isAsking || pathname === RouteUrls.SetPassword).toBe(true);
+    });
+    await ended();
   }
   async function makeNew() {
     fireEvent.click(await screen.findByTestId(OnboardingSelectors.SignUpBtn));
@@ -478,7 +536,7 @@ describe('a Secret Key this window has not stored', { timeout: 180_000 }, () => 
         await paste(otherWords);
         for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box);
         fireEvent.click(screen.getByRole('button', { name: 'Remove and restore' }));
-        await wait(100);
+        await waitFor(() => expect(router.state.location.pathname).toBe(RouteUrls.SetPassword));
       },
       leadsTo: RouteUrls.SetPassword,
       // It is dropped as its page is left, and the stored wallet is locked.
@@ -528,11 +586,13 @@ describe('a Secret Key this window has not stored', { timeout: 180_000 }, () => 
     await quiet();
     asked = [];
     opened.visited.length = 0;
-    for (const _ of ['the start page', 'the home page']) {
+    // To the start page, and then to the home page, which leads back to the start page.
+    for (const steps of [1, 3]) {
       act(() => window.history.back());
-      await wait(100);
+      await waitFor(() => expect(opened.visited.length).toBeGreaterThanOrEqual(steps));
+      await ended();
     }
-    await wait(quietMs);
+    await quiet();
     expect(opened.visited).toEqual([RouteUrls.Onboarding, RouteUrls.Home, RouteUrls.Onboarding]);
     expect(asked.filter(request => request.match(addressLike))).toEqual([]);
     expect(addressesDrawn()).toEqual([]);
@@ -546,7 +606,10 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
       target: { value: password },
     });
     fireEvent.click(screen.getByTestId(SettingsSelectors.UnlockWalletBtn));
-    await wait(700);
+    await waitFor(() =>
+      expect(opened.routers.at(-1)?.state.location.pathname).not.toBe(RouteUrls.Unlock)
+    );
+    await ended();
   }
 
   it.each([
@@ -561,7 +624,7 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
     expect(router.state.location.pathname).toBe(RouteUrls.Unlock);
     await unlock();
     expect(opened.visited).toEqual([RouteUrls.Unlock, RouteUrls.Home]);
-    expectHomePage();
+    await expectHomePage();
   });
 
   it('asks in the popup too, and the send form begun there comes back whole', async () => {

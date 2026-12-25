@@ -4,13 +4,20 @@ export function lockManager() {
   return {
     /** The names somebody asked for, in order. */
     asked: new Array<string>(),
+    /** How many of them wait for it or hold it. */
+    open: 0,
     request<T>(name: string, callback: () => Promise<T>): Promise<T> {
       this.asked.push(name);
+      this.open += 1;
       const held = (last.get(name) ?? Promise.resolve()).then(callback);
       last.set(
         name,
         held.catch(() => undefined)
       );
+      const giveBack = () => {
+        this.open -= 1;
+      };
+      void held.then(giveBack, giveBack);
       return held;
     },
   };

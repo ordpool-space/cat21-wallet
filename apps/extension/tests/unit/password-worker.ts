@@ -43,11 +43,13 @@ const heldArgon2 = {
 
 /** The derivation at this position, once the worker has begun it. */
 export function derivationAt(position: number) {
-  return vi.waitFor(() => {
+  function begun() {
     const derivation = derivations.at(position);
     if (!derivation || position >= derivations.length) throw new Error('not begun yet');
     return derivation;
-  });
+  }
+  // More than the second it has by default, for a machine that runs many tests at once.
+  return vi.waitFor(begun, { timeout: 30_000 });
 }
 
 /** From here on every derivation ends at once with the right key. */
@@ -122,9 +124,11 @@ export async function loadPasswordWorker(argon2: 'held' | 'real' = 'held') {
   await import('argon2-browser');
   const workers: PageWorker[] = [];
   const scope = new WorkerScope();
+  const { self } = globalThis;
   vi.stubGlobal('self', scope);
   await import('@shared/workers/decryption-worker');
-  vi.unstubAllGlobals();
+  // Only this one: another window that is open keeps its storage meanwhile.
+  vi.stubGlobal('self', self);
   // Without `fetch` argon2-browser reads its wasm file from the disk, as Node needs it.
   if (argon2 === 'real') vi.stubGlobal('fetch', undefined);
   function startWorker() {

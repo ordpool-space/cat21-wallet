@@ -15,14 +15,23 @@ import type { ReactNode } from 'react';
 import { Provider } from 'react-redux';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
 
-import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
 import { answerAtOnce, derivationAt, loadPasswordWorker } from '@tests/unit/password-worker';
 import { sendToRemovingWorker } from '@tests/unit/removing-worker';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { tabsAtWork } from '@tests/unit/tab-work';
+import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import z from 'zod';
 
 import { RouteUrls } from '@shared/route-urls';
@@ -76,6 +85,11 @@ const otherWords = 'legal winner thank year wave sausage worth useful legal winn
 const lastWords = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
 const thereText = 'A wallet is already stored in this browser.';
 
+// Each wait ends with a state. This only limits it, for a machine that runs many tests at once.
+const limit = { timeout: 30_000 };
+configure({ asyncUtilTimeout: limit.timeout });
+
+const allTabs = tabsAtWork();
 type OnMessage = (message: object, sender: object, answer: () => void) => void;
 let browser: ReturnType<typeof browserStorage>;
 let locks: ReturnType<typeof lockManager>;
@@ -118,11 +132,38 @@ beforeEach(() => {
     });
   }
 });
-afterEach(() => {
-  cleanup();
+afterEach(async () => {
+  await endTabs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+afterAll(() => {
+  expect(allTabs.tooLate).toEqual([]);
+});
+
+/** Until every tab has ended what it began: its steps, and the writing of its state. */
+function ended() {
+  return waitFor(() => {
+    expect([...allTabs.left(), ...locks.asked.slice(0, locks.open)]).toEqual([]);
+  });
+}
+/** Every tab goes, once it has ended its work. What one does after that fails the spec. */
+async function endTabs() {
+  cleanup();
+  browser.local.before.clear();
+  await ended();
+  allTabs.end();
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: {
+      request(name: string) {
+        allTabs.tooLate.push(`a tab asks for ${name}`);
+        return Promise.reject(new Error('The tabs are gone'));
+      },
+    },
+  });
+  expect(allTabs.tooLate).toEqual([]);
+}
 
 function Ways() {
   const navigate = useNavigate();
@@ -146,8 +187,12 @@ async function openWindow(path: string) {
     ...(await original<object>()),
     closeWindow: () => void closed.push(own),
   }));
+  const { storage } = await import('@shared/storage/storage-driver');
+  const work = allTabs.open({ name: `tab ${own}`, storage });
   const { persistor, store } = await import('@app/store');
-  await vi.waitFor(() => expect(persistor.getState().bootstrapped).toBe(true));
+  const { storedPartOf } = await import('@shared/storage/redux-persist');
+  work.follow({ store, persistor, storedPartOf: state => storedPartOf({ ...state }) });
+  await vi.waitFor(() => expect(persistor.getState().bootstrapped).toBe(true), limit);
   const { OnboardingGate } = await import('@app/routes/onboarding-gate');
   const { AccountGate } = await import('@app/routes/account-gate');
   const { useOnSignOut } = await import('@app/routes/hooks/use-on-sign-out');
@@ -206,10 +251,13 @@ async function openWindow(path: string) {
     </Provider>
   );
   view = within(container);
+  // A tab stores its state once as it starts.
+  await waitFor(() => expect(work.left()).toEqual([]));
   return {
     view,
     tab,
     store,
+    writes: work.writes,
     workers,
     signOut: async () => actions?.signOut(),
     createAccount: async () => create?.(),
@@ -252,11 +300,10 @@ function wordsShown() {
 function goBack() {
   fireEvent.click(view.getByTestId(SharedComponentsSelectors.HeaderBackBtn));
 }
-/** Longer than the page waits after a Secret Key was entered. */
-async function settle() {
-  await act(async () => {
-    await new Promise(resolve => setTimeout(resolve, 700));
-  });
+/** Until this tab shows the page, with everything done that led to it. */
+async function arrivesAt(page: string) {
+  await waitFor(() => expect(where()).toBe(page));
+  await ended();
 }
 async function submit(password: string) {
   fireEvent.change(await view.findByTestId(OnboardingSelectors.NewPasswordInput), {
@@ -276,16 +323,30 @@ async function setPassword(password: string) {
   fireEvent.click(view.getByTestId(OnboardingSelectors.BackUpSecretKeyBtn));
   await submit(password);
 }
+/** Until the page has looked at what is stored and says what comes next. */
 async function paste(words: string) {
   const input = await view.findByTestId('mnemonic-input-1');
   input.focus();
   fireEvent.paste(input, { clipboardData: { getData: () => words } });
-  await settle();
+  await waitFor(() => {
+    const isAsking = view.queryByText('Remove and restore') !== null;
+    const isTold = view.queryByText(thereText) !== null;
+    expect(isAsking || isTold || where() === 'set password page').toBe(true);
+  });
+  await ended();
 }
 /** The question before another wallet takes the place of the stored one, answered with yes. */
 function goOn() {
   for (const box of view.getAllByRole('checkbox')) fireEvent.click(box);
   fireEvent.click(view.getByRole('button', { name: 'Remove and restore' }));
+}
+/** As text, whatever the order of the entries. */
+function sorted(value: unknown) {
+  return JSON.stringify(value, (_, part: unknown) =>
+    typeof part === 'object' && part !== null && !Array.isArray(part)
+      ? Object.fromEntries(Object.entries(part).sort(([a], [b]) => a.localeCompare(b)))
+      : part
+  );
 }
 const storedSchema = z.object({
   softwareKeys: z.object({ salt: z.string(), ids: z.array(z.string()) }),
@@ -297,9 +358,21 @@ function walletsStored() {
   const parsed = storedSchema.safeParse(stored());
   return parsed.success ? parsed.data.softwareKeys.ids.length : 0;
 }
+/** Until the password is checked and the page says so. */
+async function isChecked() {
+  await ended();
+  await waitFor(() => {
+    const button = view.queryByTestId(SettingsSelectors.UnlockWalletBtn);
+    expect(button?.getAttribute('aria-busy')).not.toBe('true');
+  });
+}
+function clickUnlock() {
+  fireEvent.click(view.getByTestId(SettingsSelectors.UnlockWalletBtn));
+  return isChecked();
+}
 /** After a restart of the browser: the words the password opens, or what the page says. */
 async function opens(password: string) {
-  cleanup();
+  await endTabs();
   browser = browserStorage({ local: browser.local.all() });
   listeners = [];
   await openWindow(RouteUrls.ViewSecretKey);
@@ -307,8 +380,7 @@ async function opens(password: string) {
   fireEvent.change(view.getByTestId(SettingsSelectors.EnterPasswordInput), {
     target: { value: password },
   });
-  fireEvent.click(view.getByTestId(SettingsSelectors.UnlockWalletBtn));
-  await settle();
+  await clickUnlock();
   if (has(SettingsSelectors.ShowSecretKeyBtn)) return wordsShown();
   return view.getByTestId('tab').textContent;
 }
@@ -333,8 +405,7 @@ async function twoTabsAndAWallet() {
   const words = await toWords();
   answerAtOnce();
   await setPassword(first);
-  await settle();
-  expect(where()).toBe('wallet');
+  await arrivesAt('wallet');
   expect(walletsShown(mine)).toHaveLength(1);
   expect(walletsShown(mine)).toEqual(idsStored());
   expect(walletsShown(older)).toEqual([]);
@@ -347,7 +418,7 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     const words = await toWords();
     answerAtOnce();
     await setPassword(first);
-    await settle();
+    await arrivesAt('wallet');
     expect(await opens(second)).toContain('The password you entered is invalid');
     expect(await opens(first)).toBe(words);
   });
@@ -358,9 +429,8 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     browser.session.before.set('set', () => Promise.reject(new Error('no session')));
     answerAtOnce();
     await setPassword(first);
-    await settle();
+    await arrivesAt('unlock page');
     expect(walletsStored()).toBe(1);
-    expect(where()).toBe('unlock page');
     expect(await opens(first)).toBe(words);
   });
 
@@ -372,11 +442,10 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     site.finish = finish;
     answerAtOnce();
     await setPassword(first);
-    await settle();
+    await arrivesAt('wallet');
     expect(finish).toHaveBeenCalledTimes(1);
     expect(walletsStored()).toBe(1);
     expect(view.queryByRole('alert')).toBeNull();
-    expect(where()).toBe('wallet');
     expect(logged.join('\n')).toContain('The page after a saved wallet did not open');
     expect(logged.join('\n')).not.toContain(words);
     expect(await opens(first)).toBe(words);
@@ -392,11 +461,10 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     const words = await toWords();
     answerAtOnce();
     await setPassword(first);
-    await settle();
+    await arrivesAt('wallet');
     expect(clear).toHaveBeenCalledTimes(1);
     expect(walletsStored()).toBe(1);
     expect(view.queryByRole('alert')).toBeNull();
-    expect(where()).toBe('wallet');
     expect(await opens(first)).toBe(words);
   });
 
@@ -414,10 +482,16 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     return words;
   }
 
+  /** The step went to its end, and stored nothing there. */
+  async function isRefused() {
+    await waitFor(() => expect(logged.join('\n')).toContain('The wallet was not saved'));
+  }
+
   it('so nothing is stored for words whose page was left before', async () => {
     const words = await leaveForNewWords();
     answerAtOnce();
-    await settle();
+    await isRefused();
+    await ended();
     expect(walletsStored()).toBe(0);
     expect(where()).toBe('words page');
     expect(wordsShown()).toBe(words);
@@ -430,7 +504,8 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     const derivation = await derivationAt(0);
     goBack();
     derivation.end();
-    await settle();
+    await isRefused();
+    await ended();
     expect(walletsStored()).toBe(0);
     expect(wordsShown()).toBe(words);
   });
@@ -446,7 +521,8 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
       store.dispatch(inMemoryKeyActions.generateWalletKey(otherWords));
     });
     derivation.end();
-    await settle();
+    await view.findByRole('alert');
+    await ended();
     expect(walletsStored()).toBe(0);
     expect(view.getByRole('alert').textContent).toContain('was not saved in this browser');
   });
@@ -459,11 +535,11 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     await setPassword(last);
     await derivationAt(1);
     (await derivationAt(0)).end();
-    await settle();
+    // The other try still waits for its derivation.
+    await isRefused();
     expect(walletsStored()).toBe(0);
     answerAtOnce();
-    await settle();
-    expect(where()).toBe('wallet');
+    await arrivesAt('wallet');
     expect(walletsStored()).toBe(1);
     expect(await opens(last)).toBe(words);
   });
@@ -488,8 +564,7 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
       write.resolve();
       return write.promise;
     });
-    await settle();
-    expect(where()).toBe('wallet');
+    await arrivesAt('wallet');
     expect(await opens(first)).toBe(words);
   });
 
@@ -502,7 +577,18 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     const ofTwo = await derivationAt(0);
     ofOne.end();
     ofTwo.end();
-    await settle();
+    await waitFor(() => {
+      const ends = [one, two].map(({ view: page }) => [
+        page.queryAllByText('the wallet').length,
+        page.queryAllByRole('alert').length,
+      ]);
+      // One shows its wallet, the other one why it stored none.
+      expect(ends.sort()).toEqual([
+        [0, 1],
+        [1, 0],
+      ]);
+    });
+    await ended();
     const inOrder = [
       { ...one, password: first },
       { ...two, password: second },
@@ -523,6 +609,34 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     expect(await opens(winner.password)).toBe(winner.words);
   });
 
+  it.each(['a new one', 'one in place of another'])(
+    'and the state its tab stores after it is the same, for %s',
+    async what => {
+      if (what === 'a new one') {
+        await openWindow(RouteUrls.Onboarding);
+        await toWords();
+        fireEvent.click(view.getByTestId(OnboardingSelectors.BackUpSecretKeyBtn));
+      } else {
+        await twoTabsAndAWallet();
+        fireEvent.click(view.getByText('forgot'));
+        await paste(otherWords);
+        goOn();
+      }
+      const writesBefore = browser.local.writes.length;
+      /** All of the local storage as each write finds it. */
+      const found: string[] = [];
+      browser.local.before.set('set', () => void found.push(sorted(browser.local.all())));
+      answerAtOnce();
+      await submit(second);
+      await arrivesAt('wallet');
+      const written = browser.local.writes.slice(writesBefore);
+      expect(written.map(walletsIn)).toEqual([1, 1]);
+      // The write that stores the wallet changes the storage, and the next one does not.
+      expect(found[1]).not.toBe(found[0]);
+      expect(sorted(browser.local.all())).toBe(found[1]);
+    }
+  );
+
   it('when a new wallet was begun and then another Secret Key entered', async () => {
     await openWindow(RouteUrls.Onboarding);
     await toWords();
@@ -531,7 +645,7 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     await paste(otherWords);
     answerAtOnce();
     await submit(first);
-    await settle();
+    await arrivesAt('wallet');
     expect(await opens(first)).toBe(otherWords);
   });
 
@@ -545,7 +659,7 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     const words = await toWords();
     answerAtOnce();
     await setPassword(first);
-    await settle();
+    await arrivesAt('wallet');
     expect(await opens(first)).toBe(words);
   });
 
@@ -554,14 +668,14 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     await toWords();
     answerAtOnce();
     await setPassword(first);
-    await settle();
+    await arrivesAt('wallet');
     await act(() => mine.signOut());
-    await settle();
+    await ended();
     expect(walletsStored()).toBe(0);
     const words = await toWords();
     answerAtOnce();
     await setPassword(second);
-    await settle();
+    await arrivesAt('wallet');
     expect(await opens(second)).toBe(words);
   });
 
@@ -573,7 +687,8 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     const derivation = await derivationAt(0);
     const key = 'ab'.repeat(48);
     derivation.end(key);
-    await settle();
+    await view.findByRole('alert');
+    await ended();
     expect(view.getByRole('alert').textContent).toContain('so nothing was changed');
     const all = logged.join('\n');
     expect(all).toContain('The wallet was not saved');
@@ -586,7 +701,7 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     );
     fireEvent.click(view.getByTestId(OnboardingSelectors.SetPasswordBtn));
     answerAtOnce();
-    await settle();
+    await arrivesAt('wallet');
     expect(await opens(first)).toBe(words);
   });
 });
@@ -602,7 +717,8 @@ describe('a stored wallet stays', { timeout: 60_000 }, () => {
     const before = stored();
     goTo(older);
     fireEvent.click(view.getByTestId(OnboardingSelectors.SignUpBtn));
-    await settle();
+    await view.findByRole('alert');
+    await ended();
     expect(view.getByRole('alert').textContent).toContain(thereText);
     expect(where()).toBe('start page');
     expect(stored()).toEqual(before);
@@ -628,7 +744,8 @@ describe('a stored wallet stays', { timeout: 60_000 }, () => {
     const { older, words } = await twoTabsAndAWallet();
     const before = stored();
     act(() => void older.store.dispatch({ type: 'settings/toggleNotificationsEnabled' }));
-    await settle();
+    await ended();
+    expect(logged.join('\n')).toContain('The state of this window was not stored');
     expect(stored()).toEqual(before);
     expect(await opens(first)).toBe(words);
   });
@@ -646,9 +763,9 @@ describe('a stored wallet stays', { timeout: 60_000 }, () => {
     const { phraseToRestore } = await import('@app/common/phrase-to-restore');
     expect(phraseToRestore()?.secretKey).toBe(otherWords);
     goBack();
-    await settle();
     // The window holds the entered words no longer than their page is shown.
-    expect(phraseToRestore()).toBeNull();
+    await waitFor(() => expect(phraseToRestore()).toBeNull());
+    await ended();
     expect(stored()).toEqual(before);
     expect(await opens(first)).toBe(words);
   });
@@ -675,8 +792,8 @@ describe('a stored wallet stays', { timeout: 60_000 }, () => {
         if (phrase) keepPhraseToRestore({ ...phrase, secretKey: lastWords });
       }
       derivation.end();
-      await settle();
-      expect(logged.join('\n')).toContain('The wallet was not saved');
+      await waitFor(() => expect(logged.join('\n')).toContain('The wallet was not saved'));
+      await ended();
       expect(JSON.stringify(stored())).toBe(before);
       expect(await opens(first)).toBe(words);
     }
@@ -689,8 +806,7 @@ describe('a stored wallet stays', { timeout: 60_000 }, () => {
     await paste(otherWords);
     goOn();
     await submit(second);
-    await settle();
-    expect(where()).toBe('wallet');
+    await arrivesAt('wallet');
     const written = browser.local.writes
       .slice(writesBefore)
       .filter(items => 'persist:root' in items);
@@ -711,13 +827,13 @@ describe('a stored wallet stays', { timeout: 60_000 }, () => {
     await paste(lastWords);
     goOn();
     await submit(third);
-    await settle();
-    expect(where()).toBe('wallet');
+    await arrivesAt('wallet');
     const before = stored();
 
     goTo(mine);
     await submit(second);
-    await settle();
+    await view.findByRole('alert');
+    await ended();
     expect(view.getByRole('alert').textContent).toContain('was not saved in this browser');
     expect(stored()).toEqual(before);
     // It asks again, about the wallet that is stored now.
@@ -737,15 +853,14 @@ async function viewWords(password: string) {
     target: { value: password },
   });
   answerAtOnce();
-  fireEvent.click(view.getByTestId(SettingsSelectors.UnlockWalletBtn));
-  await settle();
+  await clickUnlock();
   return wordsShown();
 }
 /** The wallet with the first password in one tab, another one with the second stored in its place. */
 async function twoTabsWithTwoWallets() {
   const { mine, words } = await twoTabsAndAWallet();
   await act(() => mine.createAccount());
-  await settle();
+  await ended();
   const other = await openSame(RouteUrls.Home);
   const same = await openSame(RouteUrls.Home);
   goTo(mine);
@@ -755,7 +870,7 @@ async function twoTabsWithTwoWallets() {
   // Each tab that opens holds the derivations again.
   answerAtOnce();
   await submit(second);
-  await settle();
+  await arrivesAt('wallet');
   expect(walletsShown(mine)).toEqual(idsStored());
   expect(walletsShown(mine)).not.toEqual(walletsShown(other));
   expect(walletsShown(same)).toEqual(walletsShown(other));
@@ -767,8 +882,8 @@ describe('an account switched in another tab', { timeout: 60_000 }, () => {
     goTo(from);
     sent = [];
     act(() => void from.switchTo(accountIndex));
-    await settle();
-    expect(sent).toContain('AccountChanged');
+    await waitFor(() => expect(sent).toContain('AccountChanged'));
+    await ended();
   }
 
   it('leaves the words on the screen', async () => {
@@ -778,7 +893,7 @@ describe('an account switched in another tab', { timeout: 60_000 }, () => {
     await toWords();
     answerAtOnce();
     await setPassword(first);
-    await settle();
+    await arrivesAt('wallet');
     await switchIn(mine, 0);
     goTo(older);
     expect(where()).toBe('words page');
@@ -802,7 +917,7 @@ describe('an account switched in another tab', { timeout: 60_000 }, () => {
   it('changes nothing while the tab has a Secret Key to restore', async () => {
     const { mine } = await twoTabsAndAWallet();
     await act(() => mine.createAccount());
-    await settle();
+    await ended();
     const restoring = await openSame(RouteUrls.Home);
     const account = restoring.store.getState().active.account;
     fireEvent.click(view.getByText('forgot'));
@@ -818,7 +933,7 @@ describe('an account switched in another tab', { timeout: 60_000 }, () => {
   it('is followed by a tab with the same wallet, as far as it has the account', async () => {
     const { mine } = await twoTabsAndAWallet();
     await act(() => mine.createAccount());
-    await settle();
+    await ended();
     expect(told).toEqual(['Account created!']);
     const same = await openSame(RouteUrls.Home);
     expect(same.store.getState().active.account?.accountIndex).toBe(1);
@@ -839,11 +954,12 @@ describe('a wallet whose storing was refused', { timeout: 60_000 }, () => {
     await toWords();
     answerAtOnce();
     await setPassword(first);
-    await settle();
+    await arrivesAt('wallet');
     const before = stored();
     goTo(older);
     await setPassword(second);
-    await settle();
+    await view.findByRole('alert');
+    await ended();
     expect(where()).toBe('set password page');
     expect(older.store.getState().softwareKeys.ids).toEqual([]);
     expect(older.store.getState().wallets.ids).toEqual([]);
@@ -856,13 +972,15 @@ describe('a lock or a removal in another tab', { timeout: 60_000 }, () => {
   async function lock(from: Tab) {
     goTo(from);
     const { inMemoryKeyActions } = await import('@app/store/in-memory-key/in-memory-key.actions');
+    sent = [];
     act(() => void from.store.dispatch(inMemoryKeyActions.lockWallet()));
-    await settle();
+    await waitFor(() => expect(sent).toContain(inMemoryKeyActions.lockWallet.type));
+    await ended();
   }
   async function remove(from: Tab) {
     goTo(from);
     await act(() => from.signOut());
-    await settle();
+    await ended();
   }
   it.each([
     ['locks', lock],
@@ -907,7 +1025,7 @@ describe('a lock or a removal in another tab', { timeout: 60_000 }, () => {
     expect(sent).not.toContain(resetWallet.type);
     expect(walletsStored()).toBe(0);
     derivation.end();
-    await settle();
+    await arrivesAt('wallet');
     expect(walletsStored()).toBe(1);
     expect(sent).toContain(resetWallet.type);
   });
@@ -944,7 +1062,7 @@ describe('a wallet that was removed in another tab', { timeout: 60_000 }, () => 
           payload: { origin: connectedSite, requestedAccounts: '2026-01-01T00:00:00.000Z' },
         })
     );
-    await settle();
+    await ended();
     const parts = ownParts();
     expect(partsStored(parts)).toEqual(parts);
     return { maker: mine, parts };
@@ -952,18 +1070,20 @@ describe('a wallet that was removed in another tab', { timeout: 60_000 }, () => 
   async function removeIn(remover: Tab) {
     goTo(remover);
     await act(() => remover.signOut());
-    await settle();
+    await ended();
   }
   /** A setting that has nothing to do with the wallet, switched, and its write asked for. */
-  async function switchSetting({ store }: Tab) {
+  async function switchSetting({ store, writes }: Tab, isHeld = false) {
     const isOn = store.getState().settings.isNotificationsEnabled;
-    locks.asked.length = 0;
+    const before = writes.length;
     act(() => void store.dispatch({ type: 'settings/toggleNotificationsEnabled' }));
-    await settle();
+    await waitFor(() => expect(writes).toHaveLength(before + 1));
+    // A removal that holds the lock keeps the write from its end.
+    if (!isHeld) await ended();
     expect(store.getState().settings.isNotificationsEnabled).toBe(!isOn);
     expect(store.getState().softwareKeys.ids).toHaveLength(1);
     expect(store.getState().appPermissions.ids).toEqual([connectedSite]);
-    expect(locks.asked).toEqual(['cat21-stored-wallet']);
+    expect(writes.slice(before)).toEqual([isHeld ? 'open' : 'refused']);
   }
   /** Each leaves a tab that shows the removed wallet, and what was that wallet's. */
   const tabs = {
@@ -979,7 +1099,6 @@ describe('a wallet that was removed in another tab', { timeout: 60_000 }, () => 
       browser.local.before.set('set', refused);
       const before = stored();
       const reader = await openSame(RouteUrls.Home);
-      await settle();
       expect(refused).toHaveBeenCalled();
       expect(stored()).toEqual(before);
       browser.local.before.delete('set');
@@ -990,18 +1109,20 @@ describe('a wallet that was removed in another tab', { timeout: 60_000 }, () => 
       const { maker, parts } = await makeWalletWithSite();
       const remover = await openSame(RouteUrls.Home);
       const release: (() => void)[] = [];
-      const isHeld = new Promise<void>(resolve => void release.push(resolve));
-      browser.local.before.set('remove', () => isHeld);
+      const isReleased = new Promise<void>(resolve => void release.push(resolve));
+      const remove = vi.fn(() => isReleased);
+      browser.local.before.set('remove', remove);
       goTo(remover);
       const removal = remover.signOut();
-      await settle();
+      await waitFor(() => expect(remove).toHaveBeenCalled());
       expect(partsStored(parts)).toEqual(parts);
-      await switchSetting(maker);
+      await switchSetting(maker, true);
       async function switchIt() {
         browser.local.before.delete('remove');
         release.forEach(run => run());
         await act(() => removal);
-        await settle();
+        await ended();
+        expect(maker.writes.at(-1)).toBe('refused');
       }
       return { tab: maker, parts, isWaiting: true, switchIt };
     },
@@ -1028,10 +1149,13 @@ describe('a wallet that was removed in another tab', { timeout: 60_000 }, () => 
       const words = await toWords();
       answerAtOnce();
       await setPassword(second);
-      await settle();
+      await arrivesAt('wallet');
       expect(walletsStored()).toBe(1);
       const before = JSON.stringify(browser.local.all());
+      const { softwareKeys } = secretsSchema.parse(stored());
       await switchSetting(older);
+      // The id, the salt and the encrypted Secret Key, and everything else.
+      expect(secretsSchema.parse(stored()).softwareKeys).toEqual(softwareKeys);
       expect(JSON.stringify(browser.local.all())).toBe(before);
       expect(partsStored(parts)).toEqual([]);
       expect(await opens(second)).toBe(words);
@@ -1047,14 +1171,14 @@ describe('a tab with words that are stored nowhere', { timeout: 60_000 }, () => 
     await toWords();
     answerAtOnce();
     await setPassword(first);
-    await settle();
+    await arrivesAt('wallet');
     await act(() => mine.signOut());
-    await settle();
+    await ended();
     expect(closed).toEqual([]);
     goTo(older);
     expect(wordsShown()).toBe(words);
     await setPassword(second);
-    await settle();
+    await arrivesAt('wallet');
     expect(await opens(second)).toBe(words);
   });
 });
@@ -1105,7 +1229,7 @@ describe('the limits of an agent', { timeout: 60_000 }, () => {
     await paste(otherWords);
     goOn();
     await submit(second);
-    await settle();
+    await arrivesAt('wallet');
     const before = stored();
     expect(walletsShown(other)).toEqual(idsStored());
     expect(walletsShown(mine)).not.toEqual(walletsShown(other));
@@ -1125,10 +1249,13 @@ describe('two windows of a wallet of an earlier version', { timeout: 60_000 }, (
     });
   }
   const keysSchema = z.object({ settings: z.object({ isNotificationsEnabled: z.boolean() }) });
-
-  it('both go on storing once one of them has unlocked it and named it by its words', async () => {
+  function switchSetting({ store }: Tab) {
+    act(() => void store.dispatch({ type: 'settings/toggleNotificationsEnabled' }));
+  }
+  /** Two locked windows of a wallet that is stored under the fingerprint 0. */
+  async function twoTabsUnderNoName() {
     const { words } = await twoTabsAndAWallet();
-    // The page wrote its state without the wallet once more while the wallet was being stored.
+    // Of the two tabs that made the wallet, whose writes have ended.
     logged.length = 0;
     const named = JSON.stringify(stored());
     const { ids } = storedSchema.parse(stored()).softwareKeys;
@@ -1138,16 +1265,50 @@ describe('two windows of a wallet of an earlier version', { timeout: 60_000 }, (
     await browser.chromeStorage.session.remove(['encryptionKey', 'unlocked', 'unlock-id']);
     const other = await openSame(RouteUrls.Home);
     const mine = await openWindow(RouteUrls.Home);
+    return { words, ids, other, mine };
+  }
+
+  it.each(['the one that names it', 'the other one'])(
+    'both store when they write in the same moment, first %s',
+    async before => {
+      const { words, ids, other, mine } = await twoTabsUnderNoName();
+      const write = Promise.withResolvers<void>();
+      const isWriting = vi.fn(() => write.promise);
+      browser.local.before.set('set', isWriting);
+      const steps = [() => unlock(mine, first), () => Promise.resolve(switchSetting(other))];
+      if (before === 'the other one') steps.reverse();
+      await steps[0]();
+      await waitFor(() => expect(isWriting).toHaveBeenCalledTimes(1));
+      await steps[1]();
+      // The second one waits for its turn while the first one writes.
+      await waitFor(() => expect(locks.open).toBe(2));
+      write.resolve();
+      await ended();
+      expect(isWriting).toHaveBeenCalledTimes(2);
+      expect(walletsShown(mine)).toEqual(ids);
+      expect(walletsShown(other)).toEqual(['00000000']);
+      switchSetting(mine);
+      await ended();
+      switchSetting(other);
+      await ended();
+      expect(isWriting).toHaveBeenCalledTimes(4);
+      expect(logged.join('\n')).not.toContain('was not stored');
+      expect(await opens(first)).toBe(words);
+    }
+  );
+
+  it('both go on storing once one of them has unlocked it and named it by its words', async () => {
+    const { words, ids, other, mine } = await twoTabsUnderNoName();
     await unlock(mine, first);
-    await settle();
+    await ended();
     expect(storedSchema.parse(stored()).softwareKeys.ids).toEqual(ids);
 
     const was = keysSchema.parse(stored()).settings.isNotificationsEnabled;
-    act(() => void other.store.dispatch({ type: 'settings/toggleNotificationsEnabled' }));
-    await settle();
+    switchSetting(other);
+    await ended();
     expect(keysSchema.parse(stored()).settings.isNotificationsEnabled).toBe(!was);
-    act(() => void mine.store.dispatch({ type: 'settings/toggleNotificationsEnabled' }));
-    await settle();
+    switchSetting(mine);
+    await ended();
     expect(logged.join('\n')).not.toContain('was not stored');
     expect(await opens(first)).toBe(words);
   });
@@ -1202,7 +1363,7 @@ describe('a password no key could be derived from', { timeout: 60_000 }, () => {
   };
   /** The page after a restart, with the password sent and its derivation ended without a key. */
   async function sendInVain(end: (started: Started) => Promise<void>) {
-    cleanup();
+    await endTabs();
     browser = browserStorage({ local: browser.local.all() });
     listeners = [];
     const started = await openWindow(RouteUrls.ViewSecretKey);
@@ -1211,7 +1372,7 @@ describe('a password no key could be derived from', { timeout: 60_000 }, () => {
     });
     fireEvent.click(view.getByTestId(SettingsSelectors.UnlockWalletBtn));
     await end(started);
-    await settle();
+    await isChecked();
     return view.getByTestId('tab').textContent;
   }
   function sendAgain() {
@@ -1219,7 +1380,7 @@ describe('a password no key could be derived from', { timeout: 60_000 }, () => {
     const button = view.getByTestId<HTMLButtonElement>(SettingsSelectors.UnlockWalletBtn);
     expect(button.disabled).toBe(false);
     fireEvent.click(button);
-    return settle();
+    return isChecked();
   }
 
   it.each(Object.entries(ends))(
