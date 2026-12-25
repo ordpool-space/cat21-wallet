@@ -1367,6 +1367,67 @@ describe('two windows of a wallet of an earlier version', { timeout: 60_000 }, (
   });
 });
 
+describe('an unlock while a write of the storage does not end', { timeout: 60_000 }, () => {
+  it.each([
+    { whose: 'of another window', area: 'local', isKeyThere: false },
+    // The write was handed to the browser already, for the wallet that is stored.
+    { whose: 'of its own key', area: 'session', isKeyThere: true },
+  ] as const)(
+    'says so and not that the password is wrong, and opens the wallet the next time: $whose',
+    async ({ area, isKeyThere }) => {
+      const { words } = await twoTabsAndAWallet();
+      const before = stored();
+      await endTabs();
+      browser = browserStorage({ local: browser.local.all() });
+      listeners = [];
+      const other = await openWindow(RouteUrls.Home);
+      const mine = await openWindow(RouteUrls.ViewSecretKey);
+      function keyOfSession() {
+        return browser.session.all().encryptionKey;
+      }
+      function keysHere() {
+        return Object.keys(mine.store.getState().inMemoryKeys.keys);
+      }
+      const write = Promise.withResolvers<void>();
+      const isWriting = vi.fn(() => write.promise);
+      browser[area].before.set('set', isWriting);
+      if (area === 'local') {
+        act(() => void other.store.dispatch({ type: 'settings/toggleNotificationsEnabled' }));
+        await waitFor(() => expect(isWriting).toHaveBeenCalledTimes(1));
+      }
+
+      answerAtOnce();
+      fireEvent.change(view.getByTestId(SettingsSelectors.EnterPasswordInput), {
+        target: { value: first },
+      });
+      const button = view.getByTestId<HTMLButtonElement>(SettingsSelectors.UnlockWalletBtn);
+      fireEvent.click(button);
+      expect([button.disabled, button.getAttribute('aria-busy')]).toEqual([true, 'true']);
+      await view.findByText('Verifying password…');
+      await view.findByText('The wallet could not check your password. Try again.');
+      expect(view.getByTestId('tab').textContent).not.toContain('invalid');
+      expect(button.disabled).toBe(false);
+      expect(isWriting).toHaveBeenCalledTimes(1);
+      expect([keyOfSession(), keysHere()]).toEqual([undefined, []]);
+
+      browser[area].before.clear();
+      write.resolve();
+      await ended();
+      // The unlock that gave up writes nothing later.
+      expect(keyOfSession() !== undefined).toBe(isKeyThere);
+      expect(keysHere()).toEqual([]);
+
+      fireEvent.click(button);
+      await waitFor(() => expect(has(SettingsSelectors.ShowSecretKeyBtn)).toBe(true));
+      await ended();
+      expect(wordsShown()).toBe(words);
+      expect(keyOfSession()).not.toBeUndefined();
+      expect(keysHere()).toEqual(idsStored());
+      expect(sorted(Object(stored()).softwareKeys)).toBe(sorted(Object(before).softwareKeys));
+    }
+  );
+});
+
 /** The stored state with a second wallet beside the first, under one salt. */
 async function storeSecondEntry() {
   const root = z
