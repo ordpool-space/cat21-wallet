@@ -1,6 +1,5 @@
-import { type BrowserContext, type Page, expect } from '@playwright/test';
+import { type BrowserContext, type Page, type Request, expect } from '@playwright/test';
 import { TEST_PASSWORD } from '@tests/mocks/constants';
-import { GlobalPage } from '@tests/page-object-models/global.page';
 import { HomePage } from '@tests/page-object-models/home.page';
 import { OnboardingPage } from '@tests/page-object-models/onboarding.page';
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
@@ -21,10 +20,9 @@ const firstWords =
 const otherWords = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
 
 async function worker(context: BrowserContext) {
-  return (
-    context.serviceWorkers().find(({ url }) => url().startsWith('chrome-extension://')) ??
-    (await context.waitForEvent('serviceworker'))
-  );
+  let [background] = context.serviceWorkers();
+  if (!background) background = await context.waitForEvent('serviceworker');
+  return background;
 }
 async function readStored(context: BrowserContext) {
   return (await worker(context)).evaluate(async () => {
@@ -35,7 +33,10 @@ async function readStored(context: BrowserContext) {
     };
   });
 }
-/** Opened with `chrome.tabs.create`, as the wallet opens its own tabs. */
+/**
+ * Opened with `chrome.tabs.create`, as the wallet opens its own tabs. The routes of the context
+ * answer its requests, also one that is under way when the tab closes.
+ */
 async function openTab(context: BrowserContext) {
   const opened = context.waitForEvent('page');
   await (
@@ -44,13 +45,18 @@ async function openTab(context: BrowserContext) {
     await chrome.tabs.create({ url: chrome.runtime.getURL('index.html') });
   });
   const page = await opened;
-  await new GlobalPage(page).routeApiCalls();
+  const underWay = new Set<Request>();
+  page.on('request', request => void underWay.add(request));
+  page.on('requestfinished', request => void underWay.delete(request));
+  page.on('requestfailed', request => void underWay.delete(request));
   await page.waitForLoadState();
-  return { page, home: new HomePage(page), onboarding: new OnboardingPage(page) };
+  return { page, underWay, home: new HomePage(page), onboarding: new OnboardingPage(page) };
 }
 async function openTabWithoutWallet(context: BrowserContext) {
   const tab = await openTab(context);
   await expect(tab.page.getByTestId(OnboardingSelectors.SignUpBtn)).toBeVisible();
+  // A new wallet starts with the default settings, and with notifications on.
+  await tab.page.evaluate(() => window.debug.keepNotificationsOff());
   return tab;
 }
 async function unlock(page: Page) {
@@ -84,8 +90,9 @@ async function replaceWallet(tab: { page: Page; onboarding: OnboardingPage }) {
   await tab.onboarding.setPassword();
 }
 
+// Here, so that it counts for the start of the browser too.
+test.slow();
 test.beforeEach(async ({ extensionId, globalPage }) => {
-  test.slow();
   await globalPage.setupAndUseApiCalls(extensionId);
 });
 
@@ -181,6 +188,8 @@ test('a tab with the same wallet closes when the other one locks it', async ({ c
   await maker.onboarding.signInExistingUser(firstWords);
   const same = await openTab(context);
   await same.home.waitForHomePageReady();
+  // No request of the tab is cut off when it closes.
+  await expect.poll(() => [...same.underWay].map(request => request.url())).toEqual([]);
   const closes = same.page.waitForEvent('close');
   await maker.home.lock();
   await closes;
@@ -237,15 +246,18 @@ test('a tab that closes while its wallet is being written frees the storage for 
   const leaving = await openTabWithoutWallet(context);
   await toPassword(leaving.page);
   // The write of the wallet is held in this tab, inside the lock over the storage.
-  await leaving.page.evaluate(() => {
+  const isInPlace = await leaving.page.evaluate(() => {
     const { local } = chrome.storage;
     const set = local.set.bind(local);
-    local.set = async (items: Record<string, unknown>) => {
+    async function hold(items: Record<string, unknown>) {
       if (!JSON.stringify(items).includes('encryptedSecretKey')) return set(items);
       document.documentElement.dataset.write = 'held';
       return new Promise<void>(() => undefined);
-    };
+    }
+    local.set = hold;
+    return chrome.storage.local.set === hold;
   });
+  expect(isInPlace).toBe(true);
   const before = await readStored(context);
   await leaving.page.getByTestId(OnboardingSelectors.SetPasswordBtn).click();
   await expect(leaving.page.locator('html')).toHaveAttribute('data-write', 'held', {
