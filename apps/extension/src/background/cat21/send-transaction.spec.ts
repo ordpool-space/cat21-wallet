@@ -20,6 +20,7 @@ import {
   OUTSPEND_TIMEOUT_MS,
   readCoinSpend,
 } from './outspend-read';
+import { createOwnSends } from './own-sends';
 import {
   MAX_TX_BYTES,
   SEND_TIMEOUT_MS,
@@ -77,20 +78,30 @@ function browserSession() {
   );
   const keepSent = vi.fn((_attempt: SpendAttempt, _rawTx: string) => Promise.resolve());
   function startWorker() {
-    const coins = createSpentCoins({
-      area: {
-        get: key => Promise.resolve(items.has(key) ? { [key]: items.get(key) } : {}),
-        set: entries => {
-          if (storage.isFull) return Promise.reject(new Error('QUOTA_BYTES'));
-          for (const [key, value] of Object.entries(entries))
-            items.set(key, structuredClone(value));
-          return Promise.resolve();
-        },
+    const area = {
+      get: (key: string) => Promise.resolve(items.has(key) ? { [key]: items.get(key) } : {}),
+      set: (entries: Record<string, unknown>) => {
+        if (storage.isFull) return Promise.reject(new Error('QUOTA_BYTES'));
+        for (const [key, value] of Object.entries(entries)) items.set(key, structuredClone(value));
+        return Promise.resolve();
       },
-      inTurn: createOneAtATime(),
+    };
+    const inTurn = createOneAtATime();
+    const coins = createSpentCoins({
+      area,
+      inTurn,
       now: () => Date.now(),
       readSpend,
       ...spendersNotAsked,
+    });
+    const ownSends = createOwnSends({
+      area,
+      inTurn,
+      now: () => Date.now(),
+      coins,
+      readWhereabouts: () => Promise.reject(new Error('the network is not asked here')),
+      readPaidScripts: () => Promise.reject(new Error('the network is not asked here')),
+      readUnlockId: () => Promise.resolve(null),
     });
     const deps = {
       coins,
@@ -98,11 +109,11 @@ function browserSession() {
         Promise.resolve(Object.values(defaultNetworksKeyedById).find(network => network.id === id)),
       conditions: [condition],
     };
-    const send = createSendTransaction({ ...deps, post, keepSent });
+    const send = createSendTransaction({ ...deps, ownSends, post, keepSent });
     async function heldNow() {
       return Object.fromEntries((await coins.touchedAmong([COIN])).held);
     }
-    return { coins, send, note: createNoteTransaction(deps), heldNow };
+    return { coins, ownSends, send, note: createNoteTransaction(deps), heldNow };
   }
   return { condition, items, keepSent, post, readSpend, startWorker, storage };
 }
@@ -150,14 +161,19 @@ describe('one place sends every transaction', () => {
 describe('a stored state that cannot be read', () => {
   it('names no network, so nothing is noted and nothing leaves', async () => {
     const { post, startWorker } = browserSession();
-    const { coins, heldNow } = startWorker();
+    const { coins, heldNow, ownSends } = startWorker();
     const deps = {
       coins,
       networkOf: () => Promise.reject(new Error('IO error')),
       conditions: [],
     };
     const refused = { reason: 'storage-failed' };
-    const send = createSendTransaction({ ...deps, post, keepSent: () => Promise.resolve() });
+    const send = createSendTransaction({
+      ...deps,
+      ownSends,
+      post,
+      keepSent: () => Promise.resolve(),
+    });
     await expect(send(order(TX_A))).rejects.toMatchObject(refused);
     const note = createNoteTransaction(deps);
     await expect(note(order(TX_A), [COIN], OWN)).rejects.toMatchObject(refused);
@@ -293,9 +309,10 @@ describe('between the note of the coins and the sending', () => {
       return Promise.reject(new TypeError('Failed to fetch'));
     });
     const area = { get: () => Promise.resolve({}), set: () => Promise.resolve() };
+    const inTurn = createOneAtATime();
     const coins = createSpentCoins({
       area,
-      inTurn: createOneAtATime(),
+      inTurn,
       now: () => Date.now(),
       readSpend() {
         steps.push('read a coin');
@@ -303,7 +320,17 @@ describe('between the note of the coins and the sending', () => {
       },
       ...spendersNotAsked,
     });
+    const ownSends = createOwnSends({
+      area,
+      inTurn,
+      now: () => Date.now(),
+      coins,
+      readWhereabouts: () => Promise.reject(new Error('the network is not asked here')),
+      readPaidScripts: () => Promise.reject(new Error('the network is not asked here')),
+      readUnlockId: () => Promise.resolve(null),
+    });
     const send = createSendTransaction({
+      ownSends,
       coins: {
         touchedAmong(...args) {
           steps.push('looked up');

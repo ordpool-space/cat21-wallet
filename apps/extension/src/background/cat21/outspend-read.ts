@@ -112,6 +112,13 @@ function spenderIn(outputs: unknown, vout: number): CoinSpender | null | undefin
   return { txid, isConfirmed: status.confirmed };
 }
 
+/** The ids in as many questions as it takes. */
+function questionsFor(txids: string[]): string[][] {
+  return Array.from({ length: Math.ceil(txids.length / TXIDS_PER_QUESTION) }, (_, i) =>
+    txids.slice(i * TXIDS_PER_QUESTION, (i + 1) * TXIDS_PER_QUESTION)
+  );
+}
+
 /**
  * Who spends each coin, asked now, whoever made the transaction: null for nobody. A coin
  * the server does not answer for is missing. It takes one question for each
@@ -127,11 +134,8 @@ export async function readCoinSpenders(
     return { outpoint, txid, vout: Number(vout) };
   });
   const txids = [...new Set(coins.map(({ txid }) => txid))];
-  const questions = Array.from({ length: Math.ceil(txids.length / TXIDS_PER_QUESTION) }, (_, i) =>
-    txids.slice(i * TXIDS_PER_QUESTION, (i + 1) * TXIDS_PER_QUESTION)
-  );
   const answers = await Promise.all(
-    questions.map(async question => {
+    questionsFor(txids).map(async question => {
       try {
         const answer = await readOutspends(bitcoinUrl, question);
         return question.map((txid, i): [string, unknown] => [txid, answer[i]]);
@@ -148,4 +152,71 @@ export async function readCoinSpenders(
       return spender === undefined ? [] : [[outpoint, spender]];
     })
   );
+}
+
+/** A transaction of this wallet, the one it replaces on purpose, and the coins it spends. */
+export interface TransactionQuestion {
+  txid: string;
+  replacedTxid: string | null;
+  outpoints: string[];
+}
+
+/**
+ * Where a transaction is. `known`: the server has it, in a block or not. `overtaken`: a
+ * block holds another transaction (`by`) with one of its coins. `unknown`: neither.
+ */
+export type Whereabouts =
+  | { is: 'known' }
+  | { is: 'overtaken'; by: string }
+  | { is: 'unknown'; isReplacedKnown: boolean };
+
+/**
+ * Asks where a transaction is, together with its coins. The server answers 200 for one it
+ * does not know, with an empty list in its place, so only that inner list says it. A coin
+ * whose own transaction the server does not know says nothing.
+ */
+export async function readWhereabouts(
+  bitcoinUrl: string,
+  { txid, replacedTxid, outpoints }: TransactionQuestion
+): Promise<Whereabouts> {
+  const parents = outpoints.map(outpoint => outpoint.split(':')[0]);
+  const asked = [...new Set([txid, ...(replacedTxid === null ? [] : [replacedTxid]), ...parents])];
+  const outputsOf = new Map<string, unknown[]>();
+  for (const question of questionsFor(asked)) {
+    const answers = await readOutspends(bitcoinUrl, question);
+    answers.forEach((outputs, i) => {
+      if (!Array.isArray(outputs)) throw new Error('outspends: an answer is no list');
+      outputsOf.set(question[i], outputs);
+    });
+  }
+  function isKnown(id: string | null) {
+    return id !== null && (outputsOf.get(id) ?? []).length > 0;
+  }
+  if (isKnown(txid)) return { is: 'known' };
+  for (const outpoint of outpoints) {
+    const [parent, vout] = outpoint.split(':');
+    const spender = spenderIn(outputsOf.get(parent), Number(vout));
+    if (spender?.txid === txid) return { is: 'known' };
+    if (spender?.isConfirmed) return { is: 'overtaken', by: spender.txid };
+  }
+  return { is: 'unknown', isReplacedKnown: isKnown(replacedTxid) };
+}
+
+/** The scripts a transaction pays (`GET /tx/<txid>`), as hex; rejects on any other answer. */
+export async function readPaidScripts(bitcoinUrl: string, txid: string): Promise<string[]> {
+  const response = await fetch(`${bitcoinUrl}/tx/${txid}`, {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(OUTSPEND_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error(`tx: HTTP ${response.status}`);
+  const answer: unknown = await response.json();
+  if (!isRecord(answer) || answer.txid !== txid || !Array.isArray(answer.vout)) {
+    throw new Error('tx: the answer does not match the question');
+  }
+  return answer.vout.map((output: unknown) => {
+    if (!isRecord(output) || typeof output.scriptpubkey !== 'string') {
+      throw new Error('tx: an output has no script');
+    }
+    return output.scriptpubkey;
+  });
 }

@@ -51,6 +51,7 @@ import type { Cat21RpcDeps } from './cat21-rpc.service';
 import { createOneAtATime } from './one-at-a-time';
 import { assertOrderInUse } from './order-in-use';
 import type { CoinSpend } from './outspend-read';
+import { createOwnSends } from './own-sends';
 import { createNoteTransaction, createSendTransaction } from './send-transaction';
 import { NewLedgerNotStoredError, RecordDamagedError, createSpendLedger } from './spend-ledger';
 import { RELEASE_MS, SECOND_LOOK_MS, createSpentCoins } from './spent-coins';
@@ -176,22 +177,33 @@ async function harness(
   const clock = { ms: Date.parse('2026-12-12T12:00:00Z') };
   const storage = { fails: false };
   const today = { now: new Date('2026-12-12T12:00:00Z') };
-  const spentCoins = createSpentCoins({
-    area: {
-      get: key =>
-        storage.fails
-          ? Promise.reject(new Error('storage is gone'))
-          : Promise.resolve(session.has(key) ? { [key]: structuredClone(session.get(key)) } : {}),
-      set: items => {
-        if (full.has('session')) return Promise.reject(new Error('QUOTA_BYTES'));
-        for (const [k, v] of Object.entries(items)) session.set(k, structuredClone(v));
-        return Promise.resolve();
-      },
+  const area = {
+    get: (key: string) =>
+      storage.fails
+        ? Promise.reject(new Error('storage is gone'))
+        : Promise.resolve(session.has(key) ? { [key]: structuredClone(session.get(key)) } : {}),
+    set: (items: Record<string, unknown>) => {
+      if (full.has('session')) return Promise.reject(new Error('QUOTA_BYTES'));
+      for (const [k, v] of Object.entries(items)) session.set(k, structuredClone(v));
+      return Promise.resolve();
     },
-    inTurn: createOneAtATime(),
+  };
+  const inTurn = createOneAtATime();
+  const spentCoins = createSpentCoins({
+    area,
+    inTurn,
     now: () => clock.ms,
     readSpend: () => Promise.resolve<CoinSpend>('unspent'),
     ...spendersNotAsked,
+  });
+  const ownSends = createOwnSends({
+    area,
+    inTurn,
+    now: () => clock.ms,
+    coins: spentCoins,
+    readWhereabouts: () => Promise.reject(new Error('the network is not asked here')),
+    readPaidScripts: () => Promise.reject(new Error('the network is not asked here')),
+    readUnlockId: () => Promise.resolve(unlock.id),
   });
   const sendDeps = {
     coins: spentCoins,
@@ -208,6 +220,7 @@ async function harness(
   };
   const sendTransaction = createSendTransaction({
     ...sendDeps,
+    ownSends,
     post: async (_bitcoinUrl, rawTx) => new Response((await broadcast(rawTx)).txid),
     keepSent: () => Promise.resolve(),
   });

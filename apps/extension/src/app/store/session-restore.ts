@@ -4,6 +4,8 @@ import z from 'zod';
 import { logger } from '@shared/logger';
 /* HACK -- Cat21: see `UNLOCKED_KEY`. */
 import { readUnlock } from '@shared/storage/goes-with-wallet';
+/* HACK -- Cat21: see `clearWalletSession`. */
+import { SEND_AGAIN_KEY } from '@shared/storage/own-sends-keys';
 import { UNLOCKED_KEY, UNLOCK_ID_KEY, newUnlockId } from '@shared/storage/unlocked-key';
 // HACK -- Cat21: see `initalizeWalletSession`.
 import {
@@ -39,7 +41,13 @@ export async function clearWalletSession() {
   /* HACK -- Cat21: see `initalizeWalletSession`. Upstream:
   return chrome.storage.session.remove('encryptionKey');
   */
-  return chrome.storage.session.remove(['encryptionKey', UNLOCKED_KEY, UNLOCK_ID_KEY]);
+  return chrome.storage.session.remove([
+    'encryptionKey',
+    UNLOCKED_KEY,
+    UNLOCK_ID_KEY,
+    // The signature belongs to the unlock that ends here.
+    SEND_AGAIN_KEY,
+  ]);
 }
 
 /* HACK -- Cat21: takes the entries as `readUnlock` answers them. Upstream reads them here:

@@ -736,7 +736,9 @@ describe('what else goes with the notes', () => {
       ...spendersNotAsked,
     });
     const { tryOf } = browserSession();
-    await worker.hold(tryOf(TX_A), { alsoStore: { 'a-request': 'sending' } });
+    await worker.hold(tryOf(TX_A), {
+      alsoStore: () => Promise.resolve({ entries: { 'a-request': 'sending' } }),
+    });
     expect(set).toHaveBeenCalledTimes(1);
     expect(set.mock.calls[0][0]).toMatchObject({
       'a-request': 'sending',
@@ -750,7 +752,7 @@ describe('what else goes with the notes', () => {
     const asked = Promise.withResolvers<void>();
     const refused = worker.hold(tryOf(TX_A), {
       assertMayHold: () => asked.promise,
-      alsoStore: { 'a-request': 'sending' },
+      alsoStore: () => Promise.resolve({ entries: { 'a-request': 'sending' } }),
     });
     let isNextDone = false;
     const next = worker.hold(tryOf(TX_B, [OTHER])).then(() => (isNextDone = true));

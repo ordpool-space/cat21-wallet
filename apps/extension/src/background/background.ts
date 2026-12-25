@@ -62,7 +62,13 @@ import { makeReadOnlyProbeWires } from './cat21/make-read-only-probe-wires';
 import { answerCat21SpendPort } from './cat21/manual-spend-booking';
 import { createOneAtATime } from './cat21/one-at-a-time';
 import { assertOrderInUse } from './cat21/order-in-use';
-import { readCoinSpend, readCoinSpenders } from './cat21/outspend-read';
+import {
+  readCoinSpend,
+  readCoinSpenders,
+  readPaidScripts,
+  readWhereabouts,
+} from './cat21/outspend-read';
+import { createOwnSends } from './cat21/own-sends';
 import { fetchCat21Request } from './cat21/popup-bridge';
 import { postTransaction } from './cat21/post-transaction';
 import { answerSendPort } from './cat21/send-port';
@@ -164,6 +170,8 @@ chrome.runtime.onConnect.addListener(port => {
     noteTransaction,
     coins: spentCoins,
     sent: sentTransactions,
+    ownSends,
+    networkOf: sendDeps.networkOf,
   });
 });
 
@@ -268,6 +276,19 @@ const spentCoins = createSpentCoins({
 });
 // HACK -- Cat21: key access on this worker's storage areas.
 const keyAccess = keyAccessOn({ session: unlockedSession, local: chrome.storage.local });
+// HACK -- Cat21: what this wallet sent itself and nobody knows the outcome of, in the same
+// queue as the notes of the coins, since both are written together.
+const ownSends = createOwnSends({
+  area: chrome.storage.session,
+  inTurn: sessionRecordsInTurn,
+  now: () => Date.now(),
+  coins: spentCoins,
+  readWhereabouts: (network, question) =>
+    readWhereabouts(defaultNetworksKeyedById[network].chain.bitcoin.bitcoinUrl, question),
+  readPaidScripts: (network, txid) =>
+    readPaidScripts(defaultNetworksKeyedById[network].chain.bitcoin.bitcoinUrl, txid),
+  readUnlockId: () => keyAccess.readUnlockId(),
+});
 // HACK -- Cat21: a session whose unlock has no id is locked once (`lockSessionWithoutId`).
 lockOldSession(chrome.storage.session).catch((err: unknown) => {
   logger.error('A session without an unlock id was not locked', err);
@@ -325,6 +346,7 @@ const sendDeps = {
 };
 const sendTransaction = createSendTransaction({
   ...sendDeps,
+  ownSends,
   post: postTransaction,
   keepSent: (attempt, rawTx) => sentTransactions.keep(attempt, rawTx),
 });

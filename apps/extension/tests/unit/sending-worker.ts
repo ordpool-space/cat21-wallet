@@ -5,7 +5,8 @@ import { defaultNetworksKeyedById } from '@leather.io/models';
 import type { SendOrder } from '@shared/cat21/send-order';
 
 import { createOneAtATime } from '@background/cat21/one-at-a-time';
-import type { CoinSpend, CoinSpender } from '@background/cat21/outspend-read';
+import type { CoinSpend, CoinSpender, Whereabouts } from '@background/cat21/outspend-read';
+import { createOwnSends } from '@background/cat21/own-sends';
 import { answerSendPort } from '@background/cat21/send-port';
 import { createNoteTransaction, createSendTransaction } from '@background/cat21/send-transaction';
 import { createSpentCoins } from '@background/cat21/spent-coins';
@@ -39,7 +40,9 @@ export function sendingWorker(
     bitcoinUrl: string,
     outpoints: readonly string[]
   ) => Promise<Map<string, CoinSpender | null>> = (_, outpoints) =>
-    Promise.resolve(new Map(outpoints.map(outpoint => [outpoint, null])))
+    Promise.resolve(new Map(outpoints.map(outpoint => [outpoint, null]))),
+  readWhereabouts: () => Promise<Whereabouts> = () =>
+    Promise.reject(new Error('the network is not asked here'))
 ) {
   function networkOf(id: string) {
     return Promise.resolve(
@@ -48,22 +51,33 @@ export function sendingWorker(
   }
   let isStorageFull = false;
   const session = new Map<string, unknown>();
-  const coins = createSpentCoins({
-    area: {
-      get: key => Promise.resolve(session.has(key) ? { [key]: session.get(key) } : {}),
-      set(entries) {
-        if (isStorageFull) return Promise.reject(new Error('Session storage quota exceeded'));
-        for (const [key, value] of Object.entries(entries)) {
-          session.set(key, structuredClone(value));
-        }
-        return Promise.resolve();
-      },
+  const area = {
+    get: (key: string) => Promise.resolve(session.has(key) ? { [key]: session.get(key) } : {}),
+    set(entries: Record<string, unknown>) {
+      if (isStorageFull) return Promise.reject(new Error('Session storage quota exceeded'));
+      for (const [key, value] of Object.entries(entries)) {
+        session.set(key, structuredClone(value));
+      }
+      return Promise.resolve();
     },
-    inTurn: createOneAtATime(),
+  };
+  const inTurn = createOneAtATime();
+  const coins = createSpentCoins({
+    area,
+    inTurn,
     now: () => Date.now(),
     readSpend,
     readSpenders,
     networkOf,
+  });
+  const ownSends = createOwnSends({
+    area,
+    inTurn,
+    now: () => Date.now(),
+    coins,
+    readWhereabouts,
+    readPaidScripts: () => Promise.reject(new Error('the network is not asked here')),
+    readUnlockId: () => Promise.resolve(null),
   });
   const conditions = [vi.fn(condition)];
   const deps = {
@@ -73,6 +87,7 @@ export function sendingWorker(
   };
   const sendTransaction = createSendTransaction({
     ...deps,
+    ownSends,
     post: (bitcoinUrl, rawTx) => post(rawTx, bitcoinUrl),
     // No spec asks for the bytes of what was sent.
     keepSent: () => Promise.resolve(),
@@ -103,6 +118,8 @@ export function sendingWorker(
           noteTransaction,
           coins,
           sent: { bytesOf: () => Promise.resolve(null) },
+          ownSends,
+          networkOf: deps.networkOf,
         }
       );
       return {

@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { OUTSPEND_TIMEOUT_MS, readCoinSpend, readCoinSpenders } from './outspend-read';
+import {
+  OUTSPEND_TIMEOUT_MS,
+  readCoinSpend,
+  readCoinSpenders,
+  readPaidScripts,
+  readWhereabouts,
+} from './outspend-read';
 
 const TXID = 'a1'.repeat(32);
 const TX_A = 'b1'.repeat(32);
@@ -204,5 +210,143 @@ describe(readCoinSpenders.name, () => {
     expect([...spenders.keys()]).toEqual(
       [...many.slice(0, 50), ...many.slice(100)].map(id => `${id}:0`)
     );
+  });
+});
+
+/**
+ * Answers of https://api.ordpool.space/api on 2026-12-24: `/txs/outspends` for the first CAT-21
+ * mint and for a txid nobody has, and `/tx/<txid>` of the mint, shortened to what is read.
+ */
+const MINT = '98316dcb21daaa221865208fe0323616ee6dd84e6020b78bc6908e914ac03892';
+const MINT_SPENDS = [
+  { spent: false },
+  {
+    spent: true,
+    status: {
+      block_hash: '0000000000000000000382fcf79f2cfc7985f9299e55892e493f934731ee681a',
+      block_height: 824319,
+      block_time: 1704374564,
+      confirmed: true,
+    },
+    txid: '90dcf7825be098d1700014f15c6e4b5f99371d61cc7fc40cd5c3ae9228c64290',
+    vin: 0,
+  },
+];
+const NOBODY_HAS: unknown[] = [];
+const MINT_TX = {
+  txid: MINT,
+  vout: [
+    { scriptpubkey: '51203d07d2d99aed4e465abb056e679dc6b697152db27149fedf23464d626e188f1d' },
+    { scriptpubkey: 'a9148042770d5c6df6139944e63a368228131f117c1a87' },
+  ],
+};
+
+describe(readWhereabouts.name, () => {
+  const question = { txid: TX_A, replacedTxid: null, outpoints: [`${MINT}:1`] };
+
+  it('asks once, past any cache, for the transaction, the replaced one and the coins', async () => {
+    const fetched = answering([NOBODY_HAS, NOBODY_HAS, MINT_SPENDS]);
+    await readWhereabouts(API, {
+      txid: TX_A,
+      replacedTxid: TX_B,
+      outpoints: [`${MINT}:0`, `${MINT}:1`],
+    });
+    expect(fetched).toHaveBeenCalledTimes(1);
+    expect(fetched.mock.calls[0][0]).toBe(`${API}/txs/outspends?txids=${TX_A},${TX_B},${MINT}`);
+    expect(fetched.mock.calls[0][1]).toMatchObject({ cache: 'no-store' });
+  });
+
+  it('knows a transaction by its outputs', async () => {
+    answering([MINT_SPENDS, NOBODY_HAS]);
+    const asked = { txid: MINT, replacedTxid: null, outpoints: [`${TXID}:0`] };
+    expect(await readWhereabouts(API, asked)).toEqual({ is: 'known' });
+  });
+
+  it('knows it by a coin it spends', async () => {
+    answering([NOBODY_HAS, MINT_SPENDS]);
+    expect(await readWhereabouts(API, { ...question, txid: MINT_SPENDS[1].txid ?? '' })).toEqual({
+      is: 'known',
+    });
+  });
+
+  it('does not know it when its list is empty, which comes with 200', async () => {
+    answering([NOBODY_HAS, MINT_SPENDS]);
+    expect(await readWhereabouts(API, { ...question, outpoints: [`${MINT}:0`] })).toEqual({
+      is: 'unknown',
+      isReplacedKnown: false,
+    });
+  });
+
+  it('says which transaction in a block has one of its coins', async () => {
+    answering([NOBODY_HAS, MINT_SPENDS]);
+    expect(await readWhereabouts(API, question)).toEqual({
+      is: 'overtaken',
+      by: MINT_SPENDS[1].txid,
+    });
+  });
+
+  it('one that is in no block overtakes nothing', async () => {
+    answering([NOBODY_HAS, [UNSPENT, { ...MINT_SPENDS[1], status: { confirmed: false } }]]);
+    expect(await readWhereabouts(API, question)).toMatchObject({ is: 'unknown' });
+  });
+
+  it('a coin whose transaction the server does not know says nothing', async () => {
+    answering([NOBODY_HAS, NOBODY_HAS]);
+    expect(await readWhereabouts(API, question)).toMatchObject({ is: 'unknown' });
+  });
+
+  it('says whether it knows the replaced one', async () => {
+    answering([NOBODY_HAS, [UNSPENT], [UNSPENT, UNSPENT]]);
+    expect(await readWhereabouts(API, { ...question, replacedTxid: TX_B })).toEqual({
+      is: 'unknown',
+      isReplacedKnown: true,
+    });
+  });
+
+  it('asks about more coins than fit into one question in several', async () => {
+    const parents = Array.from({ length: 60 }, (_, i) => i.toString(16).padStart(64, '0'));
+    const asked: number[] = [];
+    vi.stubGlobal('fetch', (url: string) => {
+      const txids = new URL(url).searchParams.get('txids')?.split(',') ?? [];
+      asked.push(txids.length);
+      const answer = txids.map(txid => (txid === parents[59] ? [SPENT_IN_BLOCK] : UNKNOWN));
+      return Promise.resolve(new Response(JSON.stringify(answer)));
+    });
+    const SPENT_IN_BLOCK = { ...SPENT, txid: TX_B, status: { confirmed: true } };
+    const outpoints = parents.map(parent => `${parent}:0`);
+    expect(await readWhereabouts(API, { ...question, outpoints })).toEqual({
+      is: 'overtaken',
+      by: TX_B,
+    });
+    expect(asked).toEqual([50, 11]);
+  });
+
+  it.each([
+    ['an error', [NOBODY_HAS, MINT_SPENDS], 503],
+    ['an answer too few', [NOBODY_HAS], 200],
+    ['an answer that is no list', [null, MINT_SPENDS], 200],
+  ])('rejects on %s', async (_label, body, status) => {
+    answering(body, status);
+    await expect(readWhereabouts(API, question)).rejects.toThrow('outspends:');
+  });
+});
+
+describe(readPaidScripts.name, () => {
+  it('reads the script of every output', async () => {
+    const fetched = answering(MINT_TX);
+    expect(await readPaidScripts(API, MINT)).toEqual(
+      MINT_TX.vout.map(({ scriptpubkey }) => scriptpubkey)
+    );
+    expect(fetched.mock.calls[0][0]).toBe(`${API}/tx/${MINT}`);
+  });
+
+  it.each([
+    ['a transaction it does not know', 'Transaction not found', 404],
+    ['another transaction', { ...MINT_TX, txid: TX_A }, 200],
+    ['no outputs', { txid: MINT }, 200],
+    ['an output without a script', { ...MINT_TX, vout: [{}] }, 200],
+  ])('rejects on %s', async (_label, body, status) => {
+    answering(body, status);
+    await expect(readPaidScripts(API, MINT)).rejects.toThrow('tx:');
   });
 });

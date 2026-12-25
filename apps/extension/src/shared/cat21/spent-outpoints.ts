@@ -96,6 +96,20 @@ export function spendOf(rawHex: string): TransactionSpend {
   };
 }
 
+/** One output: the script it pays, as hex, and the amount. */
+export interface Payout {
+  script: string;
+  sats: number;
+}
+
+/** The outputs of a raw transaction; throws on bytes that are no transaction. */
+export function payoutsOf(rawHex: string): Payout[] {
+  return RawTx.decode(hex.decode(rawHex)).outputs.map(({ script, amount }) => ({
+    script: hex.encode(script),
+    sats: Number(amount),
+  }));
+}
+
 export function isFixedNetworkId(value: unknown): value is NetworkIds {
   return typeof value === 'string' && Object.hasOwn(defaultNetworksKeyedById, value);
 }

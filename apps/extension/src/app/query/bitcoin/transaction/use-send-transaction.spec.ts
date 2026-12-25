@@ -226,7 +226,7 @@ describe('a window sends what it signed', () => {
     const { rawTx, txid } = window.sign();
     expect(await window.send(rawTx)).toBe(txid);
     expect(posted).toHaveLength(1);
-    expect([...worker.session.keys()]).toHaveLength(1);
+    expect([...worker.session.keys()].sort()).toEqual(['cat21:own-sends', 'cat21:spent-coins']);
   });
 
   it('not after a lock, also when it is unlocked again', async () => {
@@ -460,13 +460,13 @@ describe('another account or network between the signature and the send', () => 
     stored.account.accountIndex = 0;
     ends.forEach(end => end(new Response(txid)));
     expect(await told).toBe(txid);
-    expect([...worker.session.keys()]).toHaveLength(1);
+    expect([...worker.session.keys()].sort()).toEqual(['cat21:own-sends', 'cat21:spent-coins']);
   });
 });
 
 describe('a wallet locked while its transaction is under way', () => {
   function notes() {
-    return [...worker.session.values()];
+    return worker.session.get('cat21:spent-coins');
   }
 
   it.each([
@@ -494,13 +494,11 @@ describe('a wallet locked while its transaction is under way', () => {
     respond();
     if (outcome === 'sent') expect(await told).toBe(txid);
     else expect(await told).toBeInstanceOf(BroadcastOutcomeUnknownError);
-    expect(notes()).toEqual([
-      {
-        [`${'aa'.repeat(32)}:1`]: expect.objectContaining({
-          notes: [expect.objectContaining({ txid, outcome })],
-        }),
-      },
-    ]);
+    expect(notes()).toEqual({
+      [`${'aa'.repeat(32)}:1`]: expect.objectContaining({
+        notes: [expect.objectContaining({ txid, outcome })],
+      }),
+    });
   });
 });
 

@@ -40,7 +40,9 @@ test('the key, the entry that says it is there and the id of the unlock are writ
   expect(set.mock.calls).toEqual([
     [{ encryptionKey: 'key', walletUnlocked: true, walletUnlockId: expect.any(String) }],
   ]);
-  expect(remove.mock.calls).toEqual([[['encryptionKey', 'walletUnlocked', 'walletUnlockId']]]);
+  expect(remove.mock.calls).toEqual([
+    [['encryptionKey', 'walletUnlocked', 'walletUnlockId', 'cat21:send-again']],
+  ]);
 });
 
 test('every unlock has an id of its own', async () => {

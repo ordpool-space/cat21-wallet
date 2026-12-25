@@ -3414,6 +3414,33 @@ describe('the coins of this wallet’s transactions have one keeper, the service
     expect(naming.map(({ file }) => file)).toEqual(['background/cat21/spent-coins.ts']);
   });
 
+  it('the sends of this wallet stand in one list, kept in the queue of the notes', () => {
+    function naming(key: RegExp) {
+      return code
+        .filter(({ text }) => key.test(text))
+        .map(({ file }) => file)
+        .sort();
+    }
+    expect(naming(/cat21:own-sends/u)).toEqual(['shared/storage/own-sends-keys.ts']);
+    expect(naming(/\bOWN_SENDS_KEY\b/u)).toEqual([
+      'background/cat21/own-sends.ts',
+      'shared/storage/own-sends-keys.ts',
+    ]);
+    // The signed transaction: one module writes and reads it, the end of the unlock removes it.
+    expect(naming(/cat21:send-again/u)).toEqual(['shared/storage/own-sends-keys.ts']);
+    expect(naming(/\bSEND_AGAIN_KEY\b/u)).toEqual([
+      'app/store/session-restore.ts',
+      'background/cat21/own-sends.ts',
+      'shared/storage/own-sends-keys.ts',
+    ]);
+    expect(naming(/\bcreateOwnSends\(\{/u)).toEqual(['background/background.ts']);
+    const main = code.find(({ file }) => file === 'background/background.ts')?.text ?? '';
+    for (const keeper of ['ownSends = createOwnSends', 'spentCoins = createSpentCoins']) {
+      const deps = main.split(`const ${keeper}({`)[1]?.split('\n});')[0];
+      expect(deps).toContain('inTurn: sessionRecordsInTurn,');
+    }
+  });
+
   /**
    * What a function waits for after the call named `from` (from its start without one)
    * up to the call named `to`, in the order of the source.
@@ -3555,7 +3582,7 @@ describe('the coins of this wallet’s transactions have one keeper, the service
       /const sendDeps = \{\s*coins: spentCoins,[\s\S]{0,400}?assertOrderInUse\(/u
     );
     expect(main).toMatch(
-      /const sendTransaction = createSendTransaction\(\{\s*\.\.\.sendDeps,\s*post: postTransaction,\s*keepSent: \(attempt, rawTx\) => sentTransactions\.keep\(attempt, rawTx\),\s*\}\);/u
+      /const sendTransaction = createSendTransaction\(\{\s*\.\.\.sendDeps,\s*ownSends,\s*post: postTransaction,\s*keepSent: \(attempt, rawTx\) => sentTransactions\.keep\(attempt, rawTx\),\s*\}\);/u
     );
     expect(main).toContain('const noteTransaction = createNoteTransaction(sendDeps);');
   });

@@ -2,11 +2,23 @@ import { BroadcastNotSentError, BroadcastOutcomeUnknownError } from 'ordpool-sdk
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  WalletDefaultNetworkConfigurationIds as NetworkIds,
+  defaultNetworksKeyedById,
+} from '@leather.io/models';
+
+import type { OwnSendLine, TriesToScript } from '@shared/cat21/own-send-lines';
+import {
   SEND_PORT,
+  type ShownWallet,
+  askOpenSends,
   askSentBytes,
   askStandingOf,
   askTouchedAmong,
+  askTrace,
+  askTriesTo,
+  closeLine,
   noteOverPort,
+  sendAgainOverPort,
   sendOverPort,
 } from '@shared/cat21/send-messages';
 import type { SendOrder } from '@shared/cat21/send-order';
@@ -31,6 +43,18 @@ const ORDER: SendOrder = {
 
 /** A transaction of the wallet's own. */
 const OWN = { mayShareUnclear: false };
+const LINE: OwnSendLine = {
+  state: 'unclear',
+  txid: TXID,
+  at: 1,
+  canSendAgain: true,
+  minutes: 11,
+  isFirstWaiting: false,
+};
+const TRIES: TriesToScript = { open: [TXID], ended: [{ txid: 'e1'.repeat(32), became: 'never' }] };
+const SHOWN: ShownWallet = { accountId: 'aabbccdd:0', networkId: NetworkIds.testnet4 };
+const OWNER = { accountId: 'aabbccdd:0', network: NetworkIds.testnet4 };
+const SCRIPT = `0014${'a1'.repeat(20)}`;
 
 function createEnd() {
   const messages: ((message: unknown) => void)[] = [];
@@ -61,6 +85,17 @@ function connected() {
     sent: {
       bytesOf: vi.fn((_networkId: string, _txid: string) => Promise.resolve<string | null>('0a')),
     },
+    ownSends: {
+      linesOf: vi.fn((_owner: unknown) => Promise.resolve<OwnSendLine[]>([LINE])),
+      orderToSendAgain: vi.fn((_owner: unknown, _txid: string) =>
+        Promise.resolve<SendOrder | null>(ORDER)
+      ),
+      close: vi.fn((_owner: unknown, _txid: string) => Promise.resolve()),
+      triesTo: vi.fn((_owner: unknown, _script: string) => Promise.resolve(TRIES)),
+      hasTrace: vi.fn((_owner: unknown, _txid: string, _script: string) => Promise.resolve(true)),
+    },
+    networkOf: (id: string) =>
+      Promise.resolve(Object.values(defaultNetworksKeyedById).find(network => network.id === id)),
   };
   const names: string[] = [];
   const window = createEnd();
@@ -382,5 +417,102 @@ describe('the service worker cuts off, before anything is read or sent', () => {
     const { wires, disconnect } = await askedWith(message, true);
     expect(disconnect).toHaveBeenCalledTimes(1);
     expect(wires.sendTransaction).not.toHaveBeenCalled();
+  });
+});
+
+/** A page of a wallet that was reloaded meanwhile. */
+function notConnecting(): never {
+  throw new Error('Extension context invalidated.');
+}
+
+describe('a window asks about the sends of its account', () => {
+  it('which are not known to be sent', async () => {
+    const { wires, connect } = connected();
+    expect(await askOpenSends(connect, SHOWN)).toEqual([LINE]);
+    expect(wires.ownSends.linesOf).toHaveBeenCalledWith(OWNER);
+  });
+
+  it('which paid a script', async () => {
+    const { wires, connect } = connected();
+    expect(await askTriesTo(connect, SHOWN, SCRIPT)).toEqual(TRIES);
+    expect(wires.ownSends.triesTo).toHaveBeenCalledWith(OWNER, SCRIPT);
+  });
+
+  it('whether anything is known of one', async () => {
+    const { wires, connect } = connected();
+    expect(await askTrace(connect, SHOWN, { txid: TXID, script: SCRIPT })).toBe(true);
+    expect(wires.ownSends.hasTrace).toHaveBeenCalledWith(OWNER, TXID, SCRIPT);
+  });
+
+  it('and closes the line of one', async () => {
+    const { wires, connect } = connected();
+    await closeLine(connect, SHOWN, TXID);
+    expect(wires.ownSends.close).toHaveBeenCalledWith(OWNER, TXID);
+  });
+
+  it('and hears it when that cannot be known', async () => {
+    const told = 'The wallet could not check whether an earlier transaction was sent.';
+    const { wires, connect } = connected();
+    wires.ownSends.linesOf.mockRejectedValueOnce(new Error('own-sends-unreadable'));
+    await expect(askOpenSends(connect, SHOWN)).rejects.toThrow(told);
+    await expect(askOpenSends(connect, { ...SHOWN, networkId: 'elsewhere' })).rejects.toThrow(told);
+    await expect(askOpenSends(notConnecting, SHOWN)).rejects.toThrow(told);
+  });
+});
+
+describe('a window sends the same transaction again', () => {
+  it('with the order the service worker has', async () => {
+    const { wires, connect } = connected();
+    expect(await sendAgainOverPort(connect, SHOWN, TXID)).toBe(TXID);
+    expect(wires.ownSends.orderToSendAgain).toHaveBeenCalledWith(OWNER, TXID);
+    expect(wires.sendTransaction.mock.calls).toEqual([[ORDER]]);
+  });
+
+  it('and nobody says "nothing was sent" when it is not there any more', async () => {
+    const { wires, connect } = connected();
+    wires.ownSends.orderToSendAgain.mockResolvedValueOnce(null);
+    await expect(sendAgainOverPort(connect, SHOWN, TXID)).rejects.toBeInstanceOf(
+      BroadcastOutcomeUnknownError
+    );
+    expect(wires.sendTransaction).not.toHaveBeenCalled();
+  });
+
+  it('nor when the question did not reach the service worker', async () => {
+    await expect(sendAgainOverPort(notConnecting, SHOWN, TXID)).rejects.toBeInstanceOf(
+      BroadcastOutcomeUnknownError
+    );
+  });
+});
+
+describe('questions about the sends are cut off', () => {
+  const asked = [
+    { kind: 'open-sends', wallet: SHOWN },
+    { kind: 'send-again', wallet: SHOWN, txid: TXID },
+    { kind: 'close-line', wallet: SHOWN, txid: TXID },
+    { kind: 'tries-to', wallet: SHOWN, script: SCRIPT },
+    { kind: 'trace', wallet: SHOWN, txid: TXID, script: SCRIPT },
+  ];
+  function expectNothingAsked(wires: ReturnType<typeof connected>['wires']) {
+    for (const question of Object.values(wires.ownSends)) expect(question).not.toHaveBeenCalled();
+    expect(wires.sendTransaction).not.toHaveBeenCalled();
+  }
+
+  it.each(asked)('from any sender but our own pages: $kind', async message => {
+    const { wires, disconnect } = await askedWith(message, false);
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expectNothingAsked(wires);
+    expect((await askedWith(message, true)).postMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ...asked.map(({ kind, ...rest }) => ({ kind, ...rest, wallet: { accountId: 'aabbccdd:0' } })),
+    { kind: 'send-again', wallet: SHOWN, txid: '11' },
+    { kind: 'close-line', wallet: SHOWN },
+    { kind: 'tries-to', wallet: SHOWN, script: 'an address' },
+    { kind: 'trace', wallet: SHOWN, txid: TXID, script: '' },
+  ])('in another shape: %j', async message => {
+    const { wires, disconnect } = await askedWith(message, true);
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expectNothingAsked(wires);
   });
 });

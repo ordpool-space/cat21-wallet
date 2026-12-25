@@ -1,7 +1,16 @@
-import { type SendReply, type SendRequest, isSendRequest } from '@shared/cat21/send-messages';
-import type { NoteOptions, SendOrder } from '@shared/cat21/send-order';
+import type { NetworkConfiguration } from '@leather.io/models';
+
+import {
+  type SendReply,
+  type SendRequest,
+  type ShownWallet,
+  isSendRequest,
+} from '@shared/cat21/send-messages';
+import type { NoteOptions, SendAnswer, SendOrder } from '@shared/cat21/send-order';
+import { fixedNetworkIdOf } from '@shared/cat21/spent-outpoints';
 import { logger } from '@shared/logger';
 
+import type { createOwnSends } from './own-sends';
 import { answerOf, refusalOf } from './send-transaction';
 import type { createSentTransactions } from './sent-transactions';
 import type { createSpentCoins } from './spent-coins';
@@ -13,6 +22,12 @@ interface SendPortWires {
   noteTransaction(order: SendOrder, outpoints: string[], options: NoteOptions): Promise<void>;
   coins: Pick<ReturnType<typeof createSpentCoins>, 'touchedAmong' | 'standingOf'>;
   sent: Pick<ReturnType<typeof createSentTransactions>, 'bytesOf'>;
+  ownSends: Pick<
+    ReturnType<typeof createOwnSends>,
+    'close' | 'hasTrace' | 'linesOf' | 'orderToSendAgain' | 'triesTo'
+  >;
+  /** The network configuration the wallet has stored under this id; undefined for none. */
+  networkOf(networkId: string): Promise<NetworkConfiguration | undefined>;
 }
 
 /** The parts of a `chrome.runtime.Port` the service worker answers on. */
@@ -25,8 +40,13 @@ interface AnsweredPort {
 
 async function replyTo(
   request: SendRequest,
-  { sendTransaction, noteTransaction, coins, sent }: SendPortWires
+  { sendTransaction, noteTransaction, coins, sent, ownSends, networkOf }: SendPortWires
 ): Promise<SendReply> {
+  async function ownerOf({ accountId, networkId }: ShownWallet) {
+    const network = await networkOf(networkId);
+    if (!network) throw new Error('the wallet does not know this network');
+    return { accountId, network: fixedNetworkIdOf(network) };
+  }
   switch (request.kind) {
     case 'send':
       return { kind: 'send', answer: await answerOf(sendTransaction(request.order)) };
@@ -49,6 +69,34 @@ async function replyTo(
     }
     case 'sent-bytes':
       return { kind: 'sent-bytes', rawTx: await sent.bytesOf(request.networkId, request.txid) };
+    case 'open-sends':
+      return {
+        kind: 'open-sends',
+        lines: await ownSends.linesOf(await ownerOf(request.wallet)),
+      };
+    case 'send-again': {
+      const order = await ownSends.orderToSendAgain(await ownerOf(request.wallet), request.txid);
+      // It may have been sent before, so its absence is no "not sent".
+      const answer: SendAnswer = order
+        ? await answerOf(sendTransaction(order))
+        : { result: 'unknown', detail: 'the signed transaction is not there any more' };
+      return { kind: 'send', answer };
+    }
+    case 'close-line':
+      await ownSends.close(await ownerOf(request.wallet), request.txid);
+      return { kind: 'close-line' };
+    case 'tries-to':
+      return {
+        kind: 'tries-to',
+        tries: await ownSends.triesTo(await ownerOf(request.wallet), request.script),
+      };
+    case 'trace': {
+      const owner = await ownerOf(request.wallet);
+      return {
+        kind: 'trace',
+        hasTrace: await ownSends.hasTrace(owner, request.txid, request.script),
+      };
+    }
     default: {
       const exhaustive: never = request;
       return exhaustive;

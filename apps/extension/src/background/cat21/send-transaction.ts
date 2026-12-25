@@ -21,7 +21,11 @@ import {
 
 import { BITCOIN_API_BASE_URL_MAINNET, type NetworkConfiguration } from '@leather.io/models';
 
-import { isTurnedDown, outcomeOfFailure } from '@shared/cat21/after-broadcast';
+import {
+  type BroadcastOutcome,
+  isTurnedDown,
+  outcomeOfFailure,
+} from '@shared/cat21/after-broadcast';
 import type { NoteOptions, SendAnswer, SendOrder } from '@shared/cat21/send-order';
 import { type SendRefusal, SendRefusedError } from '@shared/cat21/send-refusals';
 import { refusalOf as refusalOfHeld } from '@shared/cat21/spent-coin-refusals';
@@ -33,7 +37,8 @@ import {
   spendOf,
 } from '@shared/cat21/spent-outpoints';
 
-import type { HoldRefusal, createSpentCoins } from './spent-coins';
+import type { createOwnSends } from './own-sends';
+import type { AlsoStored, HoldRefusal, createSpentCoins } from './spent-coins';
 
 /**
  * How long the server may take. Chrome ends a service worker whose fetch waits
@@ -53,6 +58,8 @@ export const SEND_TIMEOUT_MS = 20_000;
 export const MAX_TX_BYTES = 400_000;
 
 interface SendDeps {
+  /** The record of what this wallet sends itself; what somebody else sends is not in it. */
+  ownSends: Pick<ReturnType<typeof createOwnSends>, 'begins' | 'isOver' | 'recordOf' | 'settled'>;
   coins: Pick<
     ReturnType<typeof createSpentCoins>,
     'hasNoteLeft' | 'hold' | 'mayBeOut' | 'settle' | 'touchedAmong'
@@ -191,7 +198,15 @@ async function holdCoins(
   { coins, conditions }: Pick<SendDeps, 'coins' | 'conditions'>,
   attempt: SpendAttempt,
   order: SendOrder,
-  { assertMaySend, alsoStore, lastLook, mayShareUnclear }: SendStep & { mayShareUnclear?: boolean }
+  {
+    assertMaySend,
+    alsoStore,
+    lastLook,
+    mayShareUnclear,
+  }: Pick<SendStep, 'assertMaySend' | 'lastLook'> & {
+    alsoStore?(): Promise<AlsoStored>;
+    mayShareUnclear?: boolean;
+  }
 ): Promise<void> {
   let taken: HoldRefusal | null;
   async function assertInUse(): Promise<void> {
@@ -230,7 +245,10 @@ async function holdCoins(
  * can change its id, so these coins are held whatever id the network knows. Rejects with a
  * `SendRefusedError`, and then nobody may get it.
  */
-export function createNoteTransaction({ networkOf, ...deps }: Omit<SendDeps, 'post' | 'keepSent'>) {
+export function createNoteTransaction({
+  networkOf,
+  ...deps
+}: Omit<SendDeps, 'ownSends' | 'post' | 'keepSent'>) {
   return async function noteTransaction(
     order: SendOrder,
     signed: readonly string[],
@@ -246,7 +264,14 @@ export function createNoteTransaction({ networkOf, ...deps }: Omit<SendDeps, 'po
   };
 }
 
-export function createSendTransaction({ coins, networkOf, conditions, post, keepSent }: SendDeps) {
+export function createSendTransaction({
+  coins,
+  ownSends,
+  networkOf,
+  conditions,
+  post,
+  keepSent,
+}: SendDeps) {
   const underway = new Map<string, Underway>();
 
   async function sendOnce(
@@ -258,38 +283,55 @@ export function createSendTransaction({ coins, networkOf, conditions, post, keep
   ): Promise<string> {
     const { rawTx, replacedTxid } = order;
     const attempt = attemptOf(order, spend, network);
-    let isRefusedAtLast = false;
-    async function lastLook(): Promise<void> {
+    ownSends.begins(attempt);
+    try {
+      let isRefusedAtLast = false;
+      async function lastLook(): Promise<void> {
+        try {
+          await step.lastLook?.();
+        } catch (refusal) {
+          isRefusedAtLast = true;
+          throw refusal;
+        }
+      }
+      async function alsoStore(): Promise<AlsoStored> {
+        const { entries, ifRefused } = await ownSends.recordOf(attempt, order);
+        return { entries: { ...step.alsoStore, ...entries }, ifRefused };
+      }
+      async function settle(outcome: BroadcastOutcome) {
+        await coins.settle(attempt, outcome, { replacedTxid });
+        await ownSends.settled(attempt, outcome, order);
+      }
       try {
-        await step.lastLook?.();
+        await holdCoins({ coins, conditions }, attempt, order, {
+          assertMaySend: step.assertMaySend,
+          alsoStore,
+          lastLook,
+        });
       } catch (refusal) {
-        isRefusedAtLast = true;
+        if (isRefusedAtLast)
+          call.refusedAtLast = coins.hasNoteLeft(attempt.id) ? 'its note' : 'nothing';
         throw refusal;
       }
+      const { bitcoinUrl } = network.chain.bitcoin;
+      try {
+        const signal = AbortSignal.timeout(SEND_TIMEOUT_MS);
+        await broadcastVia(raw => post(bitcoinUrl, raw, signal))(rawTx);
+      } catch (failure) {
+        const err = isOwnServer(bitcoinUrl) ? failure : withoutPromise(failure);
+        const outcome = outcomeOfFailure(err);
+        await settle(outcome);
+        if (outcome !== 'refused') await keepSent(attempt, rawTx);
+        // The node has this very transaction already.
+        if (outcome === 'sent') return spend.txid;
+        throw toldAs(err);
+      }
+      await settle('sent');
+      await keepSent(attempt, rawTx);
+      return spend.txid;
+    } finally {
+      ownSends.isOver(attempt);
     }
-    try {
-      await holdCoins({ coins, conditions }, attempt, order, { ...step, lastLook });
-    } catch (refusal) {
-      if (isRefusedAtLast)
-        call.refusedAtLast = coins.hasNoteLeft(attempt.id) ? 'its note' : 'nothing';
-      throw refusal;
-    }
-    const { bitcoinUrl } = network.chain.bitcoin;
-    try {
-      const signal = AbortSignal.timeout(SEND_TIMEOUT_MS);
-      await broadcastVia(raw => post(bitcoinUrl, raw, signal))(rawTx);
-    } catch (failure) {
-      const err = isOwnServer(bitcoinUrl) ? failure : withoutPromise(failure);
-      const outcome = outcomeOfFailure(err);
-      await coins.settle(attempt, outcome, { replacedTxid });
-      if (outcome !== 'refused') await keepSent(attempt, rawTx);
-      // The node has this very transaction already.
-      if (outcome === 'sent') return spend.txid;
-      throw toldAs(err);
-    }
-    await coins.settle(attempt, 'sent', { replacedTxid });
-    await keepSent(attempt, rawTx);
-    return spend.txid;
   }
 
   function start(

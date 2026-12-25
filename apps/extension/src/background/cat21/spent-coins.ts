@@ -330,14 +330,21 @@ function forgetEnded(coins: SpentCoinMap): void {
 /** Why a transaction gets no note: how another one holds a coin, or it replaces one in a block. */
 export type HoldRefusal = HeldAs | 'replaced-confirmed';
 
+/** Session records by their keys, which go with the notes. */
+export interface AlsoStored {
+  entries: Record<string, unknown>;
+  /** What they are again when `lastLook` refuses. */
+  ifRefused?: Record<string, unknown>;
+}
+
 interface HoldOptions {
   /** The transaction this one replaces on purpose. */
   replacedTxid?: string | null;
   /** Whether a coin may be held twice whose other transaction is not known to be out. */
   mayShareUnclear?: boolean;
   assertMayHold?(): Promise<void>;
-  /** Session records by their keys. */
-  alsoStore?: Record<string, unknown>;
+  /** Read in the same step, right before the write; see `hold`. */
+  alsoStore?(): Promise<AlsoStored>;
   /** Asked once the notes are written, as the last thing; see `hold`. */
   lastLook?(): Promise<void>;
 }
@@ -420,6 +427,14 @@ export function createSpentCoins({
     }
   }
 
+  /** The earliest time two answers of the network can have freed the coin. */
+  function freeAt({ notes, answer }: SpentCoin): number {
+    const from = Math.max(now(), ...notes.map(({ at }) => at + RELEASE_MS));
+    if (answer?.spend === 'unspent') return Math.max(from, answer.since + SECOND_LOOK_MS);
+    const firstLook = answer ? Math.max(from, answer.at + UNCONFIRMED_ASK_MS) : from;
+    return firstLook + SECOND_LOOK_MS;
+  }
+
   /** The coin as the network's answer leaves it. */
   function answered(coin: SpentCoin, spend: CoinSpend): SpentCoin {
     const at = now();
@@ -479,7 +494,8 @@ export function createSpentCoins({
      *
      * `lastLook` is asked in the same step after the write, so nothing is waited for
      * between it and what the caller does next. When it rejects, so does this, and the
-     * notes are again what they were; what `alsoStore` wrote stays.
+     * notes are again what they were, and so is what `alsoStore` names in `ifRefused`; the
+     * rest of what it wrote stays.
      */
     hold(
       attempt: SpendAttempt,
@@ -518,11 +534,12 @@ export function createSpentCoins({
         const line = attempt.id;
         changeNotes(coins, note => (lines.has(note.line) ? { ...note, line } : note));
         withNote(coins, attempt, { outcome: 'unclear', at: now(), line });
-        await write(coins, alsoStore);
+        const also = await alsoStore?.();
+        await write(coins, also?.entries);
         try {
           await lastLook?.();
         } catch (refusal) {
-          await write(before).catch(() => void refusedAtLast.add(attempt.id));
+          await write(before, also?.ifRefused).catch(() => void refusedAtLast.add(attempt.id));
           throw refusal;
         }
         return null;
@@ -626,6 +643,34 @@ export function createSpentCoins({
       return [...coins.values()]
         .flatMap(holdingNotes)
         .some(note => note.txid === txid && !refusedAtLast.has(note.id));
+    },
+
+    /** Whether any coin has a note of `txid`, whatever became of it. */
+    async hasNote(txid: string): Promise<boolean> {
+      const coins = await inTurn(load);
+      return [...coins.values()].some(
+        ({ notes, freedFrom }) => freedFrom.includes(txid) || notes.some(note => note.txid === txid)
+      );
+    },
+
+    /**
+     * When the last of `outpoints` may be free again of the transaction `txid`, in
+     * milliseconds since the epoch: `free` when it holds none any more, `replaced` when
+     * another one of its line was sent after it.
+     */
+    async releaseOf(
+      txid: string,
+      outpoints: readonly string[]
+    ): Promise<number | 'free' | 'replaced'> {
+      const coins = await inTurn(load);
+      const held = outpoints.flatMap(outpoint => {
+        const coin = coins.get(outpoint);
+        const own = coin && holdingNotes(coin).find(note => note.txid === txid);
+        return coin && own ? [{ coin, own }] : [];
+      });
+      if (held.some(({ own }) => own.outcome === 'replaced')) return 'replaced';
+      if (held.length === 0) return 'free';
+      return Math.max(...held.map(({ coin }) => freeAt(coin)));
     },
 
     /** Whether the storage did not let the note of a try go that `lastLook` refused. */
