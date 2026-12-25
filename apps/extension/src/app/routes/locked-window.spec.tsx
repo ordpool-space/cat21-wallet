@@ -13,13 +13,16 @@ import { hexToBytes } from '@noble/hashes/utils';
 import { HDKey } from '@scure/bip32';
 import { mnemonicToSeedSync } from '@scure/bip39';
 import * as btc from '@scure/btc-signer';
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import {
   type OpenApp,
+  answered,
   browser,
   btcTx,
   closeApp,
+  closing,
   crashedPages,
   drawn,
   ended,
@@ -27,14 +30,19 @@ import {
   expectHomePage,
   lockedApp,
   loseKey,
+  makeWords,
   messages,
+  newBrowser,
   noteWhatIsLeft,
   openApp,
   opened,
+  otherWords,
   passwordField,
+  quiet,
   reloaded,
   secret,
   served,
+  storeWords,
   unlock,
   ways,
   words,
@@ -43,6 +51,13 @@ import { answerAtOnce } from '@tests/unit/password-worker';
 import { describe, expect, it } from 'vitest';
 
 import { RouteUrls } from '@shared/route-urls';
+
+/** The payment address of the first account. */
+function firstAddress(phrase: string) {
+  const { publicKey } = HDKey.fromMasterSeed(mnemonicToSeedSync(phrase)).derive("m/84'/0'/0'/0/0");
+  if (!publicKey) throw new Error('The key has no public key');
+  return btc.p2wpkh(publicKey).address ?? '';
+}
 
 describe('a locked wallet this window read at its start', { timeout: 60_000 }, () => {
   it.each(['/index.html#/', '/index.html#/no-such-page', '/popup.html#/'])(
@@ -188,15 +203,6 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
   describe.each(['index', 'popup'])('a higher fee from %s.html', page => {
     const told = 'The transaction may have been sent. Check your activity before you try again.';
 
-    /** The payment address of the first account. */
-    function ownAddress() {
-      const { publicKey } = HDKey.fromMasterSeed(mnemonicToSeedSync(words)).derive(
-        "m/84'/0'/0'/0/0"
-      );
-      if (!publicKey) throw new Error('The key has no public key');
-      return btc.p2wpkh(publicKey).address ?? '';
-    }
-
     /** Raises the fee of a waiting transaction; the service worker has the new one. */
     async function raiseOnItsWay() {
       const order = Promise.withResolvers<{ rawTx: string; answer(): void }>();
@@ -210,7 +216,7 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
       served.isRaising = true;
       const app = await lockedApp(`/${page}.html#/`);
       await unlock();
-      const own = ownAddress();
+      const own = firstAddress(words);
       const recipient = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
       const waiting = {
         ...btcTx,
@@ -277,6 +283,27 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
 
   describe('a request of a site', () => {
     const request = '#/sign-psbt?requestId=7&hex=00&origin=https%3A%2F%2Fcat21.space';
+    /** The request for the addresses. A site that is known asks for an account of a wallet. */
+    async function askForAddresses(ofWallet?: string) {
+      const { createRequestEncoder, getAddresses } = await import('@leather.io/rpc');
+      const { getMnemonicRootKeyFingerprint } = await import('@leather.io/crypto');
+      const query = new URLSearchParams({
+        requestId: '7',
+        tabId: '7',
+        documentId: 'the page of the site',
+        origin: 'https://cat21.space',
+        rpcRequest: createRequestEncoder(getAddresses.request).encode({
+          jsonrpc: '2.0',
+          id: '7',
+          method: 'getAddresses',
+        }),
+      });
+      if (ofWallet !== undefined) {
+        query.set('accountIndex', '0');
+        query.set('fingerprint', getMnemonicRootKeyFingerprint(ofWallet));
+      }
+      return `#${RouteUrls.RpcGetAddresses}?${query.toString()}`;
+    }
 
     it('opens after the password in the window that was loaded with it', async () => {
       await lockedApp(`/popup.html${request}`);
@@ -318,6 +345,94 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
           .map(({ textContent }) => textContent)
       ).toEqual(['View Secret Key', 'Reload']);
       expect(crashedPages()).toEqual([]);
+    });
+
+    it('that names an account of no stored wallet leads to the start page, which makes no wallet', async () => {
+      await lockedApp('/index.html#/');
+      await closeApp();
+      const before = browser.local.all();
+      const { router, store } = await openApp(`/index.html${await askForAddresses(otherWords)}`);
+      expect(router.state.location.pathname).toBe(RouteUrls.Onboarding);
+      fireEvent.click(await screen.findByTestId(OnboardingSelectors.SignUpBtn));
+      await screen.findByText(/A wallet is already stored in this browser/u);
+      await ended();
+      expect(router.state.location.pathname).toBe(RouteUrls.Onboarding);
+      expect(store.getState().inMemoryKeys.keys).toEqual({});
+      expect(browser.local.all()).toEqual(before);
+      expect(browser.session.all()).toEqual({});
+      expect(answered).toEqual([]);
+    });
+
+    // The change reaches a window a moment after it is made, and the window may be loaded again
+    // in that moment.
+    describe('in a window that has not heard yet of another wallet that was stored', () => {
+      /** The other wallet, as a window of the same browser leaves it open. */
+      async function otherOpenWallet() {
+        const maker = await openApp('/index.html#/');
+        await makeWords(maker, otherWords);
+        await storeWords(maker, otherWords);
+        await closeApp();
+        await openApp('/index.html#/');
+        await unlock();
+        await closeApp();
+        const stores = { local: browser.local.all(), session: browser.session.all() };
+        newBrowser();
+        localStorage.clear();
+        return stores;
+      }
+      /** The window is loaded again for the request, with the other wallet in the storage. */
+      async function loadedAgain(isKnown: boolean, isOpen: boolean) {
+        const other = await otherOpenWallet();
+        const address = await askForAddresses(isKnown ? words : undefined);
+        await lockedApp(`/popup.html${address}`);
+        await closeApp();
+        const again = await openApp();
+        await expectAsked(again);
+        const replaced = Promise.withResolvers<void>();
+        again.router.subscribe(({ location }) => {
+          if (location.pathname !== RouteUrls.RpcGetAddresses) return;
+          browser.stopTelling();
+          replaced.resolve(browser.local.put(other.local));
+        });
+        await unlock();
+        await replaced.promise;
+        expect(reloaded.from).toEqual([address]);
+        await closeApp();
+        newBrowser(other.local);
+        if (isOpen) await browser.session.put(other.session);
+        return openApp();
+      }
+
+      it('shows the account of the other wallet, which answers the site after "Confirm" alone', async () => {
+        const { router } = await loadedAgain(false, true);
+        await quiet();
+        expect(router.state.location.pathname).toBe(RouteUrls.RpcGetAddresses);
+        const other = firstAddress(otherWords);
+        expect(document.body.textContent).toContain(
+          `Account 1${other.slice(0, 4)}…${other.slice(-4)}`
+        );
+        expect(answered).toEqual([]);
+        fireEvent.click(screen.getByTestId('get-addresses-approve-button'));
+        await waitFor(() => expect(closing).toEqual([RouteUrls.RpcGetAddresses]));
+        expect(answered).toHaveLength(1);
+        expect(JSON.stringify(answered)).toContain(other);
+        expect(JSON.stringify(answered)).not.toContain(firstAddress(words));
+      });
+
+      it.each([
+        { asks: 'any account', isKnown: false, isOpen: false, page: RouteUrls.Unlock },
+        // The account it names is in no stored wallet.
+        { asks: 'the account of before', isKnown: true, isOpen: true, page: RouteUrls.Onboarding },
+        { asks: 'the account of before', isKnown: true, isOpen: false, page: RouteUrls.Onboarding },
+      ])(
+        'the site hears nothing at $page: it asks $asks, the other wallet is open: $isOpen',
+        async ({ isKnown, isOpen, page }) => {
+          const { router } = await loadedAgain(isKnown, isOpen);
+          await quiet();
+          expect(router.state.location.pathname).toBe(page);
+          expect(answered).toEqual([]);
+        }
+      );
     });
   });
 });

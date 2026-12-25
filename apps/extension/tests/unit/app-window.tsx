@@ -181,6 +181,8 @@ export const served: Served = { answerPort: () => undefined, isRaising: false };
 type OnMessage = (message: object, sender: object, answer: () => void) => void;
 /** What listens in the newest window for the messages of the others. */
 export const heard: OnMessage[] = [];
+/** What went to the page of a site, each with the tab and the document it was for. */
+export const answered: unknown[][] = [];
 export const copied: string[] = [];
 /** Everything that was in the page at any moment, also what was taken away at once. */
 export const drawn: string[] = [];
@@ -234,6 +236,7 @@ beforeEach(() => {
   browser = browserStorage();
   asked.length = 0;
   messages.length = 0;
+  answered.length = 0;
   served.answerPort = () => undefined;
   served.isRaising = false;
   copied.length = 0;
@@ -411,7 +414,11 @@ export async function openApp(address?: string) {
   vi.stubGlobal('chrome', {
     ...chrome,
     storage: browser.chromeStorage,
-    tabs: { query, create: () => Promise.resolve({ id: 8 }) },
+    tabs: {
+      query,
+      create: () => Promise.resolve({ id: 8 }),
+      sendMessage: (...parts: unknown[]) => Promise.resolve(void answered.push(parts)),
+    },
     runtime: {
       id: 'cat21',
       getURL: (path: string) => path,
