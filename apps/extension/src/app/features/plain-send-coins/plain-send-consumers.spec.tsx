@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import type { ReactNode } from 'react';
+import { MemoryRouter } from 'react-router';
 
 import * as RadixTooltip from '@radix-ui/react-tooltip';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -211,7 +212,9 @@ function wrapper({ children }: { children: ReactNode }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return (
     <QueryClientProvider client={client}>
-      <RadixTooltip.Provider>{children}</RadixTooltip.Provider>
+      <MemoryRouter>
+        <RadixTooltip.Provider>{children}</RadixTooltip.Provider>
+      </MemoryRouter>
     </QueryClientProvider>
   );
 }

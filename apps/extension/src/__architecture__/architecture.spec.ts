@@ -2162,7 +2162,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // that leaves open whether the transaction went out, and so does a cat
     // UTXO still being read or refused, and what was signed with the coins before.
     expect(src).toMatch(
-      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*!amountShown \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*signedBefore\.isReading \|\|\s*consentRequestOpen;/
+      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*!amountShown \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*signedBefore\.isReading \|\|\s*isMovedByMessage \|\|\s*consentRequestOpen;/
     );
     expect(src).toMatch(
       /const consentRequestOpen =\s*consentHoldsApprove\(catUnit, consentOutlook, assetConsents\) \|\| landingRequestOpen;/
@@ -4505,6 +4505,88 @@ describe('a stored wallet stays until the person removes it or another one is st
     // That one answers its own message alone.
     expect(liveCode(read(join(SRC, 'app/routes/hooks/use-on-tab-closed.ts')))).toMatch(
       /if \(message\.method !== InternalMethods\.OriginatingTabClosed\) return;/u
+    );
+  });
+});
+
+describe('the password page (app/routes/to-unlock.tsx)', () => {
+  const SRC = join(EXTENSION_ROOT, 'src');
+  const toUnlock = 'app/routes/to-unlock.tsx';
+  const told = 'app/routes/page-after-unlock.ts';
+  const sources = findFiles([SRC], ['.ts', '.tsx'])
+    .filter(file => !file.includes('.spec.'))
+    .map(file => ({ file: relative(SRC, file), code: liveCode(read(file)) }));
+  function filesWith(pattern: RegExp) {
+    return sources
+      .filter(({ code }) => pattern.test(code))
+      .map(({ file }) => file)
+      .sort();
+  }
+
+  it('is opened by the gates in the place of the page that was open', () => {
+    expect(filesWith(/RouteUrls\.Unlock\b|['"`]\/?unlock['"`]/u)).toEqual([
+      'app/features/settings/settings.tsx',
+      'app/pages/settings/sticky-buttons.tsx',
+      'app/routes/app-routes.tsx',
+      told,
+      toUnlock,
+      'shared/route-urls.ts',
+    ]);
+    expect(liveCode(read(join(SRC, toUnlock)))).toMatch(
+      /<Navigate to=\{RouteUrls\.Unlock\} replace state=\{state\} \/>/u
+    );
+  });
+
+  it('is told of the open page only what one file names, which no page goes around', () => {
+    expect(filesWith(/\bstateForUnlock\(/u)).toEqual([told, toUnlock]);
+    expect(filesWith(/\bpageFromUnlockState\(/u)).toEqual([told, toUnlock]);
+    expect(filesWith(/\bfunction shownWallet\(/u)).toEqual([told]);
+    expect(liveCode(read(join(SRC, told))).match(/\bsha256\(/gu)).toHaveLength(1);
+  });
+
+  it('asks whether the wallet is open where the gates ask it, and leads on by itself', () => {
+    expect(filesWith(/\buseWalletDoor\(/u)).toEqual([
+      // Shows the result of a send while the wallet is open.
+      'app/features/toasts/kept-toast.tsx',
+      'app/pages/unlock.tsx',
+      'app/routes/account-gate.tsx',
+      'app/routes/hooks/use-wallet-door.ts',
+      'app/routes/onboarding-gate.tsx',
+    ]);
+    expect(liveCode(read(join(SRC, 'app/pages/unlock.tsx')))).not.toMatch(/navigate|onSuccess/iu);
+  });
+
+  /**
+   * By the time a send is over, another page may be open, so a relative address leads elsewhere.
+   * The files named here say why they may.
+   */
+  it('has no page behind a gate go to a relative address after a send', () => {
+    const relativeAddress =
+      /navigate\(\s*(?:['"`](?!\/)|`\$\{location|RouteUrls\.BroadcastError\b|-\d)|relative: 'path'/u;
+    const senders = sources.filter(({ code }) =>
+      /\b(?:Cat21RpcService|broadcastTx|broadcastTransaction\w*|toErrorPage|useSendTransaction|sendOverPort)\b/u.test(
+        code
+      )
+    );
+    expect(senders.length).toBeGreaterThan(5);
+    const allowed = [
+      // Back from the dialog itself, whose result does not wait behind the password page.
+      'app/pages/cat21-confirm/cat21-confirm-route.tsx',
+      // No click leads to a send of Stacks.
+      'app/features/stacks-transaction-request/hooks/use-legacy-stacks-broadcast-transaction.tsx',
+      // From the form of such a send to its confirmation, before anything is sent.
+      'app/pages/send/send-crypto-asset-form/hooks/use-send-form-navigate.ts',
+    ];
+    expect(
+      senders
+        .filter(({ code }) => relativeAddress.test(code))
+        .map(({ file }) => file)
+        .sort()
+    ).toEqual([...allowed].sort());
+    // That file sends the person to the page of the result as well, by its whole address.
+    const { code } = sources.find(({ file }) => file === allowed[2]) ?? { code: '' };
+    expect(code).toMatch(
+      /toErrorPage\([^)]*\) \{[^}]*?return navigate\(RouteUrls\.SendBtcError, \{/u
     );
   });
 });

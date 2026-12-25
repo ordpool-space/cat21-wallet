@@ -2,6 +2,9 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ToastsProvider } from '@app/features/toasts/toasts-provider';
+import { useToast } from '@app/features/toasts/use-toast';
+
 import { useDeliberatePress } from './use-deliberate-press';
 
 const onPress = vi.fn();
@@ -59,5 +62,33 @@ describe('a button that approves what is on the screen', () => {
     // A browser clicks the button for a keydown whose default is not prevented.
     expect(fireEvent.keyDown(button(), { key: 'Enter', repeat: true })).toBe(false);
     expect(fireEvent.keyDown(button(), { key: 'Enter' })).toBe(true);
+  });
+
+  it('is off for one second at every message that stays, and when it goes', () => {
+    function Page() {
+      const { keep, closeKept } = useToast();
+      return (
+        <>
+          <Approve shown="one" />
+          <i title="tell" onClick={() => keep({ message: 'Sent', txids: [], sentFrom: 'a' })} />
+          <i title="close" onClick={closeKept} />
+        </>
+      );
+    }
+    render(<Page />, { wrapper: ToastsProvider });
+    pass(1_000);
+    fireEvent.click(button(), { detail: 1 });
+    expect(onPress).toHaveBeenCalledTimes(1);
+    for (const change of ['tell', 'tell', 'close']) {
+      fireEvent.click(screen.getByTitle(change));
+      expect(button().disabled).toBe(true);
+      fireEvent.click(button(), { detail: 1 });
+      pass(999);
+      expect(button().disabled).toBe(true);
+      pass(1);
+      expect(button().disabled).toBe(false);
+    }
+    // The click before the message counted, none of those in the seconds after one.
+    expect(onPress).toHaveBeenCalledTimes(1);
   });
 });

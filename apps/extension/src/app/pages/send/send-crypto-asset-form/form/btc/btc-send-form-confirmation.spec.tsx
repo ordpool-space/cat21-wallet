@@ -49,6 +49,11 @@ const broadcast = vi.hoisted(() => vi.fn());
 vi.mock('@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction', () => ({
   useBitcoinBroadcastTransaction: () => ({ broadcastTx: broadcast }),
 }));
+// Tells a result once this page is gone; its own spec covers it.
+const sentFrom = vi.hoisted(() => vi.fn());
+vi.mock('@app/routes/hooks/use-send-result', () => ({
+  useSendResult: () => ({ sentFrom, tellLate: () => false }),
+}));
 const toErrorPage = vi.hoisted(() => vi.fn());
 vi.mock('../../hooks/use-send-form-navigate', () => ({
   useSendFormNavigate: () => ({ toErrorPage }),
@@ -79,6 +84,7 @@ vi.mock('@app/components/address-displayer/form-address-displayer', () => ({
 }));
 
 beforeEach(() => {
+  sentFrom.mockReset().mockReturnValueOnce('the wallet at the click').mockReturnValue('later');
   touched.mockReset().mockResolvedValue({ held: new Map(), freed: new Set() });
 });
 afterEach(cleanup);
@@ -235,7 +241,9 @@ describe('BtcSendFormConfirmation', () => {
     toErrorPage.mockClear();
     const error = new SendRefusedError('coin-already-spent');
     await sendEndsWith(error);
-    expect(toErrorPage.mock.calls).toEqual([[error]]);
+    expect(toErrorPage.mock.calls).toEqual([[error, 'the wallet at the click']]);
+    // Not read again: the wallet may be on another account or network by then.
+    expect(sentFrom).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Start again' })).toBeNull();
   });
 

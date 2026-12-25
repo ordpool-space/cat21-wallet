@@ -19,9 +19,9 @@ import { takeUxPicture } from '../../fixtures/ux-picture';
 /**
  * The review of a send in the popup page: it says before the button when one of its
  * coins was signed for before, and it belongs to the unlock it was signed in. After
- * the wallet was locked and unlocked it sends nothing and says so, and "Start again"
- * leads to the fee page with the same recipient and amount, from where exactly one
- * newly signed transaction goes out. When its outcome is unknown, the page after
+ * the wallet was locked and unlocked the form is there with the same recipient and
+ * amount. A review that was loaded again sends nothing and says so, and "Start again"
+ * leads to the fee page, from where exactly one newly signed transaction goes out. When its outcome is unknown, the page after
  * it says so.
  *
  * The coins, the ords' answers for them, the fee rates and the broadcast are
@@ -61,22 +61,24 @@ test('a send reviewed before the wallet was locked starts again', async ({
   await page.goto(`chrome-extension://${extensionId}/index.html`);
   await onboardingPage.signInWithTestAccount(extensionId);
   await reviewSend(sendPage, extensionId);
-  const reviewUrl = page.url();
 
   const passwordInput = page.getByTestId(SettingsSelectors.EnterPasswordInput);
   await homePage.lock();
   await passwordInput.fill(TEST_PASSWORD);
   await page.getByTestId(SettingsSelectors.UnlockWalletBtn).click();
-  await expect(passwordInput).toBeHidden();
-  await expect(sendPage.confirmationDetails).toBeVisible();
   // The wallet reads its coins anew after an unlock. The form of a send offers
-  // "Continue" once it knows them; the way back leads to the page that was reviewed.
-  await page.evaluate(() => (window.location.hash = '#/send/btc'));
+  // "Continue" once it knows them.
   await expect(sendPage.previewSendTxButton).toHaveText('Continue', { timeout: 60_000 });
-  await page.goBack();
-  await expect(sendPage.confirmationDetails).toBeVisible();
-  expect(page.url()).toBe(reviewUrl);
+  await expect(passwordInput).toBeHidden();
+  await expect(sendPage.recipientInput).toHaveValue(RECIPIENT);
+  expect(Number(await sendPage.amountInput.inputValue())).toBe(AMOUNT_SATS / 1e8);
+  expect(sent).toEqual([]);
 
+  await sendPage.previewSendTxButton.click();
+  await sendPage.feesListItem.filter({ hasText: 'High' }).click();
+  await expect(sendPage.confirmationDetails).toBeVisible();
+  await page.reload();
+  await expect(sendPage.confirmationDetails).toBeVisible();
   await sendPage.clickInfoCardButton();
   await expect(
     page.getByText(

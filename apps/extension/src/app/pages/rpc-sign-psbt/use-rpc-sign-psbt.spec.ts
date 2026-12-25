@@ -35,7 +35,11 @@ const mocks = vi.hoisted(() => ({
   readEndAgain: vi.fn(),
   noteTransaction: vi.fn(),
   useOwnPublicKeys: vi.fn(),
+  isOpen: vi.fn(),
+  sentFrom: vi.fn(),
 }));
+
+vi.mock('@app/routes/hooks/use-send-result', () => ({ useSentFrom: () => mocks.sentFrom }));
 
 vi.mock('react-router', async importOriginal => {
   const actual = await importOriginal<typeof import('react-router')>();
@@ -77,7 +81,7 @@ vi.mock('@app/features/psbt-signer/hooks/use-own-public-keys', () => ({
 }));
 
 vi.mock('@app/features/psbt-signer/hooks/use-open-request', () => ({
-  useOpenRequest: () => ({ isOpen: () => true, close: () => undefined }),
+  useOpenRequest: () => ({ isOpen: mocks.isOpen, close: () => undefined }),
 }));
 
 vi.mock('@app/features/psbt-signer/hooks/use-request-end', () => ({
@@ -243,6 +247,11 @@ describe(useRpcSignPsbt.name, () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     mocks.noteTransaction.mockReset().mockResolvedValue(undefined);
+    mocks.isOpen.mockReset().mockReturnValue(true);
+    mocks.sentFrom
+      .mockReset()
+      .mockReturnValueOnce('the wallet at the click')
+      .mockReturnValue('later');
     ownKeyIs(1);
     browser = requestWindow();
     vi.stubGlobal('chrome', {
@@ -646,7 +655,64 @@ describe(useRpcSignPsbt.name, () => {
           'Check your activity before you try again. If you send again now, you could pay twice.',
         title: 'The transaction may have been sent',
         isOutcomeUnknown: true,
+        of: 'the wallet at the click',
       },
+    });
+    // Not read again: the window may be on another account or network by then.
+    expect(mocks.sentFrom).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    [new BroadcastOutcomeUnknownError('no answer'), { isOutcomeUnknown: true }],
+    [new Error('any other answer'), { isOutcomeUnknown: true }],
+    [new SendRefusedError('locked'), { late: 'failed' }],
+  ])('says it in few words once the page is gone: %s', async (error, told) => {
+    const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
+    setRpcSignPsbtParams({ broadcast: true, descriptor: singleSigDescriptor, psbtHex });
+    mocks.signDescriptorPsbt.mockResolvedValue(buildPolicyTx(singleSigDescriptor, [1]));
+    mocks.broadcastTx.mockImplementation(({ onError }: MockBroadcastTxArgs) => {
+      mocks.isOpen.mockReturnValue(false);
+      return onError?.(error);
+    });
+
+    await useRpcSignPsbt().onSignPsbt({ inputs: [] });
+
+    expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.RequestError, {
+      replace: true,
+      state: { ...told, of: 'the wallet at the click' },
+    });
+  });
+
+  test('says that it was sent once the page is gone, without what was sent', async () => {
+    const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
+    setRpcSignPsbtParams({ broadcast: true, descriptor: singleSigDescriptor, psbtHex });
+    mocks.signDescriptorPsbt.mockResolvedValue(buildPolicyTx(singleSigDescriptor, [1]));
+    mocks.broadcastTx.mockImplementation(({ onSuccess }: MockBroadcastTxArgs) => {
+      mocks.isOpen.mockReturnValue(false);
+      return onSuccess?.('the-txid');
+    });
+
+    await useRpcSignPsbt().onSignPsbt({ inputs: [] });
+
+    expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.RpcSignPsbtSummary, {
+      replace: true,
+      state: { late: 'sent', of: 'the wallet at the click', txid: 'the-txid' },
+    });
+  });
+
+  test('says that nothing was sent when the signing fails once the page is gone', async () => {
+    const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
+    setRpcSignPsbtParams({ broadcast: true, descriptor: singleSigDescriptor, psbtHex });
+    mocks.signDescriptorPsbt.mockImplementation(() => {
+      mocks.isOpen.mockReturnValue(false);
+      return Promise.reject(new Error('no key'));
+    });
+
+    await useRpcSignPsbt().onSignPsbt({ inputs: [] });
+
+    expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.RequestError, {
+      replace: true,
+      state: { late: 'failed', of: 'the wallet at the click' },
     });
   });
 

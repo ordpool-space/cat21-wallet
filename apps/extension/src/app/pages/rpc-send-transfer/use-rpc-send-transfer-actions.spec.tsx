@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import '@tests/unit/jsdom-bytes';
 
+import { useStore } from 'react-redux';
+
 import { bytesToHex } from '@noble/hashes/utils';
+import type { Store } from '@reduxjs/toolkit';
 import * as btc from '@scure/btc-signer';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import {
@@ -14,9 +17,11 @@ import {
   fingerprint,
   foreignKey,
   segwitPayment,
+  switchToSecondAccount,
   walletWrapper,
 } from '@tests/unit/psbt-signing-wallet';
 import { requestWindow } from '@tests/unit/request-window';
+import { walletOfSend } from '@tests/unit/wallet-of-send';
 import { AxiosError } from 'axios';
 import { BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
 
@@ -25,10 +30,13 @@ import { createMoney } from '@leather.io/utils';
 
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { keepRequest, requestKeyParam } from '@shared/messaging/answer-on-window-close';
+import { RouteUrls } from '@shared/route-urls';
 import { RpcErrorMessage } from '@shared/rpc/methods/validation.utils';
 
 import { readAgainInterval } from '@app/common/hooks/use-read-again-while-held';
 import type { Fee } from '@app/features/fee-editor/fee-editor.context';
+import { shownWallet } from '@app/routes/page-after-unlock';
+import type { RootState } from '@app/store';
 import { answerClosedRequests } from '@background/messaging/answer-closed-request';
 
 import { useRpcSendTransferActions } from './use-rpc-send-transfer-actions';
@@ -150,6 +158,11 @@ function coinOn(mode: 'mainnet' | 'testnet') {
 }
 
 /** Opens the page of a request on the network `mode` names. */
+let wallet: Store<RootState>;
+/** The wallet, account and network each of these windows opens with. */
+const sentFrom = walletOfSend();
+type OpenPage = ReturnType<typeof openPage>;
+
 function openPage(mode: 'mainnet' | 'testnet', fetchTx: typeof fetch, selectedFee = standardFee) {
   mocks.params = new URLSearchParams({ network: mode, [requestKeyParam]: requestKey });
   vi.stubGlobal('fetch', fetchTx);
@@ -168,7 +181,13 @@ function openPage(mode: 'mainnet' | 'testnet', fetchTx: typeof fetch, selectedFe
     tabId: 1,
     utxos: [coinOn(mode)],
   });
-  return renderHook(() => useRpcSendTransferActions(), { wrapper: walletWrapper() });
+  return renderHook(
+    () => {
+      wallet = useStore<RootState>();
+      return useRpcSendTransferActions();
+    },
+    { wrapper: walletWrapper() }
+  );
 }
 
 /** The fee on the screen, in sats. */
@@ -350,7 +369,59 @@ describe('the error page of a sendTransfer', () => {
     await act(async () => {
       await mocks.approve.current();
     });
-    expect(shownState()).toEqual({ error, isOutcomeUnknown: true });
+    expect(shownState()).toEqual({ error, isOutcomeUnknown: true, of: sentFrom });
+  });
+
+  /** Approves, and has `meanwhile` happen before the sending ends with `error`. */
+  async function approveUntil(error: Error, meanwhile: (page: OpenPage) => void) {
+    const sending = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<void>();
+    mocks.broadcast.mockImplementationOnce(async (args: { onError(e: Error): void }) => {
+      sending.resolve();
+      await answer.promise;
+      args.onError(error);
+    });
+    const page = openPage(
+      'mainnet',
+      esploraTxFetch({ [apis.mainnet]: { [txid]: [output('mainnet')] } }).fetch
+    );
+    await act(async () => {
+      void mocks.approve.current();
+      await sending.promise;
+    });
+    act(() => meanwhile(page));
+    await act(() => {
+      answer.resolve();
+      return answer.promise;
+    });
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledTimes(1));
+  }
+
+  it('names the account and network of the click when the window is switched while it sends', async () => {
+    const error = new BroadcastOutcomeUnknownError('no answer');
+    let shownNow = sentFrom;
+    await approveUntil(error, () => {
+      wallet.dispatch(switchToSecondAccount);
+      shownNow = shownWallet(wallet.getState());
+    });
+    expect(shownNow).not.toBe(sentFrom);
+    expect(shownState()).toEqual({ error, isOutcomeUnknown: true, of: sentFrom });
+  });
+
+  it.each([
+    [new BroadcastOutcomeUnknownError('no answer'), { isOutcomeUnknown: true }],
+    [new Error('any other answer'), { isOutcomeUnknown: true }],
+    [new SendRefusedError('locked'), { late: 'failed' }],
+  ])('says it in few words once the page is gone: %s', async (error, told) => {
+    await approveUntil(error, page => page.unmount());
+    expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.SendBtcError, {
+      replace: true,
+      state: {
+        ...told,
+        of: sentFrom,
+        ...('late' in told ? {} : { txid: expect.stringMatching(/^[0-9a-f]{64}$/u) }),
+      },
+    });
   });
 });
 

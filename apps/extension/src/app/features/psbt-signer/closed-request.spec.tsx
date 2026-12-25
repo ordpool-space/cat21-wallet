@@ -32,9 +32,12 @@ import { it as vitestIt } from 'vitest';
 import { createMoney } from '@leather.io/utils';
 
 import {
+  deliverKeptAnswer,
   forgetRequest,
   keepAnswerOnClose,
   requestKeyParam,
+  takeAnswer,
+  takeApproval,
 } from '@shared/messaging/answer-on-window-close';
 import { RouteUrls } from '@shared/route-urls';
 
@@ -1038,6 +1041,37 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('a %s request that ended', m
     expect(browser.answers).toEqual([refused]);
   });
 
+  it.each<[string, string, unknown[], () => Promise<void>]>([
+    [
+      'was answered',
+      alreadyAnswered,
+      [rejected],
+      async () => {
+        await takeAnswer(requestKey(), rejected);
+        await deliverKeptAnswer(requestKey());
+      },
+    ],
+    ['ran out', noLongerOpen, [], () => forgetRequest(requestKey())],
+    [
+      'was approved',
+      alreadyApproved,
+      [],
+      async () => void (await takeApproval(requestKey(), { kind: 'answer', response: notSigned })),
+    ],
+  ])(
+    'and %s while the password was asked for takes no approval after it',
+    async (_, sentence, told, end) => {
+      await openRequest(method);
+      await readable(method);
+      // The password page takes the place of the page, which is drawn anew once the wallet is open.
+      cleanup();
+      await end();
+      showPage(method);
+      await expectNoApproval(sentence);
+      expect(browser.answers).toEqual(told);
+    }
+  );
+
   it('takes no approval while it is read whether it ended', async () => {
     const { session } = browser.chrome.storage;
     const read = Promise.withResolvers<void>();
@@ -1074,6 +1108,16 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('a %s request that ended', m
     await openRequest(method);
     await approve(method);
     expect((await screen.findByTestId('next-page')).textContent).toBe('REPLACE');
+  });
+
+  it('is not on the way back from the page of an unknown outcome, and takes no approval', async () => {
+    mocks.post.mockResolvedValue(new Response('an error', { status: 502 }));
+    await openRequest(method);
+    await approve(method);
+    expect((await screen.findByTestId('next-page')).textContent).toBe('REPLACE');
+    await waitFor(() => expect(browser.answers).toHaveLength(1));
+    showPage(method);
+    await expectNoApproval(alreadyAnswered);
   });
 
   it('while its dialog is open is neither read, signed nor answered again', async () => {
