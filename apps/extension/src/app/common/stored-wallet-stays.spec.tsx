@@ -11,7 +11,7 @@
  */
 import '@tests/unit/jsdom-bytes';
 
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Provider } from 'react-redux';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
 
@@ -165,12 +165,16 @@ async function endTabs() {
   expect(allTabs.tooLate).toEqual([]);
 }
 
-function Ways() {
+/** The notice of an old window stands in place of every page; here it is asked for. */
+function Ways({ notice }: { notice: ReactNode }) {
   const navigate = useNavigate();
+  const [isNoticeShown, setIsNoticeShown] = useState(false);
   return (
     <>
       <button onClick={() => void navigate(RouteUrls.ViewSecretKey)}>view the words</button>
       <button onClick={() => void navigate(RouteUrls.ForgotPassword)}>forgot</button>
+      <button onClick={() => setIsNoticeShown(true)}>the notice</button>
+      {isNoticeShown && notice}
     </>
   );
 }
@@ -203,6 +207,7 @@ async function openWindow(path: string) {
   const { useCreateAccount } = await import('@app/common/hooks/account/use-create-account');
   const { useKeyActions } = await import('@app/common/hooks/use-key-actions');
   const { confirmLimits, beginTurn } = await import('@app/store/agent-policy/confirm-limits');
+  const { OldWindow } = await import('@app/features/container/old-window');
   const { WelcomePage } = await import('@app/pages/onboarding/welcome/welcome');
   const { BackUpSecretKeyPage } = await import(
     '@app/pages/onboarding/back-up-secret-key/back-up-secret-key'
@@ -228,7 +233,7 @@ async function openWindow(path: string) {
     <Provider store={store}>
       <MemoryRouter initialEntries={[path]}>
         <Tab>
-          <Ways />
+          <Ways notice={<OldWindow>{null}</OldWindow>} />
           <Routes>
             <Route path={RouteUrls.Onboarding} element={gated(<WelcomePage />)} />
             <Route path={RouteUrls.BackUpSecretKey} element={gated(<BackUpSecretKeyPage />)} />
@@ -841,24 +846,27 @@ describe('a stored wallet stays', { timeout: 60_000 }, () => {
     await ended();
     expect(view.getByRole('alert').textContent).toContain('was not saved in this browser');
     expect(stored()).toEqual(before);
-    // It asks again, about the wallet that is stored now.
+    // Entered again, it is not taken either: this tab is no longer one of the stored wallet.
     fireEvent.click(view.getByText('forgot'));
     await paste(otherWords);
-    expect(view.getByRole('button', { name: 'Remove and restore' })).toBeTruthy();
+    expect(await view.findByText('Your wallet was changed in another window.')).toBeTruthy();
+    expect(view.queryByRole('button', { name: 'Remove and restore' })).toBeNull();
     expect(stored()).toEqual(before);
     goTo(next);
     expect(await opens(third)).toBe(lastWords);
   });
 });
 
-/** What the tab shows of its Secret Key once it is asked for the password. */
+/** What a tab whose wallet is not the stored one shows of its Secret Key by the password. */
 async function viewWords(password: string) {
-  fireEvent.click(view.getByText('view the words'));
-  fireEvent.change(await view.findByTestId(SettingsSelectors.EnterPasswordInput), {
+  fireEvent.click(view.getByText('the notice'));
+  fireEvent.click(await view.findByRole('button', { name: 'View Secret Key' }));
+  fireEvent.change(await view.findByLabelText('Enter your password'), {
     target: { value: password },
   });
   answerAtOnce();
-  await clickUnlock();
+  fireEvent.click(view.getByRole('button', { name: 'Continue' }));
+  fireEvent.click(await view.findByRole('button', { name: 'Show key' }));
   return wordsShown();
 }
 /** The wallet with the first password in one tab, another one with the second stored in its place. */

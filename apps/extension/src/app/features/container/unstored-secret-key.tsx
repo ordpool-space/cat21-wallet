@@ -10,7 +10,7 @@ import { usePhraseOnScreen } from '@app/common/phrase-on-screen';
 import { inNewWindowText, keepBesideOtherWalletText } from '@app/common/wallet-change-texts';
 import { UnsavedSecretKey } from '@app/pages/onboarding/set-password/components/unsaved-secret-key';
 
-import { OrNotShown } from './secret-key-of-window';
+import { OrNotShown } from './or-not-shown';
 
 /** Without an answer of the storage another wallet may be there. */
 async function isSurelyWithoutWallet() {

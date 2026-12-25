@@ -249,8 +249,9 @@ describe('an old window', { timeout: 60_000 }, () => {
     old.show();
     await act(() => browser.local.put({ [ROOT]: {}, [ID]: 'another' }));
     await act(async () => old.lockWindow(await storedName()));
-    fireEvent.click(screen.getByRole('button', { name: 'View Secret Key' }));
-    expect(await shownWords()).toBe(SECOND);
+    fireEvent.click(screen.getByRole('button', { name: 'Show Secret Key' }));
+    const shown = screen.getAllByTestId(OnboardingSelectors.SecretKey);
+    expect(shown.map(({ textContent }) => textContent?.trim()).join(' ')).toBe(SECOND);
     expect(mocks.close).not.toHaveBeenCalled();
   });
 });

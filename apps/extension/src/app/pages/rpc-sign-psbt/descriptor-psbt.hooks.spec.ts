@@ -1,7 +1,9 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { HDKey } from '@scure/bip32';
 import * as btc from '@scure/btc-signer';
+import { browserStorage } from '@tests/unit/browser-storage';
 import { addressOnMainnet, parentWith } from '@tests/unit/shown-request';
+import { storedRoot } from '@tests/unit/stored-root';
 
 import { compileWshDescriptor } from '@leather.io/bitcoin';
 
@@ -167,8 +169,17 @@ function hasPartialSigFor(tx: btc.Transaction, inputIndex: number, publicKey: Ui
 }
 
 describe(useSignDescriptorPsbt.name, () => {
-  // The signature of a device is handed out while the window's wallet is stored; here none is.
-  beforeAll(() => openStoredWallet());
+  // The signature of a device is handed out while the wallet and the account are the stored ones.
+  beforeAll(async () => {
+    const { chromeStorage } = browserStorage({
+      local: {
+        'cat21:wallet-generation': 'one',
+        'persist:root': storedRoot({ fingerprint: 'deadbeef' }),
+      },
+    });
+    vi.stubGlobal('chrome', { ...chrome, storage: chromeStorage });
+    await openStoredWallet();
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();

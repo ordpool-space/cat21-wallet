@@ -530,7 +530,7 @@ export async function paste(phrase: string) {
 export async function restoreOther({ router }: OpenApp) {
   await act(() => router.navigate(RouteUrls.ForgotPassword));
   await paste(otherWords);
-  for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box);
+  for (const box of await screen.findAllByRole('checkbox')) fireEvent.click(box);
   fireEvent.click(screen.getByRole('button', { name: 'Remove and restore' }));
   await waitFor(() => expect(router.state.location.pathname).toBe(RouteUrls.SetPassword));
 }

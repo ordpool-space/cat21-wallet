@@ -1,7 +1,7 @@
-import { Component, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 
-import { Stack, styled } from 'leather-styles/jsx';
+import { Stack } from 'leather-styles/jsx';
 
 import { Button, Input } from '@leather.io/ui';
 
@@ -9,7 +9,6 @@ import { decryptMnemonic } from '@shared/crypto/mnemonic-encryption';
 
 import { subscribeToLock } from '@app/common/after-other-window';
 import { usePhraseOnScreen } from '@app/common/phrase-on-screen';
-import { secretKeyNotShownText } from '@app/common/wallet-change-texts';
 import { ErrorLabel } from '@app/components/error-label';
 import { UnsavedSecretKey } from '@app/pages/onboarding/set-password/components/unsaved-secret-key';
 import { useActiveWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
@@ -18,20 +17,7 @@ import {
   useActiveSoftwareKey,
 } from '@app/store/software-keys/software-key.selectors';
 
-function NotShown() {
-  return <styled.p textStyle="label.02">{secretKeyNotShownText}</styled.p>;
-}
-
-/** After a crash the Secret Key can fail to show too, and that is said in its place. */
-export class OrNotShown extends Component<{ children: ReactNode }, { hasFailed: boolean }> {
-  override state = { hasFailed: false };
-  static getDerivedStateFromError() {
-    return { hasFailed: true };
-  }
-  override render() {
-    return this.state.hasFailed ? <NotShown /> : this.props.children;
-  }
-}
+import { NotShown, OrNotShown } from './or-not-shown';
 
 function AsksPassword({ encryptedSecretKey }: { encryptedSecretKey: string }) {
   const salt = useSelector(selectWalletSalt);

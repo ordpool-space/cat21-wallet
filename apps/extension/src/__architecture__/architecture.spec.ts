@@ -4849,11 +4849,11 @@ describe('a window writes only the wallet it was opened with', () => {
       '@shared/crypto/mnemonic-encryption',
       '@app/common/after-other-window',
       '@app/common/phrase-on-screen',
-      '@app/common/wallet-change-texts',
       '@app/components/error-label',
       '@app/pages/onboarding/set-password/components/unsaved-secret-key',
       '@app/store/in-memory-key/in-memory-key.selectors',
       '@app/store/software-keys/software-key.selectors',
+      './or-not-shown',
     ]);
     expect(code).toContain("import { useSelector } from 'react-redux';");
     expect(code).not.toMatch(/\b(?:chrome|console|localStorage|sessionStorage|import\()/u);
@@ -4869,7 +4869,7 @@ describe('a window writes only the wallet it was opened with', () => {
       '@app/common/phrase-on-screen',
       '@app/common/wallet-change-texts',
       '@app/pages/onboarding/set-password/components/unsaved-secret-key',
-      './secret-key-of-window',
+      './or-not-shown',
     ]);
     expect(unstored).toContain(
       "import { holdsWallet, lookAtStoredWallet } from '@shared/storage/wallet-of-window';"
@@ -4935,9 +4935,14 @@ describe('a window writes only the wallet it was opened with', () => {
       'app/pages/onboarding/back-up-secret-key/back-up-secret-key.tsx',
       'app/pages/onboarding/set-password/set-password.tsx',
       'app/pages/onboarding/sign-in/enter-mnemonic.tsx',
+      'app/pages/onboarding/sign-in/mnemonic-form.tsx',
       'app/pages/view-secret-key/unlocked-view-secret-key.tsx',
     ];
-    expect(filesWith(/\busePhraseOnScreen\('(?:unsaved|stored)'/u)).toEqual(pages);
+    // The hook for typed words is of the same module as the one it calls.
+    expect(filesWith(/\b(?:usePhraseOnScreen\('(?:unsaved|stored)'|useTypedPhrase\()/u)).toEqual([
+      'app/common/phrase-on-screen.ts',
+      ...pages,
+    ]);
     for (const page of pages) {
       expect({
         page,

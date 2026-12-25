@@ -119,6 +119,12 @@ interface RouteMocks {
   freedCoins(): Promise<Set<string>>;
 }
 
+// The store reads the wallet of this window as soon as it is loaded.
+vi.hoisted(() => {
+  Object.assign(globalThis.chrome.storage.local, {
+    get: () => Promise.resolve({ 'cat21:wallet-generation': 'one' }),
+  });
+});
 const mocks = vi.hoisted(
   (): RouteMocks => ({
     isCostLineLeftOut: false,

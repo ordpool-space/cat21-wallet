@@ -69,8 +69,9 @@ const disk = vi.hoisted(() => {
   const local = {
     get(key: unknown) {
       const items = state.root === undefined ? {} : { 'persist:root': sorted(state.root) };
-      // The look before a write names the one key, `getRootState` a list: the page waits for that.
-      if (typeof key === 'string') return Promise.resolve(items);
+      // The look before a write names the id of the wallet too, `getRootState` the state alone:
+      // the page waits for that.
+      if (!Array.isArray(key) || key.length > 1) return Promise.resolve(items);
       return state.read ? state.read() : Promise.resolve(items);
     },
     set(items: Record<string, unknown>) {
@@ -96,7 +97,11 @@ const disk = vi.hoisted(() => {
   };
   Object.assign(globalThis, {
     chrome: {
-      storage: { local, session: { get: () => Promise.resolve({}) } },
+      storage: {
+        onChanged: { addListener: () => undefined },
+        local,
+        session: { get: () => Promise.resolve({}) },
+      },
       runtime: { sendMessage: () => Promise.resolve() },
     },
   });

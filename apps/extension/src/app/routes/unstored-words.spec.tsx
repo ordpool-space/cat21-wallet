@@ -135,9 +135,9 @@ describe('a Secret Key this window has not stored', { timeout: 180_000 }, () => 
       expect(asked.join('\n')).toMatch(addressLike);
       return;
     }
-    expect(screen.getByTestId(SharedComponentsSelectors.AddressDisplayer).textContent).toBe(
-      address
-    );
+    expect(
+      (await screen.findByTestId(SharedComponentsSelectors.AddressDisplayer)).textContent
+    ).toBe(address);
     expect(addressesDrawn().join('\n')).toContain(address);
   });
 
@@ -473,7 +473,8 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
   ])('advises no reload while %s stands in the fields', async (_, enter) => {
     const another = await walletOfAnotherWindow();
     const { router } = await openApp('/index.html#/');
-    await act(() => router.navigate(RouteUrls.SignIn));
+    await act(() => router.navigate(RouteUrls.Onboarding));
+    fireEvent.click(await screen.findByTestId(OnboardingSelectors.SignInLink));
     await screen.findByTestId('mnemonic-input-1');
     await enter();
     const typed = fieldOf(1).value;
@@ -493,7 +494,8 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
     async then => {
       const another = await walletOfAnotherWindow();
       const { router } = await openApp('/index.html#/');
-      await act(() => router.navigate(RouteUrls.SignIn));
+      await act(() => router.navigate(RouteUrls.Onboarding));
+      fireEvent.click(await screen.findByTestId(OnboardingSelectors.SignInLink));
       await screen.findByTestId('mnemonic-input-1');
       await type('legal');
       await act(() => browser.local.put(another));
@@ -591,7 +593,7 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
         await waitFor(() => expect(router.state.location.pathname).toBe(RouteUrls.Unlock));
         fireEvent.click(await screen.findByText('Forgot password?'));
         await paste(written);
-        for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box);
+        for (const box of await screen.findAllByRole('checkbox')) fireEvent.click(box);
         fireEvent.click(screen.getByRole('button', { name: 'Remove and restore' }));
         return router;
       },
