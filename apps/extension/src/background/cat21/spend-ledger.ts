@@ -179,6 +179,8 @@ function decodeLedger(stored: unknown): StoredLedger | null {
   const accounts = new Map<string, LedgerEntry>();
   for (const [accountId, entry] of Object.entries(stored.accounts)) {
     if (!ACCOUNT_ID.test(accountId) || !isEntry(entry)) return null;
+    // As text it would read as an earlier or a later day.
+    if (startOfDay(entry.dayKey) === null) return null;
     accounts.set(accountId, { dayKey: entry.dayKey, sats: entry.sats });
   }
   return { accounts };

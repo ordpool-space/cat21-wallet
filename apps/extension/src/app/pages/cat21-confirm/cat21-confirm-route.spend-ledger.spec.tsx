@@ -1219,14 +1219,14 @@ describe('a tick before the coins are read again', () => {
   ];
   describe.each(onDamaged)('%s while the spend ledger is damaged', (_, request, isHeld) => {
     const OPENS_AT = Date.now() + 86_400_000;
-    async function open(transport: 'mcp-nmh' | 'popup') {
+    async function open(transport: 'mcp-nmh' | 'popup', opensAt: number | null = OPENS_AT) {
       policy({ dailyCapSats: 1_000_000, allowedCounterparties: [] });
       onCatCoin = [];
       mocks.request = { mode: 'manual', transport, ...request() };
       mocks.coins = [CLEAN];
       renderRoute();
       await ledgerAsked();
-      await answerLedger({ ok: false, reason: 'record-damaged', opensAt: OPENS_AT });
+      await answerLedger({ ok: false, reason: 'record-damaged', opensAt });
       await screen.findByTestId('cat21-confirmation-approve', undefined, SETTLED);
     }
     function isApproveOn() {
@@ -1244,28 +1244,37 @@ describe('a tick before the coins are read again', () => {
       expect(screen.queryByTestId('cat21-unchecked-day-notice') !== null).toBe(isHeld);
     }, 30_000);
 
-    it('an agent', async () => {
-      await open('mcp-nmh');
-      expect(screen.queryByTestId('cat21-unchecked-day-notice')).toBeNull();
-      if (!isHeld) {
-        await waitFor(() => expect(isApproveOn()).toBe(true), SETTLED);
-        return;
-      }
-      await screen.findByTestId(/^cat21-(cost|proceeds)-details-toggle$/u, undefined, SETTLED);
-      expect(screen.getByTestId('cat21-confirmation-held').textContent).toBe(
-        agentWindowLockedSentence(OPENS_AT)
-      );
-      expect(isApproveOn()).toBe(false);
-      fireEvent.click(screen.getByTestId('cat21-confirmation-reject'));
-      expect(answers()).toEqual([
-        expect.objectContaining({
-          result: {
-            ok: false,
-            value: { reason: 'policy-denied', detail: agentLockedDetail(OPENS_AT) },
-          },
-        }),
-      ]);
-    }, 30_000);
+    it.each([
+      ['with the day it opens', OPENS_AT],
+      ['with no day to name', null],
+    ])(
+      'an agent, %s: "Cancel" answers it with the lock',
+      async (_label, opensAt) => {
+        await open('mcp-nmh', opensAt);
+        expect(screen.queryByTestId('cat21-unchecked-day-notice')).toBeNull();
+        if (!isHeld) {
+          await waitFor(() => expect(isApproveOn()).toBe(true), SETTLED);
+          return;
+        }
+        await screen.findByTestId(/^cat21-(cost|proceeds)-details-toggle$/u, undefined, SETTLED);
+        expect(screen.getByTestId('cat21-confirmation-held').textContent).toBe(
+          agentWindowLockedSentence(opensAt)
+        );
+        expect(isApproveOn()).toBe(false);
+        fireEvent.click(screen.getByTestId('cat21-confirmation-reject'));
+        expect(answers()).toEqual([
+          expect.objectContaining({
+            result: {
+              ok: false,
+              value: { reason: 'policy-denied', detail: agentLockedDetail(opensAt) },
+            },
+          }),
+        ]);
+        // Nothing in it sends the agent into another try.
+        expect(JSON.stringify(answers())).not.toMatch(/user-rejected|again|retry|moment/iu);
+      },
+      30_000
+    );
   });
 
   it('the tick for a damaged ledger is for the account it was set in', async () => {
@@ -2392,7 +2401,7 @@ describe('an action by hand that the limits refuse', () => {
   const OVER_THE_DAY =
     'This is over your daily spending limit. Raise it in settings and start again, or try tomorrow. Nothing was signed this time.';
   const DAMAGED =
-    "The wallet's record of what you spent today is damaged, so nothing was signed this time. Trying again does not help. Do not remove the extension: that would delete the wallet stored here.";
+    "The wallet's record of what you spent today is damaged, so nothing was signed this time. Do not remove the extension: that would delete the wallet stored here.";
   async function booking() {
     await waitFor(() => expect(mocks.ledger?.request).toMatchObject({ kind: 'book-manual' }));
   }

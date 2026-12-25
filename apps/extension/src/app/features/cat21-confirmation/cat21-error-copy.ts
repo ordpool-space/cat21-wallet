@@ -146,7 +146,7 @@ function refusedBeforeSigningSentence(haystack: string): string | null {
   const locked = /spend-refused: agent-locked(?:, opens at (\d+))?/u.exec(haystack);
   if (locked) return agentWindowLockedSentence(locked[1] ? Number(locked[1]) : null);
   if (haystack.includes('record-damaged')) {
-    return "The wallet's record of what you spent today is damaged, so nothing was signed this time. Trying again does not help. Do not remove the extension: that would delete the wallet stored here.";
+    return "The wallet's record of what you spent today is damaged, so nothing was signed this time. Do not remove the extension: that would delete the wallet stored here.";
   }
   if (/(?:spend-refused|wallet-not-in-use): account-changed/u.test(haystack)) {
     return otherOwnerTextHere();

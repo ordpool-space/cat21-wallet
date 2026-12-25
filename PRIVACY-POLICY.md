@@ -31,6 +31,7 @@ Stored locally:
   fingerprint of the wallet and without addresses. This stays when you remove
   the wallet, so that removing and restoring it does not reset the limit. It is
   deleted when you remove the extension.
+  If this record is damaged, the day on which that was found is kept with it.
 - The **sites you connected**, the account each of them sees, and when it
   last connected.
 - Your **settings**, such as the theme, the notifications, the chosen

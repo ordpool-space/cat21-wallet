@@ -555,6 +555,84 @@ describe('spend ledger: a damaged one', () => {
     expect(local.store.get(SPEND_LEDGER_DAMAGED_KEY)).toEqual({ day: null });
   });
 
+  it('that ledger counts per account, for its own day and against the limit of the day', async () => {
+    const local = memoryArea({
+      ...carried({
+        [ACCOUNT]: { dayKey: '2026-12-14', sats: 900 },
+        [OTHER]: { dayKey: '2026-12-13', sats: 50 },
+      }),
+      [SPEND_LEDGER_DAMAGED_KEY]: { day: FOUND },
+    });
+    const ledger = createSpendLedger({ local, now: () => new Date(OPENS) });
+    function withinLimit(spent: number, sats: number) {
+      return Promise.resolve(spent + sats <= 1_000);
+    }
+    await expect(ledger.bookIfAllowed(ACCOUNT, 101, withinLimit)).rejects.toEqual(
+      new SpendLedgerError('over-limit')
+    );
+    expect(await ledger.bookIfAllowed(ACCOUNT, 100, withinLimit)).toBe(1_000);
+    // Its booking is of the day before.
+    expect(await ledger.spentToday(OTHER)).toBe(0);
+    expect(await ledger.bookIfAllowed(OTHER, 1_000, withinLimit)).toBe(1_000);
+    expect(await ledger.spentToday(ACCOUNT)).toBe(1_000);
+  });
+
+  it.each([
+    ['a total of the wrong kind', { dayKey: '2026-12-14', sats: '50' }],
+    ['a day the calendar does not have', { dayKey: '2026-02-31', sats: 50 }],
+  ])('one entry with %s: nothing of that ledger goes on', async (_, entry) => {
+    const accounts = { [ACCOUNT]: { dayKey: '2026-12-14', sats: 900 }, [OTHER]: entry };
+    const local = damagedArea({ carriedOver: true, accounts }, { day: FOUND });
+    const ledger = createSpendLedger({ local, now: () => new Date(OPENS) });
+    expect(await ledger.spentToday(ACCOUNT)).toBe(0);
+    expect(local.store.get(SPEND_LEDGER_KEY)).toEqual({ carriedOver: true, accounts: {} });
+  });
+
+  it.each([
+    ['a day the calendar does not have, before today', { dayKey: '2026-02-31', sats: 900 }],
+    ['a day the calendar does not have, after today', { dayKey: '2026-12-99', sats: 900 }],
+    ['an amount below zero', { dayKey: FOUND, sats: -1 }],
+    ['an amount that is not whole', { dayKey: FOUND, sats: 1.5 }],
+    ['more than all bitcoin', { dayKey: FOUND, sats: 2_100_000_000_000_001 }],
+    ['more than a number holds exactly', { dayKey: FOUND, sats: 2 ** 53 }],
+    ['an amount that is no number', { dayKey: FOUND, sats: Number.NaN }],
+    ['an amount without end', { dayKey: FOUND, sats: Number.POSITIVE_INFINITY }],
+    ['a text as amount', { dayKey: FOUND, sats: '900' }],
+  ])('%s is damage, also in the entry of another account', async (_, entry) => {
+    const accounts = { [ACCOUNT]: { dayKey: FOUND, sats: 5 }, [OTHER]: entry };
+    const ledger = createSpendLedger({
+      local: damagedArea({ carriedOver: true, accounts }),
+      now: clockAt(AT_NOON).now,
+    });
+    expect(await refusals(ledger)).toEqual([OPENS, OPENS]);
+  });
+
+  it('a later day is no damage: it counts until then', async () => {
+    const local = memoryArea(carried({ [ACCOUNT]: { dayKey: '2026-12-20', sats: 900 } }));
+    const clock = clockAt(AT_NOON);
+    const ledger = createSpendLedger({ local, now: clock.now });
+    expect(await ledger.spentToday(ACCOUNT)).toBe(900);
+    expect(await ledger.book(ACCOUNT, 50)).toBe(950);
+    clock.set('2026-12-20T23:59:59.999Z');
+    expect(await ledger.spentToday(ACCOUNT)).toBe(950);
+    expect(local.store.get(SPEND_LEDGER_DAMAGED_KEY)).toBeUndefined();
+  });
+
+  it('two sound amounts whose sum is more than all bitcoin: refused, nothing booked', async () => {
+    const all = 2_100_000_000_000_000;
+    const local = memoryArea(carried({ [ACCOUNT]: { dayKey: FOUND, sats: all } }));
+    const ledger = createSpendLedger({ local, now: clockAt(AT_NOON).now });
+    await expect(ledger.book(ACCOUNT, all)).rejects.toEqual(new SpendLedgerError('invalid-amount'));
+    expect(await ledger.spentToday(ACCOUNT)).toBe(all);
+    expect(local.set).not.toHaveBeenCalled();
+  });
+
+  it('an old total with a day the calendar does not have is not left out in silence', async () => {
+    const local = memoryArea(legacyRoot({ [ACCOUNT]: { sats: 900, dayKey: '2026-12-99' } }));
+    const ledger = createSpendLedger({ local, now: clockAt(AT_NOON).now });
+    expect(await refusals(ledger)).toEqual([new SpendLedgerError('persist-failed'), OPENS]);
+  });
+
   it.each(['fails', 'is lost'])('a new ledger whose write %s: still locked', async how => {
     const local = damagedArea('corrupt', { day: FOUND });
     local.set.mockImplementationOnce(() =>
