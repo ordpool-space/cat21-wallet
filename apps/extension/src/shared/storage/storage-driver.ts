@@ -70,9 +70,11 @@ export function wasLastStateStored() {
 /** What redux-persist reads and stores the state with. It says nothing of a refused write. */
 export const storage = {
   getItem: (_key: string) => readOwnState(),
-  async setItem(_key: string, state: unknown) {
+  async setItem(_key: string, state: Record<string, unknown>) {
     try {
-      await writeOwnState(state);
+      // redux-persist puts the next slices into the same object while the write waits. The
+      // slices themselves are never changed, so a copy of the outer object is enough.
+      await writeOwnState({ ...state });
       isLastWriteStored = true;
     } catch (error) {
       isLastWriteStored = false;
