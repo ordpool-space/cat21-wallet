@@ -747,6 +747,7 @@ async function twoTabsWithTwoWallets() {
   await act(() => mine.createAccount());
   await settle();
   const other = await openSame(RouteUrls.Home);
+  const same = await openSame(RouteUrls.Home);
   goTo(mine);
   fireEvent.click(view.getByText('forgot'));
   await paste(otherWords);
@@ -757,7 +758,8 @@ async function twoTabsWithTwoWallets() {
   await settle();
   expect(walletsShown(mine)).toEqual(idsStored());
   expect(walletsShown(mine)).not.toEqual(walletsShown(other));
-  return { mine, other, words };
+  expect(walletsShown(same)).toEqual(walletsShown(other));
+  return { mine, other, same, words };
 }
 
 describe('an account switched in another tab', { timeout: 60_000 }, () => {
@@ -874,9 +876,12 @@ describe('a lock or a removal in another tab', { timeout: 60_000 }, () => {
   });
 
   it('leaves a tab with another wallet open, which still shows its words by password', async () => {
-    const { mine, other, words } = await twoTabsWithTwoWallets();
+    const { mine, other, same, words } = await twoTabsWithTwoWallets();
     expect(closed).toEqual([]);
     await lock(mine);
+    expect(closed).toEqual([]);
+    // Nor does a tab with the same wallet close it, since another one is stored.
+    await lock(same);
     expect(closed).toEqual([]);
     goTo(other);
     expect(await viewWords(first)).toBe(words);

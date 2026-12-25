@@ -76,8 +76,11 @@ const password = 'the first passphrase with 9 Words!';
 const words = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
 const otherWords =
   'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
-/** Also a shortened address or the start of an extended key counts. */
-const addressLike = /(?:bc1|BC1)[a-zA-Z0-9]{3,}|[xz]pub[a-zA-Z0-9]{3,}|\bSP[0-9A-Z]{6,}/gu;
+/**
+ * Also a shortened address or the start of an extended key counts. A salt or an encrypted key has
+ * hex digits alone, and neither "q" nor "p" is one.
+ */
+const addressLike = /(?:bc1[qp]|BC1[QP])[a-zA-Z0-9]{2,}|[xz]pub[a-zA-Z0-9]{3,}|\bSP[0-9A-Z]{6,}/gu;
 /** A pending transaction, as the activity list hands it to the page that raises its fee. */
 const btcTx = {
   txid: '77'.repeat(32),
@@ -120,6 +123,10 @@ function noteWhatIsLeft() {
 function addressesDrawn() {
   noteWhatIsLeft();
   return [...new Set(drawn.flatMap(part => part.match(addressLike) ?? []))];
+}
+function addressesStored() {
+  const all = JSON.stringify([browser.local.all(), browser.session.all()]);
+  return [...new Set(all.match(addressLike) ?? [])];
 }
 function crashedPages() {
   noteWhatIsLeft();
@@ -219,11 +226,19 @@ async function openApp(address: string) {
   function requestIdleCallback(run: () => void) {
     return setTimeout(run, 0);
   }
+  function requestAnimationFrame(run: (time: number) => void) {
+    return setTimeout(() => run(performance.now()), 0);
+  }
+  const cancelAnimationFrame = clearTimeout;
   vi.stubGlobal('requestIdleCallback', requestIdleCallback);
+  vi.stubGlobal('requestAnimationFrame', requestAnimationFrame);
+  vi.stubGlobal('cancelAnimationFrame', cancelAnimationFrame);
   vi.stubGlobal('ResizeObserver', ResizeObserver);
   // The window of the setup is not the global scope of the test.
   Object.assign(window, {
     requestIdleCallback,
+    requestAnimationFrame,
+    cancelAnimationFrame,
     ResizeObserver,
     matchMedia: () => ({
       matches: false,
@@ -328,8 +343,10 @@ async function storeWords({ store }: OpenApp) {
       })
     );
   });
-  await vi.waitFor(() =>
-    expect(JSON.stringify(browser.local.all()['persist:root'])).toContain(encryptedSecretKey)
+  // More than the second it has by default, for a machine that runs many tests at once.
+  await vi.waitFor(
+    () => expect(JSON.stringify(browser.local.all()['persist:root'])).toContain(encryptedSecretKey),
+    { timeout: 10_000 }
   );
 }
 
@@ -348,6 +365,33 @@ async function lockedApp(address: string, session: Record<string, unknown> = {})
   await browser.session.put(session);
   return openApp(address);
 }
+
+describe('what counts as an address', () => {
+  it('is not a salt or an encrypted Secret Key, whatever hex digits it has', async () => {
+    const salt = 'bc1f09bc1abc0d4e';
+    const encryptedSecretKey = `7abc1${'bc1ade'.repeat(8)}0bc1`;
+    await browser.local.put({ 'persist:root': { salt, encryptedSecretKey } });
+    expect(JSON.stringify(browser.local.all())).toContain(encryptedSecretKey);
+    expect(addressesStored()).toEqual([]);
+  });
+
+  // Of BIP84, BIP86 and BIP32, and as a QR code has the first one.
+  it.each([
+    'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu',
+    'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr',
+    'BC1QCR8TE4KR609GCAWUTMRZA0J4XV80JY8Z306FYU',
+    'xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8',
+    'SP2J6ZY48GV1EZ5V2V5RB9MP66SW86PYKKNRV9EJ7',
+  ])('is %s, in the storage and in the page', async address => {
+    await browser.local.put({ 'persist:root': { address } });
+    expect(addressesStored()).toEqual([address]);
+    const page = document.createElement('p');
+    page.textContent = address;
+    document.body.append(page);
+    expect(addressesDrawn()).toEqual([address]);
+    page.remove();
+  });
+});
 
 describe('a Secret Key this window has not stored', { timeout: 180_000 }, () => {
   // First, since the other test proves nothing where the pages show and ask nothing at all.
@@ -462,12 +506,15 @@ describe('a Secret Key this window has not stored', { timeout: 180_000 }, () => 
       expect(app.router.state.location.pathname).toBe(leadsTo);
       await visitAll(app);
 
-      expect(crashedPages()).toEqual([]);
-      expect(addressesDrawn()).toEqual([]);
-      expect(asked.filter(request => !askedWithout.has(request))).toEqual([]);
-      expect(messages.filter(message => message.match(addressLike))).toEqual([]);
-      expect(JSON.stringify([browser.local.all(), browser.session.all()])).not.toMatch(addressLike);
-      expect(copied).toEqual([]);
+      // In one, so that a page that crashed hides none of the others.
+      expect({
+        crashed: crashedPages(),
+        drawn: addressesDrawn(),
+        asked: asked.filter(request => !askedWithout.has(request)),
+        sent: messages.filter(message => message.match(addressLike)),
+        stored: addressesStored(),
+        copied,
+      }).toEqual({ crashed: [], drawn: [], asked: [], sent: [], stored: [], copied: [] });
       // Where it is still there, the pages could have shown its addresses.
       await act(() => app.router.navigate(leadsTo));
       expect(app.router.state.location.pathname).toBe(staysAt);
