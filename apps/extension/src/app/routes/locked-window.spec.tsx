@@ -13,7 +13,7 @@ import { hexToBytes } from '@noble/hashes/utils';
 import { HDKey } from '@scure/bip32';
 import { mnemonicToSeedSync } from '@scure/bip39';
 import * as btc from '@scure/btc-signer';
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import {
   type OpenApp,
@@ -36,6 +36,7 @@ import {
   secret,
   served,
   unlock,
+  ways,
   words,
 } from '@tests/unit/app-window';
 import { answerAtOnce } from '@tests/unit/password-worker';
@@ -293,6 +294,30 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
       await expectAsked(again);
       await unlock();
       expect(reloaded.from).toEqual([request]);
+    });
+
+    it('is not read anew once another wallet is stored: the window stays and says so', async () => {
+      await lockedApp(`/popup.html${request}`);
+      await closeApp();
+      const again = await openApp();
+      await expectAsked(again);
+      // In the moment the page of the request opens, before its window is loaded again.
+      const replaced = Promise.withResolvers<void>();
+      again.router.subscribe(({ location }) => {
+        if (location.pathname === '/sign-psbt') replaced.resolve(ways['was replaced']());
+      });
+      await unlock();
+      await replaced.promise;
+      const notice = await screen.findByTestId('old-window');
+      expect(reloaded.from).toEqual([]);
+      // The person sees the notice in place of the request, with the way to the Secret Key first.
+      expect(notice.textContent).toContain('Another window changed the wallet in this browser.');
+      expect(
+        within(notice)
+          .getAllByRole('button')
+          .map(({ textContent }) => textContent)
+      ).toEqual(['View Secret Key', 'Reload']);
+      expect(crashedPages()).toEqual([]);
     });
   });
 });

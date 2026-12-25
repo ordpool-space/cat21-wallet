@@ -4811,6 +4811,8 @@ describe('a window writes only the wallet it was opened with', () => {
       'app/features/container/stored-state.tsx': 1,
       // Below "View Secret Key".
       'app/features/errors/app-error-boundary.tsx': 1,
+      // After an unlock, for the request of a site. An old window says so in its place.
+      'app/routes/to-unlock.tsx': 1,
       // Pages of the web, not windows of the wallet.
       'app/store/onboarding/onboarding.hooks.ts': 1,
     });
