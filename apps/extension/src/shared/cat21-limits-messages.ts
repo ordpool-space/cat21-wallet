@@ -43,6 +43,7 @@ const NOT_SAVED = [
   'old-limits-apply',
   'agent-mode-stays-off',
   'saved-agent-mode-stays-off',
+  'saved-agent-mode-off-for-now',
   'agent-mode-off-for-now',
   'agent-mode-off-may-not-last',
   'limits-not-checked',

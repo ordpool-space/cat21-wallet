@@ -108,6 +108,7 @@ describe('saving', () => {
     [{ outcome: 'old-limits-apply' }],
     [{ outcome: 'agent-mode-stays-off' }],
     [{ outcome: 'saved-agent-mode-stays-off' }],
+    [{ outcome: 'saved-agent-mode-off-for-now' }],
     [{ outcome: 'agent-mode-off-for-now' }],
     [{ outcome: 'agent-mode-off-may-not-last' }],
     [{ outcome: 'limits-not-checked' }],

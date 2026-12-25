@@ -711,6 +711,45 @@ describe('turning agent mode off without the limits', () => {
   });
 });
 
+describe('agent mode turned on while it is held off', () => {
+  const OFF_BESIDE = agentModeOffKey(ACCOUNT);
+
+  /** The next write of the held accounts fails: the hold does not end with the save. */
+  function heldOff() {
+    const areas = setUp(moved({ [ACCOUNT]: LIMITS }));
+    areas.session.store.set(AGENT_MODE_OFF_KEY, [ACCOUNT]);
+    areas.session.set.mockRejectedValueOnce(new Error('full'));
+    return areas;
+  }
+
+  it('the hold does not end: the limits are saved, and off is stored beside them', async () => {
+    const { local, session, limits, worker } = heldOff();
+    expect(await limits.save(ACCOUNT, TIGHTER, OFF)).toEqual({
+      outcome: 'saved-agent-mode-stays-off',
+    });
+    expect(local.store.get(OFF_BESIDE)).toBe(true);
+    // The browser is closed right after the answer.
+    session.store.clear();
+    expect(await worker().readFor(ACCOUNT)).toEqual({ ...TIGHTER, enabled: false });
+    expect(await worker().save(ACCOUNT, TIGHTER, { ...TIGHTER, enabled: false })).toEqual({
+      outcome: 'stored',
+    });
+    expect(await worker().readFor(ACCOUNT)).toEqual(TIGHTER);
+  });
+
+  it('nor can off be stored: the answer says that it is off for now', async () => {
+    const { local, limits, worker } = heldOff();
+    const set = local.set.getMockImplementation();
+    local.set.mockImplementation(items =>
+      OFF_BESIDE in items ? full() : (set?.(items) ?? Promise.resolve())
+    );
+    expect(await limits.save(ACCOUNT, TIGHTER, OFF)).toEqual({
+      outcome: 'saved-agent-mode-off-for-now',
+    });
+    expect(await worker().readFor(ACCOUNT)).toEqual({ ...TIGHTER, enabled: false });
+  });
+});
+
 describe('a wallet removed while its limits are written', () => {
   /** The next write of the limits comes after the removal. */
   function removedBeforeTheWrite(local: ReturnType<typeof area>) {
@@ -733,6 +772,14 @@ describe('a wallet removed while its limits are written', () => {
     expect(await limits.readFor(ACCOUNT)).toEqual(TIGHTER);
   });
 
+  it('nothing of an account that was held off is stored for the next wallet', async () => {
+    const { local, session, limits } = setUp(moved({ [ACCOUNT]: LIMITS }));
+    session.store.set(AGENT_MODE_OFF_KEY, [ACCOUNT]);
+    removedBeforeTheWrite(local);
+    expect(await limits.save(ACCOUNT, TIGHTER, OFF)).toEqual({ outcome: 'agent-mode-stays-off' });
+    expect(local.store.has(agentModeOffKey(ACCOUNT))).toBe(false);
+    expect(session.set).not.toHaveBeenCalled();
+  });
   it('closing the request to check them leaves none behind either', async () => {
     const { local, limits, worker } = setUp(moved({ [ACCOUNT]: OFF, [OTHER]: OFF }, [ACCOUNT]));
     removedBeforeTheWrite(local);

@@ -20,7 +20,8 @@ import { createOneAtATime } from './one-at-a-time';
 /**
  * The answer to a change of the limits says what is stored, or that nobody could check
  * it: every change, from every state, with storage failing at every one of its calls. The
- * service worker that answers and the next one have to read what the answer said.
+ * service worker that answers and the next one have to read what the answer said, and so
+ * does the one after a restart of the browser, unless the answer says "for now".
  */
 const ACCOUNT = 'e87a850b:0';
 const LIMITS: AgentPolicy = {
@@ -83,7 +84,11 @@ function browser(local: Items, session: Items) {
   function forTheNext() {
     return browser(areas.local.items(), areas.session.items()).worker().readFor(ACCOUNT);
   }
-  return { calls, worker, forTheNext };
+  /** The same once the browser was closed: what it holds in memory is gone. */
+  function afterARestart() {
+    return browser(areas.local.items(), {}).worker().readFor(ACCOUNT);
+  }
+  return { calls, worker, forTheNext, afterARestart };
 }
 
 function moved(accounts: Items) {
@@ -147,6 +152,7 @@ function isAsSaid(
     case 'agent-mode-off-may-not-last':
       return !isAgentModeOn(now);
     case 'saved-agent-mode-stays-off':
+    case 'saved-agent-mode-off-for-now':
       return asked !== 'turn off' && isSameLimits(now, { ...asked, enabled: false });
     case 'limits-not-checked':
     case 'agent-mode-not-checked':
@@ -164,7 +170,7 @@ async function change(
   asked: Change[1],
   fault: { kind: Fault; first: number; length: number }
 ) {
-  const { calls, worker, forTheNext } = browser(local, session);
+  const { calls, worker, forTheNext, afterARestart } = browser(local, session);
   // Read elsewhere: a read may write, and the change is to meet the state as it is.
   const before = await browser(local, session).worker().readFor(ACCOUNT);
   const limits = worker();
@@ -176,10 +182,11 @@ async function change(
   const isFaultMet = calls.count > fault.first;
   calls.faultAt = () => null;
   const atOnce = await forTheNext();
+  const restarted = await afterARestart();
   const here = await limits.readFor(ACCOUNT);
   await limits.isDone();
   const next = await worker().readFor(ACCOUNT);
-  return { answer, before, here, next, isFaultMet, atOnce };
+  return { answer, before, here, next, isFaultMet, atOnce, restarted };
 }
 
 const cases = starts.flatMap(start =>
@@ -201,6 +208,15 @@ describe('an answer says what is stored, wherever storage fails', () => {
           // Off that neither storage area took is not there for the next one, and that is said.
           const mayBeLost = ['agent-mode-off-may-not-last', 'agent-mode-not-checked'];
           if (!mayBeLost.includes(end.answer.outcome)) found.push(end.atOnce);
+          // Off that is only held ends with the browser, and "for now" says that.
+          const endsWithTheBrowser = [
+            ...mayBeLost,
+            'agent-mode-off-for-now',
+            'saved-agent-mode-off-for-now',
+            // Nothing is said of what is stored.
+            'limits-not-checked',
+          ];
+          if (!endsWithTheBrowser.includes(end.answer.outcome)) found.push(end.restarted);
           if (found.every(now => isAsSaid(end.answer, now, said))) continue;
           wrong.push({ kind, first, length, answer: end.answer, found });
         }

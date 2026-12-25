@@ -718,6 +718,38 @@ describe('limits that are stored while agent mode stays off', () => {
   });
 });
 
+describe('limits that are stored while agent mode is only held off', () => {
+  it('the form says "for now", and that it stays off once that is stored', async () => {
+    startWith(old);
+    session.data = { [AGENT_MODE_OFF_KEY]: [KEY] };
+    writesFail();
+    await open();
+    await act(persistorWrites);
+    expect(field('Agent mode enabled').checked).toBe(false);
+    onOrOff();
+    tighter();
+    local.writes.push(takes);
+    session.writes.push(write => write.fail());
+    await save();
+    await waitFor(() => expect(notSaved()).toBe(OFF_FOR_NOW));
+    expect(local.data[AGENT_LIMITS_KEY]).toMatchObject({
+      accounts: { [KEY]: { ...old, maxSpendPerActionSats: 1_234 } },
+    });
+    expect(await agentCall()).toEqual(AGENT_IS_OFF);
+
+    storageWorks();
+    await agentCall();
+    await waitFor(() => expect(notSaved()).toBe(SAVED_BUT_OFF));
+    session.data = {};
+    worker.restart();
+    expect(await agentCall()).toEqual(AGENT_IS_OFF);
+
+    await save();
+    await waitFor(() => expect(wentOnTo()?.pathname).toBe('/before'));
+    expect(await agentCall()).toEqual({ ...old, maxSpendPerActionSats: 1_234 });
+  });
+});
+
 describe('agent mode turned off that cannot be stored', () => {
   it('at the first try: it is stored with the second, and the form closes', async () => {
     startWith(old);

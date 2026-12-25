@@ -436,7 +436,9 @@ describe('a write that lands after its time', () => {
     const stored = local.set;
     local.set = () => Promise.reject(new Error('full'));
     await limits.turnOff(ACCOUNT);
-    local.set = stored;
+    // The limits are stored and off is not, so it stays held.
+    local.set = items =>
+      items[OFF_BESIDE] === true ? Promise.reject(new Error('full')) : stored(items);
     const late = await giveUp(
       session,
       () => true,
@@ -455,7 +457,9 @@ describe('a write that lands after its time', () => {
     const stored = local.set;
     local.set = () => Promise.reject(new Error('full'));
     await limits.turnOff(ACCOUNT);
-    local.set = stored;
+    // The limits are stored and off is not, so it stays held.
+    local.set = items =>
+      items[OFF_BESIDE] === true ? Promise.reject(new Error('full')) : stored(items);
     const late = await giveUp(
       session,
       () => true,
