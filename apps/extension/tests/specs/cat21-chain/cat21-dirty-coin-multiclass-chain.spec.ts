@@ -135,6 +135,7 @@ test.describe('CAT-21 four-class dirty-coin funding safety (Path 3 autonomous, r
       await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-agent-policy`);
       await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'visible' });
       await page.getByTestId('cat21-agent-policy-save').click();
+      await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'detached' });
 
       const requestId = `e2e-dirty-${asset}`;
       await stashCat21Request(page, requestId, {

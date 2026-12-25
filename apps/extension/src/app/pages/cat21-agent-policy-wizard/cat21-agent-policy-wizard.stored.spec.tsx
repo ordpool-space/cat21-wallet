@@ -3,11 +3,12 @@
    and the service worker's own reader and writer. Mocked: the storage areas and the port
    (`limits-worker.ts`), the names of the accounts. */
 import { Provider } from 'react-redux';
+import { Link, MemoryRouter, Route, Routes } from 'react-router';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { lockManager } from '@tests/unit/browser-storage';
-import { field, renderCatForm, type, wentOnTo } from '@tests/unit/cat-form-page';
+import { PageAfter, field, renderCatForm, type, wentOnTo } from '@tests/unit/cat-form-page';
 
 import '@tests/unit/jsdom-bytes';
 
@@ -30,6 +31,7 @@ import { clearChromeStorage } from '@shared/storage/goes-with-wallet';
 import { persistConfig } from '@shared/storage/redux-persist';
 import { walletIdOf } from '@shared/storage/wallet-of-window';
 
+import { ToastsProvider } from '@app/features/toasts/toasts-provider';
 import { ToastContext } from '@app/features/toasts/use-toast';
 import { persistor, store } from '@app/store';
 import { userSwitchesAccount } from '@app/store/active/active.slice';
@@ -206,6 +208,31 @@ async function open() {
   openPage();
   await screen.findByTestId('cat21-agent-policy-form');
 }
+/** Opens the page as the wallet shows it: its own messages above, and a way to another page. */
+async function openInTheWallet() {
+  // jsdom draws nothing, and the messages wait for the next frame.
+  // `window` is an object of its own here, so `vi.stubGlobal` does not reach it.
+  Object.assign(window, {
+    requestAnimationFrame: (draw: () => void) => setTimeout(draw, 0),
+    cancelAnimationFrame: (id: number) => clearTimeout(id),
+  });
+  render(
+    <Provider store={store}>
+      <QueryClientProvider client={new QueryClient()}>
+        <ToastsProvider>
+          <MemoryRouter initialEntries={['/before', '/limits']} initialIndex={1}>
+            <Link to="/another">Another page</Link>
+            <Routes>
+              <Route path="/limits" element={<Cat21AgentPolicyWizard />} />
+              <Route path="*" element={<PageAfter />} />
+            </Routes>
+          </MemoryRouter>
+        </ToastsProvider>
+      </QueryClientProvider>
+    </Provider>
+  );
+  await screen.findByTestId('cat21-agent-policy-form');
+}
 function startWith(limits: unknown) {
   worker.storeLimits(limits === undefined ? {} : { [KEY]: limits });
 }
@@ -236,6 +263,11 @@ function holdTheNextWrite() {
       held[0].fail();
     },
   };
+}
+/** A write that is stored, also while storage is full for the others. */
+function takes(write: Parameters<(typeof local.writes)[number]>[0]) {
+  write.store();
+  write.done();
 }
 /** No write of the limits is stored, however often it is tried, until `storageWorks`. */
 function writesFail() {
@@ -616,6 +648,36 @@ describe('limits that are not stored', () => {
     act(() => void store.dispatch(userSwitchesAccount(account)));
   });
 
+  it('a person who has gone to another page meanwhile stays there, and the limits are stored', async () => {
+    startWith(old);
+    const write = holdTheNextWrite();
+    await openInTheWallet();
+    tighter();
+    await save();
+    fireEvent.click(screen.getByText('Another page'));
+    expect(wentOnTo()?.pathname).toBe('/another');
+    await act(() => write.end());
+    await waitFor(async () =>
+      expect(await forAnAgent()).toEqual({ ...old, maxSpendPerActionSats: 1_234 })
+    );
+    await act(persistorWrites);
+    expect(wentOnTo()?.pathname).toBe('/another');
+  });
+
+  it('not stored after the person has gone to another page: that page shows it', async () => {
+    startWith(old);
+    const write = holdTheNextWrite();
+    await openInTheWallet();
+    tighter();
+    await save();
+    fireEvent.click(screen.getByText('Another page'));
+    expect(screen.queryAllByText(OLD_APPLY)).toHaveLength(0);
+    await act(() => write.fail());
+    expect(await screen.findByText(OLD_APPLY)).toBeTruthy();
+    expect(wentOnTo()?.pathname).toBe('/another');
+    expect(await forAnAgent()).toEqual(old);
+  });
+
   it('a person who has left the page is told on the page they are on', async () => {
     startWith(old);
     const write = holdTheNextWrite();
@@ -737,6 +799,35 @@ describe('agent mode turned off that cannot be stored', () => {
     await act(() => worker.limits.turnOff(KEY));
     expect(local.data[agentModeOffKey(KEY)]).toBe(true);
     expect(notSaved()).toBe(OLD_APPLY);
+  });
+
+  it('another account held off changes nothing on this page', async () => {
+    startWith(old);
+    await open();
+    session.isFull = true;
+    writesFail();
+    onOrOff();
+    await save();
+    await waitFor(() => expect(notSaved()).toBe(MAY_NOT_LAST));
+    session.writes.push(takes);
+    await act(() => session.set({ [AGENT_MODE_OFF_KEY]: [OTHER] }));
+    await act(persistorWrites);
+    expect(session.data[AGENT_MODE_OFF_KEY]).toEqual([OTHER]);
+    expect(notSaved()).toBe(MAY_NOT_LAST);
+  });
+
+  it('an entry for off that says no changes nothing on this page', async () => {
+    startWith(old);
+    await open();
+    writesFail();
+    onOrOff();
+    await save();
+    await waitFor(() => expect(notSaved()).toBe(OFF_FOR_NOW));
+    local.writes.push(takes);
+    await act(() => local.set({ [agentModeOffKey(KEY)]: false }));
+    await act(persistorWrites);
+    expect(local.data[agentModeOffKey(KEY)]).toBe(false);
+    expect(notSaved()).toBe(OFF_FOR_NOW);
   });
 
   it('it is held in the memory of the browser, not of the service worker', async () => {
