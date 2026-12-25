@@ -573,6 +573,13 @@ describe('a very high fee', () => {
       checkSeen({ ...seen, highFee: boxOf(33_000n) }).not.toThrow();
     });
 
+    it('takes no box that names more than the highest fee', () => {
+      const typed = [{ ...spend(ordinals, 70_000n), type: SINGLE_ANYONECANPAY }];
+      const checkSeen = checkRequest(typed, outputs, [0]);
+      checkSeen({ highFee: boxOf(65_000n), ticked: ['high'] }).not.toThrow();
+      checkSeen({ highFee: boxOf(65_001n), ticked: ['high'] }).toThrow(signedAsShownCopy.differs);
+    });
+
     it('needs the box of the highest fee of several', () => {
       const coins = [spend(ordinals, 70_000n), spend(ordinals, 99_000n)];
       const typed = coins.map(coin => ({ ...coin, type: SINGLE_ANYONECANPAY }));
