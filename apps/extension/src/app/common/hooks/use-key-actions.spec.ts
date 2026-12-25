@@ -4,6 +4,8 @@ import { sendToRemovingWorker } from '@tests/unit/removing-worker';
 import { requestWindow } from '@tests/unit/request-window';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { resetWallet } from '@leather.io/state';
+
 import { keepRequest } from '@shared/messaging/answer-on-window-close';
 
 import { keepUndelivered } from '@background/messaging/undelivered-answers';
@@ -22,8 +24,16 @@ vi.mock('@shared/storage/goes-with-wallet', async importOriginal => {
   };
 });
 vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => undefined } }));
-vi.mock('@app/common/persistence', () => ({ queryClient: { clear: () => undefined } }));
-vi.mock('@app/common/store-utils', () => ({ partiallyClearLocalStorage: () => undefined }));
+/** The step after the removal that fails. */
+const failing = vi.hoisted(() => ({ step: '' }));
+function step(name: string) {
+  steps.push(name);
+  if (failing.step === name) throw new Error('no such step');
+}
+vi.mock('@app/common/persistence', () => ({ queryClient: { clear: () => step('queries') } }));
+vi.mock('@app/common/store-utils', () => ({
+  partiallyClearLocalStorage: () => step('local storage'),
+}));
 vi.mock('@app/query/bitcoin/address-scan', () => ({ forgetAddressScanFrontiers: () => undefined }));
 vi.mock('@app/query/bitcoin/clients/bitcoin-client', () => ({ useBitcoinClient: () => null }));
 vi.mock('@app/query/stacks/bns/bns-v2-client', () => ({ useBnsV2Client: () => null }));
@@ -37,7 +47,7 @@ vi.mock('@app/store/software-keys/software-key.selectors', () => ({
   selectSoftwareKeys: () => [],
 }));
 vi.mock('@app/store', () => ({
-  useAppDispatch: () => (action: { type: string }) => steps.push(action.type),
+  useAppDispatch: () => (action: { type: string }) => step(action.type),
   persistor: {},
   store: { getState: () => ({}) },
 }));
@@ -47,6 +57,7 @@ const sent = { result: { txid: 'ab' } };
 let browser: ReturnType<typeof requestWindow>;
 beforeEach(async () => {
   steps.length = 0;
+  failing.step = '';
   browser = requestWindow();
   Object.assign(browser.chrome.runtime, { sendMessage: sendToRemovingWorker });
   Object.assign(browser.chrome.storage, {
@@ -107,3 +118,13 @@ test.each([
   expect(steps).toContain(step);
   expect(browser.stored()).not.toContain('key');
 });
+
+test.each([resetWallet.type, 'local storage', 'queries'])(
+  'a removed wallet is told as removed when the step after it fails: %s',
+  async name => {
+    failing.step = name;
+    await keyActions().signOut();
+    expect(steps).toEqual(['storage cleared', resetWallet.type, 'local storage', 'queries']);
+    expect(browser.stored()).toEqual([]);
+  }
+);

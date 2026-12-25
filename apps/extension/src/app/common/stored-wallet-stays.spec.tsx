@@ -20,7 +20,7 @@ import { SharedComponentsSelectors } from '@tests/selectors/shared-component.sel
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
 import { answerAtOnce, derivationAt, loadPasswordWorker } from '@tests/unit/password-worker';
 import { sendToRemovingWorker } from '@tests/unit/removing-worker';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import z from 'zod';
 
 import { RouteUrls } from '@shared/route-urls';
@@ -40,10 +40,16 @@ vi.mock('@shared/utils/analytics', () => ({
 vi.mock('@app/common/account-restoration/account-restore', () => ({
   recurseAccountsForActivity: () => Promise.resolve(0),
 }));
-vi.mock('@app/common/authentication/use-finish-auth-request', () => ({
-  useFinishAuthRequest: () => () => Promise.resolve(),
+/** The request of a site the wallet is made for, and how its answer ends. */
+const site = vi.hoisted<{ request?: object; finish(): Promise<void> }>(() => ({
+  finish: () => Promise.resolve(),
 }));
-vi.mock('@app/common/hooks/auth/use-onboarding-state', () => ({ useOnboardingState: () => ({}) }));
+vi.mock('@app/common/authentication/use-finish-auth-request', () => ({
+  useFinishAuthRequest: () => () => site.finish(),
+}));
+vi.mock('@app/common/hooks/auth/use-onboarding-state', () => ({
+  useOnboardingState: () => ({ decodedAuthRequest: site.request }),
+}));
 const told = vi.hoisted<string[]>(() => []);
 vi.mock('@app/features/toasts/use-toast', () => ({
   useToast: () => ({
@@ -101,6 +107,8 @@ beforeEach(() => {
   sent = [];
   closed = [];
   told.length = 0;
+  site.request = undefined;
+  site.finish = () => Promise.resolve();
   tab = 0;
   for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
     vi.spyOn(console, level).mockImplementation((...parts: unknown[]) => {
@@ -127,7 +135,7 @@ function Ways() {
 /** Another tab of the browser: a page and modules of its own, over the one storage. */
 async function openWindow(path: string) {
   window.history.replaceState(null, '', '/index.html');
-  await loadPasswordWorker();
+  const { workers } = await loadPasswordWorker();
   Object.defineProperty(navigator, 'locks', { configurable: true, value: locks });
   vi.stubGlobal('chrome', { ...chrome, runtime, storage: browser.chromeStorage });
   tab += 1;
@@ -200,6 +208,7 @@ async function openWindow(path: string) {
     view,
     tab,
     store,
+    workers,
     signOut: async () => actions?.signOut(),
     createAccount: async () => create?.(),
     switchTo: (accountIndex: number) =>
@@ -350,6 +359,42 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     await settle();
     expect(walletsStored()).toBe(1);
     expect(where()).toBe('unlock page');
+    expect(await opens(first)).toBe(words);
+  });
+
+  it('and is told as stored when the answer to the site fails after it', async () => {
+    await openWindow(RouteUrls.Onboarding);
+    const words = await toWords();
+    site.request = {};
+    const finish = vi.fn(() => Promise.reject(new Error(`no answer with ${words}`)));
+    site.finish = finish;
+    answerAtOnce();
+    await setPassword(first);
+    await settle();
+    expect(finish).toHaveBeenCalledTimes(1);
+    expect(walletsStored()).toBe(1);
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(where()).toBe('wallet');
+    expect(logged.join('\n')).toContain('The page after a saved wallet did not open');
+    expect(logged.join('\n')).not.toContain(words);
+    expect(await opens(first)).toBe(words);
+  });
+
+  it('and is told as stored when the step right after the write fails', async () => {
+    const clear = vi.fn(() => {
+      throw new Error('no local storage');
+    });
+    vi.doMock('@app/common/store-utils', () => ({ partiallyClearLocalStorage: clear }));
+    onTestFinished(() => vi.doUnmock('@app/common/store-utils'));
+    await openWindow(RouteUrls.Onboarding);
+    const words = await toWords();
+    answerAtOnce();
+    await setPassword(first);
+    await settle();
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(walletsStored()).toBe(1);
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(where()).toBe('wallet');
     expect(await opens(first)).toBe(words);
   });
 
@@ -946,33 +991,97 @@ describe('two windows of a wallet of an earlier version', { timeout: 60_000 }, (
   });
 });
 
+/** The stored state with a second wallet beside the first, under one salt. */
+async function storeSecondEntry() {
+  const root = z
+    .object({
+      softwareKeys: z
+        .object({ ids: z.array(z.string()), entities: z.record(z.string(), z.unknown()) })
+        .passthrough(),
+    })
+    .passthrough()
+    .parse(stored());
+  const { softwareKeys } = root;
+  const both = {
+    ...root,
+    softwareKeys: {
+      ...softwareKeys,
+      ids: [...softwareKeys.ids, 'b2c3d4e5'],
+      entities: {
+        ...softwareKeys.entities,
+        b2c3d4e5: { type: 'software', id: 'b2c3d4e5', encryptedSecretKey: 'ab'.repeat(40) },
+      },
+    },
+  };
+  await browser.local.put({ 'persist:root': both });
+}
+const twoWalletsSentence =
+  'Two wallets were saved in this browser at the same time, so your password may not open them. Do not remove or reset anything yet. First find the Secret Key you wrote down. If you wrote down two, keep both: only they can bring your wallets back.';
+
 describe('two wallets that were stored at the same time', { timeout: 60_000 }, () => {
   it('are told after a password that fails, and both stay', async () => {
     await twoTabsAndAWallet();
-    const root = z
-      .object({
-        softwareKeys: z
-          .object({ ids: z.array(z.string()), entities: z.record(z.string(), z.unknown()) })
-          .passthrough(),
-      })
-      .passthrough()
-      .parse(stored());
-    const { softwareKeys } = root;
-    const both = {
-      ...root,
-      softwareKeys: {
-        ...softwareKeys,
-        ids: [...softwareKeys.ids, 'b2c3d4e5'],
-        entities: {
-          ...softwareKeys.entities,
-          b2c3d4e5: { type: 'software', id: 'b2c3d4e5', encryptedSecretKey: 'ab'.repeat(40) },
-        },
-      },
-    };
-    await browser.local.put({ 'persist:root': both });
-    expect(await opens(first)).toContain(
-      'Two wallets were saved in this browser at the same time, so your password may not open them. Do not remove or reset anything yet. First find the Secret Key you wrote down. If you wrote down two, keep both: only they can bring your wallets back.'
-    );
+    await storeSecondEntry();
+    expect(await opens(first)).toContain(twoWalletsSentence);
     expect(walletsStored()).toBe(2);
   });
+});
+
+describe('a password no key could be derived from', { timeout: 60_000 }, () => {
+  const invalid = 'The password you entered is invalid';
+  const notChecked = 'The wallet could not check your password. Try again.';
+  type Started = Pick<Tab, 'workers'>;
+  const ends = {
+    fails: async (_: Started) => (await derivationAt(0)).fail(new Error('no memory')),
+    'loses its worker': async ({ workers }: Started) => {
+      await derivationAt(0);
+      workers[0].dispatchEvent(new Event('error'));
+    },
+  };
+  /** The page after a restart, with the password sent and its derivation ended without a key. */
+  async function sendInVain(end: (started: Started) => Promise<void>) {
+    cleanup();
+    browser = browserStorage({ local: browser.local.all() });
+    listeners = [];
+    const started = await openWindow(RouteUrls.ViewSecretKey);
+    fireEvent.change(view.getByTestId(SettingsSelectors.EnterPasswordInput), {
+      target: { value: first },
+    });
+    fireEvent.click(view.getByTestId(SettingsSelectors.UnlockWalletBtn));
+    await end(started);
+    await settle();
+    return view.getByTestId('tab').textContent;
+  }
+  function sendAgain() {
+    answerAtOnce();
+    const button = view.getByTestId<HTMLButtonElement>(SettingsSelectors.UnlockWalletBtn);
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    return settle();
+  }
+
+  it.each(Object.entries(ends))(
+    'is not called invalid when the derivation %s, and opens the wallet the next time',
+    async (_, end) => {
+      const { words } = await twoTabsAndAWallet();
+      const says = await sendInVain(end);
+      expect(says).toContain(notChecked);
+      expect(says).not.toContain(invalid);
+      await sendAgain();
+      expect(wordsShown()).toBe(words);
+    }
+  );
+
+  it.each(Object.entries(ends))(
+    'says nothing of two wallets when the derivation %s, until a key opens none',
+    async (_, end) => {
+      await twoTabsAndAWallet();
+      await storeSecondEntry();
+      const says = await sendInVain(end);
+      expect(says).toContain(notChecked);
+      expect(says).not.toContain(twoWalletsSentence);
+      await sendAgain();
+      expect(view.getByTestId('tab').textContent).toContain(twoWalletsSentence);
+    }
+  );
 });
