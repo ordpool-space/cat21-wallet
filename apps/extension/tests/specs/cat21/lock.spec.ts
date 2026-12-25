@@ -69,7 +69,7 @@ const places: Record<string, Place> = {
   },
   'the settings': {
     path: '/settings',
-    mark: SettingsSelectors.LockListItem,
+    mark: SettingsSelectors.SettingsPage,
     async open(page, homePage) {
       await homePage.clickSettingsButton();
       await page.getByTestId(SettingsSelectors.SettingsMenuItem).click();
@@ -131,6 +131,8 @@ for (const [file, slowdowns] of [
           expect(await page.evaluate(() => [innerWidth, innerHeight])).toEqual([390, 600]);
 
         await place.open(page, homePage);
+        // The address changes before the page is drawn, and each page has a menu of its own.
+        await expect(page.getByTestId(place.mark)).toBeVisible();
         const before = await visited(page, session);
         const field = page.getByTestId(SettingsSelectors.EnterPasswordInput);
         const button = page.getByTestId(SettingsSelectors.UnlockWalletBtn);
