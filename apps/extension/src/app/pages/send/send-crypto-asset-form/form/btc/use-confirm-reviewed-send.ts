@@ -11,7 +11,7 @@ import {
   useCurrentFeeRates,
   useFeeRatesAtClick,
 } from '@app/query/bitcoin/fees/current-fee-rates';
-import { whileUnderWay } from '@app/routes/paid-payments';
+import { useWhileUnderWay } from '@app/routes/paid-payments';
 
 import {
   type ConfirmationRouteBtcArgs,
@@ -35,6 +35,7 @@ export function useConfirmReviewedSend(
   const { whenWallet } = useWalletType();
   const nav = useSendFormNavigate();
   const { run } = useRunOnce();
+  const whileUnderWay = useWhileUnderWay(reviewed.tx);
   // Keeps the rates of an open page current.
   useCurrentFeeRates({ enabled: true });
   const { peek } = useFeeRatesAtClick();
@@ -82,7 +83,7 @@ export function useConfirmReviewedSend(
   }
 
   return {
-    confirm: () => run(() => whileUnderWay(reviewed.tx, confirm)),
+    confirm: () => run(() => whileUnderWay(confirm)),
     /** The fee page for the same recipient and amount, in place of this one. */
     startAgain: toFeePage,
     // The page opens under the pointer that chose the fee.

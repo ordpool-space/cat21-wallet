@@ -1,3 +1,5 @@
+import { useCallback, useEffect, useState } from 'react';
+
 /**
  * Between the send of a payment and the page that is open when its result comes. All of it is in
  * the memory of the window alone.
@@ -24,17 +26,29 @@ export function listenToPaid(listener: Listener) {
   return () => void listeners.delete(listener);
 }
 
-/** The signed transactions of the review pages whose button was pressed. */
-const underWay = new Set<string>();
+/** The open review pages whose button was pressed, each with its signed transaction. */
+const underWay = new Map<symbol, string>();
 
-export async function whileUnderWay(tx: string, send: () => Promise<unknown>) {
-  underWay.add(tx);
-  try {
-    await send();
-  } finally {
-    underWay.delete(tx);
-  }
+/**
+ * For the review page: marks it while it sends `tx`. The mark ends with the page. Back and Forward
+ * open the same entry of the history again, with the same `location.key` and the same transaction,
+ * and nobody has pressed anything on that page.
+ */
+export function useWhileUnderWay(tx: string) {
+  const [page] = useState(() => Symbol('review page'));
+  useEffect(() => () => void underWay.delete(page), [page]);
+  return useCallback(
+    async (send: () => Promise<unknown>) => {
+      underWay.set(page, tx);
+      try {
+        await send();
+      } finally {
+        underWay.delete(page);
+      }
+    },
+    [page, tx]
+  );
 }
 export function isUnderWay(tx: string) {
-  return underWay.has(tx);
+  return [...underWay.values()].includes(tx);
 }
