@@ -3625,6 +3625,13 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
     ]);
   });
 
+  it('a window notes each transaction it sends, before it leaves', () => {
+    const file = 'app/query/bitcoin/transaction/use-send-transaction.ts';
+    const text = liveCode(read(join(EXTENSION_ROOT, 'src', file)));
+    expect(text).toMatch(/sendNoted\(order, \(\) =>\s*sendOverPort\(/u);
+    expect(text.match(/\bsendOverPort\(/gu)).toHaveLength(1);
+  });
+
   it('outside the ledger, only sign-out names its key, and it never writes it', () => {
     const naming = files
       .filter(f => !rel(f).startsWith('background/cat21/spend-ledger'))
@@ -4787,7 +4794,7 @@ describe('a window writes only the wallet it was opened with', () => {
     // Every other closing goes through `closeWindow`, which leaves an old window open.
     expect(filesWith(/\bwindow\.close\(/u)).toEqual(['shared/utils.ts']);
     expect(countsOf(/\bcloseWindowAsAsked\b/gu)).toEqual({
-      'app/features/container/old-window.tsx': 2,
+      'app/features/container/old-window.tsx': 3,
       'shared/utils.ts': 2,
     });
     expect(liveCode(read(join(SRC, 'shared/utils.ts')))).toContain(
@@ -4811,6 +4818,28 @@ describe('a window writes only the wallet it was opened with', () => {
       'app/features/container/stored-state.tsx': 1,
       'app/features/errors/app-error-boundary.tsx': 1,
     });
+  });
+
+  it('the way to the Secret Key of a window only decrypts and shows it', () => {
+    const { code = '' } =
+      sources.find(({ file }) => file === 'app/features/container/secret-key-of-window.tsx') ?? {};
+    // No signing, no storing, no logging and no message: a new module here needs a look.
+    expect([...code.matchAll(/ from '([^']+)'/gu)].map(([, module]) => module)).toEqual([
+      'react',
+      'react-redux',
+      'leather-styles/jsx',
+      '@leather.io/ui',
+      '@shared/crypto/mnemonic-encryption',
+      '@app/common/after-other-window',
+      '@app/common/phrase-on-screen',
+      '@app/common/wallet-change-texts',
+      '@app/components/error-label',
+      '@app/pages/onboarding/set-password/components/unsaved-secret-key',
+      '@app/store/in-memory-key/in-memory-key.selectors',
+      '@app/store/software-keys/software-key.selectors',
+    ]);
+    expect(code).toContain("import { useSelector } from 'react-redux';");
+    expect(code).not.toMatch(/\b(?:chrome|console|localStorage|sessionStorage|import\()/u);
   });
 
   it('every page that stays below the notice of an old window is known', () => {

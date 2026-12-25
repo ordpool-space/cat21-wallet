@@ -5,6 +5,7 @@ import { inMemoryKeyActions } from '@app/store/in-memory-key/in-memory-key.actio
 
 import { closeWithLocked, closeWithRemoved } from './close-with-wallet';
 import { phraseOnScreen } from './phrase-on-screen';
+import { untilNoSendIsUnclear } from './sends-of-window';
 
 const listeners = new Set<() => void>();
 
@@ -12,6 +13,12 @@ const listeners = new Set<() => void>();
 export function subscribeToLock(listener: () => void) {
   listeners.add(listener);
   return () => void listeners.delete(listener);
+}
+
+/** This window has the keys of its wallet no more, and shows no Secret Key that was stored. */
+export function forgetKeys() {
+  for (const listener of [...listeners]) listener();
+  store.dispatch(inMemoryKeyActions.lockWallet());
 }
 
 /**
@@ -27,15 +34,16 @@ export async function lockWindow(walletId: string | null) {
     return;
   }
   if (store.getState().softwareKeys.ids.length === 0) return;
-  for (const listener of [...listeners]) listener();
-  store.dispatch(inMemoryKeyActions.lockWallet());
+  forgetKeys();
 }
 
 /**
  * What another window's removal of its wallet does to this one: it closes with it, but for a
- * Secret Key on the screen, and for a wallet of its own that was not the one that is gone.
+ * Secret Key on the screen and for a wallet of its own that was not the one that is gone. With
+ * a transaction that may be out it closes once the answer is sure, and tells of it until then.
  */
 export async function leaveAfterRemoval(walletId: string | null) {
   if (oldWindow() === 'changed' || phraseOnScreen() !== null) return;
+  await untilNoSendIsUnclear();
   await closeWithRemoved(walletId);
 }

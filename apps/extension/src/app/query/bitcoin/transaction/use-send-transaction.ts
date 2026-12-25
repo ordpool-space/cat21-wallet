@@ -5,6 +5,7 @@ import type { NoteOptions, SendOrder, TransactionToNote } from '@shared/cat21/se
 import { ownWalletId } from '@shared/storage/wallet-of-window';
 
 import { useSignedFor } from '@app/common/made-for';
+import { sendNoted } from '@app/common/sends-of-window';
 import { signedForIn, unlockIdOf } from '@app/store/unlock-id';
 
 /**
@@ -29,14 +30,18 @@ function useSendOrder() {
 
 /**
  * The one way a window sends a bitcoin transaction: the service worker checks,
- * notes and sends it. `replacedTxid` names the transaction whose coins this one
+ * notes and sends it, and the window notes what became of it (`sendNoted`). `replacedTxid` names the transaction whose coins this one
  * spends again on purpose.
  */
 export function useSendTransaction() {
   const orderOf = useSendOrder();
   return useCallback(
-    (rawTx: string, { replacedTxid = null }: { replacedTxid?: string | null } = {}) =>
-      sendOverPort(info => chrome.runtime.connect(info), orderOf(rawTx, replacedTxid)),
+    async (rawTx: string, { replacedTxid = null }: { replacedTxid?: string | null } = {}) => {
+      const order = orderOf(rawTx, replacedTxid);
+      return await sendNoted(order, () =>
+        sendOverPort(info => chrome.runtime.connect(info), order)
+      );
+    },
     [orderOf]
   );
 }

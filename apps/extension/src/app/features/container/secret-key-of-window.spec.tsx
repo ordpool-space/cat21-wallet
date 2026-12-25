@@ -13,7 +13,7 @@ import { Provider } from 'react-redux';
 
 import { sha512 } from '@noble/hashes/sha512';
 import { bytesToHex } from '@noble/hashes/utils';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
 import { givePagesTime } from '@tests/unit/whole-page';
@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   close: vi.fn<() => void>(),
   whileDeriving: { current: () => Promise.resolve() },
 }));
+vi.mock('@app/features/toasts/use-toast', () => ({ useToast: () => ({ success: vi.fn() }) }));
 vi.mock('@shared/crypto/generate-encryption-key', () => ({
   async deriveEncryptionKey({ password, salt }: { password: string; salt: string }) {
     await mocks.whileDeriving.current();
@@ -39,6 +40,9 @@ vi.mock('@app/common/account-restoration/account-restore', () => ({
 const FIRST =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const SECOND = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+
+/** One coin of nobody, spent to an empty script. */
+const RAW_TX = `0200000001${'aa'.repeat(32)}0100000000ffffffff01e803000000000000016a00000000`;
 
 let browser: ReturnType<typeof browserStorage>;
 let messages: unknown[] = [];
@@ -177,6 +181,28 @@ describe('an old window', { timeout: 60_000 }, () => {
     }
   );
 
+  it('has the Secret Key only while it is shown, and writes it to no log', async () => {
+    const old = await openOldWindow({ isUnlocked: false });
+    const logs = (['debug', 'info', 'log', 'warn', 'error'] as const).map(name =>
+      vi.spyOn(console, name)
+    );
+    await askFor('first password');
+    await shownWords();
+    // Its place closes as another look starts.
+    fireEvent.click(screen.getByRole('button', { name: 'View Secret Key' }));
+    const { store } = await import('@app/store');
+    const everything = JSON.stringify([
+      document.body.innerHTML,
+      store.getState(),
+      everythingStored(),
+      messages,
+      logs.flatMap(({ mock }) => mock.calls.map(String)),
+    ]);
+    expect(everything).not.toContain('abandon');
+    expect(everything).not.toContain('first password');
+    expect(old.keysInMemory()).toBe(0);
+  });
+
   it('says only that a password is wrong', async () => {
     const old = await openOldWindow({ isUnlocked: true });
     const before = everythingStored();
@@ -256,6 +282,39 @@ describe('after another window removed the wallet', { timeout: 60_000 }, () => {
     expect(mocks.close).not.toHaveBeenCalled();
     await other.leaveAfterRemoval(gone);
     expect(mocks.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('a window tells of a transaction that may be out, without its keys, until it is sure', async () => {
+    await (await openWindow()).make(FIRST, 'first password');
+    const window = await openWindow();
+    await window.unlock('first password');
+    window.show();
+    const { sendNoted } = await import('@app/common/sends-of-window');
+    const answer = Promise.withResolvers<string>();
+    const sending = sendNoted({ rawTx: RAW_TX, replacedTxid: null }, () => answer.promise);
+    expect(window.keysInMemory()).toBe(1);
+
+    const gone = await act(removed);
+    const notice = within(screen.getByRole('alert'));
+    expect(window.keysInMemory()).toBe(0);
+    expect(notice.getByText('The transaction may have been sent')).toBeTruthy();
+    expect(notice.getAllByRole('button').map(({ textContent }) => textContent)).toEqual([
+      'Copy ID',
+      'Close',
+    ]);
+    expect(screen.queryByText('The page')).toBeNull();
+    await expect(window.wallet.assertOwnWallet()).rejects.toMatchObject({ refusal: 'changed' });
+
+    const left = window.leaveAfterRemoval(gone);
+    fireEvent.click(notice.getByRole('button', { name: 'Close' }));
+    expect(mocks.close).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      answer.resolve('sent');
+      await sending;
+      await left;
+    });
+    expect(mocks.close).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button', { name: 'View Secret Key' })).toBeNull();
   });
 
   it('a window of another wallet stays', async () => {

@@ -1,4 +1,4 @@
-import { type ReactNode, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 
 import { Stack, styled } from 'leather-styles/jsx';
 
@@ -7,6 +7,7 @@ import { Button } from '@leather.io/ui';
 import { oldWindow, subscribeToOldWindow } from '@shared/storage/wallet-of-window';
 import { closeWindowAsAsked } from '@shared/utils';
 
+import { forgetKeys } from '@app/common/after-other-window';
 import { nothingSignedText } from '@app/common/nothing-signed';
 import { phraseOnScreen, subscribeToPhraseOnScreen } from '@app/common/phrase-on-screen';
 import { reloadWindow } from '@app/common/reload-window';
@@ -23,6 +24,7 @@ import { useActiveSoftwareKey } from '@app/store/software-keys/software-key.sele
 import { hasSignedHere } from '@app/store/unlock-id';
 
 import { SecretKeyOfWindow } from './secret-key-of-window';
+import { SendsNotice, useSendsOfWindow } from './sends-notice';
 
 /** What the person has to know, and to do in this order. */
 function Notice({
@@ -37,10 +39,11 @@ function Notice({
   const isLedger = useHasLedgerKeys();
   const [views, setViews] = useState(0);
   const canView = hasSoftwareKey || isUnsaved;
+  const hasSent = useSendsOfWindow().length > 0;
 
   function text() {
     // What this window signed may be sent, so nobody is asked to start again.
-    if (isRequest && hasSignedHere()) return walletChangedText;
+    if (isRequest && (hasSignedHere() || hasSent)) return walletChangedText;
     if (!canView && !hasPhraseOnScreen) return isRequest ? nothingSignedText : walletChangedText;
     return isRequest ? oldRequestWindowText : oldWindowText;
   }
@@ -75,6 +78,21 @@ function Notice({
 }
 
 /**
+ * For a window whose wallet the person removed elsewhere. It stays only for a transaction that
+ * may be out, so there is no way to the Secret Key.
+ */
+function NoticeOfLeaving() {
+  return (
+    <>
+      <styled.p textStyle="label.02">{walletChangedText}</styled.p>
+      <Button fullWidth variant="outline" onClick={closeWindowAsAsked}>
+        Close
+      </Button>
+    </>
+  );
+}
+
+/**
  * A window whose wallet is not the stored one any more. It can be the only place that still
  * shows the Secret Key of its wallet, so it goes only when the person closes or reloads it.
  * This stands in place of every page, so that nobody sends to an address of that wallet; only
@@ -87,6 +105,15 @@ export function OldWindow({ children }: { children: ReactNode }) {
   const hasPhraseOnScreen = phrase === 'unsaved' || phrase === 'stored';
   const isStopped = old !== null && !hasPhraseOnScreen;
   const isRequest = isRequestWindow();
+  const hasUnclearSend = useSendsOfWindow().some(({ outcome }) => outcome === 'unclear');
+  const [isLeaving, setIsLeaving] = useState(false);
+  // For good, so that the way to the Secret Key does not come back.
+  if (!isLeaving && old === 'removed' && phrase === null && hasUnclearSend) setIsLeaving(true);
+
+  // Before the notice is drawn.
+  useLayoutEffect(() => {
+    if (isLeaving) forgetKeys();
+  }, [isLeaving]);
 
   // The page stays in one place of the tree, so what was typed in it stays too.
   return (
@@ -100,7 +127,12 @@ export function OldWindow({ children }: { children: ReactNode }) {
           p="space.05"
           width="100%"
         >
-          <Notice hasPhraseOnScreen={hasPhraseOnScreen} isRequest={isRequest} />
+          <SendsNotice />
+          {isLeaving ? (
+            <NoticeOfLeaving />
+          ) : (
+            <Notice hasPhraseOnScreen={hasPhraseOnScreen} isRequest={isRequest} />
+          )}
         </Stack>
       )}
       {(!isStopped || isRequest) && (
