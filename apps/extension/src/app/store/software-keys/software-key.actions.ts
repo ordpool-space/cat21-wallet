@@ -36,6 +36,7 @@ import { recurseAccountsForActivity } from '@app/common/account-restoration/acco
 // HACK -- Cat21: see setWalletEncryptionPassword.
 import { queryClient } from '@app/common/persistence';
 import { forgetPhraseToRestore, phraseToRestore } from '@app/common/phrase-to-restore';
+import { runAndGoOn } from '@app/common/run-and-go-on';
 import { partiallyClearLocalStorage } from '@app/common/store-utils';
 import { AppThunk, stateAfter } from '@app/store';
 import { initalizeWalletSession } from '@app/store/session-restore';
@@ -123,18 +124,20 @@ function setWalletEncryptionPassword(args: {
     } else {
       await replaceStoredWallet(root, { replacedId: restored.replacedId, beforeWrite });
     }
+    // The wallet is stored. Whoever called reads a rejection as "not stored", so nothing
+    // from here on rejects.
     if (!isSameWallet) {
-      partiallyClearLocalStorage();
-      queryClient.clear();
+      void runAndGoOn('local storage', partiallyClearLocalStorage);
+      void runAndGoOn('queries', () => queryClient.clear());
     }
-    actions.forEach(action => dispatch(action));
+    actions.forEach(action => void runAndGoOn('state', () => dispatch(action)));
     forgetPhraseToRestore();
     try {
       await initalizeWalletSession(encryptionKey);
     } catch (error) {
       // The wallet is stored, and its password opens it.
       logger.error('The new wallet was not unlocked', { error: errorName(error) });
-      dispatch(inMemoryKeySlice.actions.lockWallet());
+      void runAndGoOn('lock', () => dispatch(inMemoryKeySlice.actions.lockWallet()));
       return;
     }
 
@@ -175,8 +178,6 @@ function setWalletEncryptionPassword(args: {
       return resp.length > 0;
     }
     */
-    const nativeSegwitAddressOf = getNativeSegwitMainnetAddressFromMnemonic(secretKey);
-    const taprootAddressOf = getTaprootMainnetAddressFromMnemonic(secretKey);
     async function doesBitcoinAddressHaveHistory(address: string | undefined) {
       if (!address) throw new Error('Restore lookup: an account address could not be derived');
       return (await btcClient.addressApi.getAddressTransactionCount(address)) > 0;
@@ -190,6 +191,9 @@ function setWalletEncryptionPassword(args: {
     logger.info('Initiating recursive account activity lookup');
     try {
       const start = performance.now();
+      // HACK -- Cat21: here, since a wallet that is stored stays so when they fail.
+      const nativeSegwitAddressOf = getNativeSegwitMainnetAddressFromMnemonic(secretKey);
+      const taprootAddressOf = getTaprootMainnetAddressFromMnemonic(secretKey);
 
       void recurseAccountsForActivity({
         async doesAddressHaveActivityFn(index) {

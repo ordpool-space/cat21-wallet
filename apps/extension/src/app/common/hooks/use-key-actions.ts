@@ -15,6 +15,7 @@ import { analytics } from '@shared/utils/analytics';
 import { askToRemoveWallet } from '@app/common/ask-worker';
 import { queryClient } from '@app/common/persistence';
 import { phraseToRestore } from '@app/common/phrase-to-restore';
+import { runAndGoOn } from '@app/common/run-and-go-on';
 import { partiallyClearLocalStorage } from '@app/common/store-utils';
 /* HACK -- Cat21: unlock and an account switch make the next address scan a
    full gap scan. */
@@ -95,17 +96,21 @@ export function useKeyActions() {
       async signOut() {
         /* HACK -- Cat21: the service worker removes the wallet this window shows, so it is
            gone also when the page closes right after. The page shows no wallet only once it
-           is, and no answer for a site outlives the wallet. Upstream:
+           is, and no answer for a site outlives the wallet. Only the removal can fail the
+           sign-out: what comes after it cannot bring the wallet back. Upstream:
         await clearWalletSession();
         dispatch(resetWallet());
         await clearChromeStorage();
-        */
-        await askToRemoveWallet(walletIdOf(store.getState()));
-        const answersDropped = dropUndelivered();
-        dispatch(resetWallet());
         partiallyClearLocalStorage();
         analytics.track('sign_out');
         queryClient.clear();
+        */
+        await askToRemoveWallet(walletIdOf(store.getState()));
+        const answersDropped = runAndGoOn('answers', dropUndelivered);
+        void runAndGoOn('state', () => dispatch(resetWallet()));
+        void runAndGoOn('local storage', partiallyClearLocalStorage);
+        analytics.track('sign_out');
+        void runAndGoOn('queries', () => queryClient.clear());
         await answersDropped;
       },
 

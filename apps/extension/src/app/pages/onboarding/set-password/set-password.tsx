@@ -72,30 +72,33 @@ export function SetPasswordPage() {
   }, []);
   const { decodedAuthRequest } = useOnboardingState();
 
+  /* HACK -- Cat21: two steps, since a wallet is stored once the first one ends, whatever the
+     second one does. Upstream:
   const submit = useCallback(
     async (password: string) => {
-      /* HACK -- Cat21: see `isShown`. Upstream:
       await setPassword(password);
-      */
-      await setPassword(password, {
+  */
+  const save = useCallback(
+    (password: string) =>
+      setPassword(password, {
         secretKey: phraseToRestore()?.secretKey ?? secretKey ?? '',
         isShown: () => isShown.current,
-      });
-
-      if (decodedAuthRequest) {
-        if (!stacksAccounts) return;
-
-        if (stacksAccounts && stacksAccounts.length > 1) {
-          void navigate(RouteUrls.ChooseAccount);
-        } else {
-          await finishSignIn(0);
-        }
-      } else {
-        void navigate(RouteUrls.Home, { replace: true, state: { fromOnboarding: true } });
-      }
-    },
-    [setPassword, secretKey, decodedAuthRequest, stacksAccounts, navigate, finishSignIn]
+      }),
+    [setPassword, secretKey]
   );
+  const goOn = useCallback(async () => {
+    if (decodedAuthRequest) {
+      if (!stacksAccounts) return;
+
+      if (stacksAccounts && stacksAccounts.length > 1) {
+        void navigate(RouteUrls.ChooseAccount);
+      } else {
+        await finishSignIn(0);
+      }
+    } else {
+      void navigate(RouteUrls.Home, { replace: true, state: { fromOnboarding: true } });
+    }
+  }, [decodedAuthRequest, stacksAccounts, navigate, finishSignIn]);
 
   const onSubmit = useCallback(
     async ({ password }: SetPasswordFormValues) => {
@@ -109,8 +112,7 @@ export function SetPasswordPage() {
         */
         setFailure(null);
         try {
-          await submit(password);
-          return;
+          await save(password);
         } catch (error) {
           // Not the text of the error: it can name what it failed on.
           logger.error('The wallet was not saved', {
@@ -120,11 +122,22 @@ export function SetPasswordPage() {
             text: saveFailedText(error),
             isFinal: !canSaveAgain(error),
           });
+          setLoading(false);
+          return;
         }
+        try {
+          await goOn();
+        } catch (error) {
+          logger.error('The page after a saved wallet did not open', {
+            error: error instanceof Error ? error.name : typeof error,
+          });
+          void navigate(RouteUrls.Home, { replace: true });
+        }
+        return;
       }
       setLoading(false);
     },
-    [strengthResult, submit]
+    [strengthResult, save, goOn, navigate]
   );
 
   const validationSchema = yup.object({
