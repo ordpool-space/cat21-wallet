@@ -258,7 +258,9 @@ it('the window of a request tells it first, and asks nobody to start again', asy
   await storeAnother();
   const changed = 'Your wallet was changed in another window.';
   const notice = within(screen.getByRole('alert'));
-  const buttons = () => notice.getAllByRole('button').map(({ textContent }) => textContent);
+  function buttons() {
+    return notice.getAllByRole('button').map(({ textContent }) => textContent);
+  }
   expect(sentences()).toEqual([title, body, txid, changed]);
   fireEvent.click(notice.getByRole('button', { name: 'Copy ID' }));
   expect(copied.mock.calls).toEqual([[txid]]);
