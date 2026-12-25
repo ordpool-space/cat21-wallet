@@ -10,6 +10,7 @@ import { persistReducer, persistStore } from 'redux-persist';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { storage } from './storage-driver';
+import { endStart } from './wallet-of-window';
 
 let browser: ReturnType<typeof browserStorage>;
 beforeEach(() => {
@@ -46,6 +47,7 @@ it('a state is stored as it was when its write was asked for', async () => {
   });
   persistStore(store);
   await vi.runAllTimersAsync();
+  endStart('loaded');
   browser.local.writes.length = 0;
 
   const read = Promise.withResolvers<void>();

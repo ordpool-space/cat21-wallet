@@ -31,6 +31,10 @@ function storeCache(version: string, heads: string[]) {
 async function start() {
   vi.resetModules();
   const { persistAndRenderApp, queryClient } = await import('./persistence');
+  // The cache is stored only beside the wallet the window was opened with.
+  const wallet = await import('@shared/storage/wallet-of-window');
+  await wallet.openStoredWallet();
+  wallet.endStart('loaded');
   persistAndRenderApp(render);
   return queryClient;
 }
@@ -51,7 +55,8 @@ beforeEach(() => {
     ...globalThis.chrome,
     storage: {
       local: {
-        get: (key: string) => Promise.resolve(items.has(key) ? { [key]: items.get(key) } : {}),
+        get: (asked: string | string[]) =>
+          Promise.resolve(Object.fromEntries([...items].filter(([key]) => asked.includes(key)))),
         set: (entries: Record<string, unknown>) => {
           for (const [key, value] of Object.entries(entries)) items.set(key, value);
           return Promise.resolve();

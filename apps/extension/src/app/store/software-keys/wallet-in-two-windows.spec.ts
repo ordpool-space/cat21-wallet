@@ -53,6 +53,7 @@ async function openWindow() {
   const wallet = await import('@shared/storage/wallet-of-window');
   const { askToRemoveWallet } = await import('@app/common/ask-worker');
   const { resetWallet } = await import('@leather.io/state');
+  const { decodeText } = await import('@shared/utils/text-encoding');
   await vi.waitFor(() => expect(persistor.getState().bootstrapped).toBe(true));
 
   async function setPassword(password: string) {
@@ -63,7 +64,7 @@ async function openWindow() {
       keyActions.setWalletEncryptionPassword({
         password,
         restored,
-        shown: { secretKey: restored?.secretKey ?? made, isShown: () => true },
+        shown: { secretKey: restored?.secretKey ?? decodeText(made), isShown: () => true },
         btcClient: bitcoinClient({ networkName: 'mainnet', basePath: 'http://localhost' }),
         bnsV2Client: bnsV2Client(),
         stxClient: stacksClient('http://localhost'),

@@ -4377,10 +4377,9 @@ describe('a stored wallet stays until the person removes it or another one is st
     expect(filesWith(/['"`]cat21-stored-wallet['"`]/u)).toEqual([owner]);
     // The others write and remove entries of their own beside the wallet.
     expect(filesWith(/storage\s*\.local\s*\.(?:set|remove|clear)\(/u)).toEqual([
-      'app/common/app-analytics.ts',
       'app/common/persistence.ts',
-      'background/background-analytics.ts',
       'background/monitors/address-monitor.ts',
+      'shared/storage/appended-lists.ts',
       owner,
     ]);
     expect(filesWith(/\[(?:ROOT_KEY|['"`]persist:root['"`])\]:|remove\(\[ROOT_KEY/u)).toEqual([
@@ -4388,7 +4387,10 @@ describe('a stored wallet stays until the person removes it or another one is st
     ]);
     const code = liveCode(read(join(SRC, owner)));
     expect(code.match(/navigator\.locks/gu)).toHaveLength(1);
-    expect(code.match(/return inTurn\(async/gu)).toHaveLength(5);
+    // Each step that writes takes its turn, and every one of them ends in time but the one
+    // that stores the state of the window.
+    expect(code.match(/\binTurn\(async/gu)).toHaveLength(2);
+    expect(code.match(/\binTurnWithin\(CHANGE_LIMIT_MS, async/gu)).toHaveLength(8);
   });
 
   it('every place that names the stored state is known, and only the owner writes it', () => {
@@ -4417,8 +4419,9 @@ describe('a stored wallet stays until the person removes it or another one is st
       'background/messaging/internal-methods/end-wallet.ts',
       'shared/storage/goes-with-wallet.ts',
     ]);
-    expect(filesWith(/\baskToRemoveWallet\(/u)).toEqual([
-      'app/common/ask-worker.ts',
+    expect(filesWith(/\baskToRemoveWallet\(/u)).toEqual(['app/common/ask-worker.ts']);
+    // It is handed to the step that takes the window's own wallet out.
+    expect(filesWith(/\bremoveOwnWallet\(askToRemoveWallet\)/u)).toEqual([
       'app/common/hooks/use-key-actions.ts',
     ]);
     expect(filesWith(/\bsignOut\(\)/u)).toEqual([
@@ -4453,8 +4456,12 @@ describe('a stored wallet stays until the person removes it or another one is st
   it('another window closes one only with the wallet that one shows', () => {
     const container = liveCode(read(join(SRC, 'app/features/container/container.tsx')));
     expect(container).toMatch(
-      /useOnWalletLock\(walletId => void closeWithLocked\(walletId\)\);\s+useOnSignOut\(walletId => void closeWithRemoved\(walletId\)\);/u
+      /useOnWalletLock\(walletId => void lockWindow\(walletId\)\);\s+useOnSignOut\(walletId => void leaveAfterRemoval\(walletId\)\);/u
     );
+    expect(filesWith(/\bcloseWith(?:Locked|Removed)\(/u)).toEqual([
+      'app/common/after-other-window.ts',
+      'app/common/close-with-wallet.ts',
+    ]);
     expect(filesWith(/\buse(?:OnWalletLock|OnSignOut)\(/u)).toEqual([
       'app/features/container/container.tsx',
       'app/routes/hooks/use-on-sign-out.ts',
@@ -4479,6 +4486,8 @@ describe('a stored wallet stays until the person removes it or another one is st
       'app/routes/hooks/use-on-wallet-lock.ts': ['inMemoryKeyActions.lockWallet.type'],
       // Follows the id of the unlock, which no page shows.
       'app/store/unlock-id.ts': [],
+      // Says that the wallet of the window is not the stored one any more; it stays open.
+      'shared/storage/wallet-of-window.ts': [],
     };
     const inWindows = sources.filter(({ file }) => /^(?:app|shared)\//u.test(file));
     const listening = inWindows.filter(({ code }) =>
@@ -4516,10 +4525,9 @@ describe('a stored wallet stays until the person removes it or another one is st
 
   it('no page answers for the service worker, which says whether a wallet is gone', () => {
     expect(filesWith(/\bsendResponse\(/u)).toEqual([
-      'app/routes/hooks/use-on-tab-closed.ts',
       'background/messaging/internal-methods/message-handler.ts',
     ]);
-    // That one answers its own message alone.
+    // The page of a request hears its own message alone.
     expect(liveCode(read(join(SRC, 'app/routes/hooks/use-on-tab-closed.ts')))).toMatch(
       /if \(message\.method !== InternalMethods\.OriginatingTabClosed\) return;/u
     );
@@ -4689,7 +4697,10 @@ describe('a window writes only the wallet it was opened with', () => {
   it('no step inside the lock sends a message or asks for another lock', () => {
     const code = liveCode(read(join(SRC, owner)));
     expect(code).not.toMatch(/sendMessage|fetch\(|runtime\./u);
-    expect(Array.from(code.matchAll(/^import .* from '([^']+)'/gmu), m => m[1])).toEqual([]);
+    expect(Array.from(code.matchAll(/^import .* from '([^']+)'/gmu), m => m[1])).toEqual([
+      '@noble/hashes/sha256',
+      '@noble/hashes/utils',
+    ]);
   });
 
   it('no page answers for the service worker', () => {
@@ -4724,8 +4735,10 @@ describe('a window writes only the wallet it was opened with', () => {
       'background/cat21/stored-root.ts',
     ]);
     expect(filesWith(/new StateUnreadableError\(/u)).toEqual(['background/cat21/stored-root.ts']);
-    // The site's: the permission read before a window opens.
+    // The site's: the permission read before a window opens. The page of the limits tells a
+    // read that failed as one, and nothing was signed or sent there.
     expect(filesWith(/\bgetRootState\(/u)).toEqual([
+      'app/store/agent-policy/confirm-limits.ts',
       'background/messaging/rpc-methods/open.ts',
       'shared/permissions/permission.helpers.ts',
       'shared/storage/get-root-state.ts',

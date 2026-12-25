@@ -40,6 +40,7 @@ async function openWindow() {
   vi.resetModules();
   const opened = await import('./wallet-of-window');
   await opened.openStoredWallet();
+  opened.endStart('loaded');
   return opened;
 }
 type Window = Awaited<ReturnType<typeof openWindow>>;
