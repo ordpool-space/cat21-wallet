@@ -38,6 +38,7 @@ import type { AccountLimits } from '@shared/cat21/agent-limits';
 import { staysKept } from '@shared/cat21/bid-refusals';
 import { bidToNote } from '@shared/cat21/bid-to-note';
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
+import { agentLockedDetail } from '@shared/cat21/damaged-spend-record';
 import {
   type BidTries,
   type KeptBid,
@@ -67,7 +68,7 @@ import { type Cat21PostBidArgs, type Cat21RpcDeps, Cat21RpcService } from './cat
 import { storedAccount, storedAgentAccount } from './decode-agent-policy';
 import { assertOrderInUse } from './order-in-use';
 import type { Cat21ActionKind } from './popup-bridge';
-import type { SpentBeside } from './spend-ledger';
+import { RecordDamagedError, type SpentBeside } from './spend-ledger';
 import type { TouchedCoins } from './spent-coins';
 import { isRootUnreadable } from './stored-root';
 import type { Cat21Intent, Cat21RpcDenyReason, Cat21RpcResult, SignPurpose } from './types';
@@ -190,6 +191,9 @@ async function signing<T>(sign: () => Promise<T>): Promise<T> {
   } catch (err) {
     if (err instanceof SignerError && err.reason === 'account-changed') {
       throw new Error(ACCOUNT_CHANGED);
+    }
+    if (err instanceof SignerError && err.reason === 'record-damaged') {
+      throw new Error(agentLockedDetail(err.opensAt));
     }
     throw err;
   }
@@ -368,6 +372,9 @@ export async function runAutonomousCat21Call(
   } catch (err) {
     if (err instanceof SignerError && err.reason === 'locked') {
       return denied('agent-disabled', 'wallet-locked');
+    }
+    if (err instanceof RecordDamagedError) {
+      return denied('policy-denied', agentLockedDetail(err.opensAt));
     }
     return denied(
       'intent-invariant-violated',

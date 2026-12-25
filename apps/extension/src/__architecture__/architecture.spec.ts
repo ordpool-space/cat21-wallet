@@ -2403,7 +2403,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toContain('const spentToday = useCat21SpentToday();');
     // A read made for this dialog: a cached or stored figure does not count.
     expect(src).toMatch(
-      /if \(!spentToday\.isFetchedAfterMount \|\| spentToday\.isFetching\) return;\s*if \(spentToday\.isError\) \{[\s\S]{0,300}detail: `spend-ledger-not-read: \$\{spentToday\.error\.message\}`[\s\S]{0,120}return;\s*\}\s*(?:\/\/[^\n]*\s*)*if \(shownLimits\.state === 'checking'\) return;/
+      /if \(!spentToday\.isFetchedAfterMount \|\| spentToday\.isFetching\) return;\s*if \(spentToday\.isError\) \{[\s\S]{0,300}detail: `spend-ledger-not-read: \$\{spentToday\.error\.message\}`[\s\S]{0,120}return;\s*\}\s*(?:\/\/[^\n]*\s*)*if \(typeof spentToday\.data === 'object'\) \{[\s\S]{0,200}agentLockedDetail\(spentToday\.data\.opensAt\)[\s\S]{0,60}return;\s*\}\s*(?:\/\/[^\n]*\s*)*if \(shownLimits\.state === 'checking'\) return;/
     );
     // Then for the limits themselves; a failed read is answered, never confirmed.
     expect(src).toMatch(
@@ -3741,6 +3741,15 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
     const text = liveCode(read(join(EXTENSION_ROOT, 'src', file)));
     expect(text).toMatch(/sendNoted\(order, \(\) =>\s*sendOverPort\(/u);
     expect(text.match(/\bsendOverPort\(/gu)).toHaveLength(1);
+  });
+
+  it('who asked for a manual spend is read from the kept request, in the service worker', () => {
+    const background = liveCode(read(join(SRC, 'background/background.ts')));
+    expect(background).toMatch(
+      /transportOf: async requestId =>\s*\(await fetchCat21Request\(chrome\.storage\.session, requestId\)\)\?\.transport \?\? null,/u
+    );
+    const messages = liveCode(read(join(SRC, 'shared/cat21-spend-messages.ts')));
+    expect(messages).not.toMatch(/transport|agent/iu);
   });
 
   it('outside the ledger, only sign-out names its key, and it never writes it', () => {

@@ -15,6 +15,8 @@ const REQUEST = {
   psbtHex: '00',
   inputIndexes: 'all' as const,
   account: { paymentAddress: 'p', ordinalsAddress: 'o', ordinalsPublicKey: 'k' },
+  requestId: null,
+  isTicked: false,
 };
 
 describe('bookOrRefuse: the popup signs only after the service worker booked', () => {
@@ -27,6 +29,15 @@ describe('bookOrRefuse: the popup signs only after the service worker booked', (
   it('throws on a refusal, with its reason', async () => {
     const send = vi.fn(() => Promise.resolve({ ok: false, reason: 'over-limit' }));
     await expect(bookOrRefuse(send, REQUEST)).rejects.toThrow('spend-refused: over-limit');
+  });
+
+  it.each([
+    [5, 'spend-refused: agent-locked, opens at 5'],
+    [null, 'spend-refused: agent-locked'],
+    ['soon', 'spend-refused: no-answer'],
+  ])('a damaged ledger that opens at %j', async (opensAt, message) => {
+    const send = vi.fn(() => Promise.resolve({ ok: false, reason: 'agent-locked', opensAt }));
+    await expect(bookOrRefuse(send, REQUEST)).rejects.toEqual(new Error(message));
   });
 
   it('throws on no answer or a malformed one: never reads it as booked', async () => {

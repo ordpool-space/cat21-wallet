@@ -8,6 +8,7 @@ import {
 } from 'ordpool-sdk/core';
 
 import { bidPostSentence } from '@shared/cat21/bid-refusals';
+import { agentWindowLockedSentence } from '@shared/cat21/damaged-spend-record';
 import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
 import {
   ACTION_NOT_ALLOWED_SENTENCE,
@@ -142,6 +143,8 @@ const NOT_BOOKED =
  * null for any other. It speaks of this click only: an earlier one may have signed.
  */
 function refusedBeforeSigningSentence(haystack: string): string | null {
+  const locked = /spend-refused: agent-locked(?:, opens at (\d+))?/u.exec(haystack);
+  if (locked) return agentWindowLockedSentence(locked[1] ? Number(locked[1]) : null);
   if (haystack.includes('record-damaged')) {
     return "The wallet's record of what you spent today is damaged, so nothing was signed this time. Trying again does not help. Do not remove the extension: that would delete the wallet stored here.";
   }

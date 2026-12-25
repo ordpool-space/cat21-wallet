@@ -26,6 +26,7 @@ import { WalletDefaultNetworkConfigurationIds, defaultNetworksKeyedById } from '
 
 import { createBidAttempt } from '@shared/cat21/bid-refusals';
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
+import { agentLockedDetail } from '@shared/cat21/damaged-spend-record';
 import { BID_IS_KEPT, bidRequestOf, createKeptBids } from '@shared/cat21/kept-bids';
 import type { SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
@@ -35,6 +36,7 @@ import {
   AGENT_LIMITS_MOVED_KEY,
   agentModeOffKey,
 } from '@shared/storage/agent-limits-keys';
+import { SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
 
 import { postBidToCat21Orderbook } from '@app/common/cat21-orderbook/cat21-orderbook-client';
 
@@ -132,6 +134,7 @@ async function harness(
     root?: Record<string, unknown>;
     broadcastOutcomeUnknown?: boolean;
     cat?: Cat21OrdCat;
+    storedLedger?: unknown;
   } = {}
 ) {
   const root = opts.root ?? (await storedRoot());
@@ -140,6 +143,7 @@ async function harness(
   };
   const keyAccess = keyAccessOn(areas(root, { unlocked: opts.unlocked }));
   const { local: store, session, full } = opts.on ?? browserAreas();
+  if (opts.storedLedger !== undefined) store.set(SPEND_LEDGER_KEY, opts.storedLedger);
   const ledger = createSpendLedger({
     local: {
       get: (key: string) => Promise.resolve(store.has(key) ? { [key]: store.get(key) } : {}),
@@ -398,6 +402,35 @@ describe('an autonomous call runs in the background: the real service, signer, k
     expect(result).toMatchObject({ ok: false, value: { reason: 'policy-denied' } });
     expect(broadcast).not.toHaveBeenCalled();
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+});
+
+describe('a call while the spend ledger is damaged', () => {
+  // The day the agent can spend again: two changes of the UTC day after it was found.
+  const LOCKED = agentLockedDetail(Date.parse('2026-12-14T00:00:00Z'));
+  const calls = [
+    ['cat21_mint', { recipient: BIP86_FIRST_ADDRESS, feeRate: 2 }],
+    ['cat21_transfer', { catId: CAT_ID, recipient: BIP84_SECOND_ADDRESS, feeRate: 2 }],
+  ] as const;
+
+  it.each(calls)('%s is refused as the daily limit used up', async (type, intent) => {
+    const { wires, broadcast } = await harness({ storedLedger: 'corrupt' });
+    const payload = { ...intent, mode: 'autonomous' as const };
+    expect(await runAutonomousCat21Call({ type, payload }, wires)).toEqual({
+      ok: false,
+      value: { reason: 'policy-denied', detail: LOCKED },
+    });
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it.each(calls)('%s is refused too when only the booking finds it', async (type, intent) => {
+    const { wires, broadcast } = await harness({ storedLedger: 'corrupt' });
+    const payload = { ...intent, mode: 'autonomous' as const };
+    const early = { ...wires, spentToday: () => Promise.resolve(0) };
+    const result = await runAutonomousCat21Call({ type, payload }, early);
+    expect(result).toMatchObject({ ok: false });
+    expect(JSON.stringify(result)).toContain(LOCKED);
+    expect(broadcast).not.toHaveBeenCalled();
   });
 });
 

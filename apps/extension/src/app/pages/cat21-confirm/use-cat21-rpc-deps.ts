@@ -9,6 +9,7 @@ import { getCat21OrdApiClient } from '@leather.io/services';
 
 import { askForLimits } from '@shared/cat21-limits-messages';
 import {
+  type Cat21SpendRequest,
   askCat21Spend,
   askIfInUse,
   askOverCat21SpendPort,
@@ -72,6 +73,11 @@ interface KeptBidOfDialog extends KeptBid<Cat21PostBidArgs> {
   coins: WalletFundingUtxo[];
 }
 
+type BookingOfClick = Pick<
+  Extract<Cat21SpendRequest, { kind: 'book-manual' }>,
+  'requestId' | 'isTicked'
+>;
+
 /** A connection from this page to the service worker (`chrome.runtime.connect`). */
 function connectToServiceWorker(info: { name: string }) {
   return chrome.runtime.connect(info);
@@ -82,13 +88,14 @@ function connectToServiceWorker(info: { name: string }) {
  * ledger, the figure the caps check counts from. The deps read it when an
  * action is checked; the confirm route's autoconfirm waits for a read made
  * for this dialog (same query, so one read). Never persisted: a stored
- * figure would stand in for today's (`CAT21_PRIVACY_LEAK_KEY_PREFIXES`).
+ * figure would stand in for today's (`CAT21_PRIVACY_LEAK_KEY_PREFIXES`). A damaged
+ * ledger knows no figure and answers when a new one begins (`opensAt`).
  */
 export function useCat21SpentToday() {
   const accountKey = accountIdToSliceKey(useCurrentAccountId());
   return useQuery({
     queryKey: ['cat21-spent-today', accountKey],
-    queryFn: async () => {
+    queryFn: async (): Promise<number | { opensAt: number | null }> => {
       const reply = await askCat21Spend(
         message => askOverCat21SpendPort(connectToServiceWorker, message),
         {
@@ -97,8 +104,9 @@ export function useCat21SpentToday() {
           accountId: accountKey,
         }
       );
-      if (!reply.ok) throw new Error(`spend-ledger-refused: ${reply.reason}`);
-      return reply.sats;
+      if (reply.ok) return reply.sats;
+      if (reply.reason === 'record-damaged') return { opensAt: reply.opensAt ?? null };
+      throw new Error(`spend-ledger-refused: ${reply.reason}`);
     },
     staleTime: 0,
   });
@@ -166,11 +174,14 @@ export function useCat21SpentToday() {
  * signer compares the transaction with it before anything is booked or signed.
  * `shownFeeRef` holds what it said about the network fee when it was confirmed
  * (`ShownFee`), for the same comparison.
+ * `bookingRef` holds what a booking says about the click: the request the window was
+ * opened for, and the tick for a damaged spend ledger.
  */
 export function useCat21RpcDeps(
   catIdHint: CatId | undefined,
   shownRef: RefObject<DeclaredCat21Intent | null>,
-  shownFeeRef: RefObject<ShownFee>
+  shownFeeRef: RefObject<ShownFee>,
+  bookingRef: RefObject<BookingOfClick>
 ): Cat21RpcDeps {
   const currentAccount = useCurrentAccountId();
   const paymentAddress = useNativeSegwitAccountIndexAddressIndexZero(currentAccount);
@@ -307,6 +318,7 @@ export function useCat21RpcDeps(
               : 'spend-ledger-not-read'
           );
         }
+        if (typeof sats !== 'number') throw new Error('spend-ledger-not-read: record-damaged');
         return sats;
       },
       getOwnAddresses: () => [paymentAddress ?? '', ordinalsAddress],
@@ -354,6 +366,7 @@ export function useCat21RpcDeps(
           ordinalsAddress,
           ordinalsPublicKey,
         },
+        ...bookingRef.current,
       });
     }
 
@@ -558,6 +571,7 @@ export function useCat21RpcDeps(
     signBitcoinTx,
     shownRef,
     shownFeeRef,
+    bookingRef,
     addMissingTapInternalKeys,
     getAssumedSigningConfig,
     catIdHint,

@@ -24,9 +24,19 @@ export type Cat21SpendRequest =
       inputIndexes: 'all' | number[];
       /** The popup's account, as it derives it for its own signature. */
       account: { paymentAddress: string; ordinalsAddress: string; ordinalsPublicKey: string };
+      /**
+       * The kept request the window was opened for, null for one the person opened in the
+       * wallet. The service worker reads from it who asked.
+       */
+      requestId: string | null;
+      /** The person ticked that the daily limit is not checked, while the ledger is damaged. */
+      isTicked: boolean;
     };
 
-export type Cat21SpendReply = { ok: true; sats: number } | { ok: false; reason: string };
+export type Cat21SpendReply =
+  | { ok: true; sats: number }
+  /** `opensAt`: for a damaged ledger, when a new one begins, or null while that is not known. */
+  | { ok: false; reason: string; opensAt?: number | null };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -42,6 +52,8 @@ export function isCat21SpendRequest(message: unknown): message is Cat21SpendRequ
   return (
     message.kind === 'book-manual' &&
     typeof message.psbtHex === 'string' &&
+    (message.requestId === null || typeof message.requestId === 'string') &&
+    typeof message.isTicked === 'boolean' &&
     isRecord(account) &&
     typeof account.paymentAddress === 'string' &&
     typeof account.ordinalsAddress === 'string' &&
@@ -54,7 +66,12 @@ export function isCat21SpendRequest(message: unknown): message is Cat21SpendRequ
 
 function isCat21SpendReply(value: unknown): value is Cat21SpendReply {
   if (!isRecord(value)) return false;
-  return value.ok === true ? typeof value.sats === 'number' : typeof value.reason === 'string';
+  if (value.ok === true) return typeof value.sats === 'number';
+  const { opensAt } = value;
+  return (
+    typeof value.reason === 'string' &&
+    (opensAt === undefined || opensAt === null || typeof opensAt === 'number')
+  );
 }
 
 /**
@@ -79,7 +96,9 @@ export async function bookOrRefuse(
   request: Extract<Cat21SpendRequest, { kind: 'book-manual' }>
 ): Promise<void> {
   const reply = await askCat21Spend(sendMessage, request);
-  if (!reply.ok) throw new Error(`spend-refused: ${reply.reason}`);
+  if (reply.ok) return;
+  const opens = typeof reply.opensAt === 'number' ? `, opens at ${reply.opensAt}` : '';
+  throw new Error(`spend-refused: ${reply.reason}${opens}`);
 }
 
 /** Throws unless the wallet is still on the account and network of `request`. */

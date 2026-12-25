@@ -63,6 +63,7 @@ import { answerCat21SpendPort } from './cat21/manual-spend-booking';
 import { createOneAtATime } from './cat21/one-at-a-time';
 import { assertOrderInUse } from './cat21/order-in-use';
 import { readCoinSpend } from './cat21/outspend-read';
+import { fetchCat21Request } from './cat21/popup-bridge';
 import { postTransaction } from './cat21/post-transaction';
 import { answerSendPort } from './cat21/send-port';
 import { createNoteTransaction, createSendTransaction } from './cat21/send-transaction';
@@ -146,6 +147,8 @@ chrome.runtime.onConnect.addListener(port => {
     readRoot: readPersistedRoot,
     readLimits: accountId => agentLimits.readFor(accountId),
     signerFor: signerOnLedger,
+    transportOf: async requestId =>
+      (await fetchCat21Request(chrome.storage.session, requestId))?.transport ?? null,
     spentToday: accountId => spendLedger.spentToday(accountId),
   });
 });

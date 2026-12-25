@@ -341,8 +341,9 @@ export function createSpendLedger(deps: {
     accountId: string,
     sats: unknown,
     allow: (spentToday: number, sats: number) => Promise<boolean>,
-    bookingId?: string
-  ): Promise<number> {
+    bookingId?: string,
+    whileDamaged?: (damage: RecordDamagedError) => Promise<void>
+  ): Promise<number | null> {
     if (!ACCOUNT_ID.test(accountId)) {
       return Promise.reject(new SpendLedgerError('invalid-account'));
     }
@@ -350,7 +351,14 @@ export function createSpendLedger(deps: {
     return oneAtATime(async () => {
       const now = deps.now();
       const today = utcDayKey(now);
-      const ledger = await read(now);
+      let ledger: StoredLedger;
+      try {
+        ledger = await read(now);
+      } catch (err) {
+        if (!whileDamaged || !(err instanceof RecordDamagedError)) throw err;
+        await within(CALL_LIMIT_MS, 'checking a spend without the ledger', whileDamaged(err));
+        return null;
+      }
       if (isWriteOpen) throw new SpendLedgerError('persist-failed');
       const spent = totalOn(ledger.accounts.get(accountId), today);
       // An answer that comes later books nothing.
@@ -395,7 +403,7 @@ export function createSpendLedger(deps: {
     },
 
     /** Adds `sats` to today's total of `accountId` and returns the new total. */
-    book(accountId: string, sats: unknown): Promise<number> {
+    book(accountId: string, sats: unknown): Promise<number | null> {
       return bookIfAllowed(accountId, sats, () => Promise.resolve(true));
     },
 
@@ -403,6 +411,8 @@ export function createSpendLedger(deps: {
      * Books `sats` only if `allow(spentToday, sats)` says so, both in one step,
      * so no other booking runs in between; refuses with `over-limit` otherwise.
      * `spentBeside` finds the booking again by `bookingId`.
+     * A damaged ledger books nothing and refuses, unless `whileDamaged` is given and,
+     * asked in the same step, lets the spend go on without it: then the answer is null.
      */
     bookIfAllowed,
   };

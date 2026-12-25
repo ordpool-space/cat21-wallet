@@ -24,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import { CAT21_LIMITS_PORT } from '@shared/cat21-limits-messages';
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
+import { agentLockedDetail, agentWindowLockedSentence } from '@shared/cat21/damaged-spend-record';
 import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 import type { HeldAs } from '@shared/cat21/spent-outpoints';
@@ -501,6 +502,22 @@ describe('the Path-3 autoconfirm and today’s booked spend', () => {
           reason: 'intent-invariant-violated',
           detail: 'spend-ledger-not-read: spend-ledger-refused: spend-ledger-failed',
         },
+      },
+    });
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  it('answers a damaged ledger as the daily limit used up, with the day it opens', async () => {
+    policy();
+    renderRoute();
+    await ledgerAsked();
+    const opensAt = Date.now() + 86_400_000;
+    await answerLedger({ ok: false, reason: 'record-damaged', opensAt });
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toMatchObject({
+      result: {
+        ok: false,
+        value: { reason: 'policy-denied', detail: agentLockedDetail(opensAt) },
       },
     });
     expect(mocks.sign).not.toHaveBeenCalled();
@@ -1894,7 +1911,8 @@ describe('a bid by hand, which the seller finishes and sends', () => {
               };
             },
           },
-          fee
+          fee,
+          { current: { requestId: 'bid', isTicked: false } }
         ),
       {
         wrapper: ({ children }) => (
@@ -2257,6 +2275,7 @@ describe('an action by hand that the limits refuse', () => {
     ['the ledger cannot be read', 'read-failed', NOT_CHECKED],
     ['the stored state cannot be read', 'storage-failed', NOT_CHECKED],
     ['the ledger is damaged', 'record-damaged', DAMAGED],
+    ['an agent is locked out', 'agent-locked', agentWindowLockedSentence(null)],
     ['another account or network by then', 'account-changed', otherOwnerText],
     ['the day is spent meanwhile', 'spend-above-daily-cap', OVER_THE_DAY],
   ])('the booking is refused, %s: nothing is signed', async (_, reason, sentence) => {
@@ -2264,7 +2283,12 @@ describe('an action by hand that the limits refuse', () => {
     renderByHand();
     await approve();
     await booking();
-    expect(mocks.ledger?.request).toMatchObject({ accountId: ACCOUNT_KEY, networkId: 'mainnet' });
+    expect(mocks.ledger?.request).toMatchObject({
+      accountId: ACCOUNT_KEY,
+      networkId: 'mainnet',
+      requestId: null,
+      isTicked: false,
+    });
     await answerLedger({ ok: false, reason });
     expect((await screen.findByTestId('cat21-confirmation-error')).textContent).toBe(sentence);
     expect(mocks.sign).not.toHaveBeenCalled();
@@ -2373,6 +2397,7 @@ describe('an action by hand that the limits refuse', () => {
     await ledgerAsked();
     await answerLedger({ ok: true, sats: 0 });
     await waitFor(() => expect(mocks.ledger?.request).toMatchObject({ kind: 'book-manual' }));
+    expect(mocks.ledger?.request).toMatchObject({ requestId: REQUEST_ID });
     expect(vi.mocked(assertSignedAsShown).mock.lastCall?.[2]).toMatchObject({
       fee: { kind: 'agent' },
     });

@@ -10,6 +10,10 @@
  * one is refused, so a popup left open on a switched account cannot book onto
  * the wrong one. So must the network a booking names, or the question before an ask is
  * published (`in-use`). The policy is read fresh in the step that books.
+ *
+ * Who asked for a spend counts while the ledger is damaged. It is read from the kept
+ * request of the window, which the service worker wrote itself, and never taken from the
+ * page: a request that is not found or cannot be read counts as an agent's.
  */
 import { hex } from '@scure/base';
 import type { AgentPolicy } from 'ordpool-sdk/core';
@@ -24,7 +28,8 @@ import { LIMITS_UNREADABLE } from '@shared/cat21/stored-agent-policy';
 
 import { type ExpectedAccount, SignerError } from './background-signer';
 import { storedAgentAccount } from './decode-agent-policy';
-import { SpendLedgerError } from './spend-ledger';
+import type { Cat21Transport } from './mode-resolver';
+import { RecordDamagedError } from './spend-ledger';
 import { StateUnreadableError, readKnownRoot } from './stored-root';
 
 interface Cat21SpendWires {
@@ -43,15 +48,27 @@ interface Cat21SpendWires {
     bookManualSpend(
       psbt: Uint8Array,
       inputIndexes: 'all' | number[],
-      own: { paymentAddress: string; ordinalsAddress: string; ordinalsPublicKey: string }
+      own: { paymentAddress: string; ordinalsAddress: string; ordinalsPublicKey: string },
+      unbooked: { isByAgent(): Promise<boolean>; isTicked: boolean }
     ): Promise<number>;
   };
+  /** How the kept request `requestId` came in, null when there is none. */
+  transportOf(requestId: string): Promise<Cat21Transport | null>;
   /** `SpendLedger.spentToday`. */
   spentToday(accountId: string): Promise<number>;
 }
 
 function refused(reason: string): Cat21SpendReply {
   return { ok: false, reason };
+}
+
+async function isByAgent(requestId: string | null, wires: Cat21SpendWires): Promise<boolean> {
+  if (requestId === null) return false;
+  try {
+    return (await wires.transportOf(requestId)) !== 'popup';
+  } catch {
+    return true;
+  }
 }
 
 export async function answerCat21SpendRequest(
@@ -87,14 +104,22 @@ export async function answerCat21SpendRequest(
     const signer = wires.signerFor(expected, stored.readPolicy, null);
     return {
       ok: true,
-      sats: await signer.bookManualSpend(psbt, request.inputIndexes, request.account),
+      sats: await signer.bookManualSpend(psbt, request.inputIndexes, request.account, {
+        isByAgent: () => isByAgent(request.requestId, wires),
+        isTicked: request.isTicked,
+      }),
     };
   } catch (err) {
     if (err instanceof StateUnreadableError) return refused('storage-failed');
-    if (err instanceof SignerError) return refused(err.reason);
-    // Trying again does not help there, so it is told apart from storage that fails.
-    const isDamaged = err instanceof SpendLedgerError && err.reason === 'record-damaged';
-    return refused(isDamaged ? err.reason : 'spend-ledger-failed');
+    // Told apart from storage that fails: the window says when a damaged ledger ends.
+    if (
+      err instanceof RecordDamagedError ||
+      (err instanceof SignerError &&
+        (err.reason === 'record-damaged' || err.reason === 'agent-locked'))
+    ) {
+      return { ok: false, reason: err.reason, opensAt: err.opensAt };
+    }
+    return refused(err instanceof SignerError ? err.reason : 'spend-ledger-failed');
   }
 }
 

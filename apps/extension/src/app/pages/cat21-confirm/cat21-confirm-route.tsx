@@ -10,6 +10,7 @@ import { getCat21OrdApiClient, getOrdpoolOrdBasePath } from '@leather.io/service
 import { Button } from '@leather.io/ui';
 
 import { catThumbnailSrc, fetchCatById } from '@shared/cat21/cat21-ord-cats';
+import { agentLockedDetail } from '@shared/cat21/damaged-spend-record';
 import { type OwnerChange, ownerChange } from '@shared/cat21/signed-for';
 import {
   CHECKING_LIMITS,
@@ -263,7 +264,9 @@ function Cat21ConfirmRoute() {
   // What this window says about the fee, set when it is confirmed, with the coin
   // the fee was worked out for. Nothing is signed on the value it starts with.
   const shownFeeRef = useRef<ShownFee>({ kind: 'person', sats: null });
-  const deps = useCat21RpcDeps(catIdHint, shownRef, shownFeeRef);
+  const requestId = urlRequest.status === 'idle' ? null : urlRequest.requestId;
+  const bookingRef = useRef({ requestId, isTicked: false });
+  const deps = useCat21RpcDeps(catIdHint, shownRef, shownFeeRef, bookingRef);
   const orderbook = usePublishToOrderbook();
 
   // Path-3 funding gate. mint/transfer/buy read the native-segwit spendable set
@@ -724,6 +727,15 @@ function Cat21ConfirmRoute() {
           reason: 'intent-invariant-violated',
           detail: `spend-ledger-not-read: ${spentToday.error.message}`,
         },
+      });
+      return;
+    }
+    // A damaged ledger is one too: nothing an agent spends can be checked against the day.
+    if (typeof spentToday.data === 'object') {
+      autoConfirmedRef.current = true;
+      void finalisePath3(urlRequest.requestId, {
+        ok: false,
+        value: { reason: 'policy-denied', detail: agentLockedDetail(spentToday.data.opensAt) },
       });
       return;
     }
