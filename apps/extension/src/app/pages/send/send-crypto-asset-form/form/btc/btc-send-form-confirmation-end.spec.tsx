@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   price: { current: null as MarketData | null },
   broadcast: vi.fn(),
   touched: vi.fn(),
+  earlier: 'none',
 }));
 vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
   useCryptoCurrencyMarketDataMeanAverage: () => mocks.price.current,
@@ -42,6 +43,9 @@ vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
 }));
 vi.mock('@shared/cat21/send-messages', () => ({
   askTouchedAmong: (_connect: unknown, outpoints: string[]) => mocks.touched(outpoints),
+}));
+vi.mock('@app/query/bitcoin/transaction/use-earlier-tries', () => ({
+  useEarlierTries: () => ({ found: mocks.earlier, holdsSend: false, spendTick: vi.fn() }),
 }));
 vi.mock('@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction', () => ({
   useBitcoinBroadcastTransaction: () => ({ broadcastTx: mocks.broadcast }),
@@ -165,6 +169,7 @@ async function openLive() {
 beforeEach(() => {
   vi.useFakeTimers();
   mocks.price.current = null;
+  mocks.earlier = 'none';
   mocks.touched.mockReset().mockResolvedValue({ held: new Map(), freed: new Set() });
   mocks.broadcast.mockReset().mockResolvedValue(undefined);
   openWindow({ isInView: false });
@@ -246,6 +251,17 @@ describe('the button of the send review', () => {
   it.each(others)('waits again for the end below another %s', async (_, next) => {
     const { show } = await openLive();
     show(next);
+    expect(button().disabled).toBe(true);
+    expect(reason()).toBe(sentence);
+    act(scrollToEnd);
+    await pass(1_000);
+    expect(button().disabled).toBe(false);
+  });
+
+  it('waits again for the end below a notice of an earlier transaction that comes later', async () => {
+    const { again } = await openLive();
+    mocks.earlier = 'elsewhere';
+    again();
     expect(button().disabled).toBe(true);
     expect(reason()).toBe(sentence);
     act(scrollToEnd);

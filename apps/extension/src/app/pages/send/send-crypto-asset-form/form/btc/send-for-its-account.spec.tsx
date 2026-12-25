@@ -135,6 +135,8 @@ const done = vi.hoisted(() => ({ orders: new Array<SendOrder>(), signatures: 0 }
 vi.mock('@shared/cat21/send-messages', async importOriginal => ({
   ...(await importOriginal<object>()),
   askTouchedAmong: () => Promise.resolve({ held: new Map(), freed: new Set() }),
+  askOpenSends: () => Promise.resolve([]),
+  askTriesTo: () => Promise.resolve({ open: [], ended: [] }),
   sendOverPort(_connect: unknown, order: SendOrder) {
     done.orders.push(order);
     return Promise.resolve('ab'.repeat(32));
@@ -162,7 +164,7 @@ beforeEach(() => {
   store = walletStore();
   vi.stubGlobal('chrome', {
     runtime: { onMessage: { addListener: (listener: Listener) => pages.push(listener) } },
-    storage: { onChanged: { addListener: () => undefined } },
+    storage: { onChanged: { addListener: () => undefined, removeListener: () => undefined } },
   });
   vi.stubGlobal(
     'ResizeObserver',
@@ -232,6 +234,13 @@ function amount() {
 }
 function recipient() {
   return screen.getByLabelText<HTMLInputElement>('Recipient').value;
+}
+
+/** The fee page takes no click before it knows about earlier transactions. */
+async function chooseHighFee() {
+  const high = await screen.findByText(/High/u);
+  await waitFor(() => expect(high.closest('[inert]')).toBeNull());
+  fireEvent.click(high);
 }
 
 async function chooseSendAll() {
@@ -324,7 +333,7 @@ it.each(others)(
     expect(done).toEqual({ orders: [], signatures: 0 });
 
     act(() => void store.dispatch(switchBack));
-    fireEvent.click(await screen.findByText(/High/u));
+    await chooseHighFee();
     await screen.findByTestId('reviewed');
     expect(done.signatures).toBe(1);
     const { tx, fee, madeFor } = reviewed();
@@ -341,7 +350,7 @@ it.each(
     vi.useFakeTimers({ toFake: ['Date'] });
     await chooseSendAll();
     fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn));
-    fireEvent.click(await screen.findByText(/High/u));
+    await chooseHighFee();
     await screen.findByTestId('reviewed');
     const before = reviewed();
     function button() {

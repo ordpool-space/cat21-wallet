@@ -32,6 +32,7 @@ import { useKeptFailures } from '@app/common/hooks/use-kept-failures';
 import { useReadAgainWhileHeld } from '@app/common/hooks/use-read-again-while-held';
 import { useMadeFor } from '@app/common/made-for';
 import { otherOwnerInRequestText, otherOwnerText } from '@app/common/nothing-signed';
+import { EarlierTryNotice } from '@app/components/earlier-try-notice';
 import { Content } from '@app/components/layout';
 import { SignedBeforeNote } from '@app/components/signed-before-note';
 import { Cat21AssetConsent } from '@app/features/cat21-confirmation/cat21-asset-consent';
@@ -94,6 +95,7 @@ import {
 import { Cat21ProceedsLine } from '@app/features/cat21-confirmation/cat21-proceeds-line';
 import { Cat21UncheckedDayNotice } from '@app/features/cat21-confirmation/cat21-unchecked-day-notice';
 import { textOfShown } from '@app/features/shown-fee/text-of-shown';
+import { useEarlierTries } from '@app/query/bitcoin/transaction/use-earlier-tries';
 import { useSignedBefore } from '@app/query/bitcoin/utxos/use-signed-before';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 import { useCurrentAgentPolicyAccountKey } from '@app/store/agent-policy/agent-policy.hooks';
@@ -459,6 +461,16 @@ function Cat21ConfirmRoute() {
       : []),
     ...(spentCoin ? [outpointOf(spentCoin)] : []),
   ]);
+  // Only a mint can go through twice: a cat and its coin move once. An agent's request
+  // without a click has no window to say it in.
+  const earlierMint = useEarlierTries({
+    recipient:
+      declared?.kind === 'mint' && declared.intent.mode !== 'autonomous'
+        ? declared.intent.recipient
+        : null,
+    next: 'mint',
+    isPaused: isSubmitting,
+  });
   // The request to confirm: a transfer's from its preview (the simulated
   // transaction), an accept's from the bid's own outputs.
   const acceptConsentQuery = useQuery({
@@ -737,6 +749,7 @@ function Cat21ConfirmRoute() {
     if (otherOwner) return;
     bookingRef.current = { requestId, isTicked: isDayTicked };
     setTickedAccount(null);
+    earlierMint.spendTick();
     setIsSubmitting(true);
     setError(null);
     setErrorTitle(null);
@@ -1239,7 +1252,7 @@ function Cat21ConfirmRoute() {
       ? withoutAnotherClick(refusalOfClick)
       : refusalOfClick;
   const fundingNotice =
-    refusalSentence == null && !signedBefore.isSigned ? (
+    refusalSentence == null && !signedBefore.isSigned && earlierMint.found === 'none' ? (
       fundingArea
     ) : (
       <>
@@ -1250,6 +1263,7 @@ function Cat21ConfirmRoute() {
         )}
         {fundingArea}
         <SignedBeforeNote isSigned={signedBefore.isSigned} />
+        <EarlierTryNotice earlier={earlierMint} next="mint" />
       </>
     );
   // Every action waits for its amount. The window says why, unless a notice or
@@ -1293,6 +1307,7 @@ function Cat21ConfirmRoute() {
     outcomeUnknown ||
     catUnitHoldsApprove(catUnit) ||
     signedBefore.isReading ||
+    earlierMint.holdsSend ||
     consentRequestOpen ||
     otherOwner !== null ||
     agentLock !== null ||
@@ -1342,6 +1357,7 @@ function Cat21ConfirmRoute() {
         assetConsents,
         refusalSentence,
         signedBefore.isSigned,
+        earlierMint.found,
       ])}
       isAgentAnswered={isAgentAnswered}
       onApprove={() => confirm(declared)}

@@ -14,8 +14,16 @@ import { useLocationStateWithCache } from '@app/common/hooks/use-location-state'
 // HACK -- Cat21: see `BtcChooseFee`.
 import { useMadeFor } from '@app/common/made-for';
 import { otherOwnerText } from '@app/common/nothing-signed';
+/* HACK -- Cat21: with the choice, for `chooseFee`. Upstream:
 import { BitcoinFeesList } from '@app/components/bitcoin-fees-list/bitcoin-fees-list';
+*/
+import {
+  BitcoinFeesList,
+  type OnChooseFeeArgs,
+} from '@app/components/bitcoin-fees-list/bitcoin-fees-list';
 import { useBitcoinFeesList } from '@app/components/bitcoin-fees-list/use-bitcoin-fees-list';
+// HACK -- Cat21: an earlier transaction may have been sent.
+import { EarlierTryNotice } from '@app/components/earlier-try-notice';
 // HACK -- Cat21: why the send cannot be priced.
 import { FormError } from '@app/components/form-error';
 import { Content, Page } from '@app/components/layout';
@@ -26,6 +34,7 @@ import { useValidateBitcoinSpend } from '@app/features/bitcoin-choose-fee/hooks/
 import { PageHeader } from '@app/features/container/headers/page.header';
 // HACK -- Cat21: the plain send's one source of coins.
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
+import { useEarlierTries } from '@app/query/bitcoin/transaction/use-earlier-tries';
 // HACK -- Cat21: see `StartAgainNote` below.
 import { StartAgainNote } from '@app/routes/start-again-note';
 import { useAccountRequest } from '@app/services/accounts/use-account-request';
@@ -124,6 +133,18 @@ function BtcChooseFeeOfOwner() {
     isSendingMax
   );
 
+  // HACK -- Cat21: choosing a fee signs, so it waits for what an earlier transaction asks for.
+  const earlierPayment = useEarlierTries({
+    recipient: txValues.recipient,
+    next: 'payment',
+    isPaused: false,
+  });
+  async function chooseFee(args: OnChooseFeeArgs) {
+    if (earlierPayment.holdsSend) return;
+    earlierPayment.spendTick();
+    await previewTransaction(args);
+  }
+
   return (
     <>
       <PageHeader title="Send" />
@@ -134,6 +155,8 @@ function BtcChooseFeeOfOwner() {
           {/* HACK -- Cat21: a send that cannot be priced says why. */}
           {pricingError ? <FormError text={pricingError} /> : null}
           <NotSignedNotice text={notSigned} onClose={closeNotSigned} />
+          {/* HACK -- Cat21: an earlier transaction may have been sent. */}
+          <EarlierTryNotice earlier={earlierPayment} next="payment" />
           <BitcoinChooseFee
             amount={amountAsMoney}
             // HACK -- Cat21: the amount follows the chosen rate of a "send max".
@@ -151,7 +174,7 @@ function BtcChooseFeeOfOwner() {
                 areRatesUnknown={areRatesUnknown}
                 feesList={feesList}
                 isLoading={isLoading}
-                onChooseFee={previewTransaction}
+                onChooseFee={chooseFee}
                 onSetSelectedFeeType={(value: BtcFeeType | null) => setSelectedFeeType(value)}
                 onValidateBitcoinSpend={onValidateBitcoinAmountSpend}
                 selectedFeeType={selectedFeeType}
@@ -159,7 +182,7 @@ function BtcChooseFeeOfOwner() {
             }
             isLoading={isLoading}
             isSendingMax={isSendingMax}
-            onChooseFee={previewTransaction}
+            onChooseFee={chooseFee}
             onValidateBitcoinSpend={onValidateBitcoinAmountSpend}
             onSetSelectedFeeType={(value: BtcFeeType | null) => setSelectedFeeType(value)}
             recipients={recipients}
@@ -170,6 +193,9 @@ function BtcChooseFeeOfOwner() {
             maxRecommendedFeeRate={feesList[0]?.feeRate}
             */
             highFeeRate={highRate}
+            // HACK -- Cat21: no fee can be chosen while that waits for its tick.
+            inert={earlierPayment.holdsSend}
+            opacity={earlierPayment.holdsSend ? 0.5 : 1}
           />
           <Outlet />
         </Page>

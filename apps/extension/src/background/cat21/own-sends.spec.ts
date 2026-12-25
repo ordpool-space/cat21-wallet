@@ -437,6 +437,26 @@ describe('earlier sends to a script', () => {
     expect((await ownSends.triesTo(OWNER, ALICE)).open).toEqual([second, first]);
   });
 
+  it('three in a row that were surely sent leave nothing open', async () => {
+    const { ownSends, send } = browserSession();
+    for (const parent of ['31', '32', '33']) {
+      await send(order(rawTx(ALICE, 546, parent)));
+      expect((await ownSends.triesTo(OWNER, ALICE)).open).toEqual([]);
+      expect(await ownSends.linesOf(OWNER)).toEqual([]);
+    }
+    expect((await ownSends.triesTo(OWNER, ALICE)).ended).toHaveLength(3);
+  });
+
+  it('count for each of several recipients', async () => {
+    const { ownSends, sendUnclear } = browserSession();
+    const outputs = output(ALICE, 1_000) + output(BOB, 2_000) + output(CHANGE, 700);
+    const txid = await sendUnclear(
+      `0200000001${'44'.repeat(32)}0500000000ffffffff03${outputs}${'00'.repeat(4)}`
+    );
+    expect((await ownSends.triesTo(OWNER, ALICE)).open).toEqual([txid]);
+    expect((await ownSends.triesTo(OWNER, BOB)).open).toEqual([txid]);
+  });
+
   it('are sent once the network knows them', async () => {
     const { ownSends, readWhereabouts, sendUnclear } = browserSession();
     const txid = await sendUnclear(TO_ALICE);

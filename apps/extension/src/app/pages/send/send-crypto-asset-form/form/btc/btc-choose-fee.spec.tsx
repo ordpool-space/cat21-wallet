@@ -26,6 +26,14 @@ vi.mock('./use-btc-choose-fee', () => ({
   }),
 }));
 vi.mock('@app/routes/start-again-note', () => ({ StartAgainNote: () => null }));
+vi.mock('@app/query/bitcoin/transaction/use-earlier-tries', () => ({
+  useEarlierTries: () => ({
+    found: 'none',
+    isTickNeeded: false,
+    isTicked: false,
+    holdsSend: false,
+  }),
+}));
 vi.mock('react-router', () => ({ Outlet: () => <p>the step of a device</p> }));
 vi.mock('@app/common/hooks/use-location-state', () => ({
   useLocationStateWithCache: (key: string) =>

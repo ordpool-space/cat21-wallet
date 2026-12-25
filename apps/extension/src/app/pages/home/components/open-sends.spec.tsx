@@ -1,5 +1,10 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
+import {
+  QueryClient,
+  QueryClientProvider,
+  focusManager,
+  onlineManager,
+} from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -66,6 +71,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   focusManager.setFocused(undefined);
+  onlineManager.setOnline(true);
   vi.useRealTimers();
   vi.resetAllMocks();
   vi.unstubAllGlobals();
@@ -98,6 +104,12 @@ async function opened(lines: OwnSendLine[]) {
 describe('the line on Home', () => {
   const other = 'cd'.repeat(32);
   const agree = 'You can send the same transaction again. It can go through only once.';
+
+  it('is there while the browser is offline', async () => {
+    onlineManager.setOnline(false);
+    const { text } = await opened([unclear({ minutes: null })]);
+    expect(text()).toContain('The wallet could not ask the network.');
+  });
 
   it.each<[string, OwnSendLine[], string]>([
     ['under way', [{ state: 'sending', txid: TXID, at: AT }], 'A transaction is being sent.'],

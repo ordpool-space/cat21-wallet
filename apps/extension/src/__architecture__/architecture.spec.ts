@@ -2345,9 +2345,10 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     );
     // A policy refusal holds Approve too (HARD RULE #12), so does an answer
     // that leaves open whether the transaction went out, and so does a cat
-    // UTXO still being read or refused, and what was signed with the coins before.
+    // UTXO still being read or refused, what was signed with the coins before, and an
+    // earlier mint that may have been sent.
     expect(src).toMatch(
-      /const approveDisabled =\s*shownLimits\.state !== 'read' \|\|\s*isApproveBlocked\(fundingModel\) \|\|\s*!amountShown \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*signedBefore\.isReading \|\|\s*consentRequestOpen \|\|\s*otherOwner !== null \|\|\s*agentLock !== null \|\|\s*\(isTickNeeded && !isDayTicked\);/
+      /const approveDisabled =\s*shownLimits\.state !== 'read' \|\|\s*isApproveBlocked\(fundingModel\) \|\|\s*!amountShown \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*signedBefore\.isReading \|\|\s*earlierMint\.holdsSend \|\|\s*consentRequestOpen \|\|\s*otherOwner !== null \|\|\s*agentLock !== null \|\|\s*\(isTickNeeded && !isDayTicked\);/
     );
     expect(src).toMatch(
       /const consentRequestOpen =\s*consentHoldsApprove\(catUnit, consentOutlook, assetConsents\) \|\| landingRequestOpen;/

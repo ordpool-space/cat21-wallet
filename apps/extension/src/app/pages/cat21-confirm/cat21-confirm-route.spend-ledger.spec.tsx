@@ -41,6 +41,7 @@ import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { type HeldAs, spendOf } from '@shared/cat21/spent-outpoints';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
 import { RouteUrls } from '@shared/route-urls';
+import { OWN_SENDS_KEY } from '@shared/storage/own-sends-keys';
 import { openStoredWallet, walletIdOf } from '@shared/storage/wallet-of-window';
 
 import { assertSigningOwnWallet } from '@app/common/assert-signing-own-wallet';
@@ -157,6 +158,10 @@ interface RouteMocks {
   /** A bitcoin in US dollars, and who hears of another price. */
   dollars: number | null;
   onPrice: (() => void)[];
+  /** Asks which earlier transactions to a script may have been sent; Home shows the same. */
+  triesTo: ReturnType<typeof vi.fn>;
+  /** Earlier transactions to the script that turned out to be sent. */
+  triesSent: string[];
 }
 
 // The store reads the wallet of this window as soon as it is loaded.
@@ -195,6 +200,8 @@ const mocks = vi.hoisted(
     freedCoins: () => Promise.resolve(new Set()),
     dollars: null,
     onPrice: [],
+    triesTo: vi.fn(),
+    triesSent: [],
   })
 );
 
@@ -268,6 +275,14 @@ vi.mock('@shared/cat21/send-messages', async importOriginal => ({
     const freed = await mocks.freedCoins();
     return { held: new Map(), freed: new Set(outpoints.filter(outpoint => freed.has(outpoint))) };
   },
+  askOpenSends: async () => {
+    const open: string[] = await mocks.triesTo('Home');
+    return open.map(txid => ({ state: 'sending', txid, at: 1 }));
+  },
+  askTriesTo: async (_connect: unknown, _wallet: unknown, script: string) => ({
+    open: await mocks.triesTo(script),
+    ended: mocks.triesSent.map(txid => ({ txid, became: 'sent' })),
+  }),
 }));
 vi.mock('@app/query/bitcoin/transaction/use-send-transaction', () => ({
   useSendTransaction: () => mocks.send,
@@ -360,6 +375,8 @@ beforeEach(async () => {
   mocks.postBid.mockReset();
   mocks.postAsk.mockReset();
   mocks.freedCoins = () => Promise.resolve(new Set());
+  mocks.triesTo.mockReset().mockResolvedValue([]);
+  mocks.triesSent = [];
   mocks.sendMessage.mockClear();
   Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
   vi.stubGlobal('chrome', {
@@ -1271,6 +1288,84 @@ describe('a tick before the coins are read again', () => {
     },
     30_000
   );
+
+  const EARLIER_MINT =
+    'An earlier transaction to this address may have been sent. Check your activity before you mint again.I know that this may be a second mint';
+  it('a mint after one that may have been sent waits for a tick, which is for one click', async () => {
+    mocks.request = { mode: 'manual', transport: 'mcp-nmh' };
+    mocks.coins = [CLEAN];
+    mocks.triesTo.mockResolvedValue(['ef'.repeat(32)]);
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await screen.findByTestId('cat21-cost-line', undefined, SETTLED);
+    const notice = await screen.findByTestId('earlier-try');
+    expect(notice.textContent).toBe(EARLIER_MINT);
+    const script = btc.OutScript.encode(btc.Address(btc.NETWORK).decode(RECIPIENT));
+    expect(mocks.triesTo.mock.calls).toEqual([['Home'], [hex.encode(script)]]);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByTestId('earlier-try-checkbox'));
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SETTLED);
+    mocks.clickRead = () => Promise.reject(new Error('funding-read-failed'));
+    fireEvent.click(approve());
+    await screen.findByTestId('cat21-confirmation-error', undefined, SETTLED);
+    expect(screen.getByTestId('earlier-try-checkbox')).toHaveProperty('checked', false);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    expect(mocks.sign).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('a mint takes the press a second after the notice of an earlier one has changed', async () => {
+    hold.isReal = true;
+    mocks.request = { mode: 'manual', transport: 'popup' };
+    mocks.coins = [CLEAN];
+    const earlier = 'ef'.repeat(32);
+    mocks.triesTo.mockResolvedValue([earlier]);
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await screen.findByTestId('cat21-cost-line', undefined, SETTLED);
+    fireEvent.click(await screen.findByTestId('earlier-try-checkbox'));
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SETTLED);
+
+    mocks.triesTo.mockResolvedValue([]);
+    mocks.triesSent = [earlier];
+    act(() => mocks.changed.forEach(tell => tell({ [OWN_SENDS_KEY]: {} }, 'session')));
+    await waitFor(() =>
+      expect(screen.getByTestId('earlier-try').textContent).toBe('The transaction was sent.')
+    );
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SETTLED);
+  }, 30_000);
+
+  it('a transfer spends the cat once, so an earlier one is not asked for', async () => {
+    onCatCoin = [];
+    mocks.request = { mode: 'manual', transport: 'popup', catId: CAT_ID };
+    mocks.coins = [CLEAN];
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await screen.findByTestId('cat21-cost-line', undefined, SETTLED);
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SETTLED);
+    expect(mocks.triesTo).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('a bid to accept sells the cat once, so an earlier one is not asked for', async () => {
+    mocks.request = { mode: 'manual', transport: 'popup', bid: bidToAccept() };
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await screen.findByTestId('cat21-confirmation-approve', undefined, SETTLED);
+    expect(mocks.triesTo).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('an agent that mints without a click is not asked anything', async () => {
+    mocks.request = { mode: 'autonomous', transport: 'mcp-nmh' };
+    renderRoute();
+    await ledgerAsked();
+    await everythingButTheLedgerIn();
+    expect(mocks.triesTo).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('earlier-try')).toBeNull();
+  });
 
   it('counts for nothing after a refused click, when its request comes back', async () => {
     mocks.request = { mode: 'manual', transport: 'popup', catId: CAT_ID };

@@ -42,6 +42,8 @@ import { chosenRateText, formFeeRowValue } from '@app/common/send/utils';
 import { FormAddressDisplayer } from '@app/components/address-displayer/form-address-displayer';
 // HACK -- Cat21: which part of the fee is change.
 import { DroppedChangeLine } from '@app/components/dropped-change-line';
+// HACK -- Cat21: an earlier transaction may have been sent.
+import { EarlierTryNotice } from '@app/components/earlier-try-notice';
 import {
   InfoCardAssetValue,
   InfoCardRow,
@@ -61,6 +63,7 @@ import { useSeen } from '@app/features/shown-fee/use-seen';
 // HACK -- Cat21: see `isAsShown`.
 import { assertPaymentAsShown } from '@app/pages/cat21-confirm/signed-as-shown';
 import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
+import { useEarlierTries } from '@app/query/bitcoin/transaction/use-earlier-tries';
 import { useSignedBefore } from '@app/query/bitcoin/utxos/use-signed-before';
 import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
@@ -128,6 +131,7 @@ export function BtcSendFormConfirmation() {
     decodedTx.inputs.map(({ txid, index }) => `${bytesToHex(txid)}:${index}`)
   );
 
+  const earlierPayment = useEarlierTries({ recipient, next: 'payment', isPaused: isBroadcasting });
   /* HACK -- Cat21: the send is confirmed once the end of the page was in the window. The
      fiat value changes by itself and is not part of what has to be seen again. */
   const {
@@ -146,6 +150,7 @@ export function BtcSendFormConfirmation() {
           droppedChange,
           reviewed.change,
           signedBefore.isSigned,
+          earlierPayment.found,
         ])
   );
   const endId = useId();
@@ -224,6 +229,12 @@ export function BtcSendFormConfirmation() {
       logger.error('The signed transaction is not the one shown', e);
       return false;
     }
+  }
+
+  // HACK -- Cat21: what was ticked is for one click.
+  function confirmOnce() {
+    earlierPayment.spendTick();
+    return confirm();
   }
 
   async function initiateTransaction() {
@@ -310,12 +321,15 @@ export function BtcSendFormConfirmation() {
             // the button is in the window.
             isInWindow
             dataTestId={SendCryptoAssetSelectors.ConfirmationDetails}
+            // HACK -- Cat21: a note makes the footer taller.
+            isFooterInFlow={signedBefore.isSigned || earlierPayment.found !== 'none'}
             footer={
               // HACK -- Cat21: the notes stand with the button, seen without scrolling.
               <Stack gap="space.03" width="100%">
                 <NotSignedNotice text={notSigned} onClose={closeNotSigned} />
                 <SignedBeforeNote isSigned={signedBefore.isSigned} />
                 <WaitsForEnd id={endId} text={isToScroll ? scrollToSee.transaction : null} />
+                <EarlierTryNotice earlier={earlierPayment} next="payment" />
                 <Button
                   data-testid={SharedComponentsSelectors.InfoCardButton}
                   aria-busy={isBroadcasting}
@@ -324,8 +338,14 @@ export function BtcSendFormConfirmation() {
                    fee, does not send. Upstream:
                 onClick={initiateTransaction}
                 */
-                  disabled={isHeld || refusal !== null || change !== null || signedBefore.isReading}
-                  {...pressProps(confirm)}
+                  disabled={
+                    isHeld ||
+                    refusal !== null ||
+                    change !== null ||
+                    signedBefore.isReading ||
+                    earlierPayment.holdsSend
+                  }
+                  {...pressProps(confirmOnce)}
                   // HACK -- Cat21: words that do not fit beside each other go on below, inside it.
                   style={{ whiteSpace: 'normal', height: 'auto', minHeight: 48, paddingBlock: 8 }}
                   width="100%"

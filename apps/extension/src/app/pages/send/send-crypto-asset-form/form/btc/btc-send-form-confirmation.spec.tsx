@@ -49,6 +49,18 @@ const touched = vi.hoisted(() => vi.fn());
 vi.mock('@shared/cat21/send-messages', () => ({
   askTouchedAmong: (_connect: unknown, outpoints: string[]) => touched(outpoints),
 }));
+// Its own spec covers what it finds.
+const earlier = vi.hoisted(() => ({
+  asked: vi.fn(),
+  spendTick: vi.fn(),
+  current: { found: 'none', isTickNeeded: false, isTicked: false, holdsSend: false },
+}));
+vi.mock('@app/query/bitcoin/transaction/use-earlier-tries', () => ({
+  useEarlierTries(args: unknown) {
+    earlier.asked(args);
+    return { ...earlier.current, spendTick: earlier.spendTick, onTick: vi.fn() };
+  },
+}));
 const broadcast = vi.hoisted(() => vi.fn());
 vi.mock('@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction', () => ({
   useBitcoinBroadcastTransaction: () => ({ broadcastTx: broadcast }),
@@ -107,6 +119,9 @@ beforeEach(() => {
   review.change = null;
   coins.refetch.mockReset().mockResolvedValue(undefined);
   openWindow();
+  earlier.asked.mockClear();
+  earlier.spendTick.mockClear();
+  earlier.current = { found: 'none', isTickNeeded: false, isTicked: false, holdsSend: false };
   asShown.mockReset();
   broadcast.mockReset();
   touched.mockReset().mockResolvedValue({ held: new Map(), freed: new Set() });
@@ -237,8 +252,13 @@ describe('BtcSendFormConfirmation', () => {
       expect(button.disabled).toBe(isHeld);
       review.press.mockClear();
       fireEvent.click(button);
-      expect(review.press.mock.calls).toEqual(isHeld ? [] : [[review.confirm]]);
+      expect(review.press).toHaveBeenCalledTimes(isHeld ? 0 : 1);
       expect(review.confirm).not.toHaveBeenCalled();
+      for (const [onPress] of review.press.mock.calls) onPress();
+      expect(review.confirm).toHaveBeenCalledTimes(isHeld ? 0 : 1);
+      // What was ticked is for this click.
+      expect(earlier.spendTick).toHaveBeenCalledTimes(isHeld ? 0 : 1);
+      review.confirm.mockClear();
     }
   );
 
@@ -261,6 +281,34 @@ describe('BtcSendFormConfirmation', () => {
     expect(note?.textContent ?? null).toBe(freed.length ? signedBefore : null);
     if (note) expect(note.compareDocumentPosition(button)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
+
+  it.each([true, false])(
+    'says before the button that an earlier payment may have been sent (held: %s)',
+    async holdsSend => {
+      review.isHeld = false;
+      earlier.current = {
+        found: 'same-recipient',
+        isTickNeeded: true,
+        isTicked: !holdsSend,
+        holdsSend,
+      };
+      renderConfirmation();
+      await waitFor(() => expect(touched).toHaveBeenCalled());
+      await act(() => Promise.resolve());
+      const button = screen.getByRole<HTMLButtonElement>('button', { name: /Confirm and send/u });
+      await waitFor(() => expect(button.disabled).toBe(holdsSend));
+      const note = screen.getByTestId(SharedComponentsSelectors.EarlierTry);
+      expect(note.textContent).toBe(
+        'The transaction may have been sent. Check your activity before you try again.I know that this may be a second payment'
+      );
+      expect(note.compareDocumentPosition(button)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(earlier.asked).toHaveBeenLastCalledWith({
+        recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
+        next: 'payment',
+        isPaused: false,
+      });
+    }
+  );
 
   it('leaves the answer to the send when that cannot be read', async () => {
     review.isHeld = false;

@@ -195,6 +195,7 @@ interface Served {
 export const nothingSent: Served['answers'] = {
   'sent-bytes': (_, reply) => reply({ kind: 'sent-bytes', rawTx: null }),
   'open-sends': (_, reply) => reply({ kind: 'open-sends', lines: [] }),
+  'tries-to': (_, reply) => reply({ kind: 'tries-to', tries: { open: [], ended: [] } }),
 };
 /** What a test sets for its windows. */
 export const served: Served = { answers: nothingSent, network: () => null, isRaising: false };
