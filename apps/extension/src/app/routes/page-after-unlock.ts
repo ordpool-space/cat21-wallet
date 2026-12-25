@@ -200,6 +200,14 @@ function sendForm(given: unknown): PageAfterUnlock {
   return { pathname: bitcoinForm, state: entries };
 }
 
+/** The account and the network a send was begun with, as `useMadeFor` names them. */
+function madeForEntry(given: unknown) {
+  if (!isRecord(given)) return {};
+  const { accountId, networkId } = given;
+  if (typeof accountId !== 'string' || typeof networkId !== 'string') return {};
+  return { madeFor: { accountId, networkId } };
+}
+
 function sendPage(pathname: string, given: unknown): PageAfterUnlock | null {
   const state = isRecord(given) ? given : {};
   const isSendingMax = state.isSendingMax === true;
@@ -207,7 +215,7 @@ function sendPage(pathname: string, given: unknown): PageAfterUnlock | null {
   if (matchPath(RouteUrls.SendBtcChooseFee, pathname))
     // Without a recipient and an amount there is nothing to find a fee for.
     return values.recipient && values.amount
-      ? { pathname, state: { values, isSendingMax } }
+      ? { pathname, state: { values, isSendingMax, ...madeForEntry(state.madeFor) } }
       : sendForm(state);
   if (matchPath(RouteUrls.SendBtcDisabled, pathname)) return { pathname };
   const form = pathname.replace(`/${RouteUrls.SendCryptoAssetFormRecipientAccounts}`, '');

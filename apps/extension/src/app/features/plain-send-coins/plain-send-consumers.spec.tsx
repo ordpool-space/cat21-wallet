@@ -244,7 +244,7 @@ afterEach(cleanup);
 describe('plain-send consumers never select a kept-out coin', () => {
   it('the send form validates and navigates with the spendable list', async () => {
     const { result } = renderHook(
-      () => useBtcSendForm(createBtcBalance(createMoney(TOTAL_SATS, 'BTC'))),
+      () => useBtcSendForm(createBtcBalance(createMoney(TOTAL_SATS, 'BTC')), false),
       { wrapper }
     );
     await waitFor(() => expect(result.current.sendCoins.status).toBe('ready'));
@@ -390,7 +390,7 @@ describe('a shortfall while a transaction holds coins', () => {
   ])('the send form says why, for an amount of %d BTC', async (btc, said) => {
     mocks.spendableBtc.mockImplementation(utxos => (hasInUse(utxos) ? 0.0005 : 0.0001));
     const { result } = renderHook(
-      () => useBtcSendForm(createBtcBalance(createMoney(TOTAL_SATS, 'BTC'))),
+      () => useBtcSendForm(createBtcBalance(createMoney(TOTAL_SATS, 'BTC')), false),
       { wrapper }
     );
     await waitFor(() => expect(result.current.sendCoins.status).toBe('ready'));

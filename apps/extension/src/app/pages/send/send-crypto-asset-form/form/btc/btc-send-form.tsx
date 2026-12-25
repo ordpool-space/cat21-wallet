@@ -104,8 +104,9 @@ interface BtcSendFormWithBalanceProps {
 export function BtcSendForm() {
 */
 function BtcSendFormWithBalance({ balance: knownBalance, typedRef }: BtcSendFormWithBalanceProps) {
-  // HACK -- Cat21: "send max" is no entry of the form. Upstream: const routeState = …
-  const { isSendingMax: _, ...routeState } = useSendFormRouteState();
+  // HACK -- Cat21: "send max" is no entry of the form, and is of one account and network: the
+  // form that takes its place for another one starts without it. Upstream: const routeState = …
+  const { isSendingMax: wasSendingMax, ...routeState } = useSendFormRouteState();
   // HACK -- Cat21: read once, when the form opens.
   const [typedBefore] = useState(() => typedRef.current);
   const isPrivate = useIsPrivateMode();
@@ -127,7 +128,7 @@ function BtcSendFormWithBalance({ balance: knownBalance, typedRef }: BtcSendForm
     /* HACK -- Cat21: Upstream:
   } = useBtcSendForm();
   */
-  } = useBtcSendForm(knownBalance);
+  } = useBtcSendForm(knownBalance, typedBefore === null && wasSendingMax === true);
   const cta = plainSendFormCta(sendCoins);
   /* HACK -- Cat21: what the send can pay from (the spendable coins), shown and
      used for send max in place of the account balance; send max waits while

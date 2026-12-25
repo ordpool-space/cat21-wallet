@@ -189,7 +189,7 @@ describe('BtcSendForm', () => {
     useBtcSendForm.mockReturnValue(formHookResult());
     renderPage();
     expect(screen.getByTestId(SendCryptoAssetSelectors.SendForm)).toBeTruthy();
-    expect(useBtcSendForm).toHaveBeenCalledWith(knownBalance.data.btc);
+    expect(useBtcSendForm).toHaveBeenCalledWith(knownBalance.data.btc, false);
     expect(screen.queryByTestId(SendCryptoAssetSelectors.BtcBalanceUnknown)).toBeNull();
   });
 

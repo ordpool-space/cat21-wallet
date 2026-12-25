@@ -206,12 +206,12 @@ function Reviewed() {
   return <output data-testid="reviewed">{JSON.stringify(useLocation().state)}</output>;
 }
 
-function openForm() {
+function openForm(state?: object) {
   render(
     <Provider store={store}>
       <QueryClientProvider client={new QueryClient()}>
         <RadixTooltip.Provider>
-          <MemoryRouter initialEntries={['/send/btc']}>
+          <MemoryRouter initialEntries={[{ pathname: '/send/btc', state }]}>
             <Page />
           </MemoryRouter>
         </RadixTooltip.Provider>
@@ -241,6 +241,18 @@ async function chooseSendAll() {
 
 it('the form keeps the recipient for another account, and neither "send all" nor its amount', async () => {
   await chooseSendAll();
+  anotherWindowSwitches();
+  await screen.findByText('Send max');
+  expect({ recipient: recipient(), amount: amount() }).toEqual({
+    recipient: RECIPIENT,
+    amount: '',
+  });
+});
+
+it('the form that comes back with "send all" keeps it for its own account alone', async () => {
+  openForm({ recipient: RECIPIENT, amount: '0.0009', isSendingMax: true });
+  await screen.findByText('Sending max');
+  await waitFor(() => expect(amount()).toMatch(/^0\.0009\d/u));
   anotherWindowSwitches();
   await screen.findByText('Send max');
   expect({ recipient: recipient(), amount: amount() }).toEqual({

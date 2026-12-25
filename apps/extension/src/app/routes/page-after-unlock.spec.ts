@@ -101,6 +101,24 @@ describe('what the password page is told', () => {
     expect(handedOver(pathname)).toEqual(told);
   });
 
+  it('the page of the fees with what its send was made for, which decides there', () => {
+    const madeFor = { accountId: 'aabbccdd:0', networkId: 'mainnet' };
+    const page = '/send/btc/choose-fee';
+    const more = { ...madeFor, accountName: stays };
+    expect(handedOver(page, { ...everything, madeFor: more })).toEqual({
+      pathname: page,
+      state: { values: typed, isSendingMax, madeFor },
+    });
+    for (const madeForOther of [
+      'aabbccdd:0',
+      { accountId: 'aabbccdd:0' },
+      { ...madeFor, networkId: 1 },
+    ]) {
+      const told = handedOver(page, { ...everything, madeFor: madeForOther });
+      expect(told.state).toEqual({ values: typed, isSendingMax });
+    }
+  });
+
   it.each([
     ['/cat21-mint-confirm', '/cat21-mint'],
     ['/cat21-transfer-confirm', '/cat21-transfer'],
