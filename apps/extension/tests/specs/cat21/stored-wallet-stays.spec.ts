@@ -230,3 +230,43 @@ test('a tab that closes while it saves leaves no half wallet, and another one ca
   await next.onboarding.signInExistingUser(firstWords);
   expect((await readStored(context)).wallets).toHaveLength(1);
 });
+
+test('a tab that closes while its wallet is being written frees the storage for another one', async ({
+  context,
+}) => {
+  const leaving = await openTabWithoutWallet(context);
+  await toPassword(leaving.page);
+  // The write of the wallet is held in this tab, inside the lock over the storage.
+  await leaving.page.evaluate(() => {
+    const { local } = chrome.storage;
+    const set = local.set.bind(local);
+    local.set = async (items: Record<string, unknown>) => {
+      if (!JSON.stringify(items).includes('encryptedSecretKey')) return set(items);
+      document.documentElement.dataset.write = 'held';
+      return new Promise<void>(() => undefined);
+    };
+  });
+  const before = await readStored(context);
+  await leaving.page.getByTestId(OnboardingSelectors.SetPasswordBtn).click();
+  await expect(leaving.page.locator('html')).toHaveAttribute('data-write', 'held', {
+    timeout: 60_000,
+  });
+  async function lockHolders() {
+    return (await worker(context)).evaluate(async () => {
+      const { held = [] } = await navigator.locks.query();
+      return held.filter(({ name }) => name === 'cat21-stored-wallet').length;
+    });
+  }
+  expect(await lockHolders()).toBe(1);
+
+  await leaving.page.close();
+  await expect.poll(lockHolders).toBe(0);
+  expect(before.wallets).toEqual([]);
+  expect(await readStored(context)).toEqual(before);
+
+  const next = await openTabWithoutWallet(context);
+  await next.onboarding.signInExistingUser(firstWords);
+  expect((await readStored(context)).wallets).toHaveLength(1);
+  await next.home.lock();
+  await unlock(next.page);
+});

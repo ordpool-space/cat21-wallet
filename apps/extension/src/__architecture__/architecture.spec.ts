@@ -4450,6 +4450,7 @@ describe('a stored wallet stays until the person removes it or another one is st
   it('every message a window listens to is known, and what it does with it', () => {
     // A listener of a window can close it or change what it shows, so each one is tied to the
     // wallet it is meant for: nothing takes a Secret Key off the screen that is stored nowhere.
+    // An answer on a port that a page opened itself is not covered by the pattern below.
     const windowMessages: Record<string, string[]> = {
       // To the account, when the wallet of the window has it (`follow-account-switch.ts`).
       'app/routes/hooks/use-on-change-account.ts': ['InternalMethods.AccountChanged'],

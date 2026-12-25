@@ -341,6 +341,18 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     expect(await opens(first)).toBe(words);
   });
 
+  it('and asks for its password when the browser session did not take the key', async () => {
+    await openWindow(RouteUrls.Onboarding);
+    const words = await toWords();
+    browser.session.before.set('set', () => Promise.reject(new Error('no session')));
+    answerAtOnce();
+    await setPassword(first);
+    await settle();
+    expect(walletsStored()).toBe(1);
+    expect(where()).toBe('unlock page');
+    expect(await opens(first)).toBe(words);
+  });
+
   /** The page was left while the password for its words was being set, and new words shown. */
   async function leaveForNewWords() {
     await openWindow(RouteUrls.Onboarding);
@@ -584,8 +596,12 @@ describe('a stored wallet stays', { timeout: 60_000 }, () => {
     goOn();
     await waitFor(() => expect(where()).toBe('set password page'));
     expect(stored()).toEqual(before);
+    const { phraseToRestore } = await import('@app/common/phrase-to-restore');
+    expect(phraseToRestore()?.secretKey).toBe(otherWords);
     goBack();
     await settle();
+    // The window holds the entered words no longer than their page is shown.
+    expect(phraseToRestore()).toBeNull();
     expect(stored()).toEqual(before);
     expect(await opens(first)).toBe(words);
   });

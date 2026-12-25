@@ -42,6 +42,7 @@ async function openWindow() {
   await opened.readOwnState();
   return opened;
 }
+type Window = Awaited<ReturnType<typeof openWindow>>;
 function stored() {
   return browser.local.all()['persist:root'];
 }
@@ -137,6 +138,19 @@ describe('the state a window stores', () => {
     await window.createStoredWallet(two, whileShown);
     expect(stored()).toEqual(two);
   });
+
+  it.each([
+    ['its state', (window: Window) => window.writeOwnState(one)],
+    ['a new wallet', (window: Window) => window.createStoredWallet(one, whileShown)],
+  ])('does not bring back a wallet it stored itself with %s', async (_, storeOne) => {
+    const window = await openWindow();
+    await storeOne(window);
+    expect(stored()).toEqual(one);
+    const other = await openWindow();
+    await other.removeStoredWallet(walletIdOf(one), { keep: [], session: [] });
+    await expect(window.writeOwnState(one)).rejects.toEqual(refused('changed'));
+    expect(stored()).toBeUndefined();
+  });
 });
 
 describe('a new wallet', () => {
@@ -177,6 +191,15 @@ describe('a new wallet', () => {
     const window = await openWindow();
     browser.local.before.set('set', atWrite);
     await expect(window.createStoredWallet(one, whileShown)).rejects.toEqual(refused(refusal));
+  });
+
+  it('is not told as stored when another one is read back', async () => {
+    const window = await openWindow();
+    browser.local.before.set('get', () =>
+      browser.local.writes.length > 0 ? browser.local.put({ 'persist:root': two }) : undefined
+    );
+    await expect(window.createStoredWallet(one, whileShown)).rejects.toEqual(refused('unknown'));
+    expect(stored()).toEqual(two);
   });
 
   it('is not written where the storage cannot be read', async () => {
