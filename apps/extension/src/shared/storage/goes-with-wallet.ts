@@ -1,6 +1,6 @@
 import { logger } from '@shared/logger';
 
-import { SPEND_LEDGER_KEY } from './spend-ledger-key';
+import { SPEND_LEDGER_DAMAGED_KEY, SPEND_LEDGER_KEY } from './spend-ledger-key';
 import { UNLOCKED_KEY, UNLOCK_ID_KEY, isUnlockOf } from './unlocked-key';
 import { type DAMAGED, removeLeft, removeStoredWallet, storedWalletId } from './wallet-of-window';
 
@@ -23,7 +23,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * each site still hears an answer.
  */
 export const goesWithWallet = {
-  keep: [SPEND_LEDGER_KEY],
+  keep: [SPEND_LEDGER_KEY, SPEND_LEDGER_DAMAGED_KEY],
   isOfSession: (name: string) => sessionKeys.includes(name) || isWithPrefix(name),
   whenLeft(cause: unknown) {
     logger.error('What is left of a removed wallet was not removed', { error: String(cause) });

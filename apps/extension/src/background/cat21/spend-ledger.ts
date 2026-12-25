@@ -20,14 +20,20 @@
  * time: `bookIfAllowed` reads the total, asks the caller's check, books, writes
  * and reads the write back, all before the caller signs. A write that fails or
  * does not read back as booked refuses (`persist-failed`), and a stored ledger
- * of the wrong shape refuses (`record-damaged`) instead of being read as empty:
+ * of the wrong shape refuses (`RecordDamagedError`) instead of being read as empty:
  * nothing is signed on a total that is not stored as booked. Every call to storage
  * and the caller's check end in time, so no booking holds up what comes after it. A
  * write without an answer may still land later: until it is answered nothing more is
- * booked, so it takes no later booking away, and what landed counts. A ledger of the
- * wrong shape keeps agent spending stopped until someone looks at it: the
- * remedy is removing the extension (sign-out keeps the ledger), never a reset
- * from inside it.
+ * booked, so it takes no later booking away, and what landed counts.
+ *
+ * A ledger of the wrong shape: what was spent today is not known any more, so it is
+ * marked in a key of its own with the latest of today and every day still readable in
+ * it. The ledger stays locked for the marked day and all of the next, also if a
+ * readable ledger lies under its key by then. After that no booking of the damaged
+ * ledger can belong to the current day, and a new one begins, in one write with the
+ * end of the mark. A mark that cannot be read counts as set today; without a stored
+ * mark the ledger is locked with no day to name. Only a value that was read is
+ * damaged: storage that does not answer marks nothing.
  *
  * Residual risk, accepted: `chrome.storage.local` is writable from every
  * extension context, content scripts included, so a defect in one could
@@ -44,7 +50,7 @@
  * the popup's `agentPolicy.spentToday` of today (or of a later day the clock
  * already passed), and records that it carried over.
  */
-import { SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
+import { SPEND_LEDGER_DAMAGED_KEY, SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
 import { within } from '@shared/storage/within';
 
 import type { OneAtATime } from './one-at-a-time';
@@ -52,6 +58,7 @@ import type { OneAtATime } from './one-at-a-time';
 const ROOT_KEY = 'persist:root';
 /** How long one call to storage, or the caller's check, may take. */
 const CALL_LIMIT_MS = 5_000;
+const DAY_MS = 86_400_000;
 /** 21 million bitcoin in sats: no booking or total can exceed what exists. */
 const MAX_MONEY_SATS = 2_100_000_000_000_000;
 /** `<fingerprint hex>:<account index>`, as the agent policy keys accounts. */
@@ -72,6 +79,17 @@ export class SpendLedgerError extends Error {
   ) {
     super(reason, options);
     this.name = 'SpendLedgerError';
+  }
+}
+
+/** The ledger is damaged; `opensAt` is when a new one begins, null while that is not stored. */
+export class RecordDamagedError extends SpendLedgerError {
+  constructor(
+    public readonly opensAt: number | null,
+    options?: { cause: unknown }
+  ) {
+    super('record-damaged', options);
+    this.name = 'RecordDamagedError';
   }
 }
 
@@ -143,6 +161,37 @@ function laterDay(a: string, b: string): string {
   return a > b ? a : b;
 }
 
+/** When a UTC day begins, or null for text that names no day of the calendar. */
+function startOfDay(day: string): number | null {
+  const start = Date.parse(`${day}T00:00:00.000Z`);
+  return Number.isNaN(start) || utcDayKey(new Date(start)) !== day ? null : start;
+}
+
+/** The latest day named anywhere in `values`, or `today` if that is later. */
+function latestDayIn(values: unknown[], today: string): string {
+  const named = JSON.stringify(values).match(/\d{4}-\d{2}-\d{2}/gu) ?? [];
+  return named.filter(day => startOfDay(day) !== null).reduce(laterDay, today);
+}
+
+/** The stored ledger, or null for a value of any other shape. */
+function decodeLedger(stored: unknown): StoredLedger | null {
+  if (!isRecord(stored) || stored.carriedOver !== true || !isRecord(stored.accounts)) return null;
+  const accounts = new Map<string, LedgerEntry>();
+  for (const [accountId, entry] of Object.entries(stored.accounts)) {
+    if (!ACCOUNT_ID.test(accountId) || !isEntry(entry)) return null;
+    accounts.set(accountId, { dayKey: entry.dayKey, sats: entry.sats });
+  }
+  return { accounts };
+}
+
+/** The day a stored mark names, null without a mark, undefined for a mark that cannot be read. */
+function decodeMark(stored: unknown): string | null | undefined {
+  if (stored === undefined) return null;
+  if (!isRecord(stored)) return undefined;
+  if (stored.day === null) return null;
+  return typeof stored.day === 'string' && startOfDay(stored.day) !== null ? stored.day : undefined;
+}
+
 /** The accounts with a booking of any day. It carries nothing over. */
 export async function accountsWithSpend(local: Pick<LocalAreaLike, 'get'>): Promise<string[]> {
   const stored = (await local.get(SPEND_LEDGER_KEY))[SPEND_LEDGER_KEY];
@@ -169,42 +218,34 @@ export function createSpendLedger(deps: {
     }
   }
 
-  /** The stored ledger, `null` while absent; any other shape is a damaged one and refuses. */
-  async function readStored(): Promise<StoredLedger | null> {
-    const stored = await readKey(SPEND_LEDGER_KEY);
-    if (stored === undefined) return null;
-    if (!isRecord(stored) || stored.carriedOver !== true || !isRecord(stored.accounts)) {
-      throw new SpendLedgerError('record-damaged');
-    }
-    const accounts = new Map<string, LedgerEntry>();
-    for (const [accountId, entry] of Object.entries(stored.accounts)) {
-      if (!ACCOUNT_ID.test(accountId) || !isEntry(entry)) {
-        throw new SpendLedgerError('record-damaged');
-      }
-      accounts.set(accountId, { dayKey: entry.dayKey, sats: entry.sats });
-    }
-    return { accounts };
-  }
-
-  /** Writes the ledger and checks, by value, that what is stored is what was booked. */
-  async function write(ledger: StoredLedger): Promise<void> {
+  /** Stores `items` in one call, never while an earlier write is still unanswered. */
+  async function store(items: Record<string, unknown>): Promise<void> {
     if (isWriteOpen) throw new SpendLedgerError('persist-failed');
     function isAnswered() {
       isWriteOpen = false;
     }
     try {
       isWriteOpen = true;
-      const landing = deps.local.set({
-        [SPEND_LEDGER_KEY]: { carriedOver: true, accounts: Object.fromEntries(ledger.accounts) },
-      });
+      const landing = deps.local.set(items);
       landing.then(isAnswered, isAnswered);
       await within(CALL_LIMIT_MS, 'writing the ledger', landing);
     } catch (cause) {
       throw new SpendLedgerError('persist-failed', { cause });
     }
+  }
+
+  /**
+   * Writes the ledger, with `beside` in the same call, and checks, by value, that what is
+   * stored is what was booked.
+   */
+  async function write(ledger: StoredLedger, beside: Record<string, unknown> = {}): Promise<void> {
+    await store({
+      ...beside,
+      [SPEND_LEDGER_KEY]: { carriedOver: true, accounts: Object.fromEntries(ledger.accounts) },
+    });
     let stored: StoredLedger | null;
     try {
-      stored = await readStored();
+      stored = decodeLedger(await readKey(SPEND_LEDGER_KEY));
     } catch (cause) {
       throw new SpendLedgerError('persist-failed', { cause });
     }
@@ -233,8 +274,49 @@ export function createSpendLedger(deps: {
     return ledger;
   }
 
-  async function read(today: string): Promise<StoredLedger> {
-    return (await readStored()) ?? carryOver(today);
+  /** Marks the ledger as damaged on `day`. Without the stored mark no day can be named. */
+  async function mark(day: string): Promise<void> {
+    let stored: string | null | undefined;
+    try {
+      await store({ [SPEND_LEDGER_DAMAGED_KEY]: { day } });
+      stored = decodeMark(await readKey(SPEND_LEDGER_DAMAGED_KEY));
+    } catch (cause) {
+      throw new RecordDamagedError(null, { cause });
+    }
+    if (stored !== day) throw new RecordDamagedError(null);
+  }
+
+  /** Ends the mark in one write with the ledger that counts from now on. */
+  async function beginAgain(ledger: StoredLedger): Promise<StoredLedger> {
+    let marked: string | null | undefined;
+    try {
+      await write(ledger, { [SPEND_LEDGER_DAMAGED_KEY]: { day: null } });
+      marked = decodeMark(await readKey(SPEND_LEDGER_DAMAGED_KEY));
+    } catch (cause) {
+      throw new RecordDamagedError(null, { cause });
+    }
+    if (marked !== null) throw new RecordDamagedError(null);
+    return ledger;
+  }
+
+  async function read(now: Date): Promise<StoredLedger> {
+    const today = utcDayKey(now);
+    const storedMark = await readKey(SPEND_LEDGER_DAMAGED_KEY);
+    const stored = await readKey(SPEND_LEDGER_KEY);
+    const ledger = stored === undefined ? null : decodeLedger(stored);
+    const isDamaged = stored !== undefined && ledger === null;
+    let markedDay = decodeMark(storedMark);
+    if (markedDay === null && !isDamaged) return ledger ?? carryOver(today);
+    if (markedDay === null || markedDay === undefined) {
+      if (startOfDay(today) === null) throw new RecordDamagedError(null);
+      markedDay = latestDayIn([storedMark, stored], today);
+      await mark(markedDay);
+    }
+    const marked = startOfDay(markedDay);
+    if (marked === null) throw new RecordDamagedError(null);
+    const opensAt = marked + 2 * DAY_MS;
+    if (now.getTime() < opensAt) throw new RecordDamagedError(opensAt);
+    return beginAgain(ledger ?? { accounts: new Map() });
   }
 
   async function addTo(
@@ -266,9 +348,10 @@ export function createSpendLedger(deps: {
     }
     if (!isBooking(sats)) return Promise.reject(new SpendLedgerError('invalid-amount'));
     return oneAtATime(async () => {
+      const now = deps.now();
+      const today = utcDayKey(now);
+      const ledger = await read(now);
       if (isWriteOpen) throw new SpendLedgerError('persist-failed');
-      const today = utcDayKey(deps.now());
-      const ledger = await read(today);
       const spent = totalOn(ledger.accounts.get(accountId), today);
       // An answer that comes later books nothing.
       if (!(await within(CALL_LIMIT_MS, 'checking the limits', allow(spent, sats)))) {
@@ -285,8 +368,8 @@ export function createSpendLedger(deps: {
         return Promise.reject(new SpendLedgerError('invalid-account'));
       }
       return oneAtATime(async () => {
-        const today = utcDayKey(deps.now());
-        return totalOn((await read(today)).accounts.get(accountId), today);
+        const now = deps.now();
+        return totalOn((await read(now)).accounts.get(accountId), utcDayKey(now));
       });
     },
 
@@ -300,8 +383,9 @@ export function createSpendLedger(deps: {
         return Promise.reject(new SpendLedgerError('invalid-account'));
       }
       return oneAtATime(async () => {
-        const today = utcDayKey(deps.now());
-        const entry = (await read(today)).accounts.get(accountId);
+        const now = deps.now();
+        const today = utcDayKey(now);
+        const entry = (await read(now)).accounts.get(accountId);
         const total = totalOn(entry, today);
         const booking = named.get(bookingId);
         if (booking?.accountId !== accountId) return { others: total, own: null };

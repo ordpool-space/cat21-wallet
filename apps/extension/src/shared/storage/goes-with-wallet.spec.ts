@@ -3,7 +3,7 @@ import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { clearChromeStorage, readUnlock, removeLeftOver } from './goes-with-wallet';
-import { SPEND_LEDGER_KEY } from './spend-ledger-key';
+import { SPEND_LEDGER_DAMAGED_KEY, SPEND_LEDGER_KEY } from './spend-ledger-key';
 import { READ_LIMIT_MS, walletIdOf, whileWalletIs } from './wallet-of-window';
 
 const root = storedRoot();
@@ -58,6 +58,17 @@ describe('clearChromeStorage (sign-out)', () => {
     await clearChromeStorage(WALLET_ID);
     expect([...store.keys()]).toEqual([SPEND_LEDGER_KEY]);
     expect(store.get(SPEND_LEDGER_KEY)).toEqual(ledger);
+  });
+
+  it('keeps a damaged ledger and the day it was found on', async () => {
+    const kept = {
+      [SPEND_LEDGER_KEY]: 'corrupt',
+      [SPEND_LEDGER_DAMAGED_KEY]: { day: '2026-12-12' },
+    };
+    const store = stubLocalStorage({ 'persist:root': root, ...kept });
+    await clearChromeStorage(WALLET_ID);
+    expect(Object.fromEntries(store)).toMatchObject(kept);
+    expect(store.has('persist:root')).toBe(false);
   });
 
   it('leaves nothing when there is no ledger', async () => {

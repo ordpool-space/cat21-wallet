@@ -18,7 +18,7 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import { goesWithWallet } from '@shared/storage/goes-with-wallet';
-import { SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
+import { SPEND_LEDGER_DAMAGED_KEY, SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
 
 const REPO_ROOT = join(fileURLToPath(import.meta.url), '../../../../..');
 const EXTENSION_ROOT = join(REPO_ROOT, 'apps/extension');
@@ -3746,7 +3746,7 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
   it('outside the ledger, only sign-out names its key, and it never writes it', () => {
     const naming = files
       .filter(f => !rel(f).startsWith('background/cat21/spend-ledger'))
-      .filter(f => /\bSPEND_LEDGER_KEY\b|cat21:spend-ledger/u.test(liveCode(read(f))))
+      .filter(f => /\bSPEND_LEDGER_(?:DAMAGED_)?KEY\b|cat21:spend-ledger/u.test(liveCode(read(f))))
       .map(rel)
       .filter(f => f !== 'shared/storage/spend-ledger-key.ts');
     expect(naming).toEqual(['shared/storage/goes-with-wallet.ts']);
@@ -4813,7 +4813,7 @@ describe('a window writes only the wallet it was opened with', () => {
         .filter(([, count]) => count > 0)
     );
     expect(accesses).toEqual(LOCAL_ACCESSES);
-    expect(goesWithWallet.keep).toEqual([SPEND_LEDGER_KEY]);
+    expect(goesWithWallet.keep).toEqual([SPEND_LEDGER_KEY, SPEND_LEDGER_DAMAGED_KEY]);
   });
 
   it('no step inside the lock sends a message or asks for another lock', () => {
