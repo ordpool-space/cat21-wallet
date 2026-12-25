@@ -382,6 +382,58 @@ describe('a write that lands after its time', () => {
     expect(local.store.get(AGENT_LIMITS_MOVED_KEY)).toBe(removed[AGENT_LIMITS_MOVED_KEY]);
   });
 
+  it('the move: agent mode that is held off is stored as off, whatever becomes of the hold', async () => {
+    const { local, session, limits } = setUp({
+      [ROOT]: { agentPolicy: { policies: { [ACCOUNT]: LIMITS } } },
+    });
+    const late = await giveUp(
+      local,
+      items => AGENT_LIMITS_MOVED_KEY in items,
+      () => limits.readFor(ACCOUNT)
+    );
+    late.land();
+    await vi.advanceTimersByTimeAsync(LONG_MS);
+    session.store.set(AGENT_MODE_OFF_KEY, [ACCOUNT]);
+    const answers: unknown[] = [];
+    await giveUp(
+      session,
+      items => AGENT_MODE_OFF_KEY in items,
+      async () => answers.push(await limits.save(ACCOUNT, TIGHTER, off(LIMITS)))
+    );
+    expect(answers).toEqual([{ outcome: 'saved-agent-mode-stays-off' }]);
+    expect(local.store.get(OFF_BESIDE)).toBe(true);
+  });
+
+  it('the move: a first one that lands during a save is no removal, off is stored', async () => {
+    const { local, session, limits } = setUp({
+      [ROOT]: { agentPolicy: { policies: { [ACCOUNT]: LIMITS } } },
+    });
+    const late = await giveUp(
+      local,
+      items => AGENT_LIMITS_MOVED_KEY in items,
+      () => limits.readFor(ACCOUNT)
+    );
+    expect(await limits.readFor(ACCOUNT)).toEqual(off(LIMITS));
+    const mark = local.store.get(AGENT_LIMITS_MOVED_KEY);
+    session.store.set(AGENT_MODE_OFF_KEY, [ACCOUNT]);
+    let hasLanded = false;
+    local.write.waits = items => {
+      // Right after the save wrote its limits.
+      if (AGENT_LIMITS_KEY in items && !hasLanded) {
+        hasLanded = true;
+        queueMicrotask(late.land);
+      }
+      return false;
+    };
+    expect(await limits.save(ACCOUNT, TIGHTER, off(LIMITS))).toEqual({
+      outcome: 'agent-mode-stays-off',
+    });
+    expect(hasLanded).toBe(true);
+    expect(local.store.get(OFF_BESIDE)).toBe(true);
+    await vi.advanceTimersByTimeAsync(LONG_MS);
+    expect(local.store.get(AGENT_LIMITS_MOVED_KEY)).toBe(mark);
+  });
+
   it('limits: agent mode turned off since stays off, and its entry is not touched', async () => {
     const { local, limits } = setUp();
     const late = await giveUp(

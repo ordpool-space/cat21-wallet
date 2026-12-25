@@ -271,8 +271,10 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
 
   /** What was turned off belongs to the wallet that is gone, once the limits began anew. */
   function noteMark(mark: unknown): void {
-    if (givenUp.has(mark) || mark === markSeen) return;
+    if (mark === markSeen) return;
     if (markSeen !== undefined) {
+      // A write that landed late, not a removal.
+      if (givenUp.has(mark)) return;
       offAsStored.clear();
       heldAsStored = null;
     }
