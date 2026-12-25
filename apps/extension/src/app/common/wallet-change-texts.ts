@@ -1,9 +1,13 @@
 import { StoredWalletError } from '@shared/storage/wallet-of-window';
 
 /** What a person reads when the stored wallet is not this window's any more, or was not changed. */
-export const reloadedText =
-  'Your wallet was changed in another window, so this window was reloaded.';
-export const phraseNotSavedText =
+export const oldWindowText =
+  'Another window changed the wallet in this browser. First write down the Secret Key of the wallet you see here, if you do not have it yet. Then reload: after that, this window may not be able to show it again.';
+/** Above the way to the Secret Key and the one to reload, on the page after a crash. */
+export const beforeReloadText =
+  'Before you reload, make sure you have your Secret Key written down.';
+export const secretKeyNotShownText = "The Secret Key can't be shown here right now.";
+const phraseNotSavedText =
   'Your wallet was changed in another window. This Secret Key was not saved in this browser.';
 /** For a window that shows the Secret Key of a wallet that was stored. */
 export const walletChangedText = 'Your wallet was changed in another window.';
@@ -19,6 +23,11 @@ export const stateUnreadableText =
 /** On the home page, while the storage takes no write. */
 export const storageRefusesNotice =
   'The wallet cannot save to its storage right now. You can see your balance and your Secret Key, but you cannot sign or send. Restart the browser. If this message stays, write down your Secret Key and keep it safe. Do not remove or reset the wallet.';
+/** Beside a Secret Key that is not stored yet: a window that goes takes it along. */
+const notSavedTryAgainText =
+  'The wallet could not be saved. Write down your Secret Key before you close this window, then try again.';
+const notSavedText =
+  'The wallet could not be saved. Write down your Secret Key before you close this window.';
 const notStoredText =
   'The wallet could not save your Secret Key, so nothing was stored. Your Secret Key stays the same. Try again.';
 const saveUnknownText =
@@ -40,19 +49,18 @@ export function saveFailedText(error: unknown) {
   if (!(error instanceof StoredWalletError)) return notStoredText;
   return {
     changed: phraseNotSavedText,
-    unreadable: storageUnreadableText,
-    silent: storageSilentText,
+    unreadable: notSavedText,
+    silent: notSavedTryAgainText,
     unknown: saveUnknownText,
   }[error.refusal];
 }
 
-/** Whether it is certain that nothing was written, so the same Secret Key can be saved again. */
+/**
+ * Whether the same Secret Key can be saved again: it is certain that nothing was written, and
+ * the window still knows which wallet is stored.
+ */
 export function canSaveAgain(error: unknown) {
-  return (
-    !(error instanceof StoredWalletError) ||
-    error.refusal === 'silent' ||
-    error.refusal === 'unreadable'
-  );
+  return !(error instanceof StoredWalletError) || error.refusal === 'silent';
 }
 
 export function removalFailedText(error: unknown) {

@@ -9,6 +9,21 @@ import { RouterErrorBoundary } from './app-error-boundary';
 vi.mock('@app/query/common/compliance-checker/compliance-checker.query', () => ({
   compliantErrorBody: 'Unable to handle request, errorCode: 1398',
 }));
+const reload = vi.hoisted(() => vi.fn());
+vi.mock('@app/common/reload-window', () => ({ reloadWindow: reload }));
+const view = vi.hoisted(() => ({ hasFailed: false }));
+vi.mock('@app/store/software-keys/software-key.selectors', () => ({
+  useActiveSoftwareKey: () => {
+    if (view.hasFailed) throw new Error('No store');
+    return { type: 'software', encryptedSecretKey: '00' };
+  },
+  selectWalletSalt: () => '00',
+}));
+vi.mock('@app/store/in-memory-key/in-memory-key.selectors', () => ({
+  useActiveWalletSecretKey: () => null,
+}));
+vi.mock('@app/common/after-other-window', () => ({ subscribeToLock: () => () => undefined }));
+vi.mock('react-redux', () => ({ useSelector: (select: () => unknown) => select() }));
 vi.mock('../toasts/use-toast', () => ({ useToast: () => ({ success: () => undefined }) }));
 
 const copied = vi.hoisted(() => vi.fn());
@@ -49,5 +64,33 @@ test('the crash page names this wallet, its issues page and what never to send',
   expect(block?.textContent).toBe(text.replaceAll('\n', ''));
   expect(document.body.textContent).not.toMatch(/legal|No coins/u);
   expect(written).toHaveBeenCalled();
+  written.mockRestore();
+});
+
+test.each([
+  ['asks for the password', false],
+  ['says that it cannot be shown', true],
+])('the crash page leads to the Secret Key before the reload, and %s', async (_, hasFailed) => {
+  view.hasFailed = hasFailed;
+  const written = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const router = createMemoryRouter([
+    { path: '/', element: <Crash />, errorElement: <RouterErrorBoundary /> },
+  ]);
+  render(<RouterProvider router={router} />);
+  const before = await screen.findByText(
+    'Before you reload, make sure you have your Secret Key written down.'
+  );
+  const names = screen.getAllByRole('button').map(({ textContent }) => textContent?.trim());
+  expect(names).toEqual(['View Secret Key', 'Copy error', 'Reload extension']);
+  const button = screen.getByRole('button', { name: 'View Secret Key' });
+  expect(before.compareDocumentPosition(button)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  fireEvent.click(button);
+  expect(screen.queryByLabelText('Enter your password') === null).toBe(hasFailed);
+  const notShown = "The Secret Key can't be shown here right now.";
+  expect(screen.queryByText(notShown) !== null).toBe(hasFailed);
+  expect(reload).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Reload extension' }));
+  expect(reload).toHaveBeenCalledTimes(1);
+  reload.mockClear();
   written.mockRestore();
 });

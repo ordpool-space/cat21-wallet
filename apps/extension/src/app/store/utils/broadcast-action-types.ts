@@ -2,8 +2,8 @@ import { type Middleware, type MiddlewareAPI, isAction } from '@reduxjs/toolkit'
 
 import { resetWallet } from '@leather.io/state';
 
-// HACK -- Cat21: see walletNamedBy.
-import { walletIdOf } from '@shared/storage/wallet-of-window';
+// HACK -- Cat21: see walletNamedBy and oldWindow below.
+import { oldWindow, walletIdOf } from '@shared/storage/wallet-of-window';
 
 import { inMemoryKeySlice } from '../in-memory-key/in-memory-key.slice';
 
@@ -24,10 +24,11 @@ export function broadcastActionTypeToOtherFramesMiddleware(
 ): ReturnType<Middleware> {
   return function (next) {
     return function (action) {
-      /* HACK -- Cat21: see walletNamedBy. Upstream:
+      /* HACK -- Cat21: see walletNamedBy, and what happens to a wallet that is not the stored
+         one is no other window's. Upstream:
       if (isAction(action)) void chrome.runtime.sendMessage({ method: action.type });
       */
-      if (isAction(action)) {
+      if (isAction(action) && oldWindow() === null) {
         void chrome.runtime.sendMessage({
           method: action.type,
           ...walletNamedBy(action.type, api.getState()),

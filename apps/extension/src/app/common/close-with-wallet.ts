@@ -12,8 +12,8 @@ import { store } from '@app/store';
 async function closeWith(walletId: string | null, isMeant: (storedId: string | null) => boolean) {
   if (walletId === null || walletIdOf(store.getState()) !== walletId) return;
   try {
-    const { id } = await lookAtStoredWallet();
-    if (isMeant(id)) closeWindow();
+    const { root } = await lookAtStoredWallet();
+    if (isMeant(walletIdOf(root))) closeWindow();
   } catch (error) {
     logger.error('The window stays open', { error: String(error) });
   }

@@ -1,91 +1,99 @@
-import { type ReactNode, useEffect, useSyncExternalStore } from 'react';
+import { type ReactNode, useState, useSyncExternalStore } from 'react';
 
-import { Box, Flex, styled } from 'leather-styles/jsx';
+import { Flex, Stack, styled } from 'leather-styles/jsx';
 
 import { Button } from '@leather.io/ui';
 
 import { oldWindow, subscribeToOldWindow } from '@shared/storage/wallet-of-window';
-import { closeWindow } from '@shared/utils';
+import { closeWindowAsAsked } from '@shared/utils';
 
 import { nothingSignedText } from '@app/common/nothing-signed';
 import { phraseOnScreen, subscribeToPhraseOnScreen } from '@app/common/phrase-on-screen';
 import { reloadWindow } from '@app/common/reload-window';
 import { isRequestWindow } from '@app/common/request-window';
-import {
-  phraseNotSavedText,
-  reloadedText,
-  walletChangedText,
-} from '@app/common/wallet-change-texts';
-import { useToast } from '@app/features/toasts/use-toast';
+import { StoredWalletNotice } from '@app/common/stored-wallet-notice';
+import { oldWindowText, walletChangedText } from '@app/common/wallet-change-texts';
+import { useActiveWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
+import { useHasLedgerKeys } from '@app/store/ledger/ledger.selectors';
+import { useActiveSoftwareKey } from '@app/store/software-keys/software-key.selectors';
 import { hasSignedHere } from '@app/store/unlock-id';
 
-const reloadedKey = 'cat21-window-reloaded';
-/** A window the browser does not close is there still after this. */
-const closeWaitMs = 1_000;
+import { SecretKeyOfWindow } from './secret-key-of-window';
 
-function reloadAndTell() {
-  sessionStorage.setItem(reloadedKey, 'yes');
-  reloadWindow();
+/** What the person has to know, and to do in this order. */
+function Notice({ hasPhraseOnScreen }: { hasPhraseOnScreen: boolean }) {
+  const hasSoftwareKey = !!useActiveSoftwareKey();
+  const isUnsaved = !!useActiveWalletSecretKey() && !hasSoftwareKey;
+  const isLedger = useHasLedgerKeys();
+  const [views, setViews] = useState(0);
+  const canView = hasSoftwareKey || isUnsaved;
+
+  // A window without a wallet and without a Secret Key has nothing to lose.
+  if (!canView && !hasPhraseOnScreen && !isLedger) return <StoredWalletNotice stop="there" />;
+
+  return (
+    <>
+      <styled.p textStyle="label.02">
+        {canView || hasPhraseOnScreen ? oldWindowText : walletChangedText}
+      </styled.p>
+      {canView && (
+        <Button fullWidth onClick={() => setViews(views + 1)}>
+          View Secret Key
+        </Button>
+      )}
+      {/* Each click asks for the password anew. */}
+      {views > 0 && <SecretKeyOfWindow key={views} />}
+      <Button fullWidth variant="outline" onClick={reloadWindow}>
+        Reload
+      </Button>
+    </>
+  );
 }
 
 /**
- * A window whose wallet is not the stored one any more. It closes when that wallet was
- * removed and reloads when another one is stored. A Secret Key on the screen stays until
- * the person goes on, and so does a request: its window would ask the same for the other
- * wallet. The site hears of a request as it does of every window that closes.
+ * A window whose wallet is not the stored one any more. It can be the only place that still
+ * shows the Secret Key of its wallet, so it goes only when the person closes or reloads it.
+ * This stands in place of every page, so that nobody sends to an address of that wallet; only
+ * a page with a Secret Key on it stays. The page of a request is hidden and goes on, because
+ * it still answers its site when a transaction was on its way.
  */
 export function OldWindow({ children }: { children: ReactNode }) {
   const old = useSyncExternalStore(subscribeToOldWindow, oldWindow);
   const phrase = useSyncExternalStore(subscribeToPhraseOnScreen, phraseOnScreen);
-  const isStoppedRequest = old === 'changed' && phrase === null && isRequestWindow();
-  const { keep } = useToast();
+  const hasPhraseOnScreen = phrase === 'unsaved' || phrase === 'stored';
+  const isStopped = old !== null && !hasPhraseOnScreen;
+  const isRequest = isRequestWindow();
 
-  useEffect(() => {
-    if (sessionStorage.getItem(reloadedKey) === null) return;
-    sessionStorage.removeItem(reloadedKey);
-    keep({ message: reloadedText, txids: [] });
-  }, [keep]);
-
-  useEffect(() => {
-    if (old === null || phrase !== null || isStoppedRequest) return;
-    if (old === 'changed') {
-      reloadAndTell();
-      return;
-    }
-    closeWindow();
-    const timer = setTimeout(reloadAndTell, closeWaitMs);
-    return () => clearTimeout(timer);
-  }, [old, phrase, isStoppedRequest]);
-
-  const phraseText = phrase === 'unsaved' ? phraseNotSavedText : walletChangedText;
-  const requestText = hasSignedHere() ? walletChangedText : nothingSignedText;
   // The page stays in one place of the tree, so what was typed in it stays too.
   return (
     <>
-      {old !== null && (phrase !== null || isStoppedRequest) && (
-        <Flex
+      {old !== null && (
+        <Stack
           role="alert"
           data-testid="old-window"
-          alignItems="center"
           bg="yellow.background-primary"
-          gap="space.04"
-          px="space.05"
-          py="space.03"
+          gap="space.03"
+          p="space.05"
           width="100%"
         >
-          <styled.span flexGrow={1} textStyle="label.02">
-            {isStoppedRequest ? requestText : phraseText}
-          </styled.span>
-          {isStoppedRequest ? (
-            <Button onClick={() => closeWindow()}>Close</Button>
-          ) : (
-            <Button onClick={reloadWindow}>Reload</Button>
+          <Notice hasPhraseOnScreen={hasPhraseOnScreen} />
+          {isStopped && isRequest && (
+            <Flex alignItems="center" gap="space.04">
+              <styled.span flexGrow={1} textStyle="label.02">
+                {hasSignedHere() ? walletChangedText : nothingSignedText}
+              </styled.span>
+              <Button variant="outline" onClick={closeWindowAsAsked}>
+                Close
+              </Button>
+            </Flex>
           )}
-        </Flex>
+        </Stack>
       )}
-      <Box display="contents" inert={isStoppedRequest}>
-        {children}
-      </Box>
+      {(!isStopped || isRequest) && (
+        <div style={{ display: isStopped ? 'none' : 'contents' }} inert={isStopped}>
+          {children}
+        </div>
+      )}
     </>
   );
 }

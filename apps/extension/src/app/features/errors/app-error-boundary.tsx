@@ -1,8 +1,10 @@
+// HACK -- Cat21: see ActionButtons.
+import { useState } from 'react';
 import { useRouteError } from 'react-router';
 
 import BroadcastError from '@assets/images/unhappy-face-ui.png';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
-import { Box, Center, Flex, HStack, styled } from 'leather-styles/jsx';
+import { Box, Center, Flex, HStack, Stack, styled } from 'leather-styles/jsx';
 
 import { Button, CopyIcon, Link } from '@leather.io/ui';
 import { isError } from '@leather.io/utils';
@@ -12,7 +14,12 @@ import { issuesPageUrl, neverSendSecretKeyText } from '@shared/issues-page';
 
 import { Prism } from '@app/common/clarity-prism';
 import { useClipboard } from '@app/common/hooks/use-copy-to-clipboard';
+// HACK -- Cat21: see ActionButtons.
+import { usePhraseOnScreen } from '@app/common/phrase-on-screen';
+import { reloadWindow } from '@app/common/reload-window';
 import { isPopupMode } from '@app/common/utils';
+import { beforeReloadText } from '@app/common/wallet-change-texts';
+import { SecretKeyOfWindow } from '@app/features/container/secret-key-of-window';
 import { compliantErrorBody } from '@app/query/common/compliance-checker/compliance-checker.query';
 import { CodeBlock } from '@app/ui/components/codeblock';
 
@@ -116,19 +123,31 @@ interface ActionButtonsProps {
   onClickCopy(): void;
 }
 
+/* HACK -- Cat21: the way to the Secret Key goes before the reload, which can take it along.
+   Upstream has the two buttons "Copy error" and "Reload extension" alone, in one row. */
 function ActionButtons({ onClickCopy }: ActionButtonsProps) {
+  const [views, setViews] = useState(0);
+  usePhraseOnScreen('stored');
   return (
-    <HStack width="100%" gap="space.04">
-      <Button flex="1" onClick={onClickCopy} variant="outline">
-        <Center gap="5">
-          Copy error
-          <CopyIcon />
-        </Center>
+    <Stack width="100%" gap="space.04">
+      <styled.p textStyle="label.02">{beforeReloadText}</styled.p>
+      <Button fullWidth onClick={() => setViews(views + 1)}>
+        View Secret Key
       </Button>
-      <Button flex="1" onClick={() => window.location.reload()}>
-        Reload extension
-      </Button>
-    </HStack>
+      {/* Each click asks for the password anew. */}
+      {views > 0 && <SecretKeyOfWindow key={views} />}
+      <HStack width="100%" gap="space.04">
+        <Button flex="1" onClick={onClickCopy} variant="outline">
+          <Center gap="5">
+            Copy error
+            <CopyIcon />
+          </Center>
+        </Button>
+        <Button flex="1" variant="outline" onClick={reloadWindow}>
+          Reload extension
+        </Button>
+      </HStack>
+    </Stack>
   );
 }
 

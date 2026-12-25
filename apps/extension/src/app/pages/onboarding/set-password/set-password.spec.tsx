@@ -94,6 +94,10 @@ describe('a wallet that was not stored', () => {
       'Your wallet was changed in another window. This Secret Key was not saved in this browser.',
     ],
     [
+      'unreadable' as const,
+      'The wallet could not be saved. Write down your Secret Key before you close this window.',
+    ],
+    [
       'unknown' as const,
       'This browser did not confirm that your wallet was saved. Make sure you have your Secret Key written down, then close the browser completely and open it again.',
     ],
@@ -115,7 +119,7 @@ describe('a wallet that was not stored', () => {
     mocks.setPassword.mockRejectedValueOnce(new StoredWalletError('silent')).mockResolvedValue();
     await setPassword();
     expect((await screen.findByRole('alert')).textContent).toBe(
-      'The wallet could not reach its storage, so nothing was changed. Restart the browser and try again.'
+      'The wallet could not be saved. Write down your Secret Key before you close this window, then try again.'
     );
     expect(screen.queryByTestId(OnboardingSelectors.SecretKey)).toBeNull();
     await waitFor(() => expect(continueButton().disabled).toBe(false));

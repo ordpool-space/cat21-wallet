@@ -4752,6 +4752,65 @@ describe('a window writes only the wallet it was opened with', () => {
     ]);
   });
 
+  it('every reload, every closing and every sentence that asks for one is known', () => {
+    // A window whose wallet is not the stored one, or with a Secret Key that is stored
+    // nowhere, can be the only place that shows it. For a new entry: can it stand in such a
+    // window? Then the way to the Secret Key comes before it.
+    function countsOf(pattern: RegExp) {
+      return Object.fromEntries(
+        sources
+          .map(({ file, code }) => [file, code.match(pattern)?.length ?? 0] as const)
+          .filter(([, count]) => count > 0)
+      );
+    }
+    expect(
+      countsOf(/\breloadWindow\}|\breloadWindow\(\)|\blocation\.reload\(|\btabs\.reload\(/gu)
+    ).toEqual({
+      // The person locks the wallet; the page of an old window has no button for it.
+      'app/common/hooks/use-key-actions.ts': 1,
+      'app/common/reload-window.ts': 2,
+      // "Open it", in a window without a wallet.
+      'app/common/stored-wallet-notice.tsx': 1,
+      // Below "View Secret Key".
+      'app/features/container/old-window.tsx': 1,
+      // The window never read a wallet.
+      'app/features/container/stored-state.tsx': 1,
+      // Below "View Secret Key".
+      'app/features/errors/app-error-boundary.tsx': 1,
+      // Pages of the web, not windows of the wallet.
+      'app/store/onboarding/onboarding.hooks.ts': 1,
+    });
+    expect(filesWith(/\b(?:runtime\.reload|windows\.remove|tabs\.remove)\b/u)).toEqual([]);
+
+    // Every other closing goes through `closeWindow`, which leaves an old window open.
+    expect(filesWith(/\bwindow\.close\(/u)).toEqual(['shared/utils.ts']);
+    expect(countsOf(/\bcloseWindowAsAsked\b/gu)).toEqual({
+      'app/features/container/old-window.tsx': 2,
+      'shared/utils.ts': 2,
+    });
+    expect(liveCode(read(join(SRC, 'shared/utils.ts')))).toContain(
+      "if (oldWindow() !== 'changed') closeWindowAsAsked();"
+    );
+
+    expect(
+      countsOf(
+        /\breload\b(?!\()|\brestart the\b|\bclose (?:this|the) (?:window|tab|browser)\b|\breopen\b/giu
+      )
+    ).toEqual({
+      // Below: pages of a request or an action, which an old window does not show.
+      'app/common/nothing-signed.ts': 2,
+      'app/features/cat21-confirmation/cat21-error-copy.ts': 1,
+      'app/features/psbt-signer/request-ended-error.ts': 2,
+      'app/pages/cat21-confirm/amount-shown.ts': 2,
+      'app/pages/cat21-confirm/cat21-orderbook-publish-status.tsx': 2,
+      // Each with the windows it is for beside it.
+      'app/common/wallet-change-texts.ts': 11,
+      'app/features/container/old-window.tsx': 1,
+      'app/features/container/stored-state.tsx': 1,
+      'app/features/errors/app-error-boundary.tsx': 1,
+    });
+  });
+
   it('every signature asks for the own wallet', () => {
     expect(filesWith(/await assertSigningOwnWallet\(signedFor\)/u)).toEqual([
       'app/features/psbt-signer/hooks/use-psbt-signing-gate.ts',

@@ -1,7 +1,13 @@
 import { useEffect } from 'react';
 
-/** Whose Secret Key a page shows: one that no password protects yet, or the stored wallet's. */
-type Phrase = 'unsaved' | 'stored';
+type Phrase =
+  /** One that no password protects yet. */
+  | 'unsaved'
+  /** The one of the window's wallet, on its own page or within reach on the page after a crash. */
+  | 'stored'
+  /** The one a person has shown beside the page, see `secret-key-of-window.tsx`. */
+  | 'viewed';
+const inOrder: Phrase[] = ['unsaved', 'stored', 'viewed'];
 
 const shown = new Set<{ phrase: Phrase }>();
 const listeners = new Set<() => void>();
@@ -10,10 +16,10 @@ function tell() {
   for (const listener of [...listeners]) listener();
 }
 
-/** What is on the screen now; an unsaved Secret Key counts before a stored one. */
+/** What is on the screen now, the first of them in this order. */
 export function phraseOnScreen(): Phrase | null {
   const phrases = [...shown].map(({ phrase }) => phrase);
-  return phrases.includes('unsaved') ? 'unsaved' : (phrases[0] ?? null);
+  return inOrder.find(phrase => phrases.includes(phrase)) ?? null;
 }
 
 export function subscribeToPhraseOnScreen(listener: () => void) {
@@ -21,7 +27,7 @@ export function subscribeToPhraseOnScreen(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 
-/** For a page with a Secret Key a person may be writing down: the window is not reloaded meanwhile. */
+/** For a page with a Secret Key a person may be writing down: the window is not closed meanwhile. */
 export function usePhraseOnScreen(phrase: Phrase, isShown = true) {
   useEffect(() => {
     if (!isShown) return;

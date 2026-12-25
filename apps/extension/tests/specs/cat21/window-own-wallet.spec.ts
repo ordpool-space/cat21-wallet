@@ -112,11 +112,9 @@ test.describe('a wallet that ends in another window', () => {
 
     await second.home.signOut();
     await expect(second.page.getByTestId(OnboardingSelectors.SignUpBtn)).toBeVisible();
-    // The browser closes the window, or the window opens again without a wallet.
+    // The browser closes the window, or the window shows no page of that wallet any more.
     await expect
-      .poll(async () =>
-        page.isClosed() ? true : page.getByTestId(OnboardingSelectors.SignUpBtn).isVisible()
-      )
+      .poll(async () => (page.isClosed() ? true : page.getByTestId('old-window').isVisible()))
       .toBe(true);
     const stored = await readStored(context);
     expect(stored.id).toBeUndefined();
@@ -155,25 +153,32 @@ test.describe('a wallet that ends in another window', () => {
       // The request of the older window: nothing is signed, and the site hears it once.
       await request.sign.click();
       await expect(
-        request.popup.getByText('Your wallet was changed in another window, so nothing was signed.')
+        request.popup
+          .getByTestId('old-window')
+          .getByText('Your wallet was changed in another window, so nothing was signed.')
       ).toBeVisible();
       await closeOnceAnswered(request.popup);
       const refused = await request.answer;
       expect(refused).toHaveProperty('error');
       expect(refused).not.toHaveProperty('result');
 
-      // The older window asks to store its state, finds the other wallet and opens it.
-      const isLoadedAgain = older.page.waitForEvent('load');
+      // The older window asks to store its state and finds the other wallet. It stays, shows
+      // its own Secret Key for its password, and opens the stored wallet once it is reloaded.
+      const loads: string[] = [];
+      older.page.on('load', () => loads.push('load'));
       await raiseAccounts(older.page, publicTestFingerprint, 7);
-      await isLoadedAgain;
-      expect(await readStored(context)).toMatchObject({ id: stored.id, key: stored.key });
+      const notice = older.page.getByTestId('old-window');
+      await expect(notice).toBeVisible();
+      await expect(older.page.getByTestId(HomePageSelectors.HomePageContainer)).toHaveCount(0);
+      await notice.getByRole('button', { name: 'View Secret Key' }).click();
+      await notice.getByLabel('Enter your password').first().fill(TEST_PASSWORD);
+      await notice.getByRole('button', { name: 'Continue' }).click();
+      await expect(notice.getByTestId(OnboardingSelectors.SecretKey).first()).toBeVisible();
+      expect(await readStored(context)).toEqual(stored);
+      expect(loads).toEqual([]);
+      await notice.getByRole('button', { name: 'Reload' }).click();
       await expect(older.page.getByTestId(HomePageSelectors.HomePageContainer)).toBeVisible();
-      const reloaded = older.page.getByRole('status').filter({
-        hasText: 'Your wallet was changed in another window, so this window was reloaded.',
-      });
-      await expect(reloaded).toBeVisible();
-      await reloaded.getByRole('button', { name: 'Close' }).click();
-      await expect(reloaded).toBeHidden();
+      expect(await readStored(context)).toMatchObject({ id: stored.id, key: stored.key });
 
       // The newer window still writes and signs.
       const [fingerprint] = stored.wallets;

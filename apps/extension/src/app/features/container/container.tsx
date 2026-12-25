@@ -4,9 +4,9 @@ import { Outlet, useLocation } from 'react-router';
 import { RouteUrls } from '@shared/route-urls';
 import { analytics } from '@shared/utils/analytics';
 
+// HACK -- Cat21: see their uses below.
+import { leaveAfterRemoval, lockWindow } from '@app/common/after-other-window';
 import { initalizeAnalytics, useHandleQueuedBackgroundAnalytics } from '@app/common/app-analytics';
-// HACK -- Cat21: see its use below.
-import { closeWithLocked, closeWithRemoved } from '@app/common/close-with-wallet';
 import { followAccountSwitch } from '@app/common/follow-account-switch';
 import { ContainerLayout } from '@app/components/layout';
 import { LoadingSpinner } from '@app/components/loading-spinner';
@@ -38,12 +38,12 @@ export function Container() {
 
   const hasStateRehydrated = useHasStateRehydrated();
   useSyncAddressMonitor();
-  /* HACK -- Cat21: see `close-with-wallet.ts`. Upstream:
+  /* HACK -- Cat21: see `after-other-window.ts`. Upstream:
   useOnWalletLock(() => closeWindow());
   useOnSignOut(() => closeWindow());
   */
-  useOnWalletLock(walletId => void closeWithLocked(walletId));
-  useOnSignOut(walletId => void closeWithRemoved(walletId));
+  useOnWalletLock(walletId => void lockWindow(walletId));
+  useOnSignOut(walletId => void leaveAfterRemoval(walletId));
   useRestoreFormState();
   useHandleQueuedBackgroundAnalytics();
   /* HACK -- Cat21: see `follow-account-switch.ts`. Upstream:
@@ -63,17 +63,18 @@ export function Container() {
 
   return (
     <>
-      {isShowingSwitchAccount && (
-        <SwitchAccountSheet
-          isShowing={isShowingSwitchAccount}
-          onClose={() => setIsShowingSwitchAccount(false)}
-        />
-      )}
       <InAppMessages />
       {/* HACK -- Cat21: the message that stays until it is closed. */}
       <KeptToast />
       {/* HACK -- Cat21: for a window whose wallet is not the stored one any more. */}
       <OldWindow>
+        {/* HACK -- Cat21: with the page, see OldWindow. Upstream: before InAppMessages. */}
+        {isShowingSwitchAccount && (
+          <SwitchAccountSheet
+            isShowing={isShowingSwitchAccount}
+            onClose={() => setIsShowingSwitchAccount(false)}
+          />
+        )}
         <ContainerLayout>
           {/* HACK -- Cat21: tells the gates which page is open. Upstream:
           <Outlet context={{ isShowingSwitchAccount, setIsShowingSwitchAccount }} />
