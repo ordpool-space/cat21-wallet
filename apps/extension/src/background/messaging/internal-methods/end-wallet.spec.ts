@@ -12,6 +12,12 @@ import { walletIdOf } from '@shared/storage/wallet-of-window';
 
 const wallet = storedRoot();
 const WALLET_ID = walletIdOf(wallet);
+/** Its encrypted Secret Key is missing, so nobody can name it. */
+const [keyId] = wallet.softwareKeys.ids;
+const keyless = {
+  ...wallet.softwareKeys,
+  entities: { [keyId]: { type: 'software', id: keyId } },
+};
 const local = {
   'persist:root': wallet,
   addressMonitorStore: ['an address'],
@@ -49,11 +55,13 @@ const logged = vi.hoisted(() => ({
 vi.mock('@shared/logger', () => ({ logger: logged }));
 
 let browser: ReturnType<typeof browserStorage>;
+let locks: ReturnType<typeof lockManager>;
 let send: (message: unknown, url?: string) => Promise<unknown>;
 let isForgotten: () => boolean;
 
 beforeEach(async () => {
-  Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
+  locks = lockManager();
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: locks });
   browser = browserStorage({ local, session });
   vi.stubGlobal('chrome', {
     storage: browser.chromeStorage,
@@ -97,6 +105,27 @@ describe('the removal of a wallet', () => {
     expect(isForgotten()).toBe(false);
   });
 
+  it.each(
+    ['RemoveWallet', 'EndWalletUse'].flatMap(method =>
+      [undefined, 2, 3, 4].map(version => ({ method, version }))
+    )
+  )(
+    'is not done when neither the window nor the storage has a name: $method, version $version',
+    async ({ method, version }) => {
+      collaborators.drop.mockResolvedValue();
+      await browser.local.put({
+        'persist:root': { ...wallet, softwareKeys: keyless, _persist: { version } },
+      });
+      const was = browser.local.all();
+      const answer = await send({ method, payload: {} });
+      expect(answer).toEqual({ result: 'refused', refusal: 'changed' });
+      expect(browser.local.all()).toEqual(was);
+      expect(browser.session.all()).toEqual(session);
+      expect(collaborators.drop).not.toHaveBeenCalled();
+      expect(isForgotten()).toBe(false);
+    }
+  );
+
   it('is done too when the session cannot be listed, with the key that unlocks', async () => {
     browser.session.before.set('get', () => Promise.reject(new Error('IO error at encryptionKey')));
     const answer = await send({ method: 'RemoveWallet', payload: { walletId: WALLET_ID } });
@@ -121,9 +150,8 @@ describe('the removal of a wallet', () => {
 });
 
 describe('the removal of a damaged wallet', () => {
-  const { softwareKeys } = wallet;
   const _persist = { version: 3, rehydrated: true };
-  const damaged = { ...wallet, softwareKeys: { ...softwareKeys, salt: null }, _persist };
+  const damaged = { ...wallet, softwareKeys: keyless, _persist };
   const refused = { result: 'refused', refusal: 'changed' };
 
   it('takes what every removal takes', async () => {
@@ -156,6 +184,8 @@ describe('the removal of a damaged wallet', () => {
     const turn = Promise.withResolvers<void>();
     void navigator.locks.request('cat21-stored-wallet', () => turn.promise);
     const answer = send({ method: 'RemoveDamagedWallet' });
+    // The request stands in the line, so all it did before its turn is done.
+    await vi.waitFor(() => expect(locks.open).toBe(2));
     await browser.local.put({ 'persist:root': { ...wallet, _persist } });
     turn.resolve();
     expect(await answer).toEqual(refused);

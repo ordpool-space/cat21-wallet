@@ -357,7 +357,8 @@ describe('a state that is read', () => {
 describe('a wallet that is damaged', () => {
   const damagedText =
     "The wallet stored in this browser is damaged and can't be opened. Nothing was deleted. You can sign out to remove it from this browser. You can only get it back with its own Secret Key, the words you wrote down. This window can't show them, so sign out only if you have them.";
-  const damaged = { ...today, softwareKeys: { ...today.softwareKeys, salt: null } };
+  const keyless = { [FINGERPRINT]: { type: 'software', id: FINGERPRINT } };
+  const damaged = { ...today, softwareKeys: { ...today.softwareKeys, entities: keyless } };
   const sent = vi.fn<(message: unknown) => Promise<unknown>>();
 
   function isRemoval(message: unknown) {

@@ -26,7 +26,7 @@ const otherWalletText =
   "Another wallet may be stored in this browser, so this one can't be added here now. Keep this Secret Key safe. Do not remove the other wallet unless you have its Secret Key too.";
 
 const { softwareKeys, ...others } = storedRoot();
-const withoutSalt = { ...others, softwareKeys: { ...softwareKeys, salt: null } };
+const withoutKey = { ...others, softwareKeys: { ...softwareKeys, entities: {} } };
 
 let browser: ReturnType<typeof browserStorage>;
 beforeEach(() => {
@@ -59,7 +59,7 @@ it.each<[string, Record<string, unknown>, string, string]>([
   ['nothing is stored', {}, newWindowText, otherWalletText],
   ['settings alone are stored', { [ROOT]: { settings: {} } }, newWindowText, otherWalletText],
   ['another wallet is stored', { [ROOT]: storedRoot() }, otherWalletText, newWindowText],
-  ['a wallet nobody can name is stored', { [ROOT]: withoutSalt }, otherWalletText, newWindowText],
+  ['a wallet nobody can name is stored', { [ROOT]: withoutKey }, otherWalletText, newWindowText],
 ])('says what to do while %s', async (_, stored, told, other) => {
   await browser.local.put(stored);
   show();

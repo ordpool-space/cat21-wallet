@@ -31,13 +31,20 @@ const SECOND = 'legal winner thank year wave sausage worth useful legal winner t
 const FIRST_FINGERPRINT = '73c5da0a';
 
 let browser: ReturnType<typeof browserStorage>;
+/** The wallet that was stored each time the service worker ended the use of one. */
+const endedWhile: (string | null)[] = [];
+const toSite = vi.fn<typeof chrome.tabs.sendMessage>(() => Promise.resolve());
 
 async function openWorker() {
   vi.resetModules();
-  const { endWalletUse, removeWallet } = await import(
+  const { endWalletUse, forgetWithWallet, removeDamagedWallet, removeWallet } = await import(
     '@background/messaging/internal-methods/end-wallet'
   );
+  const { walletIdOf } = await import('@shared/storage/wallet-of-window');
+  // In place of `background.ts`, which ends the sessions at the orderbook here.
+  forgetWithWallet(() => void endedWhile.push(walletIdOf(browser.local.all()[ROOT])));
   return (message: { method: string; payload?: { walletId: string | null } }) => {
+    if (message.method === 'RemoveDamagedWallet') return removeDamagedWallet();
     if (message.method === 'RemoveWallet') return removeWallet(message.payload?.walletId ?? null);
     if (message.method === 'EndWalletUse') return endWalletUse(message.payload?.walletId ?? null);
     return Promise.resolve();
@@ -124,13 +131,15 @@ async function make(page: Page, phrase: string, password: string) {
 }
 
 beforeEach(async () => {
+  endedWhile.length = 0;
+  toSite.mockClear();
   Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
   localStorage.clear();
   browser = browserStorage();
   vi.stubGlobal('chrome', {
     ...chrome,
     storage: browser.chromeStorage,
-    tabs: { query: () => Promise.resolve([]), sendMessage: () => Promise.resolve() },
+    tabs: { query: () => Promise.resolve([]), sendMessage: toSite },
     windows: { getAll: () => Promise.resolve([]) },
     runtime: { sendMessage: () => Promise.resolve() },
   });
@@ -209,7 +218,10 @@ describe('a stored wallet', { timeout: 60_000 }, () => {
     await make(page, FIRST, 'second password');
     const next = await openWindow();
     expect(next.store.getState().agentPolicy.policies).toEqual({});
-    expect(browser.local.all()[ROOT]).toMatchObject({ agentPolicy: { policies: {} } });
+    expect(Object(browser.local.all()[ROOT]).agentPolicy).toEqual({
+      policies: {},
+      spentToday: {},
+    });
   });
 
   it('that is opened keeps its bytes and its password', async () => {
@@ -224,6 +236,55 @@ describe('a stored wallet', { timeout: 60_000 }, () => {
     expect(root).toMatchObject({ softwareKeys });
     await page.unlock('first password');
     expect(page.keysInMemory()).toEqual([FIRST_FINGERPRINT]);
+  });
+
+  it.each([
+    ['no salt', undefined],
+    ['nothing as its salt', null],
+    ['an empty salt', ''],
+  ])('with %s opens with its password each time, and is no damaged one', async (_, salt) => {
+    await make(await openWindow(), FIRST, 'first password');
+    const { encryptMnemonic } = await import('@stacks/encryption');
+    const key = {
+      type: 'software',
+      id: FIRST_FINGERPRINT,
+      encryptedSecretKey: bytesToHex(await encryptMnemonic(FIRST, 'first password')),
+    };
+    const { salt: _salt, ...keys } = z
+      .object({ softwareKeys: z.object({ ids: z.array(z.string()) }).passthrough() })
+      .parse(Object(browser.local.all()[ROOT])).softwareKeys;
+    const softwareKeys = {
+      ...keys,
+      entities: { [FIRST_FINGERPRINT]: key },
+      ...(salt === undefined ? {} : { salt }),
+    };
+    const root = { ...Object(browser.local.all()[ROOT]), softwareKeys };
+    browser = browserStorage({ local: { [ROOT]: root } });
+    Object.assign(chrome, { storage: browser.chromeStorage });
+    const [page, other] = [await openWindow(), await openWindow()];
+    const name = page.wallet.ownWalletId();
+    expect(name).toEqual(expect.any(String));
+    for (const each of [page, other]) {
+      await expect(each.unlock('another password')).rejects.toThrow();
+      await each.unlock('first password');
+      expect(each.keysInMemory()).toEqual([FIRST_FINGERPRINT]);
+      await each.clickTheme('dark');
+    }
+    // The unlock stores nothing beside its session: the key and the name stay.
+    expect(browser.local.all()[ROOT]).toMatchObject({
+      softwareKeys,
+      settings: { userSelectedTheme: 'dark' },
+    });
+    expect([storedName(page), page.wallet.oldWindow(), other.wallet.oldWindow()]).toEqual([
+      name,
+      null,
+      null,
+    ]);
+    const answer = await chrome.runtime.sendMessage({ method: 'RemoveDamagedWallet' });
+    expect(answer).toEqual({ result: 'refused', refusal: 'changed' });
+    const next = await openWindow();
+    await next.unlock('first password');
+    expect(next.keysInMemory()).toEqual([FIRST_FINGERPRINT]);
   });
 
   it('is removed with its session, and only the settings are stored after', async () => {
@@ -442,6 +503,30 @@ describe('a wallet restored in place of the stored one', { timeout: 60_000 }, ()
     expect(next.keysInMemory()).toHaveLength(1);
     expect(next.keysInMemory()).not.toContain(FIRST_FINGERPRINT);
     if (!isEnding) await setting;
+  });
+
+  it.each([
+    { restored: 'another', phrase: SECOND, isSame: false },
+    { restored: 'the same', phrase: FIRST, isSame: true },
+  ])('ends what the service worker does for another one only: $restored', async row => {
+    const page = await lockedWithPolicy();
+    const before = page.wallet.ownWalletId();
+    const answer = {
+      documentId: 'a page',
+      tabId: 7,
+      origin: 'https://site.example',
+      response: { id: 'of the first', error: { code: 4001, message: 'closed' } },
+      keptAt: Date.now(),
+    };
+    await browser.session.put({ 'undelivered-answer-1': answer });
+    page.restore(row.phrase, row.isSame);
+    await page.setPassword('new password');
+    // It ended while the one before was still stored, and the site has its last answer.
+    expect(endedWhile).toEqual(row.isSame ? [] : [before]);
+    expect(toSite.mock.calls).toEqual(
+      row.isSame ? [] : [[7, answer.response, { documentId: 'a page' }]]
+    );
+    expect(storedName(page)).not.toBe(before);
   });
 
   it('that could not be stored leaves the other one, with its password', async () => {

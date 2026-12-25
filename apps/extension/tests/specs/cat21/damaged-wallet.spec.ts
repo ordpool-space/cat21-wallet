@@ -7,13 +7,15 @@ import { takeUxPicture } from '../../fixtures/ux-picture';
 
 /*
  * A stored wallet that is damaged can be removed on the page that says so. The storage of the
- * browser and the service worker are the real ones; the salt of the stored key is taken out.
+ * browser and the service worker are the real ones; the encrypted Secret Key is taken out.
  */
 async function damageStored(context: BrowserContext) {
   const [worker] = context.serviceWorkers();
   await worker.evaluate(async () => {
     const { 'persist:root': root } = await chrome.storage.local.get('persist:root');
-    const softwareKeys = { ...root.softwareKeys, salt: null };
+    const [id] = root.softwareKeys.ids;
+    const entities = { [id]: { type: 'software', id } };
+    const softwareKeys = { ...root.softwareKeys, entities };
     await chrome.storage.local.set({ 'persist:root': { ...root, softwareKeys } });
   });
 }
