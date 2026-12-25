@@ -4,9 +4,10 @@ import type { TransactionInput } from '@scure/btc-signer/psbt';
 
 import { outputsFixedBySignatures } from './carried-signatures';
 import { isFinalInput } from './existing-signature';
-import { isVeryHigh } from './high-fee';
+import { veryHighFeeOf } from './high-fee';
 import { inputFormOf } from './input-form';
 import { isCoinProven } from './parent-transaction';
+import { possibleTransactions } from './possible-transactions';
 import type {
   CoinAtInput,
   CoinOnNetwork,
@@ -17,7 +18,6 @@ import type {
 import { SignatureDiffersError } from './signature-not-given';
 import { signatureScopeOf } from './signature-scope';
 import type { AddressAmount, AmountGroup, SignedAmounts } from './signed-amounts';
-import { leastVsize } from './transaction-size';
 import { feeNamedByRequest } from './unknown-fee';
 import { type AssetsAtRisk, type OpenAfterSigning, unknownAsset } from './what-can-change';
 
@@ -296,25 +296,31 @@ function toBeShown(
     const scope = signatureScopeOf(type);
     return scope ? [{ position, scope, script }] : [];
   });
+  if (scoped.length !== signed.length) return null;
   const isFeeKnown = inputs.every(({ isProven }) => isProven);
-  const feeNamed =
-    scoped.length === signed.length
-      ? feeNamedByRequest(
-          scoped,
-          inputs.map(({ amount }) => amount),
-          paid.map(({ amount }) => amount)
-        )
-      : null;
-  const left =
-    inputs.reduce((total, { amount }) => total + amount, 0n) -
-    paid.reduce((total, { amount }) => total + amount, 0n);
+  const amounts = {
+    inputAmounts: inputs.map(({ amount }) => amount),
+    outputAmounts: paid.map(({ amount }) => amount),
+  };
+  const feeNamed = feeNamedByRequest(scoped, amounts.inputAmounts, amounts.outputAmounts);
   return {
     signed,
     isFeeKnown,
     feeNamed,
     needsFeeTick: feeNamed === null || ![...signed, ...unsigned].every(({ isProven }) => isProven),
-    fee: isFeeKnown ? left : feeNamed,
-    vsize: leastVsize(after, position => inputs[position].isProven),
+    possible:
+      isFeeKnown || feeNamed !== null
+        ? possibleTransactions({
+            tx: after,
+            ...amounts,
+            signed: scoped,
+            others: unsigned.map(input => ({
+              position: input.position,
+              outputs: signedBefore(input),
+            })),
+            isProven: position => inputs[position].isProven,
+          })
+        : [],
     change: { open: open(), assets: signed.flatMap(atRisk) },
     amounts: {
       groups: [...(uncounted.length > 0 ? [cardOf([], uncounted, [], null)] : []), ...cards],
@@ -345,8 +351,8 @@ function inOneOrder(amounts: SignedAmounts): SignedAmounts {
  * coins and protected output, each line about a coin, what stays open, and each
  * box, which has to be ticked. A fee that rests on a coin nobody proved has a
  * box too, unless the signatures fix the one the request names and every coin of
- * ours is proven. So has a very high one, by the size its proven coins and its
- * outputs give the transaction. Every coin has to be proven once more by the
+ * ours is proven. So has a very high one, by what the new signatures fix and the
+ * size its proven coins give that. Every coin has to be proven once more by the
  * transaction it comes from, unless each signature is invalid for any other coin.
  * The wallet makes no final scripts here, so new ones are refused, and so is an
  * answer without a transaction.
@@ -366,7 +372,7 @@ export function assertSignedAsShown(
   }
   const expected = toBeShown(before, after, shown.contents, ours);
   if (expected === null) throw new SignatureDiffersError(signedAsShownCopy.differs);
-  const { signed, amounts, change, fee, feeNamed, isFeeKnown, needsFeeTick, vsize } = expected;
+  const { signed, amounts, change, feeNamed, isFeeKnown, needsFeeTick, possible } = expected;
 
   const areInputsShown =
     shown.inputs.length === signed.length &&
@@ -390,12 +396,15 @@ export function assertSignedAsShown(
       ? isFeeKnown
       : unknownFee.named === feeNamed &&
         (unknownFee.token === null ? !needsFeeTick : shown.ticked.includes(unknownFee.token));
-  // The size is the one of the dialog, or above it where a coin has been proven since, so the fee
-  // can only be less high than it said.
+  // The sizes are the ones of the dialog, or above them where a coin has been proven since, so the
+  // fee can only be less high than it said.
+  const veryHigh = veryHighFeeOf(possible, fastestRate);
   const isHighFeeAgreed =
     highFee === null
-      ? fee === null || !isVeryHigh({ fee, vsize, fastestRate })
-      : highFee.fee === fee && shown.ticked.includes(highFee.token);
+      ? veryHigh === null
+      : possible.some(({ fee }) => fee === highFee.fee) &&
+        (veryHigh === null || veryHigh.fee <= highFee.fee) &&
+        shown.ticked.includes(highFee.token);
   const boxes = shown.change.assets.map(({ token: _, ...box }) => box);
   if (
     !areInputsShown ||

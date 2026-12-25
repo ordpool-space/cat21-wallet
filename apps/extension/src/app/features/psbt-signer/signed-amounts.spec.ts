@@ -351,6 +351,10 @@ describe('a very high fee', () => {
   function present(satsPerVbyte: number) {
     return { satsPerVbyte, isPresent: true };
   }
+  /** The box of the dialog, which the check compares by its amount and its tick. */
+  function boxOf(fee: bigint) {
+    return { fee, isNamed: false, comparison: 50, token: 'high' };
+  }
   const paid = [{ script: payment, amount: 1_000n }];
   function check(seen: Partial<ShownRequest>, { fee = 50_000n, isKnown = true } = {}) {
     const spent = [spend(ordinals, 1_000n + fee, DEFAULT)];
@@ -367,7 +371,7 @@ describe('a very high fee', () => {
   }
 
   it.each([true, false])('needs its box and the tick, with its coins known: %s', isKnown => {
-    const highFee = { fee: 50_000n, token: 'high' };
+    const highFee = boxOf(50_000n);
     check({ highFee, ticked: ['high'] }, { isKnown }).not.toThrow();
     check({ highFee }, { isKnown }).toThrow(signedAsShownCopy.differs);
     check({}, { isKnown }).toThrow(signedAsShownCopy.differs);
@@ -454,7 +458,7 @@ describe('a very high fee', () => {
           )
         );
     }
-    const ticked = { highFee: { fee: 60_000n, token: 'high' }, ticked: ['high'] };
+    const ticked = { highFee: boxOf(60_000n), ticked: ['high'] };
 
     it.each(oversizedInputs)('needs its box with a $name', ({ script, extra }) => {
       const check = checkNextTo(script, extra);
@@ -471,8 +475,102 @@ describe('a very high fee', () => {
     });
   });
 
+  describe('with what each signature fixes', () => {
+    const { script, witnessScript } = largeScriptCoin;
+    /** Our 70,000 sats, a small coin of others with a large script, and two outputs. */
+    function checkWith(type: number) {
+      const { txid, coins: network } = parentWith([
+        { script: ordinals, amount: 70_000n },
+        { script, amount: 330n },
+      ]);
+      const tx = psbtOf(
+        [
+          {
+            txid,
+            index: 0,
+            witnessUtxo: { script: ordinals, amount: 70_000n },
+            sighashType: type,
+            tapInternalKey: keys.taproot.slice(1),
+          },
+          { txid, index: 1, witnessUtxo: { script, amount: 330n }, witnessScript },
+        ],
+        [
+          { script: payment, amount: 5_000n },
+          { script: payment, amount: 5_000n },
+        ]
+      );
+      const request = signingRequestOf([0]);
+      const { plan, shown } = shownRequest({ tx, keys, wallet, request, allowed });
+      const after = sign({ tx, plan });
+      return (seen: Partial<ShownRequest>) =>
+        expect(() =>
+          assertSignedAsShown(
+            tx,
+            after,
+            { ...shown, fastestRate: present(2), ...seen },
+            oursWith(network)
+          )
+        );
+    }
+
+    it.each([
+      ['ALL with ANYONECANPAY', ALL_ANYONECANPAY, 60_000n],
+      ['SINGLE with ANYONECANPAY', SINGLE_ANYONECANPAY, 65_000n],
+    ])('needs its box next to a coin that %s does not fix', (_, type, fee) => {
+      const checkSeen = checkWith(type);
+      checkSeen({}).toThrow(signedAsShownCopy.differs);
+      checkSeen({ highFee: boxOf(fee), ticked: ['high'] }).not.toThrow();
+      checkSeen({ highFee: boxOf(fee) }).toThrow(signedAsShownCopy.differs);
+      checkSeen({ highFee: boxOf(60_330n), ticked: ['high'] }).toThrow(signedAsShownCopy.differs);
+    });
+
+    it.each([
+      ['DEFAULT', DEFAULT],
+      ['ALL', ALL],
+      ['SINGLE', SINGLE],
+    ])('has the size of a coin that %s fixes', (_, type) => {
+      checkWith(type)({}).not.toThrow();
+    });
+
+    const outputs = [
+      { script: payment, amount: 5_000n },
+      { script: payment, amount: 64_000n },
+    ];
+    function checkRequest(...args: Parameters<typeof requestOf>) {
+      const { network, shown, ...request } = requestOf(...args);
+      return (seen: Partial<ShownRequest>) => {
+        const screen = { ...shown, fastestRate: present(2), ...seen };
+        return expect(() =>
+          assertSignedAsShown(request.tx, sign(request), screen, oursWith(network))
+        );
+      };
+    }
+
+    it('needs its box for an output that SINGLE does not fix', () => {
+      const typed = { ...spend(ordinals, 70_000n), type: SINGLE };
+      const checkSeen = checkRequest([typed], outputs, [0]);
+      checkSeen({}).toThrow(signedAsShownCopy.differs);
+      checkSeen({ highFee: boxOf(65_000n), ticked: ['high'] }).not.toThrow();
+    });
+
+    it('counts a coin of ours that is not signed next to SINGLE', () => {
+      const typed = { ...spend(ordinals, 5_000n), type: SINGLE };
+      const checkSeen = checkRequest([typed, spend(payment, 65_000n)], outputs, [0]);
+      checkSeen({}).toThrow(signedAsShownCopy.differs);
+      checkSeen({ highFee: boxOf(65_000n), ticked: ['high'] }).not.toThrow();
+    });
+
+    it('needs the box of the highest fee of several', () => {
+      const coins = [spend(ordinals, 70_000n), spend(ordinals, 99_000n)];
+      const typed = coins.map(coin => ({ ...coin, type: SINGLE_ANYONECANPAY }));
+      const checkSeen = checkRequest(typed, outputs, [0, 1]);
+      checkSeen({ highFee: boxOf(65_000n), ticked: ['high'] }).toThrow(signedAsShownCopy.differs);
+      checkSeen({ highFee: boxOf(100_000n), ticked: ['high'] }).not.toThrow();
+    });
+  });
+
   it('is agreed to when the signed transaction is larger than the dialog could tell', () => {
-    const highFee = { fee: 900n, token: 'high' };
+    const highFee = boxOf(900n);
     check({ highFee, ticked: ['high'] }, { fee: 900n }).not.toThrow();
     check({ highFee }, { fee: 900n }).toThrow(signedAsShownCopy.differs);
   });

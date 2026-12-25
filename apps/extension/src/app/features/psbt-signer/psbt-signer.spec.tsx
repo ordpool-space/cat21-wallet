@@ -1696,6 +1696,10 @@ describe('a very high fee', () => {
   }
   const withTimes =
     /^The fee is very high: 0\.0006 BTC, about \d+ times what a fast confirmation costs right now\.$/u;
+  const sizeNotChecked =
+    'The fee may be very high: 0.0006 BTC. The size of this transaction could not be checked.';
+  const outputsOpen =
+    'Up to 0.0006 BTC of your coins could go to the fee: this signature does not fix all outputs.';
   beforeEach(() => void mocks.feeRates.mockResolvedValue(rates));
 
   it('has a warning and a box, and is signed with its tick', async () => {
@@ -1793,21 +1797,170 @@ describe('a very high fee', () => {
     }
     const { unmount } = openThrough(foreignKey.publicKey.slice(1));
     await payBox();
+    expect(warnings()).toEqual([sizeNotChecked]);
     unmount();
+    expect(warnings()).toEqual([]);
     openThrough(btc.TAPROOT_UNSPENDABLE_KEY);
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1]);
     expect(warnings()).toEqual([]);
   });
 
-  it.each(oversizedInputs)('has its box with a $name', async ({ script, extra }) => {
+  it.each(oversizedInputs)('has its box with a $name', async ({ script, extra, canSpend }) => {
     const other = { ...foreign(0), witnessUtxo: { script, amount: 65_000n }, ...extra };
     serveCoins([ordinalsInput, other]);
     openTyped({ inputs: [ordinalsInput, other], outputs: shared, signAtIndex: [0] });
     fireEvent.click(await payBox());
-    expect(warnings()).toEqual([expect.stringMatching(withTimes)]);
+    expect(warnings()).toEqual([canSpend ? sizeNotChecked : expect.stringMatching(withTimes)]);
     await confirm();
     expect((await signedPsbt()).getInput(0).tapKeySig).toHaveLength(64);
+  });
+
+  describe('with what each signature fixes', () => {
+    const scriptOfOthers = btc.p2wpkh(foreignKey.publicKey).script;
+    const two = [...outputs, { script: ownScript, amount: 5_000n }];
+    const large = {
+      ...foreign(0),
+      witnessUtxo: { script: largeScriptCoin.script, amount: 330n },
+      witnessScript: largeScriptCoin.witnessScript,
+    };
+    function openWith(sighashType: number, inputs: Input[], paid = two) {
+      const [first, ...others] = inputs;
+      const typed = [{ ...first, sighashType }, ...others];
+      serveCoins(typed);
+      openTyped({ inputs: typed, outputs: paid, signAtIndex: [0] });
+    }
+
+    it.each([
+      ['ALL with ANYONECANPAY', ALL_ANYONECANPAY, '0.00055 BTC'],
+      ['SINGLE with ANYONECANPAY', SINGLE_ANYONECANPAY, null],
+    ])('leaves out a coin that %s does not fix', async (_, type, amountOfFee) => {
+      openWith(type, [rich, large]);
+      fireEvent.click(await payBox());
+      expect(warnings()).toEqual([
+        amountOfFee
+          ? expect.stringContaining(`The fee is very high: ${amountOfFee}, about `)
+          : outputsOpen,
+      ]);
+      await confirm();
+      expect(signatures(await signedPsbt())).toEqual([1, 0]);
+    });
+
+    it.each([
+      ['DEFAULT', DEFAULT],
+      ['ALL', ALL],
+      ['SINGLE', SINGLE],
+    ])('counts a coin that %s fixes', async (_, type) => {
+      openWith(type, [rich, large]);
+      await confirm();
+      expect(signatures(await signedPsbt())).toEqual([1, 0]);
+      expect(warnings()).toEqual([]);
+    });
+
+    it.each([
+      ['ALL', ALL, false],
+      ['SINGLE', SINGLE, true],
+      ['ALL with ANYONECANPAY', ALL_ANYONECANPAY, false],
+      ['SINGLE with ANYONECANPAY', SINGLE_ANYONECANPAY, true],
+    ])('leaves out an output that %s does not fix: %s', async (_, type, isBoxThere) => {
+      openWith(type, [rich], [...outputs, { script: ownScript, amount: 59_000n }]);
+      if (isBoxThere) fireEvent.click(await payBox());
+      await confirm();
+      expect(signatures(await signedPsbt())).toEqual([1]);
+      expect(warnings()).toEqual(isBoxThere ? [outputsOpen] : []);
+    });
+
+    it('counts a coin of ours that is not signed next to SINGLE', async () => {
+      const inputs = [
+        { ...holding(ordinalsInput, 5_000n), sighashType: SINGLE },
+        { ...holding(paymentInput, 60_000n), index: ordinalsInput.index === 0 ? 1 : 0 },
+      ];
+      serveCoins(inputs);
+      const paid = [...outputs, { script: ownScript, amount: 59_000n }];
+      openTyped({ inputs, outputs: paid, signAtIndex: [0] });
+      fireEvent.click(await payBox());
+      expect(warnings()).toEqual([outputsOpen]);
+      await confirm();
+      expect(signatures(await signedPsbt())).toEqual([1, 0]);
+    });
+
+    it('has none for a sale above the value of its coin', async () => {
+      openWith(SINGLE_ANYONECANPAY, [ordinalsInput], [{ script: ownScript, amount: 9_000_000n }]);
+      await confirm();
+      expect(signatures(await signedPsbt())).toEqual([1]);
+      expect(warnings()).toEqual([]);
+      expect(mocks.feeRates).not.toHaveBeenCalled();
+    });
+
+    it('has none for a sale to a buyer whose coin is there, with SINGLE', async () => {
+      const buyer = { ...theirs, witnessUtxo: { script: scriptOfOthers, amount: 1_000_000n } };
+      openWith(
+        SINGLE,
+        [ordinalsInput, buyer],
+        [
+          { script: ownScript, amount: 100_000n },
+          { script: scriptOfOthers, amount: 5_000n },
+          { script: scriptOfOthers, amount: 899_000n },
+        ]
+      );
+      await confirm();
+      expect(signatures(await signedPsbt())).toEqual([1, 0]);
+      expect(warnings()).toEqual([]);
+    });
+
+    it('has the whole fee when ALL stands next to SINGLE', async () => {
+      const both = [
+        { ...rich, sighashType: SINGLE },
+        { ...paymentInput, index: rich.index === 0 ? 1 : 0, sighashType: ALL },
+      ];
+      serveCoins(both);
+      openTyped({
+        inputs: both,
+        outputs: [...outputs, { script: ownScript, amount: 64_000n }],
+      });
+      await confirm();
+      expect(signatures(await signedPsbt())).toEqual([1, 1]);
+      expect(warnings()).toEqual([]);
+    });
+
+    it('has none for a purchase whose buyer signs all of it', async () => {
+      const cat = holding(foreign(0), 546n);
+      serveCoins([cat, rich]);
+      const paid = [
+        { script: ownScript, amount: 546n },
+        { script: scriptOfOthers, amount: 50_546n },
+        { script: ownScript, amount: 13_954n },
+      ];
+      openTyped({ inputs: [cat, rich], outputs: paid, signAtIndex: [1] });
+      await confirm();
+      expect(signatures(await signedPsbt())).toEqual([0, 1]);
+      expect(warnings()).toEqual([]);
+    });
+  });
+
+  it.each([
+    // 60,000 sats for 3,000 vB are 10 times 2 sat/vB, and an item is 131 vB.
+    ['at the stated size too', 21, true],
+    ['at the least size only', 22, false],
+  ])('is said to be very high %s', async (_, items, isAtStatedSize) => {
+    const data = Array.from({ length: items }, () => new Uint8Array(520));
+    const xOnly = foreignKey.publicKey.slice(1);
+    const script = btc.Script.encode([xOnly, 'CHECKSIG', 0, 'IF', ...data, 'ENDIF']);
+    const coin = btc.p2tr(xOnly, { script }, undefined, true);
+    const { tapInternalKey, tapLeafScript, tapMerkleRoot } = coin;
+    const commit = {
+      ...foreign(0),
+      witnessUtxo: { script: coin.script, amount: 65_000n },
+      ...{ tapInternalKey, tapLeafScript, tapMerkleRoot },
+    };
+    serveCoins([ordinalsInput, commit]);
+    openTyped({ inputs: [ordinalsInput, commit], outputs: shared, signAtIndex: [0] });
+    await payBox();
+    expect(warnings()).toEqual([
+      isAtStatedSize
+        ? 'The fee is very high: 0.0006 BTC, about 10 times what a fast confirmation costs right now.'
+        : sizeNotChecked,
+    ]);
   });
 
   describe('when the present rate expires', () => {
@@ -1848,14 +2001,53 @@ describe('a very high fee', () => {
       expect(signatures(await signedPsbt())).toEqual([1]);
     });
 
-    it('keeps the tick', async () => {
+    it('needs a new tick, and Confirm waits a second after the new sentence', async () => {
       fireEvent.click(await openBox());
+      await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
       await pass(tenMinutes);
       expect(confirmButton()).toHaveProperty('disabled', true);
       await pass(10_000);
-      expect((await payBox()).checked).toBe(true);
+      expect(warnings()).toEqual([withoutRate]);
+      const box = await payBox();
+      expect(box.checked).toBe(false);
+      expect(descriptionOfConfirm()).toBe(toTick);
+      expect(confirmButton()).toHaveProperty('disabled', true);
+      fireEvent.click(box);
+      expect(descriptionOfConfirm()).toBeNull();
+      expect(confirmButton()).toHaveProperty('disabled', true);
+      await pass(900);
+      expect(confirmButton()).toHaveProperty('disabled', true);
+      await pass(100);
+      expect(confirmButton()).toHaveProperty('disabled', false);
+      fireEvent.click(confirmButton(), { detail: 2 });
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
       await confirm();
       expect(signatures(await signedPsbt())).toEqual([1]);
+    });
+
+    it('has to be seen again with the new sentence', async () => {
+      fireEvent.click(await openBox());
+      await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+      openWindow({ isInView: false });
+      await pass(tenMinutes);
+      await pass(10_000);
+      expect(warnings()).toEqual([withoutRate]);
+      expect(descriptionOfConfirm()).toBe(toScroll);
+    });
+
+    it('takes a press one second after its warning is gone', async () => {
+      await openBox();
+      await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+      await pass(tenMinutes);
+      next.resolve({ ...rates, high: { rate: 200 } });
+      await pass(0);
+      expect(warnings()).toEqual([]);
+      expect(descriptionOfConfirm()).toBeNull();
+      expect(confirmButton()).toHaveProperty('disabled', true);
+      await pass(900);
+      expect(confirmButton()).toHaveProperty('disabled', true);
+      await pass(100);
+      expect(confirmButton()).toHaveProperty('disabled', false);
     });
 
     it.each([
@@ -1874,9 +2066,9 @@ describe('a very high fee', () => {
   });
 
   describe('with a coin that is not known', () => {
-    function openWith(sighashType: number) {
-      const inputs = [{ ...ordinalsInput, sighashType }, theirs];
-      serveCoins([ordinalsInput]);
+    function openWith(sighashType: number, coin = ordinalsInput) {
+      const inputs = [{ ...coin, sighashType }, theirs];
+      serveCoins([coin]);
       openTyped({ inputs, outputs: shared, signAtIndex: [0] });
     }
 
@@ -1920,11 +2112,11 @@ describe('a very high fee', () => {
     });
 
     it('is shown before the signature when it is known after Confirm', async () => {
-      openWith(SINGLE);
+      openWith(SINGLE, rich);
       await tickFee();
       await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
       expect(warnings()).toEqual([]);
-      serveCoins([ordinalsInput, theirs]);
+      serveCoins([rich, theirs]);
       fireEvent.click(confirmButton());
       const box = await payBox();
       expect(box.checked).toBe(false);

@@ -186,8 +186,6 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
   const isEveryBoxTicked = ticked.length === boxes.length;
   // HACK -- Cat21: the read after Confirm made the fee known, so it is shown before anything is signed.
   const [isFeeNew, setIsFeeNew] = useState(false);
-  // HACK -- Cat21: a press that was meant for the window before does not approve that fee.
-  const { isHeld, pressProps } = useDeliberatePress(isFeeNew ? 'new-fee' : 'request');
   // HACK -- Cat21: whether a box was clicked since Confirm, known before the next render.
   const isBoxClicked = useRef(false);
   const isRefused = review.refusal !== null;
@@ -203,6 +201,20 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     review.fastestRate.isReading ||
     review.isReadingAddresses ||
     named.isChecking;
+  // HACK -- Cat21: what the dialog says about a very high fee is not what it said before.
+  const feeWarning = highFee?.token ?? null;
+  const [lastFeeWarning, setLastFeeWarning] = useState<string | null>();
+  const [isWarningNew, setIsWarningNew] = useState(false);
+  if (!isReading && lastFeeWarning !== feeWarning) {
+    setLastFeeWarning(feeWarning);
+    setIsWarningNew(lastFeeWarning !== undefined);
+  }
+  // HACK -- Cat21: a press that was meant for the window before approves neither a new fee nor a
+  // new sentence about it.
+  const isSomethingNew = isFeeNew || isWarningNew;
+  const { isHeld, pressProps } = useDeliberatePress(
+    JSON.stringify(isSomethingNew ? [isFeeNew, feeWarning] : null)
+  );
   const { setEnd, isSeen } = useSeen(
     isReading
       ? null
@@ -387,10 +399,10 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
                 requestEnd.reason !== null ||
                 !isEveryBoxTicked ||
                 !isSeen ||
-                (isFeeNew && isHeld)
+                (isSomethingNew && isHeld)
               }
-              // HACK -- Cat21: a new fee takes a press of its own.
-              {...(isFeeNew ? pressProps(onConfirm) : { onClick: onConfirm })}
+              // HACK -- Cat21: a new fee and a new sentence about it take a press of their own.
+              {...(isSomethingNew ? pressProps(onConfirm) : { onClick: onConfirm })}
             >
               Confirm
             </Button>
@@ -469,8 +481,6 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
           {highFee ? (
             <Psbt.PsbtHighFee
               fee={highFee}
-              isNamed={unknownFee !== null}
-              comparison={review.highFeeComparison}
               given={feeConsents}
               onChange={given => onBoxClick(() => setFeeConsents(given))}
               isOff={signing.isRunning}

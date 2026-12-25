@@ -1,5 +1,6 @@
 import type { BitcoinNetworkModes } from '@leather.io/models';
 
+import type { HighFeeSentence } from './high-fee';
 import type { InputForm } from './input-form';
 import type { ParentTransaction } from './parent-transaction';
 import type { ScopedInput } from './signature-scope';
@@ -120,9 +121,11 @@ export interface UnknownFee {
   token: string | null;
 }
 
-/** A fee far above what the transaction needs: its amount, and the box for this very request. */
-export interface HighFee {
-  fee: bigint;
+/**
+ * A fee far above what the transaction needs, as high as our signatures allow: the
+ * sentence about it, and the box for this very sentence and request.
+ */
+export interface HighFee extends HighFeeSentence {
   token: string;
 }
 

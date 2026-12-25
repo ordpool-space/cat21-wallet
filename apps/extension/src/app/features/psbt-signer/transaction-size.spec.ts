@@ -3,7 +3,7 @@ import { largeScriptCoin, oversizedInputs, scriptWithData } from '@tests/unit/ov
 import { foreignKey, segwitKey } from '@tests/unit/psbt-signing-wallet';
 import { describe, expect, it } from 'vitest';
 
-import { leastVsize } from './transaction-size';
+import { transactionMeter } from './transaction-size';
 
 type Input = Parameters<btc.Transaction['addInput']>[0];
 const { privateKey, publicKey } = segwitKey;
@@ -84,6 +84,16 @@ function signedBy(tx: btc.Transaction, keys: Uint8Array[]) {
 
 function isProven() {
   return true;
+}
+/** The two sizes with every input and output. */
+function sizesOf(tx: btc.Transaction, isCoinProven: (position: number) => boolean) {
+  return transactionMeter(tx, isCoinProven)(
+    [...Array(tx.inputsLength).keys()],
+    [...Array(tx.outputsLength).keys()]
+  );
+}
+function leastVsize(tx: btc.Transaction, isCoinProven: (position: number) => boolean) {
+  return sizesOf(tx, isCoinProven).least;
 }
 /** What is left of an input whose coin says nothing: an empty script, and the outputs. */
 const { script: paidScript } = btc.p2wpkh(foreignKey.publicKey);
@@ -181,5 +191,62 @@ describe('the least size of a transaction', () => {
     ['a script that cannot be read', spending(new Uint8Array([0x4c]))],
   ])('counts no signature for %s', (_, input) => {
     expect(leastVsize(transactionOf([input]), isProven)).toBe(sizeOfNothing);
+  });
+
+  it('is the one of the inputs and outputs it is asked for', () => {
+    const [first, second] = [forms[1][1].input, { ...forms[3][1].input, index: 1 }];
+    const both = transactionMeter(transactionOf([first, second]), isProven);
+    const alone = transactionOf([second]);
+    expect(both([1], [0, 1])).toEqual(sizesOf(alone, isProven));
+    // Without the P2WPKH output: 8 bytes of amount, one of length and 22 of script.
+    expect(both([1], [1]).least).toBe(leastVsize(alone, isProven) - 31);
+  });
+});
+
+describe('the size the request states', () => {
+  function statedVsize(input: Input) {
+    return sizesOf(transactionOf([input]), isProven).stated;
+  }
+
+  it.each(forms)('is the least one for %s', (_, { input }) => {
+    const sizes = sizesOf(transactionOf([input]), isProven);
+    expect(sizes.stated).toBe(sizes.least);
+  });
+
+  it.each(oversizedInputs)('has the $name when it can spend the coin', input => {
+    const { script, extra, canSpend } = input;
+    const { least, stated } = sizesOf(transactionOf([spending(script, extra)]), isProven);
+    if (canSpend) expect(stated).toBeGreaterThan(25_000);
+    else expect(stated).toBe(least);
+  });
+
+  it('has a leaf the key can stand for, and the largest one of several', () => {
+    const small = btc.p2tr_pk(foreignXOnly).script;
+    const tree = [{ script: small }, { script: scriptWithData(xOnly) }];
+    const coin = btc.p2tr(foreignXOnly, tree, undefined, true);
+    const { tapInternalKey, tapLeafScript = [], tapMerkleRoot } = coin;
+    const leaves = [...tapLeafScript].sort(([, a], [, b]) => a.length - b.length);
+    for (const named of [leaves, [...leaves].reverse()]) {
+      const input = spending(coin.script, { tapInternalKey, tapMerkleRoot, tapLeafScript: named });
+      const signed = signedBy(transactionOf([input]), [privateKey]);
+      const before = statedVsize(input);
+      signed.finalize();
+      expect(signed.vsize).toBe(before);
+    }
+  });
+
+  it('is the one of a finished input, once its witness is there', () => {
+    const tx = transactionOf([forms[4][1].input]);
+    const signed = signedBy(tx, [privateKey, foreignKey.privateKey]);
+    signed.finalize();
+    expect(sizesOf(signed, isProven).stated).toBe(signed.vsize);
+  });
+
+  it('has the script of a coin that is not proven', () => {
+    const { script, witnessScript } = largeScriptCoin;
+    const tx = transactionOf([spending(script, { witnessScript })]);
+    const { least, stated } = sizesOf(tx, () => false);
+    expect(least).toBe(sizeOfNothing);
+    expect(stated).toBe(leastVsize(tx, isProven));
   });
 });

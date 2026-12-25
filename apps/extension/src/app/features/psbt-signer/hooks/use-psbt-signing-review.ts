@@ -7,11 +7,11 @@ import { useContentsOfCoins } from '@app/features/plain-send-coins/psbt-signed-i
 
 import { inputsOnNetwork, isFeeKnownBy, mayReadAgain, refusalAfterRead } from '../coin-on-network';
 import { refusalOfExistingSignatures } from '../existing-signature';
-import { type HighFeeComparison, compareWithFastest, highFeeFrom, highFeeOf } from '../high-fee';
+import { highFeeFrom, highFeeOf } from '../high-fee';
+import { possibleTransactions } from '../possible-transactions';
 import { planPsbtSigning, signingRequestOf } from '../psbt-signing-plan';
 import type { ApprovedCoin, InputOnNetwork, ShownRequest } from '../psbt-signing.types';
 import { areCoinsFixedFor, signedAmounts, unsignedPositions } from '../signed-amounts';
-import { leastVsize } from '../transaction-size';
 import { txidBeforeSigning } from '../transaction-to-note';
 import { unknownFeeOf } from '../unknown-fee';
 import { assetsCarried, whatCanChange } from '../what-can-change';
@@ -71,8 +71,6 @@ interface PsbtSigningReview {
   approvedCoins: ApprovedCoin[];
   /** The rate of a fast confirmation, read only for a fee that can be very high. */
   fastestRate: ReturnType<typeof useFastestFeeRate>;
-  /** What a very high fee is compared with, in the sentence about it. */
-  highFeeComparison: HighFeeComparison;
   /** What the dialog shows of the plan; the rest comes from the parts that show it. */
   shown: Omit<ShownRequest, 'contents' | 'fastestRate' | 'ticked'>;
 }
@@ -160,18 +158,39 @@ export function usePsbtSigningReview({
     const { isProven, outpoint } = plan.coins[position];
     return isProven || coins.coinOf(outpoint)?.state === 'found';
   }
-  function feeLeft(): bigint | null {
-    if (refusal !== null || networkInputs === null) return null;
-    if (unknownFee !== null) return unknownFee.named;
-    const spent = plan.coins.reduce((total, { amount }) => total + amount, 0n);
-    return spent - requestOutputs.reduce((total, { amount }) => total + amount, 0n);
-  }
-  const fee = feeLeft();
-  const fastestRate = useFastestFeeRate({ enabled: fee !== null && fee >= highFeeFrom.sats });
-  const paidFee =
-    fee === null || (fastestRate.isReading && fastestRate.rate === null)
+  const amounts = signedAmounts({
+    ...ofOurs,
+    outputs: requestOutputs,
+    carriedBy: outpoint => assetsCarried(contents.contentOf(outpoint)),
+  });
+  const isAnyFeeSaid = unknownFee === null || unknownFee.named !== null;
+  const possible =
+    refusal === null && networkInputs !== null && isAnyFeeSaid
+      ? possibleTransactions({
+          tx,
+          inputAmounts: plan.coins.map(({ amount }) => amount),
+          outputAmounts: requestOutputs.map(({ amount }) => amount),
+          signed: plan.targets,
+          others: amounts.unsigned.map(({ position, signedFor }) => ({
+            position,
+            outputs: signedFor,
+          })),
+          isProven: isCoinProven,
+        })
+      : [];
+  const fastestRate = useFastestFeeRate({
+    enabled: possible.some(({ fee }) => fee >= highFeeFrom.sats),
+  });
+  const highFee =
+    fastestRate.isReading && fastestRate.rate === null
       ? null
-      : { fee, vsize: leastVsize(tx, isCoinProven), fastestRate: fastestRate.rate };
+      : highFeeOf({
+          psbtHex,
+          possible,
+          fastestRate: fastestRate.rate,
+          isReading: fastestRate.isReading,
+          isNamed: unknownFee !== null,
+        });
   function feeKnowledge(): FeeKnowledge {
     if (refusal !== null) return 'none';
     if (networkInputs === null) return 'reading';
@@ -203,7 +222,6 @@ export function usePsbtSigningReview({
     networkInputs,
     approvedCoins,
     fastestRate,
-    highFeeComparison: paidFee ? compareWithFastest(paidFee, fastestRate.isReading) : 'reading',
     shown: {
       inputs: plan.targets.map(({ position, outpoint, amount, sighashType }) => ({
         position,
@@ -211,11 +229,7 @@ export function usePsbtSigningReview({
         amount,
         sighashType,
       })),
-      amounts: signedAmounts({
-        ...ofOurs,
-        outputs: requestOutputs,
-        carriedBy: outpoint => assetsCarried(contents.contentOf(outpoint)),
-      }),
+      amounts,
       change: whatCanChange({
         psbtHex,
         plan,
@@ -224,7 +238,7 @@ export function usePsbtSigningReview({
         contentOf: contents.contentOf,
       }),
       unknownFee,
-      highFee: paidFee && highFeeOf(psbtHex, paidFee),
+      highFee,
     },
   };
 }

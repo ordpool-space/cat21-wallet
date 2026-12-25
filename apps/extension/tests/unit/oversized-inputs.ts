@@ -10,6 +10,8 @@ interface OversizedInput {
   name: string;
   script: Uint8Array;
   extra: Input;
+  /** Whether nothing the coin commits to speaks against it. */
+  canSpend: boolean;
 }
 
 const { publicKey } = foreignKey;
@@ -36,16 +38,19 @@ export const largeScriptCoin = {
 export const oversizedInputs: OversizedInput[] = [
   {
     name: 'final witness',
+    canSpend: false,
     script: btc.p2wpkh(publicKey).script,
     extra: { finalScriptWitness: [new Uint8Array(100_000)] },
   },
   {
     name: 'final signature script',
+    canSpend: false,
     script: btc.p2wpkh(publicKey).script,
     extra: { finalScriptSig: new Uint8Array(100_000) },
   },
   {
     name: 'leaf with a signature',
+    canSpend: true,
     script: byKeyOrLeaf.script,
     extra: {
       tapInternalKey: xOnly,
@@ -58,6 +63,7 @@ export const oversizedInputs: OversizedInput[] = [
   },
   {
     name: 'list of signatures',
+    canSpend: false,
     script: btc.OutScript.encode({ type: 'wsh', hash: sha256(oneKey) }),
     extra: {
       witnessScript: oneKey,
@@ -69,16 +75,19 @@ export const oversizedInputs: OversizedInput[] = [
   },
   {
     name: 'witness script of another coin',
+    canSpend: false,
     script: multisig.script,
     extra: { witnessScript: large },
   },
   {
     name: 'redeem script of another coin',
+    canSpend: false,
     script: btc.p2sh(multisig).script,
     extra: { redeemScript: large },
   },
   {
     name: 'witness script of another coin in P2SH',
+    canSpend: false,
     script: btc.p2sh(multisig).script,
     extra: { redeemScript: multisig.script, witnessScript: large },
   },

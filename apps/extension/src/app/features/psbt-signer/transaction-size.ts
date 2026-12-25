@@ -13,12 +13,19 @@ const schnorrBytes = 64;
 const publicKeyBytes = 33;
 /** The control block of a leaf that is alone in its tree (BIP 341). */
 const controlBlockBytes = 33;
+const merkleNodeBytes = 32;
 /** Version, lock time, and the outpoint, script length and sequence of an input. */
 const versionAndLockTimeBytes = 8;
 const inputBytes = 32 + 4 + 4;
 const amountBytes = 8;
 /** The marker and flag of a transaction with a witness (BIP 144), one weight unit each. */
 const witnessFlagWeight = 2;
+
+/** The size of a transaction in vbytes: the smallest its coins allow, and the one the request states. */
+export interface Vsize {
+  least: number;
+  stated: number;
+}
 
 /** The lengths of what spends a coin: its script, and the items of its witness. */
 interface Spend {
@@ -108,38 +115,50 @@ function shortestSpend(script: Uint8Array, input: TransactionInput): Spend {
   }
 }
 
-function spendOf(input: TransactionInput): Spend {
+/** The largest leaf of a taproot coin the input names, which can spend it as well as a key. */
+function namedLeafOf(outputKey: Uint8Array, { tapLeafScript = [] }: TransactionInput) {
+  const [largest] = tapLeafScript
+    .filter(leaf => isLeafOf(outputKey, leaf))
+    .sort(([, a], [, b]) => b.length - a.length);
+  return largest;
+}
+
+/**
+ * What the input itself gives to spend its coin: its final scripts, or the leaf it
+ * names. A coin of a single key takes a signature and nothing else, whatever the
+ * input says, and a script counts only when it is the coin's.
+ */
+function statedSpend(script: Uint8Array, input: TransactionInput): Spend {
+  const { finalScriptSig = new Uint8Array(), finalScriptWitness = [] } = input;
+  const output = btc.OutScript.decode(script);
+  const isOfOneKey = output.type === 'pkh' || output.type === 'wpkh';
+  if (!isOfOneKey && (finalScriptSig.length > 0 || finalScriptWitness.length > 0)) {
+    return {
+      scriptSig: finalScriptSig.length,
+      witness: finalScriptWitness.map(({ length }) => length),
+    };
+  }
+  const leaf = output.type === 'tr' ? namedLeafOf(output.pubkey, input) : undefined;
+  if (!leaf) return shortestSpend(script, input);
+  const [{ merklePath }, leafScript] = leaf;
+  const controlBlock = controlBlockBytes + merklePath.length * merkleNodeBytes;
+  return { scriptSig: 0, witness: [schnorrBytes, leafScript.length - 1, controlBlock] };
+}
+
+function spendOf(input: TransactionInput, spendWith: typeof shortestSpend): Spend {
   const { index = 0, nonWitnessUtxo, witnessUtxo } = input;
   const script = (nonWitnessUtxo?.outputs[index] ?? witnessUtxo)?.script;
   if (!script) return notShown;
   try {
-    return shortestSpend(script, input);
+    return spendWith(script, input);
   } catch {
     // A script that cannot be read says nothing about what spends it.
     return notShown;
   }
 }
 
-/**
- * The size of the finished transaction in vbytes, or less, from its outputs and
- * its coins alone. An input counts with the shortest usual spend of its coin: a
- * taproot coin with one signature, unless a leaf is the only way to spend it, and
- * a script with the signatures it cannot do without. Signatures and final scripts
- * the request carries do not count, because others can replace them, and a script
- * counts only when the coin commits to it. An input whose coin is not proven
- * counts as if nothing spent it.
- *
- * `isProven` says whether the coin at that position has the script the
- * transaction gives it.
- */
-export function leastVsize(tx: btc.Transaction, isProven: (position: number) => boolean): number {
-  const spends = Array.from({ length: tx.inputsLength }, (_, position) =>
-    isProven(position) ? spendOf(tx.getInput(position)) : notShown
-  );
-  const outputs = Array.from(
-    { length: tx.outputsLength },
-    (_, vout) => amountBytes + withLength(tx.getOutput(vout).script?.length ?? 0)
-  );
+/** The size of a transaction with these inputs and outputs. */
+function vsizeOf(spends: Spend[], outputs: number[]): number {
   const base =
     versionAndLockTimeBytes +
     compactSize(spends.length) +
@@ -152,4 +171,49 @@ export function leastVsize(tx: btc.Transaction, isProven: (position: number) => 
   );
   const witnessWeight = hasWitness ? witnessFlagWeight + sum(witnesses) : 0;
   return Math.ceil((4 * base + witnessWeight) / 4);
+}
+
+/**
+ * Measures the finished transaction with some of its inputs and outputs.
+ *
+ * `least` is its size or less, from its outputs and its coins alone. An input
+ * counts with the shortest usual spend of its coin: a taproot coin with one
+ * signature, unless a leaf is the only way to spend it, and a script with the
+ * signatures it cannot do without. Signatures and final scripts the request
+ * carries do not count, because others can replace them, and a script counts only
+ * when the coin commits to it. An input whose coin is not proven counts as if
+ * nothing spent it.
+ *
+ * `stated` takes the coins, final scripts and leaves as the request gives them.
+ *
+ * `isProven` says whether the coin at that position has the script the
+ * transaction gives it.
+ */
+export function transactionMeter(
+  tx: btc.Transaction,
+  isProven: (position: number) => boolean
+): (inputs: number[], outputs: number[]) => Vsize {
+  const spends = Array.from({ length: tx.inputsLength }, (_, position) => {
+    const input = tx.getInput(position);
+    return {
+      least: isProven(position) ? spendOf(input, shortestSpend) : notShown,
+      stated: spendOf(input, statedSpend),
+    };
+  });
+  const outputSizes = Array.from(
+    { length: tx.outputsLength },
+    (_, vout) => amountBytes + withLength(tx.getOutput(vout).script?.length ?? 0)
+  );
+  return (inputs, outputs) => {
+    const paid = outputs.map(vout => outputSizes[vout]);
+    const least = vsizeOf(
+      inputs.map(position => spends[position].least),
+      paid
+    );
+    const stated = vsizeOf(
+      inputs.map(position => spends[position].stated),
+      paid
+    );
+    return { least, stated: Math.max(least, stated) };
+  };
 }
