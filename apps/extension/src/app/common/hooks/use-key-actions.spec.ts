@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { renderHook } from '@testing-library/react';
+import { sendToRemovingWorker } from '@tests/unit/removing-worker';
 import { requestWindow } from '@tests/unit/request-window';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
@@ -10,9 +11,16 @@ import { keepUndelivered } from '@background/messaging/undelivered-answers';
 import { useKeyActions } from './use-key-actions';
 
 const steps = vi.hoisted(() => new Array<string>());
-vi.mock('@shared/storage/redux-persist', () => ({
-  clearChromeStorage: () => Promise.resolve(steps.push('storage cleared')),
-}));
+vi.mock('@shared/storage/goes-with-wallet', async importOriginal => {
+  const original = await importOriginal<{ clearChromeStorage(id: string | null): Promise<void> }>();
+  return {
+    ...original,
+    async clearChromeStorage(id: string | null) {
+      await original.clearChromeStorage(id);
+      steps.push('storage cleared');
+    },
+  };
+});
 vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => undefined } }));
 vi.mock('@app/common/persistence', () => ({ queryClient: { clear: () => undefined } }));
 vi.mock('@app/common/store-utils', () => ({ partiallyClearLocalStorage: () => undefined }));
@@ -31,7 +39,7 @@ vi.mock('@app/store/software-keys/software-key.selectors', () => ({
 vi.mock('@app/store', () => ({
   useAppDispatch: () => (action: { type: string }) => steps.push(action.type),
   persistor: {},
-  store: {},
+  store: { getState: () => ({}) },
 }));
 
 const frame = { documentId: 'DOC', tabId: 7 };
@@ -40,6 +48,10 @@ let browser: ReturnType<typeof requestWindow>;
 beforeEach(async () => {
   steps.length = 0;
   browser = requestWindow();
+  Object.assign(browser.chrome.runtime, { sendMessage: sendToRemovingWorker });
+  Object.assign(browser.chrome.storage, {
+    local: { ...chrome.storage.local, remove: () => Promise.resolve() },
+  });
   vi.stubGlobal('chrome', browser.chrome);
   await browser.chrome.storage.session.set({ encryptionKey: 'key' });
   await keepUndelivered('sent', { ...frame, response: sent });

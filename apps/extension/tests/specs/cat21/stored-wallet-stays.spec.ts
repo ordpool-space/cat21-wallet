@@ -65,6 +65,25 @@ async function toPassword(page: Page) {
   await expect(page.getByTestId(OnboardingSelectors.SetPasswordBtn)).toBeEnabled();
 }
 
+/** "Forgot password?" with another Secret Key, up to the question about the stored wallet. */
+async function toQuestion({ page, onboarding }: { page: Page; onboarding: OnboardingPage }) {
+  await page.evaluate(route => {
+    window.location.hash = `#${route}`;
+  }, RouteUrls.ForgotPassword);
+  await onboarding.enterMnemonicKey(otherWords);
+  await page.getByTestId(OnboardingSelectors.SignInBtn).click();
+}
+async function goOn(page: Page) {
+  await expect(page.getByRole('button', { name: 'Remove and restore' })).toBeVisible();
+  for (const box of await page.getByRole('checkbox').all()) await box.check();
+  await page.getByRole('button', { name: 'Remove and restore' }).click();
+}
+async function replaceWallet(tab: { page: Page; onboarding: OnboardingPage }) {
+  await toQuestion(tab);
+  await goOn(tab.page);
+  await tab.onboarding.setPassword();
+}
+
 test.beforeEach(async ({ extensionId, globalPage }) => {
   test.slow();
   await globalPage.setupAndUseApiCalls(extensionId);
@@ -106,17 +125,12 @@ test('a stored wallet stays through "Forgot password?" until another one is stor
   const stored = await readStored(context);
 
   const { page } = maker;
-  await page.evaluate(route => {
-    window.location.hash = `#${route}`;
-  }, RouteUrls.ForgotPassword);
-  await maker.onboarding.enterMnemonicKey(otherWords);
-  await page.getByTestId(OnboardingSelectors.SignInBtn).click();
+  await toQuestion(maker);
   await expect(
     page.getByText('This Secret Key belongs to a different wallet than the one stored')
   ).toBeVisible();
   expect(await readStored(context)).toEqual(stored);
-  for (const box of await page.getByRole('checkbox').all()) await box.check();
-  await page.getByRole('button', { name: 'Remove and restore' }).click();
+  await goOn(page);
   await expect(page.getByTestId(OnboardingSelectors.NewPasswordInput)).toBeVisible();
   expect(await readStored(context)).toEqual(stored);
 
@@ -130,6 +144,47 @@ test('a stored wallet stays through "Forgot password?" until another one is stor
   await maker.home.lock();
   await unlock(page);
   expect(await readStored(context)).toEqual(next);
+});
+
+test('a tab with another wallet than the stored one stays open, whatever the other tab does', async ({
+  context,
+}) => {
+  const maker = await openTabWithoutWallet(context);
+  await maker.onboarding.signInExistingUser(firstWords);
+  // Opened after it, so it shows the same wallet.
+  const other = await openTab(context);
+  await other.home.waitForHomePageReady();
+  await replaceWallet(maker);
+  await maker.home.waitForHomePageReady();
+
+  // Both wallets have an account 0.
+  await maker.home.switchAccount(0);
+  await maker.home.lock();
+  await unlock(maker.page);
+  await maker.home.signOut();
+  await expect(maker.page.getByTestId(OnboardingSelectors.SignUpBtn)).toBeVisible();
+  expect((await readStored(context)).wallets).toEqual([]);
+
+  expect(other.page.isClosed()).toBe(false);
+  await other.page.evaluate(route => {
+    window.location.hash = `#${route}`;
+  }, RouteUrls.ViewSecretKey);
+  await other.page.getByTestId(SettingsSelectors.EnterPasswordInput).fill(TEST_PASSWORD);
+  await other.page.getByTestId(SettingsSelectors.UnlockWalletBtn).click();
+  await other.page.getByTestId(SettingsSelectors.ShowSecretKeyBtn).click();
+  const shown = await other.page.getByTestId(OnboardingSelectors.SecretKey).allTextContents();
+  expect(shown.join(' ')).toBe(firstWords);
+});
+
+test('a tab with the same wallet closes when the other one locks it', async ({ context }) => {
+  const maker = await openTabWithoutWallet(context);
+  await maker.onboarding.signInExistingUser(firstWords);
+  const same = await openTab(context);
+  await same.home.waitForHomePageReady();
+  const closes = same.page.waitForEvent('close');
+  await maker.home.lock();
+  await closes;
+  await unlock(maker.page);
 });
 
 test('one of two tabs that save in the same moment stores its wallet', async ({ context }) => {

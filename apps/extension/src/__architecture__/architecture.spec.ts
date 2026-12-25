@@ -4433,6 +4433,69 @@ describe('a stored wallet stays until the person removes it or another one is st
     ]);
   });
 
+  it('another window closes one only with the wallet that one shows', () => {
+    const container = liveCode(read(join(SRC, 'app/features/container/container.tsx')));
+    expect(container).toMatch(
+      /useOnWalletLock\(walletId => void closeWithLocked\(walletId\)\);\s+useOnSignOut\(walletId => void closeWithRemoved\(walletId\)\);/u
+    );
+    expect(filesWith(/\buse(?:OnWalletLock|OnSignOut)\(/u)).toEqual([
+      'app/features/container/container.tsx',
+      'app/routes/hooks/use-on-sign-out.ts',
+      'app/routes/hooks/use-on-wallet-lock.ts',
+    ]);
+    const closing = liveCode(read(join(SRC, 'app/common/close-with-wallet.ts')));
+    expect(closing.match(/closeWindow\(\)/gu)).toHaveLength(1);
+  });
+
+  it('every message a window listens to is known, and what it does with it', () => {
+    // A listener of a window can close it or change what it shows, so each one is tied to the
+    // wallet it is meant for: nothing takes a Secret Key off the screen that is stored nowhere.
+    const windowMessages: Record<string, string[]> = {
+      // To the account, when the wallet of the window has it (`follow-account-switch.ts`).
+      'app/routes/hooks/use-on-change-account.ts': ['InternalMethods.AccountChanged'],
+      // Closes the window with the removed wallet, when none is stored any more.
+      'app/routes/hooks/use-on-sign-out.ts': ['resetWallet.type'],
+      // Closes the page of a request whose tab is closed.
+      'app/routes/hooks/use-on-tab-closed.ts': ['InternalMethods.OriginatingTabClosed'],
+      // Closes the window with the locked wallet, when it is the stored one.
+      'app/routes/hooks/use-on-wallet-lock.ts': ['inMemoryKeyActions.lockWallet.type'],
+      // Follows the id of the unlock, which no page shows.
+      'app/store/unlock-id.ts': [],
+    };
+    const inWindows = sources.filter(({ file }) => /^(?:app|shared)\//u.test(file));
+    const listening = inWindows.filter(({ code }) =>
+      /runtime\s*\??\.\s*(?:onMessage|onMessageExternal|onConnect)\b|\bstorage\s*\??\.\s*(?:(?:local|session|sync)\s*\??\.\s*)?onChanged\b|\bBroadcastChannel\b|EventListener\(\s*['"`](?:storage|message)['"`]|\bonstorage\b/u.test(
+        code
+      )
+    );
+    const own = [
+      // The port of the service worker that counts how long a window is open.
+      'shared/analytics/session-duration-tracking.ts',
+      // The worker of the password, which a window starts itself.
+      'shared/crypto/generate-encryption-key.ts',
+      'shared/workers/decryption-worker.ts',
+    ];
+    const found = listening.filter(({ file }) => !own.includes(file));
+    expect(
+      Object.fromEntries(
+        found.map(({ file, code }) => [
+          file,
+          [...code.matchAll(/\bmethod\s*[!=]==?\s*([\w.]+)/gu)].map(([, name]) => name),
+        ])
+      )
+    ).toEqual(windowMessages);
+    // Each file has the listener of its one message, and none beside it.
+    for (const { file, code } of found) {
+      expect(code.match(/\.addListener\(/gu), file).toHaveLength(1);
+    }
+    const container = liveCode(read(join(SRC, 'app/features/container/container.tsx')));
+    expect(container).toContain('useOnChangeAccount(followAccountSwitch);');
+    expect(filesWith(/\buseOnChangeAccount\(/u)).toEqual([
+      'app/features/container/container.tsx',
+      'app/routes/hooks/use-on-change-account.ts',
+    ]);
+  });
+
   it('no page answers for the service worker, which says whether a wallet is gone', () => {
     expect(filesWith(/\bsendResponse\(/u)).toEqual([
       'app/routes/hooks/use-on-tab-closed.ts',

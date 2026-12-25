@@ -44,6 +44,13 @@ vi.mock('@app/common/authentication/use-finish-auth-request', () => ({
   useFinishAuthRequest: () => () => Promise.resolve(),
 }));
 vi.mock('@app/common/hooks/auth/use-onboarding-state', () => ({ useOnboardingState: () => ({}) }));
+const told = vi.hoisted<string[]>(() => []);
+vi.mock('@app/features/toasts/use-toast', () => ({
+  useToast: () => ({
+    success: (text: string) => void told.push(text),
+    error: (text: string) => void told.push(text),
+  }),
+}));
 vi.mock('@app/common/theme-provider', () => ({ useThemeSwitcher: () => ({ theme: 'light' }) }));
 vi.mock('@app/query/bitcoin/address-scan', () => ({ forgetAddressScanFrontiers: () => undefined }));
 vi.mock('@app/query/bitcoin/clients/bitcoin-client', () => ({ useBitcoinClient: () => null }));
@@ -65,6 +72,9 @@ type OnMessage = (message: object, sender: object, answer: () => void) => void;
 let browser: ReturnType<typeof browserStorage>;
 let locks: ReturnType<typeof lockManager>;
 let listeners: { tab: number; listener: OnMessage }[] = [];
+/** The methods of the messages the tabs sent, and the tabs that closed. */
+let sent: string[] = [];
+let closed: number[] = [];
 /** The tab the test acts in. */
 let view = within(document.body);
 let tab = 0;
@@ -74,6 +84,7 @@ const runtime = {
     removeListener: () => undefined,
   },
   sendMessage(message: object) {
+    if ('method' in message) sent.push(String(message.method));
     for (const other of listeners) {
       if (other.tab !== tab) other.listener(message, {}, () => undefined);
     }
@@ -87,13 +98,15 @@ beforeEach(() => {
   locks = lockManager();
   listeners = [];
   logged.length = 0;
+  sent = [];
+  closed = [];
+  told.length = 0;
   tab = 0;
   for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
     vi.spyOn(console, level).mockImplementation((...parts: unknown[]) => {
       logged.push(parts.map(part => String(part) + JSON.stringify(part)).join(' '));
     });
   }
-  vi.spyOn(window, 'close').mockImplementation(() => undefined);
 });
 afterEach(() => {
   cleanup();
@@ -118,12 +131,21 @@ async function openWindow(path: string) {
   Object.defineProperty(navigator, 'locks', { configurable: true, value: locks });
   vi.stubGlobal('chrome', { ...chrome, runtime, storage: browser.chromeStorage });
   tab += 1;
+  const own = tab;
+  vi.doMock('@shared/utils', async original => ({
+    ...(await original<object>()),
+    closeWindow: () => void closed.push(own),
+  }));
   const { persistor, store } = await import('@app/store');
   await vi.waitFor(() => expect(persistor.getState().bootstrapped).toBe(true));
   const { OnboardingGate } = await import('@app/routes/onboarding-gate');
   const { AccountGate } = await import('@app/routes/account-gate');
   const { useOnSignOut } = await import('@app/routes/hooks/use-on-sign-out');
-  const { closeAfterRemoval } = await import('@app/common/close-after-removal');
+  const { useOnWalletLock } = await import('@app/routes/hooks/use-on-wallet-lock');
+  const { useOnChangeAccount } = await import('@app/routes/hooks/use-on-change-account');
+  const { closeWithLocked, closeWithRemoved } = await import('@app/common/close-with-wallet');
+  const { followAccountSwitch } = await import('@app/common/follow-account-switch');
+  const { useCreateAccount } = await import('@app/common/hooks/account/use-create-account');
   const { useKeyActions } = await import('@app/common/hooks/use-key-actions');
   const { confirmLimits, beginTurn } = await import('@app/store/agent-policy/confirm-limits');
   const { WelcomePage } = await import('@app/pages/onboarding/welcome/welcome');
@@ -135,9 +157,13 @@ async function openWindow(path: string) {
   const { ForgotPassword } = await import('@app/pages/onboarding/sign-in/forgot-password');
   const { ViewSecretKey } = await import('@app/pages/view-secret-key/view-secret-key');
   let actions: ReturnType<typeof useKeyActions> | null = null;
+  let create: ReturnType<typeof useCreateAccount> | null = null;
   function Tab({ children }: { children: ReactNode }) {
-    useOnSignOut(() => void closeAfterRemoval());
+    useOnWalletLock(walletId => void closeWithLocked(walletId));
+    useOnSignOut(walletId => void closeWithRemoved(walletId));
+    useOnChangeAccount(followAccountSwitch);
     actions = useKeyActions();
+    create = useCreateAccount();
     return <div data-testid="tab">{children}</div>;
   }
   function gated(page: ReactNode, isForRestored = false) {
@@ -170,7 +196,20 @@ async function openWindow(path: string) {
     </Provider>
   );
   view = within(container);
-  return { view, tab, store, signOut: async () => actions?.signOut(), confirmLimits, beginTurn };
+  return {
+    view,
+    tab,
+    store,
+    signOut: async () => actions?.signOut(),
+    createAccount: async () => create?.(),
+    switchTo: (accountIndex: number) =>
+      actions?.switchAccount({
+        fingerprint: store.getState().softwareKeys.ids[0],
+        accountIndex,
+      }),
+    confirmLimits,
+    beginTurn,
+  };
 }
 type Tab = Awaited<ReturnType<typeof openWindow>>;
 function goTo(other: Pick<Tab, 'view' | 'tab'>) {
@@ -263,6 +302,19 @@ async function opens(password: string) {
   return view.getByTestId('tab').textContent;
 }
 
+function walletsShown({ store }: Tab) {
+  return store.getState().softwareKeys.ids;
+}
+function idsStored() {
+  return storedSchema.parse(stored()).softwareKeys.ids;
+}
+/** A tab opened after the wallet was stored, so it shows that one. */
+async function openSame(path: string) {
+  const same = await openWindow(path);
+  expect(walletsShown(same)).toHaveLength(1);
+  expect(walletsShown(same)).toEqual(idsStored());
+  return same;
+}
 /** A wallet with the first password, made in a tab while another one was open before. */
 async function twoTabsAndAWallet() {
   const older = await openWindow(RouteUrls.Onboarding);
@@ -272,6 +324,9 @@ async function twoTabsAndAWallet() {
   await setPassword(first);
   await settle();
   expect(where()).toBe('wallet');
+  expect(walletsShown(mine)).toHaveLength(1);
+  expect(walletsShown(mine)).toEqual(idsStored());
+  expect(walletsShown(older)).toEqual([]);
   return { older, mine, words };
 }
 
@@ -307,6 +362,34 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     expect(walletsStored()).toBe(0);
     expect(where()).toBe('words page');
     expect(wordsShown()).toBe(words);
+  });
+
+  it('so nothing is stored either when the page alone was left, and the words are the same', async () => {
+    await openWindow(RouteUrls.Onboarding);
+    const words = await toWords();
+    await setPassword(first);
+    const derivation = await derivationAt(0);
+    goBack();
+    derivation.end();
+    await settle();
+    expect(walletsStored()).toBe(0);
+    expect(wordsShown()).toBe(words);
+  });
+
+  it('so nothing is stored when the window holds other words by then', async () => {
+    const { store } = await openWindow(RouteUrls.Onboarding);
+    await toWords();
+    await setPassword(first);
+    const derivation = await derivationAt(0);
+    const { inMemoryKeyActions } = await import('@app/store/in-memory-key/in-memory-key.actions');
+    act(() => {
+      store.dispatch(inMemoryKeyActions.forgetWalletKeys());
+      store.dispatch(inMemoryKeyActions.generateWalletKey(otherWords));
+    });
+    derivation.end();
+    await settle();
+    expect(walletsStored()).toBe(0);
+    expect(view.getByRole('alert').textContent).toContain('was not saved in this browser');
   });
 
   it.each([
@@ -464,7 +547,7 @@ describe('a stored wallet stays', { timeout: 60_000 }, () => {
     expect(view.getByRole('alert').textContent).toContain(thereText);
     expect(where()).toBe('start page');
     expect(stored()).toEqual(before);
-    expect(window.close).not.toHaveBeenCalled();
+    expect(closed).toEqual([]);
     goTo(mine);
     expect(where()).toBe('wallet');
     expect(await opens(first)).toBe(words);
@@ -478,7 +561,7 @@ describe('a stored wallet stays', { timeout: 60_000 }, () => {
     await paste(otherWords);
     expect(view.getByText(thereText)).toBeTruthy();
     expect(stored()).toEqual(before);
-    expect(window.close).not.toHaveBeenCalled();
+    expect(closed).toEqual([]);
     expect(await opens(first)).toBe(words);
   });
 
@@ -553,22 +636,200 @@ describe('a stored wallet stays', { timeout: 60_000 }, () => {
     goTo(next);
     expect(await opens(third)).toBe(lastWords);
   });
+});
 
-  it('and its other tab stays open while one is stored, and closes after a sign-out', async () => {
-    const { mine, older } = await twoTabsAndAWallet();
-    goTo(mine);
+/** What the tab shows of its Secret Key once it is asked for the password. */
+async function viewWords(password: string) {
+  fireEvent.click(view.getByText('view the words'));
+  fireEvent.change(await view.findByTestId(SettingsSelectors.EnterPasswordInput), {
+    target: { value: password },
+  });
+  answerAtOnce();
+  fireEvent.click(view.getByTestId(SettingsSelectors.UnlockWalletBtn));
+  await settle();
+  return wordsShown();
+}
+/** The wallet with the first password in one tab, another one with the second stored in its place. */
+async function twoTabsWithTwoWallets() {
+  const { mine, words } = await twoTabsAndAWallet();
+  await act(() => mine.createAccount());
+  const other = await openSame(RouteUrls.Home);
+  goTo(mine);
+  fireEvent.click(view.getByText('forgot'));
+  await paste(otherWords);
+  goOn();
+  // Each tab that opens holds the derivations again.
+  answerAtOnce();
+  await submit(second);
+  await settle();
+  expect(walletsShown(mine)).toEqual(idsStored());
+  expect(walletsShown(mine)).not.toEqual(walletsShown(other));
+  return { mine, other, words };
+}
+
+describe('an account switched in another tab', { timeout: 60_000 }, () => {
+  async function switchIn(from: Tab, accountIndex: number) {
+    goTo(from);
+    sent = [];
+    act(() => void from.switchTo(accountIndex));
+    await settle();
+    expect(sent).toContain('AccountChanged');
+  }
+
+  it('leaves the words on the screen', async () => {
+    const older = await openWindow(RouteUrls.Onboarding);
+    const words = await toWords();
+    const mine = await openWindow(RouteUrls.Onboarding);
+    await toWords();
+    answerAtOnce();
+    await setPassword(first);
+    await settle();
+    await switchIn(mine, 0);
+    goTo(older);
+    expect(where()).toBe('words page');
+    expect(wordsShown()).toBe(words);
+  });
+
+  it('changes nothing in a tab with another wallet, though both have that account', async () => {
+    const { mine, other, words } = await twoTabsWithTwoWallets();
+    const account = other.store.getState().active.account;
+    expect(account?.accountIndex).toBe(1);
+    // Not to its own account 0 either.
+    await switchIn(mine, 0);
+    expect(mine.store.getState().active.account?.accountIndex).toBe(0);
+    expect(other.store.getState().active.account).toEqual(account);
+    await switchIn(mine, 1);
+    expect(other.store.getState().active.account).toEqual(account);
+    goTo(other);
+    expect(await viewWords(first)).toBe(words);
+  });
+
+  it('changes nothing while the tab has a Secret Key to restore', async () => {
+    const { mine } = await twoTabsAndAWallet();
+    await act(() => mine.createAccount());
+    const restoring = await openSame(RouteUrls.Home);
+    const account = restoring.store.getState().active.account;
     fireEvent.click(view.getByText('forgot'));
     await paste(otherWords);
     goOn();
-    await submit(second);
+    await view.findByTestId(OnboardingSelectors.NewPasswordInput);
+    await switchIn(mine, 0);
+    goTo(restoring);
+    expect(where()).toBe('set password page');
+    expect(restoring.store.getState().active.account).toEqual(account);
+  });
+
+  it('is followed by a tab with the same wallet, as far as it has the account', async () => {
+    const { mine } = await twoTabsAndAWallet();
+    await act(() => mine.createAccount());
+    expect(told).toEqual(['Account created!']);
+    const same = await openSame(RouteUrls.Home);
+    expect(same.store.getState().active.account?.accountIndex).toBe(1);
+    await switchIn(mine, 0);
+    expect(same.store.getState().active.account?.accountIndex).toBe(0);
+    await switchIn(same, 1);
+    expect(mine.store.getState().active.account?.accountIndex).toBe(1);
+    await switchIn(mine, 2);
+    expect(same.store.getState().active.account?.accountIndex).toBe(1);
+  });
+});
+
+describe('an account made in a tab with another wallet than the stored one', () => {
+  it('is not told as created, and the tab does not show it', { timeout: 60_000 }, async () => {
+    const { other, words } = await twoTabsWithTwoWallets();
+    goTo(other);
+    // It has the keys for a new account.
+    expect(await viewWords(first)).toBe(words);
+    const before = stored();
+    const { account } = other.store.getState().active;
+    if (!account) throw new Error('The tab has no account');
+    told.length = 0;
+    logged.length = 0;
+    await act(() => other.createAccount());
+    expect(logged.join('\n')).toContain('The state of this window was not stored');
+    expect(told).toEqual(['Error creating account.']);
+    expect(other.store.getState().active.account).toEqual(account);
+    expect(other.store.getState().chains.stx[account.fingerprint].highestAccountIndex).toBe(1);
+    expect(stored()).toEqual(before);
+  });
+});
+
+describe('a wallet whose storing was refused', { timeout: 60_000 }, () => {
+  it('is not one of the window either, so its pages stay behind the gate', async () => {
+    const older = await openWindow(RouteUrls.Onboarding);
+    await toWords();
+    const mine = await openWindow(RouteUrls.Onboarding);
+    await toWords();
+    answerAtOnce();
+    await setPassword(first);
     await settle();
-    expect(window.close).not.toHaveBeenCalled();
-    goTo(mine);
-    await act(() => mine.signOut());
+    const before = stored();
+    goTo(older);
+    await setPassword(second);
     await settle();
+    expect(where()).toBe('set password page');
+    expect(older.store.getState().softwareKeys.ids).toEqual([]);
+    expect(older.store.getState().wallets.ids).toEqual([]);
+    expect(stored()).toEqual(before);
+    expect(mine.store.getState().softwareKeys.ids).toHaveLength(1);
+  });
+});
+
+describe('a lock or a removal in another tab', { timeout: 60_000 }, () => {
+  async function lock(from: Tab) {
+    goTo(from);
+    const { inMemoryKeyActions } = await import('@app/store/in-memory-key/in-memory-key.actions');
+    act(() => void from.store.dispatch(inMemoryKeyActions.lockWallet()));
+    await settle();
+  }
+  async function remove(from: Tab) {
+    goTo(from);
+    await act(() => from.signOut());
+    await settle();
+  }
+  it.each([
+    ['locks', lock],
+    ['removes', remove],
+  ])('closes the tab with the same wallet when it %s it', async (_, end) => {
+    const { mine } = await twoTabsAndAWallet();
+    const same = await openSame(RouteUrls.Home);
+    await end(mine);
+    // The third one, without a wallet, stays.
+    expect(closed).toEqual([same.tab]);
+  });
+
+  it('leaves a tab with another wallet open, which still shows its words by password', async () => {
+    const { mine, other, words } = await twoTabsWithTwoWallets();
+    expect(closed).toEqual([]);
+    await lock(mine);
+    expect(closed).toEqual([]);
+    goTo(other);
+    expect(await viewWords(first)).toBe(words);
+    // The other way round: a tab whose wallet is not the stored one closes none.
+    const newer = await openSame(RouteUrls.Home);
+    await lock(other);
+    expect(closed).toEqual([]);
+    await remove(newer);
     expect(walletsStored()).toBe(0);
-    expect(older.view.queryByTestId(OnboardingSelectors.SignUpBtn)).not.toBeNull();
-    expect(window.close).toHaveBeenCalled();
+    expect(closed).toEqual([mine.tab]);
+  });
+
+  it('is not told of by a tab that begins a wallet, until that one is stored', async () => {
+    const { resetWallet } = await import('@leather.io/state');
+    await openWindow(RouteUrls.Onboarding);
+    await toWords();
+    goBack();
+    fireEvent.click(await view.findByTestId(OnboardingSelectors.SignInLink));
+    await paste(otherWords);
+    await submit(first);
+    const derivation = await derivationAt(0);
+    expect(sent).toContain('inMemoryKey/generateWalletKey');
+    expect(sent).not.toContain(resetWallet.type);
+    expect(walletsStored()).toBe(0);
+    derivation.end();
+    await settle();
+    expect(walletsStored()).toBe(1);
+    expect(sent).toContain(resetWallet.type);
   });
 });
 
@@ -583,7 +844,7 @@ describe('a tab with words that are stored nowhere', { timeout: 60_000 }, () => 
     await settle();
     await act(() => mine.signOut());
     await settle();
-    expect(window.close).not.toHaveBeenCalled();
+    expect(closed).toEqual([]);
     goTo(older);
     expect(wordsShown()).toBe(words);
     await setPassword(second);
@@ -624,7 +885,7 @@ describe('the limits of an agent', { timeout: 60_000 }, () => {
 
   it('are stored from each window of the wallet, agent mode turned off too', async () => {
     const { mine } = await twoTabsAndAWallet();
-    const other = await openWindow(RouteUrls.Home);
+    const other = await openSame(RouteUrls.Home);
     expect(await save(mine, true)).toBe('stored');
     expect(storedModes()).toEqual([true]);
     expect(await save(other, false)).toBe('stored');
@@ -633,13 +894,15 @@ describe('the limits of an agent', { timeout: 60_000 }, () => {
 
   it('are told as not saved in a window whose wallet is not the stored one', async () => {
     const { mine } = await twoTabsAndAWallet();
-    const other = await openWindow(RouteUrls.ForgotPassword);
+    const other = await openSame(RouteUrls.ForgotPassword);
     answerAtOnce();
     await paste(otherWords);
     goOn();
     await submit(second);
     await settle();
     const before = stored();
+    expect(walletsShown(other)).toEqual(idsStored());
+    expect(walletsShown(mine)).not.toEqual(walletsShown(other));
     goTo(other);
     expect(await save(mine, true)).toBe('agent-mode-stays-off');
     expect(await save(mine, false)).toBe('agent-mode-stays-off');
@@ -659,13 +922,15 @@ describe('two windows of a wallet of an earlier version', { timeout: 60_000 }, (
 
   it('both go on storing once one of them has unlocked it and named it by its words', async () => {
     const { words } = await twoTabsAndAWallet();
+    // The page wrote its state without the wallet once more while the wallet was being stored.
+    logged.length = 0;
     const named = JSON.stringify(stored());
     const { ids } = storedSchema.parse(stored()).softwareKeys;
     await browser.local.put({
       'persist:root': JSON.parse(named.replaceAll(ids[0], '00000000')),
     });
     await browser.chromeStorage.session.remove(['encryptionKey', 'unlocked', 'unlock-id']);
-    const other = await openWindow(RouteUrls.Home);
+    const other = await openSame(RouteUrls.Home);
     const mine = await openWindow(RouteUrls.Home);
     await unlock(mine, first);
     await settle();

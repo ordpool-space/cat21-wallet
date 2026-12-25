@@ -13,11 +13,14 @@ function stubLocalStorage(initial: Record<string, unknown>) {
   vi.stubGlobal('chrome', {
     storage: {
       local: {
-        get: vi.fn((key: string[] | null) => {
+        get: vi.fn((key: string | string[] | null) => {
           if (key === null) return Promise.resolve(Object.fromEntries(store));
           return Promise.resolve(
             Object.fromEntries(
-              key.filter(name => store.has(name)).map(name => [name, store.get(name)])
+              [key]
+                .flat()
+                .filter(name => store.has(name))
+                .map(name => [name, store.get(name)])
             )
           );
         }),
