@@ -39,11 +39,12 @@ export async function lockWindow(walletId: string | null) {
 
 /**
  * What another window's removal of its wallet does to this one: it closes with it, but for a
- * Secret Key on the screen and for a wallet of its own that was not the one that is gone. With
- * a transaction that may be out it closes once the answer is sure, and tells of it until then.
+ * Secret Key on the screen and, as `closeWindow` has it, for a wallet of its own that was not the
+ * one that is gone. With a transaction that may be out it closes once the answer is sure, and
+ * tells of it until then.
  */
 export async function leaveAfterRemoval(walletId: string | null) {
-  if (oldWindow() === 'changed' || phraseOnScreen() !== null) return;
+  if (phraseOnScreen() !== null) return;
   await untilNoSendIsUnclear();
   await closeWithRemoved(walletId);
 }

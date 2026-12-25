@@ -216,6 +216,19 @@ describe('a wallet whose id the storage does not take', () => {
     expect(heldBack).toHaveBeenCalledTimes(1);
   });
 
+  it('has it with another read that stores it', async () => {
+    takeNoWrite();
+    const page = await openWindow();
+    const told = vi.fn<() => void>();
+    page.subscribeToStoredId(told);
+    takeWrites();
+    await expect(page.openStoredWallet()).resolves.toEqual(walletRoot('first'));
+    const id = browser.local.all()[ID];
+    expect(id).toEqual(expect.any(String));
+    expect([page.ownWalletId(), page.isWithoutStoredId()]).toEqual([id, false]);
+    expect(told).toHaveBeenCalledTimes(1);
+  });
+
   it('is removed once the storage takes it', async () => {
     takeNoWrite();
     const page = await openWindow();

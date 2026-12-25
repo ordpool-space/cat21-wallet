@@ -306,6 +306,14 @@ describe('the service worker cuts off, before anything is read or sent', () => {
     ['no order', { kind: 'send' }],
     ['a note that does not say it', { kind: 'note', order: ORDER, outpoints: [COIN] }],
     ['an order without its account', { kind: 'send', order: { ...ORDER, accountId: undefined } }],
+    [
+      'an order that does not say who named its account',
+      { kind: 'send', order: { ...ORDER, isAccountNamedByRequest: undefined } },
+    ],
+    [
+      'an order that does not say who named its network',
+      { kind: 'send', order: { ...ORDER, isNetworkNamedBySite: undefined } },
+    ],
     ['an order without its network', { kind: 'send', order: { ...ORDER, networkId: 7 } }],
     ['an order without its unlock', { kind: 'send', order: { ...ORDER, unlockId: undefined } }],
     ['an order without its wallet', { kind: 'send', order: { ...ORDER, walletId: undefined } }],

@@ -286,6 +286,7 @@ describe('after another window removed the wallet', { timeout: 60_000 }, () => {
 
   it('a window tells of a transaction that may be out, without its keys, until it is sure', async () => {
     await (await openWindow()).make(FIRST, 'first password');
+    const other = await openWindow();
     const window = await openWindow();
     await window.unlock('first password');
     window.show();
@@ -305,15 +306,18 @@ describe('after another window removed the wallet', { timeout: 60_000 }, () => {
     expect(screen.queryByText('The page')).toBeNull();
     await expect(window.wallet.assertOwnWallet()).rejects.toMatchObject({ refusal: 'changed' });
 
+    // A window without such a transaction starts to close later, and is closed alone.
     const left = window.leaveAfterRemoval(gone);
-    fireEvent.click(notice.getByRole('button', { name: 'Close' }));
+    await other.leaveAfterRemoval(gone);
     expect(mocks.close).toHaveBeenCalledTimes(1);
+    fireEvent.click(notice.getByRole('button', { name: 'Close' }));
+    expect(mocks.close).toHaveBeenCalledTimes(2);
     await act(async () => {
       answer.resolve('sent');
       await sending;
       await left;
     });
-    expect(mocks.close).toHaveBeenCalledTimes(2);
+    expect(mocks.close).toHaveBeenCalledTimes(3);
     expect(screen.queryByRole('button', { name: 'View Secret Key' })).toBeNull();
   });
 

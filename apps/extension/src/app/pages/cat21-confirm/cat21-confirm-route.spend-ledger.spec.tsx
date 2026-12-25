@@ -22,6 +22,7 @@ import { REHYDRATE } from 'redux-persist';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
+import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 import type { HeldAs } from '@shared/cat21/spent-outpoints';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
@@ -78,6 +79,8 @@ interface RouteMocks {
   /** How many ports the page opened to the service worker. */
   connects: number;
   sign: ReturnType<typeof vi.fn>;
+  /** Hands a signed transaction to the service worker. */
+  send: ReturnType<typeof vi.fn>;
   /** Notes the coins of a transaction somebody else finishes. */
   note: ReturnType<typeof vi.fn>;
   /** The first step of posting a bid: the session with the orderbook. */
@@ -121,6 +124,7 @@ const mocks = vi.hoisted(
     ledger: null,
     connects: 0,
     sign: vi.fn(),
+    send: vi.fn(),
     note: vi.fn(),
     signSession: vi.fn(),
     sendMessage: vi.fn(() => Promise.resolve()),
@@ -214,7 +218,7 @@ vi.mock('@shared/cat21/send-messages', async importOriginal => ({
   },
 }));
 vi.mock('@app/query/bitcoin/transaction/use-send-transaction', () => ({
-  useSendTransaction: () => () => Promise.reject(new Error('no case sends')),
+  useSendTransaction: () => mocks.send,
   useNoteTransaction: () => mocks.note,
 }));
 vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
@@ -275,6 +279,7 @@ beforeEach(async () => {
   mocks.isUnlocked = true;
   mocks.clickRead = () => Promise.resolve();
   mocks.sign.mockReset();
+  mocks.send.mockReset().mockRejectedValue(new Error('no case expects a send'));
   mocks.freedCoins = () => Promise.resolve(new Set());
   mocks.sendMessage.mockClear();
   vi.stubGlobal('chrome', {
@@ -1454,8 +1459,38 @@ describe('a tick before the coins are read again', () => {
       30_000
     );
 
+    /** Any witness will do: the network that would check it is not there. */
+    function signAnyhow(psbt: Uint8Array) {
+      const tx = btc.Transaction.fromPSBT(psbt);
+      for (let at = 0; at < tx.inputsLength; at++) {
+        tx.updateInput(at, { finalScriptWitness: [new Uint8Array(71), new Uint8Array(33)] }, true);
+      }
+      return Promise.resolve(tx);
+    }
+
     it('a try that may be out keeps its own sentence on another account', async () => {
-      mocks.sign.mockRejectedValue(new BroadcastOutcomeUnknownError('no answer'));
+      mocks.sign.mockImplementation(signAnyhow);
+      mocks.send.mockRejectedValue(new BroadcastOutcomeUnknownError('no answer'));
+      const show = openMade(mint);
+      await answerDaysSpend();
+      await approvable();
+      fireEvent.click(approve());
+      await toSign();
+      await answerLedger({ ok: true, sats: 0 });
+      const error = await screen.findByTestId('cat21-confirmation-error', undefined, SETTLED);
+      expect(error.textContent).toBe(outcomeUnknownText.line);
+      expect(mocks.send).toHaveBeenCalledTimes(1);
+      mocks.accountIndex = 1;
+      show();
+      expect(screen.getByTestId('cat21-confirmation-error').textContent).toBe(
+        outcomeUnknownText.line
+      );
+      expect(held()).toBeUndefined();
+      expect(approve().hasAttribute('disabled')).toBe(true);
+    }, 30_000);
+
+    it('a try that failed after the click keeps its own sentence on another account', async () => {
+      mocks.sign.mockRejectedValue(new Error('no signature'));
       const show = openMade(mint);
       await answerDaysSpend();
       await approvable();
