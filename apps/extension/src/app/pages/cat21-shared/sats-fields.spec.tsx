@@ -33,6 +33,7 @@ vi.mock('@app/store/agent-policy/use-agent-limits', () => ({
     shown: { state: 'read', limits: 'none', isToCheck: false },
     readAgain: () => undefined,
   }),
+  useAgentModeOffTaken: () => undefined,
 }));
 vi.mock('@app/features/toasts/use-toast', () => ({ useToast: () => ({ error: () => undefined }) }));
 vi.mock('@app/common/hooks/account/use-account-names', () => ({

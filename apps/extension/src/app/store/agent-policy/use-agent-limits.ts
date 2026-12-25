@@ -3,7 +3,7 @@ import { useCallback, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { askForLimits } from '@shared/cat21-limits-messages';
-import { type AccountLimits, limitsOf } from '@shared/cat21/agent-limits';
+import { type AccountLimits, isStringList, limitsOf } from '@shared/cat21/agent-limits';
 import {
   AGENT_LIMITS_KEY,
   AGENT_MODE_OFF_KEY,
@@ -22,6 +22,34 @@ type ShownLimits =
       /** The person is asked to check these limits. */
       isToCheck: boolean;
     };
+
+function newValueOf(changes: Record<string, unknown>, key: string): unknown {
+  const change = Object.hasOwn(changes, key) ? changes[key] : undefined;
+  return typeof change === 'object' && change !== null && 'newValue' in change
+    ? change.newValue
+    : undefined;
+}
+
+/**
+ * Tells while a page is open that agent mode off was stored for `accountId`, or held while
+ * the browser is open: the service worker tries it again by itself.
+ */
+export function useAgentModeOffTaken(
+  accountId: string,
+  onTaken: (by: 'stored' | 'held') => void
+): void {
+  useEffect(() => {
+    function onChanged(changes: Record<string, unknown>, area: string) {
+      if (area === 'local' && newValueOf(changes, agentModeOffKey(accountId)) === true) {
+        onTaken('stored');
+      }
+      const held = area === 'session' ? newValueOf(changes, AGENT_MODE_OFF_KEY) : undefined;
+      if (isStringList(held) && held.includes(accountId)) onTaken('held');
+    }
+    chrome.storage.onChanged.addListener(onChanged);
+    return () => chrome.storage.onChanged.removeListener(onChanged);
+  }, [accountId, onTaken]);
+}
 
 /** A connection from this page to the service worker. */
 export function connectForLimits(info: { name: string }) {

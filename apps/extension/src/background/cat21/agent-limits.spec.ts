@@ -289,6 +289,15 @@ describe('saving', () => {
     expect(await worker().readFor(ACCOUNT)).toEqual(after);
   });
 
+  it('limits of another window, and one read fails: the answer carries them', async () => {
+    const { local, limits } = setUp(moved({ [ACCOUNT]: TIGHTER }));
+    local.get.mockRejectedValueOnce(new Error('no answer'));
+    expect(await limits.save(ACCOUNT, { ...LIMITS, dailyCapSats: 900_000 }, LIMITS)).toEqual({
+      outcome: 'changed',
+      stored: TIGHTER,
+    });
+  });
+
   it('storage without an answer: the save ends, and the next one has its turn', async () => {
     const { local, limits } = setUp(moved({ [ACCOUNT]: LIMITS }));
     vi.useFakeTimers();
@@ -340,7 +349,9 @@ describe('agent mode off that cannot be stored', () => {
     const stores = local.set.getMockImplementation();
     local.set.mockImplementation(full);
     session.set.mockImplementation(full);
-    expect(await limits.save(ACCOUNT, OFF, LIMITS)).toEqual({ outcome: 'agent-mode-off-for-now' });
+    expect(await limits.save(ACCOUNT, OFF, LIMITS)).toEqual({
+      outcome: 'agent-mode-off-may-not-last',
+    });
     expect(await limits.readFor(ACCOUNT)).toEqual(OFF);
 
     if (stores) local.set.mockImplementation(stores);
@@ -353,11 +364,27 @@ describe('agent mode off that cannot be stored', () => {
     const { local, session, limits, worker } = setUp(moved({ [ACCOUNT]: LIMITS }));
     local.set.mockImplementation(full);
     session.set.mockImplementationOnce(full);
-    expect(await limits.save(ACCOUNT, OFF, LIMITS)).toEqual({ outcome: 'agent-mode-off-for-now' });
+    expect(await limits.save(ACCOUNT, OFF, LIMITS)).toEqual({
+      outcome: 'agent-mode-off-may-not-last',
+    });
     expect(session.store.has(AGENT_MODE_OFF_KEY)).toBe(false);
     await limits.readFor(ACCOUNT);
     await vi.waitFor(() => expect(session.store.get(AGENT_MODE_OFF_KEY)).toEqual([ACCOUNT]));
     expect(await worker().readFor(ACCOUNT)).toEqual(OFF);
+  });
+
+  it('the answer follows what storage takes: nothing, only the hold, off itself', async () => {
+    const { local, session, limits } = setUp(moved({ [ACCOUNT]: LIMITS }));
+    const stores = local.set.getMockImplementation();
+    const holds = session.set.getMockImplementation();
+    if (!stores || !holds) throw new Error('no storage');
+    local.set.mockImplementation(full);
+    session.set.mockImplementation(full);
+    expect(await limits.turnOff(ACCOUNT)).toEqual({ outcome: 'agent-mode-off-may-not-last' });
+    session.set.mockImplementation(holds);
+    expect(await limits.turnOff(ACCOUNT)).toEqual({ outcome: 'agent-mode-off-for-now' });
+    local.set.mockImplementation(stores);
+    expect(await limits.turnOff(ACCOUNT)).toEqual({ outcome: 'stored' });
   });
 
   it('is stored by the next service worker, and only then the hold ends', async () => {
@@ -382,6 +409,34 @@ describe('agent mode off that cannot be stored', () => {
     expect(await next.save(ACCOUNT, LIMITS, OFF)).toEqual({ outcome: 'stored' });
     expect(await worker().readFor(ACCOUNT)).toEqual(LIMITS);
     expect(await worker().readFor(OTHER)).toEqual(OFF);
+  });
+
+  it('beside limits that cannot be read: held, and not said to be stored', async () => {
+    const { local, limits, worker } = setUp(moved({ [ACCOUNT]: DAMAGED }));
+    local.set.mockImplementation(full);
+    expect(await limits.turnOff(ACCOUNT)).toEqual({ outcome: 'agent-mode-off-for-now' });
+    expect(await worker().readFor(ACCOUNT)).toBe('unreadable');
+  });
+
+  it('a hold the browser has lost ends too when limits are saved', async () => {
+    const { local, session, limits } = setUp(moved({ [ACCOUNT]: LIMITS }));
+    const stores = local.set.getMockImplementation();
+    local.set.mockImplementation(full);
+    await limits.turnOff(ACCOUNT);
+    session.store.clear();
+    if (stores) local.set.mockImplementation(stores);
+    expect(await limits.save(ACCOUNT, TIGHTER, OFF)).toEqual({ outcome: 'stored' });
+    expect(await limits.readFor(ACCOUNT)).toEqual(TIGHTER);
+  });
+
+  it('once stored, a read writes nothing', async () => {
+    const { local, limits } = setUp(moved({ [ACCOUNT]: LIMITS }));
+    expect(await limits.turnOff(ACCOUNT)).toEqual({ outcome: 'stored' });
+    const { length } = local.set.mock.calls;
+    expect(await limits.readFor(ACCOUNT)).toEqual(OFF);
+    // Closing the request has its turn after everything a read has asked for.
+    await limits.checked(ACCOUNT);
+    expect(local.set).toHaveBeenCalledTimes(length + 1);
   });
 
   it('is stored although it cannot be held', async () => {
@@ -489,7 +544,7 @@ describe('turning agent mode off without the limits', () => {
     const { local, session, limits } = setUp(moved({ [ACCOUNT]: LIMITS }));
     local.set.mockResolvedValue(undefined);
     session.set.mockRejectedValue(new Error('full'));
-    expect(await limits.turnOff(ACCOUNT)).toEqual({ outcome: 'agent-mode-off-for-now' });
+    expect(await limits.turnOff(ACCOUNT)).toEqual({ outcome: 'agent-mode-off-may-not-last' });
     expect(await limits.readFor(ACCOUNT)).toEqual(OFF);
   });
 

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { Form, Formik } from 'formik';
@@ -7,7 +7,7 @@ import type { AgentActionKind, AgentPolicy } from 'ordpool-sdk/core';
 
 import { Button } from '@leather.io/ui';
 
-import type { AccountLimits, LimitsNotSaved } from '@shared/cat21/agent-limits';
+import { type AccountLimits, type LimitsNotSaved, isSameLimits } from '@shared/cat21/agent-limits';
 import {
   AGENT_OPERATION_KINDS,
   CHECKING_LIMITS,
@@ -25,7 +25,7 @@ import {
   useCurrentAgentPolicyAccountKey,
   useSaveAgentPolicyFor,
 } from '@app/store/agent-policy/agent-policy.hooks';
-import { useAgentLimits } from '@app/store/agent-policy/use-agent-limits';
+import { useAgentLimits, useAgentModeOffTaken } from '@app/store/agent-policy/use-agent-limits';
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
 import { shownFieldErrors } from '../cat21-shared/field-errors';
@@ -58,10 +58,29 @@ const NOT_SAVED: Record<LimitsNotSaved | 'changed', string> = {
   'agent-mode-stays-off': 'Your limits could not be saved, so agent mode stays off. Try again.',
   'saved-agent-mode-stays-off': 'Your limits were saved, but agent mode stays off. Try again.',
   'agent-mode-off-for-now': 'Agent mode is off for now, but this could not be saved. Try again.',
+  'agent-mode-off-may-not-last':
+    'Agent mode is off for now, but this could not be saved and may not last. Stop your agent program, then try again.',
   changed: 'The limits were changed in another window. Check them and save again.',
   'limits-not-checked': 'The wallet could not check whether your limits were saved. Try again.',
   'agent-mode-not-checked': 'The wallet could not check whether agent mode is off. Try again.',
 };
+
+/**
+ * What the page says once agent mode off is stored or held after all. Other values that
+ * were saved with it are still only in the form then.
+ */
+function onceTaken(
+  sentence: string | null,
+  by: 'stored' | 'held',
+  hasOtherValues: boolean
+): string | null {
+  const isAboutOff =
+    sentence === NOT_SAVED['agent-mode-off-for-now'] ||
+    sentence === NOT_SAVED['agent-mode-off-may-not-last'];
+  if (!isAboutOff) return sentence;
+  if (by === 'held') return NOT_SAVED['agent-mode-off-for-now'];
+  return hasOtherValues ? NOT_SAVED['agent-mode-stays-off'] : null;
+}
 
 /**
  * Cat21 agent-policy wizard (iter 10c).
@@ -130,6 +149,14 @@ function AgentPolicyPage(props: AgentPolicyFormProps) {
   // Kept here: the limits may be read while agent mode is turned off, and then the
   // form says what came of it.
   const [notSaved, setNotSaved] = useState<string | null>(null);
+  /** Whether the last save had more to store than agent mode off. */
+  const hasOtherValues = useRef(false);
+  const onOffTaken = useCallback(
+    (by: 'stored' | 'held') =>
+      setNotSaved(sentence => onceTaken(sentence, by, hasOtherValues.current)),
+    []
+  );
+  useAgentModeOffTaken(props.accountKey, onOffTaken);
   // The form keeps the limits it opened with. Later ones are compared when it saves.
   const [openedWith, setOpenedWith] = useState<AccountLimits | null>(null);
   if (shown.state === 'read' && openedWith === null) setOpenedWith(shown.limits);
@@ -160,6 +187,9 @@ function AgentPolicyPage(props: AgentPolicyFormProps) {
           onStoredNow={setOpenedWith}
           notSaved={notSaved}
           setNotSaved={setNotSaved}
+          onSave={hasOther => {
+            hasOtherValues.current = hasOther;
+          }}
         />
       </>
     );
@@ -229,6 +259,8 @@ interface OpenFormProps extends AgentPolicyFormProps {
   /** What applies after a change that is not stored. */
   notSaved: string | null;
   setNotSaved(sentence: string | null): void;
+  /** A save begins; `hasOther`: it changes more than whether agent mode is on. */
+  onSave(hasOther: boolean): void;
 }
 
 function AgentPolicyForm({
@@ -238,6 +270,7 @@ function AgentPolicyForm({
   onStoredNow,
   notSaved,
   setNotSaved,
+  onSave,
 }: OpenFormProps) {
   const navigate = useNavigate();
   const savePolicyFor = useSaveAgentPolicyFor();
@@ -259,6 +292,10 @@ function AgentPolicyForm({
 
   async function save(policy: AgentPolicy) {
     tried.current.push(policy);
+    onSave(
+      typeof openedWith === 'string' ||
+        !isSameLimits({ ...openedWith, enabled: policy.enabled }, policy)
+    );
     const saved = await savePolicyFor(accountKey, policy, openedWith);
     if (saved === 'another-account' || saved.outcome !== 'changed') return saved;
     const isOwn = isFromThisForm(saved.stored, { openedWith, tried: tried.current });

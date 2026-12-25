@@ -519,7 +519,6 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
       logger.error('Reading the limits', error);
       return { outcome: isHeldOff ? 'agent-mode-off-for-now' : notChecked };
     }
-    if (marked.off.includes(accountId)) offAsStored.set(accountId, true);
     const now = storedFor(marked, accountId);
     const isOff = typeof now === 'string' || !now.enabled;
     if (limits === null ? isOff && now !== 'unreadable' : isSameLimits(now, limits)) {
@@ -533,8 +532,10 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
       limits !== null && isSameLimits(storedFor({ ...marked, off: [] }, accountId), limits);
     if (areSaved && (isOff || isHeldOff)) return { outcome: 'saved-agent-mode-stays-off' };
     if (isOff && limits !== null) return { outcome: 'agent-mode-stays-off' };
-    if (isHeldOff || (!isTurningOn && !isOff)) return { outcome: 'agent-mode-off-for-now' };
+    if (isHeldOff) return { outcome: 'agent-mode-off-for-now' };
     if (isOff) return { outcome: notChecked };
+    // Neither storage area took it: only this service worker knows.
+    if (!isTurningOn) return { outcome: 'agent-mode-off-may-not-last' };
     // Another click turns it off right now.
     if (turningOff.includes(accountId)) return { outcome: 'changed', stored: asOff(now) };
     if (isOffHere(accountId)) return { outcome: notChecked };

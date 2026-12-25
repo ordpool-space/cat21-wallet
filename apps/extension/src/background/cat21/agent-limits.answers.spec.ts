@@ -144,6 +144,7 @@ function isAsSaid(
       return isSameLimits(now, before);
     case 'agent-mode-stays-off':
     case 'agent-mode-off-for-now':
+    case 'agent-mode-off-may-not-last':
       return !isAgentModeOn(now);
     case 'saved-agent-mode-stays-off':
       return asked !== 'turn off' && isSameLimits(now, { ...asked, enabled: false });
@@ -197,8 +198,9 @@ describe('an answer says what is stored, wherever storage fails', () => {
           if (isFaultMet) met += 1;
           const said = { before: end.before, asked };
           const found = [end.here, end.next];
-          // One or two failures leave a click on off in one of the two storage areas.
-          if (!isOff(asked) || length <= 2) found.push(end.atOnce);
+          // Off that neither storage area took is not there for the next one, and that is said.
+          const mayBeLost = ['agent-mode-off-may-not-last', 'agent-mode-not-checked'];
+          if (!mayBeLost.includes(end.answer.outcome)) found.push(end.atOnce);
           if (found.every(now => isAsSaid(end.answer, now, said))) continue;
           wrong.push({ kind, first, length, answer: end.answer, found });
         }

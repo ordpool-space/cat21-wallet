@@ -32,6 +32,7 @@ export type LimitsNotSaved =
   | 'agent-mode-stays-off'
   | 'saved-agent-mode-stays-off'
   | 'agent-mode-off-for-now'
+  | 'agent-mode-off-may-not-last'
   | 'limits-not-checked'
   | 'agent-mode-not-checked';
 

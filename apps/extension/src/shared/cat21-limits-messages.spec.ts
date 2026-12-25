@@ -109,6 +109,7 @@ describe('saving', () => {
     [{ outcome: 'agent-mode-stays-off' }],
     [{ outcome: 'saved-agent-mode-stays-off' }],
     [{ outcome: 'agent-mode-off-for-now' }],
+    [{ outcome: 'agent-mode-off-may-not-last' }],
     [{ outcome: 'limits-not-checked' }],
     [{ outcome: 'agent-mode-not-checked' }],
   ])('answers %j', async message => {

@@ -80,6 +80,8 @@ const SAVED_BUT_OFF = 'Your limits were saved, but agent mode stays off. Try aga
 const OFF_FOR_NOW = 'Agent mode is off for now, but this could not be saved. Try again.';
 const LIMITS_NOT_CHECKED = 'The wallet could not check whether your limits were saved. Try again.';
 const MODE_NOT_CHECKED = 'The wallet could not check whether agent mode is off. Try again.';
+const MAY_NOT_LAST =
+  'Agent mode is off for now, but this could not be saved and may not last. Stop your agent program, then try again.';
 const CHANGED = 'The limits were changed in another window. Check them and save again.';
 const NOT_READ = 'Your spending limits could not be read. Try again.';
 
@@ -674,8 +676,67 @@ describe('agent mode turned off that cannot be stored', () => {
     writesFail();
     onOrOff();
     await save();
-    await waitFor(() => expect(notSaved()).toBe(OFF_FOR_NOW));
+    await waitFor(() => expect(notSaved()).toBe(MAY_NOT_LAST));
     expect(await agentCall()).toEqual(AGENT_IS_OFF);
+  });
+
+  it.each([
+    ['by its next tries', () => agentCall()],
+    ['by the person', () => save()],
+  ])(
+    'neither storage takes it, then one, then both, %s: each with its sentence',
+    async (_, again) => {
+      startWith(old);
+      await open();
+      session.isFull = true;
+      writesFail();
+      onOrOff();
+      await save();
+      await waitFor(() => expect(notSaved()).toBe(MAY_NOT_LAST));
+
+      session.isFull = false;
+      await again();
+      await waitFor(() => expect(notSaved()).toBe(OFF_FOR_NOW));
+      expect(session.data[AGENT_MODE_OFF_KEY]).toEqual([KEY]);
+
+      storageWorks();
+      await again();
+      await waitFor(() => expect(notSaved()).toBeUndefined());
+      await waitFor(() => expect(local.data[agentModeOffKey(KEY)]).toBe(true));
+      worker.restart();
+      expect(await agentCall()).toEqual(AGENT_IS_OFF);
+    }
+  );
+
+  it('off is stored by a later try and another value is not: the form says so until it is', async () => {
+    startWith(old);
+    await open();
+    writesFail();
+    onOrOff();
+    tighter();
+    await save();
+    await waitFor(() => expect(notSaved()).toBe(OFF_FOR_NOW));
+    storageWorks();
+    await agentCall();
+    await waitFor(() => expect(notSaved()).toBe(STAYS_OFF));
+    expect(await forAnAgent()).toEqual(off);
+
+    await save();
+    await waitFor(() => expect(wentOnTo()?.pathname).toBe('/before'));
+    expect(await forAnAgent()).toEqual({ ...off, maxSpendPerActionSats: 1_234 });
+  });
+
+  it('another sentence stays when agent mode off is stored', async () => {
+    startWith(old);
+    await open();
+    writesFail();
+    tighter();
+    await save();
+    await waitFor(() => expect(notSaved()).toBe(OLD_APPLY));
+    storageWorks();
+    await act(() => worker.limits.turnOff(KEY));
+    expect(local.data[agentModeOffKey(KEY)]).toBe(true);
+    expect(notSaved()).toBe(OLD_APPLY);
   });
 
   it('it is held in the memory of the browser, not of the service worker', async () => {
@@ -1035,7 +1096,7 @@ describe('agent mode turned off while the limits cannot be read', () => {
     writesFail();
     writesFail();
     await click('cat21-agent-policy-turn-off');
-    await waitFor(() => expect(notTurnedOff()).toBe(OFF_FOR_NOW));
+    await waitFor(() => expect(notTurnedOff()).toBe(MAY_NOT_LAST));
     expect(await agentCall()).toEqual(AGENT_IS_OFF);
   });
 

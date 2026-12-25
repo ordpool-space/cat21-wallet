@@ -4605,7 +4605,7 @@ describe('a stored wallet stays until the person removes it or another one is st
       'app/routes/hooks/use-on-tab-closed.ts': ['InternalMethods.OriginatingTabClosed'],
       // Closes the window with the locked wallet, when it is the stored one.
       'app/routes/hooks/use-on-wallet-lock.ts': ['inMemoryKeyActions.lockWallet.type'],
-      // Reads the limits again after a change.
+      // Reads the limits again after a change, and says on their page that agent mode is off.
       'app/store/agent-policy/use-agent-limits.ts': [],
       // Follows the id of the unlock, which no page shows.
       'app/store/unlock-id.ts': [],
@@ -4634,9 +4634,10 @@ describe('a stored wallet stays until the person removes it or another one is st
         ])
       )
     ).toEqual(windowMessages);
-    // Each file has the listener of its one message, and none beside it.
+    // Each file has the listener of its one message, and none beside it. The limits have two.
     for (const { file, code } of found) {
-      expect(code.match(/\.addListener\(/gu), file).toHaveLength(1);
+      const listeners = file === 'app/store/agent-policy/use-agent-limits.ts' ? 2 : 1;
+      expect(code.match(/\.addListener\(/gu), file).toHaveLength(listeners);
     }
     const container = liveCode(read(join(SRC, 'app/features/container/container.tsx')));
     expect(container).toContain('useOnChangeAccount(followAccountSwitch);');
