@@ -1,19 +1,15 @@
 // @vitest-environment jsdom
 import { renderHook } from '@testing-library/react';
-import { sendToRemovingWorker } from '@tests/unit/removing-worker';
-import { requestWindow } from '@tests/unit/request-window';
+import type { requestWindow } from '@tests/unit/request-window';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
-import { keepAnswerOnClose, keepRequest } from '@shared/messaging/answer-on-window-close';
 import { SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
-
-import { answerClosedRequests } from '@background/messaging/answer-closed-request';
-
-import { useKeyActions } from './use-key-actions';
+import { WALLET_ID_KEY } from '@shared/storage/wallet-of-window';
 
 const dispatched = vi.hoisted(() => vi.fn());
-const root = vi.hoisted(() => ({
-  softwareKeys: { ids: ['a'], entities: { a: { encryptedSecretKey: 'encrypted seed' } } },
+// The monitors load the signing libraries, which jsdom cannot run.
+vi.mock('@background/monitors/address-monitor', () => ({
+  forgetMonitoredAddresses: () => undefined,
 }));
 vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => undefined } }));
 vi.mock('@app/common/persistence', () => ({ queryClient: { clear: () => undefined } }));
@@ -32,7 +28,7 @@ vi.mock('@app/store/software-keys/software-key.selectors', () => ({
 vi.mock('@app/store', () => ({
   useAppDispatch: () => dispatched,
   persistor: {},
-  store: { getState: () => root },
+  store: {},
 }));
 
 const frame = { documentId: 'DOC', tabId: 7 };
@@ -41,21 +37,39 @@ const outcomeUnknown = {
   error: { code: -32603, message: 'It is not known whether the transaction was sent.' },
 };
 
+/** The page and the service worker, loaded anew for each test: a page that closed never ends its step. */
+async function loadWallet() {
+  vi.resetModules();
+  return {
+    ...(await import('@tests/unit/request-window')),
+    ...(await import('@tests/unit/removing-worker')),
+    ...(await import('@shared/messaging/answer-on-window-close')),
+    ...(await import('@shared/storage/wallet-of-window')),
+    ...(await import('@background/messaging/answer-closed-request')),
+    ...(await import('./use-key-actions')),
+  };
+}
+
+let wallet: Awaited<ReturnType<typeof loadWallet>>;
 let browser: ReturnType<typeof requestWindow>;
 let local: Map<string, unknown>;
 let isPageOpen: boolean;
 
-/** What a page that is closed asks for never happens. */
-function whileOpen<T>(step: () => T) {
-  return isPageOpen ? Promise.resolve(step()) : new Promise<T>(() => undefined);
+/** What a page that is closed asks for never happens, and it hears no answer. */
+async function whileOpen<T>(step: () => Promise<T>) {
+  if (!isPageOpen) return new Promise<T>(() => undefined);
+  const answer = await step();
+  return isPageOpen ? answer : new Promise<T>(() => undefined);
 }
 
 beforeEach(async () => {
   dispatched.mockReset();
   isPageOpen = true;
-  browser = requestWindow();
+  wallet = await loadWallet();
+  browser = wallet.requestWindow();
   local = new Map<string, unknown>([
-    ['persist:root', root],
+    ['persist:root', { softwareKeys: 'encrypted seed' }],
+    [WALLET_ID_KEY, 'one'],
     [SPEND_LEDGER_KEY, 'ledger'],
     ['other', 1],
   ]);
@@ -63,19 +77,18 @@ beforeEach(async () => {
     ...browser.chrome,
     runtime: {
       ...browser.chrome.runtime,
-      // The message leaves at once, and only an open page hears the answer.
-      sendMessage: (message: unknown) =>
-        sendToRemovingWorker(message).then(answer => whileOpen(() => answer)),
+      sendMessage: (message: unknown) => whileOpen(() => wallet.sendToRemovingWorker(message)),
     },
     storage: {
-      session: browser.chrome.storage.session,
+      ...browser.chrome.storage,
       local: {
         get: () => Promise.resolve(Object.fromEntries(local)),
         remove: (keys: string[]) => Promise.resolve(keys.forEach(name => local.delete(name))),
       },
     },
   });
-  await keepRequest('open', {
+  await wallet.openStoredWallet();
+  await wallet.keepRequest('open', {
     frame,
     response: rejection,
     ifUnreadable: null,
@@ -85,7 +98,7 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals());
 
 function signOut() {
-  return renderHook(() => useKeyActions()).result.current.signOut();
+  return renderHook(() => wallet.useKeyActions()).result.current.signOut();
 }
 function settle() {
   return new Promise(resolve => setTimeout(resolve));
@@ -96,7 +109,9 @@ test('the wallet is gone also when the page closes right after the click', async
   isPageOpen = false;
   await settle();
   expect([...local.keys()]).not.toContain('persist:root');
-  expect(await browser.chrome.storage.session.get('encryptionKey')).toEqual({});
+  expect(browser.stored()).not.toContain('key');
+  // The page heard no answer, so it did not show the wallet as removed.
+  expect(dispatched).not.toHaveBeenCalled();
 });
 
 test('the page shows no wallet once it is removed', async () => {
@@ -106,8 +121,9 @@ test('the page shows no wallet once it is removed', async () => {
 });
 
 test('a window that shows another wallet leaves the stored one, and says so', async () => {
-  const other = { softwareKeys: { ...root.softwareKeys, salt: 'another' } };
+  const other = { softwareKeys: 'another encrypted seed' };
   local.set('persist:root', other);
+  local.set(WALLET_ID_KEY, 'two');
   await expect(signOut()).rejects.toMatchObject({ refusal: 'changed' });
   expect(local.get('persist:root')).toEqual(other);
   const session = await browser.chrome.storage.session.get('encryptionKey');
@@ -117,13 +133,10 @@ test('a window that shows another wallet leaves the stored one, and says so', as
 
 test('the wallet is gone while a page that was left has not taken its answer', async () => {
   browser.leaveSite();
-  const isDone = vi.fn();
-  const done = signOut().then(isDone);
-  await settle();
+  await signOut();
   expect([...local.keys()]).toEqual([SPEND_LEDGER_KEY]);
-  expect(isDone).not.toHaveBeenCalled();
-  await done;
-  expect(browser.stored()).toEqual([]);
+  expect(browser.stored()).not.toEqual([]);
+  await vi.waitFor(() => expect(browser.stored()).toEqual([]), { timeout: 5_000 });
 });
 
 test('the notes of spent coins stay, since the same wallet restored needs them', async () => {
@@ -141,7 +154,7 @@ test.each([
   [
     'that the outcome is not known',
     () =>
-      keepAnswerOnClose('open', 'sending', {
+      wallet.keepAnswerOnClose('open', 'sending', {
         kind: 'answer',
         response: outcomeUnknown,
         isOutcomeUnknown: true,
@@ -152,7 +165,7 @@ test.each([
   'the window that closes with the wallet gives no second answer after %s',
   async (_, prepare, heard) => {
     await prepare();
-    answerClosedRequests();
+    wallet.answerClosedRequests();
     await settle();
     // The other windows of the wallet close as they hear of the removal.
     dispatched.mockImplementation(() => browser.close());

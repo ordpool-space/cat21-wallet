@@ -5,11 +5,12 @@ import { getHiroApiRateLimiter } from '@leather.io/query';
 
 import { logger } from '@shared/logger';
 import { getLogsFromBrowserStorage } from '@shared/logger-storage';
-// HACK -- Cat21: clearChromeStorage keeps the agent's spend ledger.
-import { clearChromeStorage } from '@shared/storage/goes-with-wallet';
 import { persistConfig } from '@shared/storage/redux-persist';
-import { walletIdOf } from '@shared/storage/wallet-of-window';
+// HACK -- Cat21: see clearChromeStorage.
+import { removeOwnWallet } from '@shared/storage/wallet-of-window';
 
+// HACK -- Cat21: see clearChromeStorage.
+import { askToRemoveWallet } from './common/ask-worker';
 import { queryClient } from './common/persistence';
 import { store } from './store';
 import { stxChainSlice } from './store/chains/stx-chain.slice';
@@ -57,7 +58,7 @@ const debug = {
     /* HACK -- Cat21: keeps the agent's spend ledger, as sign-out does. Upstream:
     void chrome.storage.local.clear();
     */
-    void clearChromeStorage(walletIdOf(store.getState()));
+    void removeOwnWallet(askToRemoveWallet);
     void chrome.storage.session.clear();
   },
   /* HACK -- Cat21: turns notifications off and keeps them off for the life of

@@ -1,27 +1,39 @@
 /**
- * The one place that writes and removes the stored wallet. A stored wallet stays until the
- * person removes it, or until the wallet that takes its place is stored whole.
+ * The one place that writes the stored wallet. A window writes only the wallet it was
+ * opened with: each stored wallet has a random id beside it, and every step here reads
+ * the id again and compares it before it writes.
  *
- * Every step reads what is stored and compares it before it writes, all inside one Web Lock
- * for all windows and the service worker together. Inside it only the browser's storage is
- * called. The browser frees the lock of a window that closes, and one `set` is written
- * whole or not at all.
+ * Every step runs whole inside one Web Lock, for all windows and the service worker
+ * together. Inside it only the browser's storage is called: no message, no network and
+ * no other lock, and nobody who holds another lock asks for this one. A call of the
+ * storage that never answers keeps the lock, because a write that lands after a release
+ * would no longer be one step with its comparison.
  */
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 
 /** The state redux-persist stores (`persistConfig`). */
 const ROOT_KEY = 'persist:root';
+export const WALLET_ID_KEY = 'cat21:wallet-generation';
 const LOCK_NAME = 'cat21-stored-wallet';
 
+/** Below the 5 s after which redux-persist starts without a state (its `timeout`). */
+const READ_LIMIT_MS = 4_000;
+/**
+ * How long a person waits for a wallet to be stored or removed: "about the limit for
+ * keeping the user's attention focused on the dialogue",
+ * https://www.nngroup.com/articles/response-times-3-important-limits/
+ */
+export const CHANGE_LIMIT_MS = 10_000;
+
 type WalletRefusal =
-  /** Another wallet is stored than the one the step is for, or none any more. */
+  /** Another wallet is stored than the window's, or none any more. */
   | 'changed'
   /** What is stored cannot be read, so nothing is known about it. */
   | 'unreadable'
-  /** The storage did not take the write, and what was stored still is. */
+  /** The storage did not answer in time. Nothing was written, and nothing is later. */
   | 'silent'
-  /** It is not known whether the write landed. */
+  /** A write had begun, and it is not known whether it landed. */
   | 'unknown';
 
 export class StoredWalletError extends Error {
@@ -32,6 +44,12 @@ export class StoredWalletError extends Error {
     super(refusal, options);
     this.name = 'StoredWalletError';
   }
+}
+
+interface StoredWallet {
+  root: unknown;
+  /** `undefined` for one that is no text. */
+  id: string | null | undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -97,96 +115,71 @@ export function walletIdOf(stored: unknown): string | null {
   return bytesToHex(sha256(utf8ToBytes(JSON.stringify(secretsIn(slices).sort()))));
 }
 
-async function readRoot(): Promise<unknown> {
+async function readStored(): Promise<StoredWallet> {
+  let stored: Record<string, unknown>;
   try {
-    return (await chrome.storage.local.get(ROOT_KEY))[ROOT_KEY];
+    stored = await chrome.storage.local.get([ROOT_KEY, WALLET_ID_KEY]);
   } catch (cause) {
     throw new StoredWalletError('unreadable', { cause });
   }
+  const id = stored[WALLET_ID_KEY];
+  const root = stored[ROOT_KEY];
+  if (id === undefined) return { root, id: null };
+  return { root, id: typeof id === 'string' && id !== '' ? id : undefined };
+}
+
+function isStoredAs(stored: StoredWallet, id: string | null) {
+  if (stored.id !== id) return false;
+  // A wallet that nobody gave an id yet is not "no wallet".
+  return id !== null || !holdsWallet(stored.root);
 }
 
 async function inTurn<T>(step: () => Promise<T>): Promise<T> {
   return await navigator.locks.request(LOCK_NAME, step);
 }
 
-/** What is stored now, for a page that is about to make or restore a wallet. */
-export function lookAtStoredWallet(): Promise<{ root: unknown; id: string | null }> {
-  return inTurn(async () => {
-    const root = await readRoot();
-    return { root, id: walletIdOf(root) };
-  });
-}
-
-/** Whether the state this window read or wrote last held a wallet. */
-let hadWallet = false;
-
-/** The state this window starts with. */
-export async function readOwnState(): Promise<unknown> {
-  const root = await readRoot();
-  hadWallet = holdsWallet(root);
-  return root;
-}
-
 /**
- * Stores the state of this window, with the wallet that is stored already. Another one is
- * stored by `createStoredWallet` and `replaceStoredWallet` alone, and a wallet that was
- * removed is not brought back by a window that still shows it.
+ * Ends after `limitMs`, also while it waits for its turn. A step that ran out of time
+ * writes nothing later: it says with `begin` that a write comes, and that fails then.
  */
-export function writeOwnState(root: unknown): Promise<void> {
-  return inTurn(async () => {
-    const stored = await readRoot();
-    const isOther = holdsWallet(stored)
-      ? walletIdOf(root) !== walletIdOf(stored)
-      : hadWallet && holdsWallet(root);
-    if (isOther) throw new StoredWalletError('changed');
-    await chrome.storage.local.set({ [ROOT_KEY]: root });
-    hadWallet = holdsWallet(root);
-  });
-}
-
-/** Stores the state and reads it back. */
-async function store(root: unknown, before: string | null) {
-  let cause: unknown = null;
+async function inTurnWithin<T>(limitMs: number, step: (begin: () => void) => Promise<T>) {
+  let hasBegun = false;
+  let isOver = false;
+  function assertInTime() {
+    if (isOver) throw new StoredWalletError('silent');
+  }
+  const timeUp = Promise.withResolvers<never>();
+  const timer = setTimeout(() => {
+    isOver = true;
+    timeUp.reject(new StoredWalletError(hasBegun ? 'unknown' : 'silent'));
+  }, limitMs);
   try {
-    await chrome.storage.local.set({ [ROOT_KEY]: root });
-  } catch (error) {
-    cause = error;
+    return await Promise.race([
+      inTurn(async () => {
+        assertInTime();
+        return step(() => {
+          assertInTime();
+          hasBegun = true;
+        });
+      }),
+      timeUp.promise,
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
-  const now = await readRoot().then(walletIdOf, () => undefined);
-  if (now !== walletIdOf(root)) {
-    throw new StoredWalletError(now === before ? 'silent' : 'unknown', { cause });
-  }
-  hadWallet = true;
 }
 
-/**
- * Stores a new or restored wallet where none is stored. `beforeWrite` runs in the step that
- * writes, directly before it; when it throws nothing is written.
- */
-export function createStoredWallet(root: unknown, beforeWrite: () => void): Promise<void> {
-  return inTurn(async () => {
-    if (holdsWallet(await readRoot())) throw new StoredWalletError('changed');
-    beforeWrite();
-    await store(root, null);
-  });
+/** The id of the stored wallet, for the service worker; null without one or when it is no text. */
+export async function storedWalletId(): Promise<string | null> {
+  return (await readStored()).id ?? null;
 }
 
-interface Replacement {
-  /** The wallet that goes, as the person was shown it. */
-  replacedId: string;
-  /** As in `createStoredWallet`. */
-  beforeWrite(): void;
-}
-
-/** Stores a wallet in place of the one the person was asked about, in one write. */
-export function replaceStoredWallet(
-  root: unknown,
-  { replacedId, beforeWrite }: Replacement
-): Promise<void> {
-  return inTurn(async () => {
-    if (walletIdOf(await readRoot()) !== replacedId) throw new StoredWalletError('changed');
-    beforeWrite();
-    await store(root, replacedId);
+/** Runs a step that writes something of the wallet `id` names, while that wallet is stored. */
+export function whileWalletIs<T>(id: string | null, step: () => Promise<T>): Promise<T> {
+  return inTurnWithin(CHANGE_LIMIT_MS, async begin => {
+    if (!isStoredAs(await readStored(), id)) throw new StoredWalletError('changed');
+    begin();
+    return step();
   });
 }
 
@@ -194,27 +187,334 @@ interface Removal {
   /** The entries of the local storage that outlive the wallet. */
   keep: readonly string[];
   /** The entries of the browser session that go with the wallet. */
-  session: readonly string[];
+  isOfSession(name: string): boolean;
+  /**
+   * What to remove of the session when it cannot be listed. Without it nothing is removed,
+   * neither there nor in the local storage.
+   */
+  ofUnreadableSession?(): string[];
+}
+
+/** Removes everything but what `keep` names, and of the browser session what goes with it. */
+async function removeRest(
+  { keep, isOfSession, ofUnreadableSession }: Removal,
+  begin: () => void = () => undefined
+) {
+  let names: { local: string[]; session: string[] };
+  try {
+    const [local, session] = await Promise.all([
+      chrome.storage.local.get(null),
+      chrome.storage.session
+        .get(null)
+        .then(entries => Object.keys(entries).filter(isOfSession))
+        .catch((cause: unknown) => {
+          if (ofUnreadableSession) return ofUnreadableSession();
+          throw cause;
+        }),
+    ]);
+    names = {
+      local: Object.keys(local).filter(name => !keep.includes(name)),
+      session,
+    };
+  } catch (cause) {
+    throw new StoredWalletError('unreadable', { cause });
+  }
+  begin();
+  try {
+    await Promise.all([
+      chrome.storage.local.remove(names.local),
+      chrome.storage.session.remove(names.session),
+    ]);
+  } catch (cause) {
+    throw new StoredWalletError('unknown', { cause });
+  }
 }
 
 /**
- * Removes the wallet `id` names, with the rest of the local storage. The service worker calls
- * it, so the wallet is gone also when the page that asked is closed. Where none is stored
- * any more, only the rest goes.
+ * Removes the wallet `id` names, with the rest of the storage. The service worker calls
+ * it, so the wallet is gone also when the page that asked is closed.
  */
-export function removeStoredWallet(id: string | null, { keep, session }: Removal): Promise<void> {
-  return inTurn(async () => {
-    const stored = walletIdOf(await readRoot());
-    if (stored !== null && stored !== id) throw new StoredWalletError('changed');
-    try {
-      await Promise.all([
-        chrome.storage.local.remove([ROOT_KEY]),
-        chrome.storage.session.remove([...session]),
-      ]);
-      const rest = Object.keys(await chrome.storage.local.get(null));
-      await chrome.storage.local.remove(rest.filter(name => !keep.includes(name)));
-    } catch (cause) {
+export function removeStoredWallet(id: string | null, removal: Removal) {
+  return inTurnWithin(CHANGE_LIMIT_MS, async begin => {
+    if (!isStoredAs(await readStored(), id)) throw new StoredWalletError('changed');
+    await removeRest(removal, begin);
+    const now = await readStored().catch((cause: unknown) => {
       throw new StoredWalletError('unknown', { cause });
+    });
+    if (!isStoredAs(now, null)) throw new StoredWalletError('unknown');
+  });
+}
+
+//
+// The window's own wallet
+
+/** The id of the wallet this window shows, null for none, `undefined` while it is not read. */
+let own: string | null | undefined;
+/** Set for good once another wallet is stored, or none any more. */
+let old: 'removed' | 'changed' | null = null;
+/** While this window stores or removes a wallet, its state is not the one that is stored. */
+let isChanging = false;
+/** The state redux-persist wanted to store meanwhile. */
+let heldBack: { root: unknown } | null = null;
+function takeHeldBack() {
+  const held = heldBack;
+  heldBack = null;
+  return held;
+}
+/** The wallet went while this window asked for that. */
+let hasGone = false;
+let isFollowing = false;
+const listeners = new Set<() => void>();
+
+function becomeOld(is: 'removed' | 'changed') {
+  if (old !== null) return;
+  old = is;
+  for (const listener of [...listeners]) listener();
+}
+
+/** The browser tells every window, also one that misses the messages of the others. */
+function follow(changes: Record<string, chrome.storage.StorageChange>, area: string) {
+  if (area !== 'local' || !Object.hasOwn(changes, WALLET_ID_KEY) || own === undefined) return;
+  const next: unknown = changes[WALLET_ID_KEY].newValue;
+  if (next === (own ?? undefined)) return;
+  if (next === undefined && isChanging) {
+    hasGone = true;
+    return;
+  }
+  becomeOld(next === undefined ? 'removed' : 'changed');
+}
+
+/** Whether the window still shows another wallet than the stored one, and what became of its own. */
+export function oldWindow() {
+  return old;
+}
+
+export function subscribeToOldWindow(listener: () => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+/** For what this window has others do to its wallet; `undefined` while it does not know it. */
+export function ownWalletId() {
+  return old === null ? own : undefined;
+}
+
+function assertOwn(stored: StoredWallet) {
+  if (old !== null) throw new StoredWalletError('changed');
+  if (own === undefined || stored.id === undefined) throw new StoredWalletError('unreadable');
+  if (isStoredAs(stored, own)) return;
+  becomeOld(stored.id === null && !holdsWallet(stored.root) ? 'removed' : 'changed');
+  throw new StoredWalletError('changed');
+}
+
+/**
+ * Before the window signs, or hands out what it signed. Reads outside the lock, so that a
+ * storage call that hangs for another window does not hold up a signature; one read of
+ * one entry needs no turn.
+ */
+export async function assertOwnWallet() {
+  assertOwn(await readStored());
+}
+
+/** Runs a step that writes something of the window's own wallet, while that one is stored. */
+export function whileOwnWallet<T>(step: () => Promise<T>): Promise<T> {
+  return inTurnWithin(CHANGE_LIMIT_MS, async begin => {
+    assertOwn(await readStored());
+    begin();
+    return step();
+  });
+}
+
+/**
+ * Opens the stored wallet in this window: the state, and the id it belongs to, in one read.
+ * A wallet without an id gets one, and its state is not written.
+ */
+export async function openStoredWallet(): Promise<unknown> {
+  if (!isFollowing) {
+    chrome.storage.onChanged.addListener(follow);
+    isFollowing = true;
+  }
+  return inTurnWithin(READ_LIMIT_MS, async begin => {
+    const { root, id } = await readStored();
+    if (id === undefined) throw new StoredWalletError('unreadable');
+    const isWithoutId = id === null && holdsWallet(root);
+    const next = isWithoutId ? crypto.randomUUID() : id;
+    if (isWithoutId) {
+      begin();
+      await chrome.storage.local.set({ [WALLET_ID_KEY]: next });
     }
+    // redux-persist goes on without a state after its time, and this window with it.
+    begin();
+    // Another read of this window had its turn before.
+    if (own === undefined) own = next;
+    return root;
+  });
+}
+
+/** What is stored now, for a page that is about to make or restore a wallet. */
+export async function lookAtStoredWallet(): Promise<{ root: unknown; id: string | null }> {
+  return inTurnWithin(READ_LIMIT_MS, async () => {
+    const { root, id } = await readStored();
+    if (id === undefined) throw new StoredWalletError('unreadable');
+    return { root, id };
+  });
+}
+
+/**
+ * Stores the state of this window. The first wallet of a window without one gets its id in
+ * the same step. The state is never one without a wallet over one with a wallet: a wallet
+ * goes only by its removal.
+ */
+export async function writeOwnState(root: unknown): Promise<void> {
+  const wasOwn = own;
+  if (isChanging) {
+    heldBack = { root };
+    return;
+  }
+  await inTurn(async () => {
+    const stored = await readStored();
+    // The window's wallet changed since: this is the state before, and the one after follows.
+    if (own !== wasOwn) return;
+    if (isChanging) {
+      heldBack = { root };
+      return;
+    }
+    assertOwn(stored);
+    if (holdsWallet(stored.root) && !holdsWallet(root)) throw new StoredWalletError('unreadable');
+    if (own !== null || !holdsWallet(root)) {
+      await chrome.storage.local.set({ [ROOT_KEY]: root });
+      return;
+    }
+    const id = crypto.randomUUID();
+    own = id;
+    try {
+      await chrome.storage.local.set({ [ROOT_KEY]: root, [WALLET_ID_KEY]: id });
+    } catch (error) {
+      own = null;
+      throw error;
+    }
+  });
+}
+
+/** One change of the wallet at a time; the state is held back meanwhile, see `heldBack`. */
+async function changing<T>(change: () => Promise<T>): Promise<T> {
+  if (isChanging) throw new StoredWalletError('silent');
+  isChanging = true;
+  hasGone = false;
+  heldBack = null;
+  let isDone = false;
+  try {
+    const result = await change();
+    isDone = true;
+    return result;
+  } finally {
+    isChanging = false;
+    const held = takeHeldBack();
+    if (!isDone && held !== null && own !== undefined && old === null) {
+      // Its caller is told of the change that failed, and this is the state as it was.
+      writeOwnState(held.root).catch(() => undefined);
+    }
+  }
+}
+
+/** Stores the state with a wallet under a new id, and reads it back. */
+async function storeUnderNewId(root: unknown, begin: () => void) {
+  const id = crypto.randomUUID();
+  const before = own;
+  begin();
+  own = id;
+  let failure: unknown = null;
+  try {
+    await chrome.storage.local.set({ [ROOT_KEY]: root, [WALLET_ID_KEY]: id });
+  } catch (error) {
+    failure = error;
+  }
+  let now: StoredWallet;
+  try {
+    now = await readStored();
+  } catch (cause) {
+    throw new StoredWalletError('unknown', { cause });
+  }
+  if (now.id === id && holdsWallet(now.root)) return;
+  if (own === id) own = before;
+  throw new StoredWalletError(now.id === before ? 'silent' : 'unknown', { cause: failure });
+}
+
+/** After an outcome that is not known the window writes nothing any more. */
+async function forgettingWhenUnknown<T>(step: () => Promise<T>) {
+  try {
+    return await step();
+  } catch (error) {
+    if (error instanceof StoredWalletError && error.refusal === 'unknown') own = undefined;
+    throw error;
+  }
+}
+
+/**
+ * Stores a new or restored wallet. A stored one is never replaced. `beforeWrite` runs in the
+ * step that writes, directly before it; when it throws nothing is written.
+ */
+export function createStoredWallet(root: unknown, beforeWrite: () => void): Promise<void> {
+  return changing(() =>
+    forgettingWhenUnknown(() =>
+      inTurnWithin(CHANGE_LIMIT_MS, async begin => {
+        const stored = await readStored();
+        assertOwn(stored);
+        // The window shows none and what is stored is its own: it could not read it.
+        if (holdsWallet(stored.root)) throw new StoredWalletError('unreadable');
+        beforeWrite();
+        await storeUnderNewId(root, begin);
+      })
+    )
+  );
+}
+
+interface Replacement {
+  /** The id of the wallet that goes, as the person was shown it. */
+  replacedId: string;
+  /** What else is stored of the wallet that goes, `null` when the same one stays. */
+  other: Removal | null;
+  /** As in `createStoredWallet`. */
+  beforeWrite(): void;
+}
+
+/** Stores a wallet in place of the window's own, in one step; it is there whole or not at all. */
+export function replaceStoredWallet(
+  root: unknown,
+  { replacedId, other, beforeWrite }: Replacement
+): Promise<void> {
+  return changing(() =>
+    forgettingWhenUnknown(() =>
+      inTurnWithin(CHANGE_LIMIT_MS, async begin => {
+        const stored = await readStored();
+        assertOwn(stored);
+        if (stored.id !== replacedId) throw new StoredWalletError('changed');
+        beforeWrite();
+        if (other !== null) {
+          await removeRest({ ...other, keep: [ROOT_KEY, WALLET_ID_KEY, ...other.keep] });
+        }
+        await storeUnderNewId(root, begin);
+      })
+    )
+  );
+}
+
+/**
+ * Has the window's own wallet removed by `ask`, which names it to the service worker. The
+ * window shows none only once the worker answered that it is gone, or the storage says so.
+ */
+export function removeOwnWallet(ask: (id: string | null) => Promise<void>): Promise<void> {
+  return changing(async () => {
+    if (old !== null) throw new StoredWalletError('changed');
+    if (own === undefined) throw new StoredWalletError('unreadable');
+    try {
+      await ask(own);
+    } catch (error) {
+      if (!hasGone) {
+        if (error instanceof StoredWalletError && error.refusal === 'changed') becomeOld('changed');
+        throw error;
+      }
+    }
+    own = null;
   });
 }

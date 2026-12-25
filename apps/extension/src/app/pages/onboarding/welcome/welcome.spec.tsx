@@ -87,7 +87,7 @@ it.each(buttons)('"%s" goes on when no wallet is stored', async (name, next) => 
 });
 
 it.each(buttons)('"%s" leaves a stored wallet and offers to open it', async name => {
-  const local = { 'persist:root': wallet };
+  const local = { 'persist:root': wallet, 'cat21:wallet-generation': 'one' };
   await press(name, local);
   expect(screen.getByRole('alert').textContent).toContain(
     'A wallet is already stored in this browser.'

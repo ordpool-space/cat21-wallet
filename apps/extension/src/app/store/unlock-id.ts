@@ -42,6 +42,11 @@ export function noteSigning(psbt: Uint8Array): void {
   unlockOfSigned.set(bytesToHex(btc.Transaction.fromPSBT(psbt).unsignedTx), unlockId);
 }
 
+/** Whether this window has begun a signature. */
+export function hasSignedHere() {
+  return unlockOfSigned.size > 0;
+}
+
 /** The unlock a finished transaction was signed in; null without one, as on a Ledger alone. */
 export function unlockIdOf(rawTx: string): string | null {
   const tx = btc.Transaction.fromRaw(hexToBytes(rawTx), {

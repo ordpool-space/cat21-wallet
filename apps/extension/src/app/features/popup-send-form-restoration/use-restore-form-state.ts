@@ -1,5 +1,7 @@
 import { useNavigate } from 'react-router';
 
+// HACK -- Cat21: see its use below.
+import { storedWalletId } from '@shared/storage/wallet-of-window';
 import { getActiveTab } from '@shared/utils/get-active-tab';
 
 import { useOnMount } from '@app/common/hooks/use-on-mount';
@@ -26,7 +28,12 @@ export function useRestoreFormState() {
     if (!isPopupMode() || !currentTabId || !chrome.storage.session) return;
     const key = 'form-state-' + currentTabId.toString();
     const state = await chrome.storage.session.get('form-state-' + currentTabId.toString());
+    /* HACK -- Cat21: a form is taken up only for the wallet it was filled in with. Upstream:
     const persistedState = state[key];
+    */
+    const kept = state[key];
+    if (!kept?.walletId || kept.walletId !== (await storedWalletId())) return;
+    const persistedState = kept.form;
     if (!persistedState || !persistedState.symbol) return;
     void navigate('send/' + persistedState.symbol, { state: persistedState });
   });

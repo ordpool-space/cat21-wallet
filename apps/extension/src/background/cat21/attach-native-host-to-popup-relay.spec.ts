@@ -823,7 +823,12 @@ describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_bi
 
     expect(openedRoutes).toEqual([Routes.Cat21AcceptBidConfirm]);
     expect(stashed).toEqual([
-      { intent: acceptIntent, transport: 'mcp-nmh', stashedAt: expect.any(Number) },
+      {
+        intent: acceptIntent,
+        transport: 'mcp-nmh',
+        walletId: null,
+        stashedAt: expect.any(Number),
+      },
     ]);
     expect(port.postMessage).toHaveBeenCalledWith({
       type: 'cat21_accept_bid:result',

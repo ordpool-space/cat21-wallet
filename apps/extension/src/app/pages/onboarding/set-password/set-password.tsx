@@ -19,6 +19,7 @@ import { useFinishAuthRequest } from '@app/common/authentication/use-finish-auth
 import { useOnboardingState } from '@app/common/hooks/auth/use-onboarding-state';
 import { useKeyActions } from '@app/common/hooks/use-key-actions';
 // HACK -- Cat21: see `failure`.
+import { usePhraseOnScreen } from '@app/common/phrase-on-screen';
 import { forgetPhraseToRestore, phraseToRestore } from '@app/common/phrase-to-restore';
 import {
   blankPasswordValidation,
@@ -59,6 +60,9 @@ export function SetPasswordPage() {
   // HACK -- Cat21: what keeps the wallet from being stored. After a final one no try can help.
   const [failure, setFailure] = useState<{ text: string; isFinal: boolean } | null>(null);
   const secretKey = useActiveWalletSecretKey();
+
+  // HACK -- Cat21: a Secret Key that is not stored yet.
+  usePhraseOnScreen('unsaved', !!secretKey || phraseToRestore() !== null);
 
   /* HACK -- Cat21: whoever leaves this page before the wallet begins to be stored has decided
      nothing, and the entered Secret Key goes with it. */

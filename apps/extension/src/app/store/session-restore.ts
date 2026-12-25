@@ -4,6 +4,8 @@ import z from 'zod';
 import { logger } from '@shared/logger';
 /* HACK -- Cat21: see `UNLOCKED_KEY`. */
 import { UNLOCKED_KEY, UNLOCK_ID_KEY } from '@shared/storage/unlocked-key';
+// HACK -- Cat21: see `initalizeWalletSession`.
+import { whileOwnWallet } from '@shared/storage/wallet-of-window';
 
 import { persistor, store } from '@app/store';
 import { selectSoftwareKeys } from '@app/store/software-keys/software-key.selectors';
@@ -13,16 +15,18 @@ import { keepUnlockId } from './unlock-id';
 
 export async function initalizeWalletSession(encryptionKey: string) {
   /* HACK -- Cat21: the key, the entry that says it is there and the id of this unlock, in
-     one step. Upstream:
+     one step, while the wallet the key opens is the stored one. Upstream:
   return chrome.storage.session.set({ encryptionKey });
   */
   const unlockId = crypto.randomUUID();
   keepUnlockId(unlockId);
-  return chrome.storage.session.set({
-    encryptionKey,
-    [UNLOCKED_KEY]: true,
-    [UNLOCK_ID_KEY]: unlockId,
-  });
+  return whileOwnWallet(() =>
+    chrome.storage.session.set({
+      encryptionKey,
+      [UNLOCKED_KEY]: true,
+      [UNLOCK_ID_KEY]: unlockId,
+    })
+  );
 }
 
 export async function clearWalletSession() {

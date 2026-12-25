@@ -13,6 +13,8 @@ import { PERSISTENCE_CACHE_TIME } from '@leather.io/constants';
 
 import { IS_TEST_ENV } from '@shared/environment';
 import { logger } from '@shared/logger';
+// HACK -- Cat21: see the storage below.
+import { whileOwnWallet } from '@shared/storage/wallet-of-window';
 import { analytics } from '@shared/utils/analytics';
 
 // HACK -- Cat21: also read by a send request that could not be built.
@@ -34,7 +36,11 @@ const storage = {
     const storageVal = await chrome.storage.local.get(key);
     return storageVal[key];
   },
+  /* HACK -- Cat21: only beside the wallet it was read for. Upstream:
   setItem: (key: string, value: string) => chrome.storage.local.set({ [key]: value }),
+  */
+  setItem: (key: string, value: string) =>
+    whileOwnWallet(() => chrome.storage.local.set({ [key]: value })),
   removeItem: (key: string) => chrome.storage.local.remove([key]),
 };
 

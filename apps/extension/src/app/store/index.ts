@@ -28,6 +28,9 @@ import { walletSlice } from '@leather.io/state/wallet';
 
 import { persistConfig } from '@shared/storage/redux-persist';
 
+// HACK -- Cat21: see `persistor`.
+import { matchLocalStorageToWallet } from '@app/common/store-utils';
+
 import { activeSlice } from './active/active.slice';
 import { agentPolicySlice } from './agent-policy/agent-policy.slice';
 import {
@@ -123,7 +126,10 @@ export const store = configureStore({
     ),
 });
 
+/* HACK -- Cat21: once the stored wallet is known, so is whose the local storage is. Upstream:
 export const persistor = persistStore(store);
+*/
+export const persistor = persistStore(store, null, matchLocalStorageToWallet);
 
 export type AppThunk<ReturnType = void> = ThunkAction<
   Promise<ReturnType> | ReturnType,

@@ -12,8 +12,8 @@ import { browserStorage, lockManager } from '@tests/unit/browser-storage';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RouteUrls } from '@shared/route-urls';
-import { walletIdOf } from '@shared/storage/wallet-of-window';
 
+const ID = 'cat21:wallet-generation';
 const ROOT = 'persist:root';
 const PHRASE =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
@@ -22,8 +22,6 @@ const FINGERPRINT = '73c5da0a';
 const mocks = vi.hoisted(() => ({
   dispatch: vi.fn<(action: { type: string }) => void>(),
   navigate: vi.fn<(to: string) => void>(),
-  /** What the window shows. */
-  shown: vi.fn<() => unknown>(),
 }));
 vi.mock('react-router', async importOriginal => ({
   ...(await importOriginal<object>()),
@@ -34,10 +32,7 @@ vi.mock('@leather.io/utils', async importOriginal => ({
   delay: () => Promise.resolve(),
 }));
 vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => undefined } }));
-vi.mock('@app/store', () => ({
-  store: { getState: mocks.shown },
-  useAppDispatch: () => mocks.dispatch,
-}));
+vi.mock('@app/store', () => ({ useAppDispatch: () => mocks.dispatch }));
 vi.mock('@app/store/ui/ui.hooks', () => ({
   useLoading: () => ({
     isLoading: false,
@@ -48,10 +43,7 @@ vi.mock('@app/store/ui/ui.hooks', () => ({
 
 function softwareWallet(id: string) {
   return {
-    softwareKeys: {
-      ids: [id],
-      entities: { [id]: { id, type: 'software', encryptedSecretKey: id } },
-    },
+    softwareKeys: { ids: [id], entities: { [id]: { id, type: 'software' } } },
     wallets: { ids: [id], entities: { [id]: { fingerprint: id, type: 'software' } } },
   };
 }
@@ -72,13 +64,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function enterPhrase(root: unknown, { canReplace = true, shown = root } = {}) {
-  browser = browserStorage({ local: root === undefined ? {} : { [ROOT]: root } });
+async function enterPhrase(root: unknown, { canReplace = true, storedMeanwhile = '' } = {}) {
+  browser = browserStorage({ local: root === undefined ? {} : { [ROOT]: root, [ID]: 'one' } });
   vi.stubGlobal('chrome', { ...chrome, storage: browser.chromeStorage });
+  const { openStoredWallet } = await import('@shared/storage/wallet-of-window');
   const { phraseToRestore } = await import('@app/common/phrase-to-restore');
   const { ConfirmOtherWallet } = await import('../confirm-other-wallet');
   const { useSignIn } = await import('./use-sign-in');
-  mocks.shown.mockReturnValue(shown);
+  await openStoredWallet();
+  if (storedMeanwhile) await browser.local.put({ [ID]: storedMeanwhile });
   function Page() {
     const { submitMnemonicForm, otherWallet, error } = useSignIn(canReplace);
     if (otherWallet) {
@@ -106,18 +100,18 @@ async function enterPhrase(root: unknown, { canReplace = true, shown = root } = 
       screen.queryByRole('status')?.textContent !== '';
     expect(isAnswered).toBe(true);
   });
-  if (root !== undefined) expect(browser.local.all()).toEqual({ [ROOT]: root });
+  const before = { [ROOT]: root, [ID]: storedMeanwhile || 'one' };
+  if (root !== undefined) expect(browser.local.all()).toEqual(before);
   return { phraseToRestore };
 }
 
 describe('"Forgot password?"', () => {
   it('goes on without a question for the Secret Key of the stored wallet', async () => {
-    const root = softwareWallet(FINGERPRINT);
-    const { phraseToRestore } = await enterPhrase(root);
+    const { phraseToRestore } = await enterPhrase(softwareWallet(FINGERPRINT));
     expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.SetPassword);
     expect(phraseToRestore()).toEqual({
       secretKey: PHRASE,
-      replacedId: walletIdOf(root),
+      replacedId: 'one',
       isSameWallet: true,
     });
     expect(mocks.dispatch).not.toHaveBeenCalled();
@@ -143,7 +137,7 @@ describe('"Forgot password?"', () => {
     expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.SetPassword);
     expect(phraseToRestore()).toEqual({
       secretKey: PHRASE,
-      replacedId: walletIdOf(root),
+      replacedId: 'one',
       isSameWallet: false,
     });
     expect(mocks.dispatch).not.toHaveBeenCalled();
@@ -156,23 +150,13 @@ describe('"Forgot password?"', () => {
     expect(phraseToRestore()).toBeNull();
   });
 
-  it('asks about the stored wallet in a window that shows another one', async () => {
-    const root = softwareWallet('e87a850b');
-    const { phraseToRestore } = await enterPhrase(root, { shown: softwareWallet(FINGERPRINT) });
-    expect(screen.getByText(/belongs to a different wallet/u)).toBeTruthy();
-    for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box);
-    fireEvent.click(screen.getByRole('button', { name: 'Remove and restore' }));
-    expect(phraseToRestore()?.replacedId).toBe(walletIdOf(root));
-  });
-
-  it('takes nothing over from a window that shows another wallet than the stored one', async () => {
+  it('stops in a window whose wallet is not the stored one any more', async () => {
     const root = softwareWallet(FINGERPRINT);
-    const { phraseToRestore } = await enterPhrase(root, { shown: softwareWallet('e87a850b') });
-    expect(phraseToRestore()).toEqual({
-      secretKey: PHRASE,
-      replacedId: walletIdOf(root),
-      isSameWallet: false,
-    });
+    const { phraseToRestore } = await enterPhrase(root, { storedMeanwhile: 'two' });
+    expect(screen.getByRole('status').textContent).toBe(
+      'Your wallet was changed in another window.'
+    );
+    expect(phraseToRestore()).toBeNull();
   });
 });
 

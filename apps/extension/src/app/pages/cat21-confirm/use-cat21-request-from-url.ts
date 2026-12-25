@@ -29,7 +29,8 @@ import type { Cat21Intent } from '@background/cat21/types';
  *
  * `status === 'expired'` is "URL has a cat21RequestId, but storage
  * doesn't", most commonly because the wallet restarted between
- * popup-open and popup-load. The dialog surfaces a clean
+ * popup-open and popup-load, or the request came for another wallet than
+ * the stored one. The dialog surfaces a clean
  * "request expired" message instead of crashing.
  */
 // HACK -- Cat21: removed `export` (the hook returns this; consumers read fields via inference). HARD RULE #5: restore on direct use.

@@ -49,6 +49,7 @@
  * `crypto.randomUUID`) is read via a thin shim so specs can stub.
  */
 import { RouteUrls } from '@shared/route-urls';
+import { storedWalletId } from '@shared/storage/wallet-of-window';
 
 import type { Cat21Transport } from './mode-resolver';
 import type { Cat21Intent } from './types';
@@ -67,6 +68,8 @@ import type { Cat21Intent } from './types';
 interface Cat21StashedRequest {
   intent: Cat21Intent;
   transport: Cat21Transport;
+  /** The stored wallet the request came for; no other one answers it. */
+  walletId: string | null;
   /** ms-since-epoch when the stash was written; cleanup uses this. */
   stashedAt: number;
 }
@@ -129,6 +132,7 @@ export async function stashCat21Request(
   const stashed: Cat21StashedRequest = {
     intent: args.intent,
     transport: args.transport,
+    walletId: await storedWalletId(),
     stashedAt: now(),
   };
   await args.storage.set({ [cat21RequestStorageKey(requestId)]: stashed });
@@ -141,7 +145,8 @@ export async function stashCat21Request(
  * Read back the stashed intent. The popup calls this from
  * `Cat21ConfirmRoute` when the URL carries a `cat21RequestId` query
  * param. Returns `null` when the key is missing, most often because
- * the wallet was restarted between popup-open and popup-load; the
+ * the wallet was restarted between popup-open and popup-load, and when
+ * another wallet is stored than the one the request came for; the
  * route surfaces that as "request expired" rather than a crash.
  */
 export async function fetchCat21Request(
@@ -150,9 +155,9 @@ export async function fetchCat21Request(
 ): Promise<Cat21StashedRequest | null> {
   const key = cat21RequestStorageKey(requestId);
   const result = await storage.get(key);
-  const found = result[key];
-  if (!found) return null;
-  return found as Cat21StashedRequest;
+  const found = result[key] as Cat21StashedRequest | undefined;
+  if (!found || found.walletId !== (await storedWalletId())) return null;
+  return found;
 }
 
 export async function clearCat21Request(

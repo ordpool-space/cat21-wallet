@@ -49,10 +49,10 @@ it('the welcome page says what the wallet is and leads nowhere else', () => {
   render(
     <WelcomeLayout
       isGeneratingWallet={false}
+      notice={null}
       onSelectConnectLedger={vi.fn()}
       onStartOnboarding={vi.fn()}
       onRestoreWallet={vi.fn()}
-      notice={null}
     />
   );
   const headings = screen.getAllByRole('heading').map(heading => heading.textContent);

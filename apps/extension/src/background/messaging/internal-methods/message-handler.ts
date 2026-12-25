@@ -4,8 +4,8 @@ import { BackgroundMessages } from '@shared/messages';
 
 import { syncAddressMonitor } from '@background/monitors/address-monitor';
 
-// HACK -- Cat21: see RemoveWallet.
-import { removeWallet } from './end-wallet';
+// HACK -- Cat21: see the two methods below.
+import { endWalletUse, removeWallet } from './end-wallet';
 
 function validateMessagesAreFromExtension(sender: chrome.runtime.MessageSender) {
   // Only respond to internal messages from our UI, not content scripts in other applications
@@ -46,19 +46,30 @@ export async function internalBackgroundMessageHandler(
 
   switch (message.method) {
     case InternalMethods.AddressMonitorUpdated:
+      /* HACK -- Cat21: a window that shows a wallet that is gone changes nothing. Upstream:
       await syncAddressMonitor(message.payload.addresses);
+      */
+      await syncAddressMonitor(message.payload.addresses, message.payload.walletId).catch(
+        (error: unknown) =>
+          logger.error('The addresses of a window were not taken', { error: String(error) })
+      );
       break;
     // HACK -- Cat21: the answer says whether the wallet is gone.
     case InternalMethods.RemoveWallet:
       sendResponse(await removeWallet(message.payload.walletId));
       return;
+    case InternalMethods.EndWalletUse:
+      sendResponse(await endWalletUse(message.payload.walletId));
+      return;
     default:
       break;
   }
 
+  /* HACK -- Cat21: the removal itself ends it (`end-wallet.ts`). Upstream:
   if (message.method.includes('bitcoinKeys/signOut')) {
     await syncAddressMonitor([]);
   }
+  */
 
   sendResponse();
 }

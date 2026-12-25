@@ -23,6 +23,7 @@ import { fingerprintMigration, userAddsWallet, userRemovesWallet } from '@leathe
 import { decryptMnemonic, encryptMnemonic } from '@shared/crypto/mnemonic-encryption';
 import { logger } from '@shared/logger';
 // HACK -- Cat21: see setWalletEncryptionPassword.
+import { goesWithWallet } from '@shared/storage/goes-with-wallet';
 import { storedPartOf } from '@shared/storage/redux-persist';
 import {
   StoredWalletError,
@@ -34,10 +35,12 @@ import { identifyUser } from '@shared/utils/analytics';
 
 import { recurseAccountsForActivity } from '@app/common/account-restoration/account-restore';
 // HACK -- Cat21: see setWalletEncryptionPassword.
+import { askToEndWalletUse } from '@app/common/ask-worker';
+/* HACK -- Cat21: Stacks off in cat21-wallet, and the BNS restore check with it. */
 import { queryClient } from '@app/common/persistence';
 import { forgetPhraseToRestore, phraseToRestore } from '@app/common/phrase-to-restore';
 import { runAndGoOn } from '@app/common/run-and-go-on';
-import { partiallyClearLocalStorage } from '@app/common/store-utils';
+import { matchLocalStorageToWallet, partiallyClearLocalStorage } from '@app/common/store-utils';
 import { AppThunk, stateAfter } from '@app/store';
 import { initalizeWalletSession } from '@app/store/session-restore';
 
@@ -122,7 +125,14 @@ function setWalletEncryptionPassword(args: {
     if (restored === null) {
       await createStoredWallet(root, beforeWrite);
     } else {
-      await replaceStoredWallet(root, { replacedId: restored.replacedId, beforeWrite });
+      // Nothing of the stored wallet ends for a page that is left already.
+      beforeWrite();
+      if (!isSameWallet) await askToEndWalletUse(restored.replacedId);
+      await replaceStoredWallet(root, {
+        replacedId: restored.replacedId,
+        other: isSameWallet ? null : goesWithWallet,
+        beforeWrite,
+      });
     }
     // The wallet is stored. Whoever called reads a rejection as "not stored", so nothing
     // from here on rejects.
@@ -130,6 +140,7 @@ function setWalletEncryptionPassword(args: {
       void runAndGoOn('local storage', partiallyClearLocalStorage);
       void runAndGoOn('queries', () => queryClient.clear());
     }
+    void runAndGoOn('local storage', matchLocalStorageToWallet);
     actions.forEach(action => void runAndGoOn('state', () => dispatch(action)));
     forgetPhraseToRestore();
     try {

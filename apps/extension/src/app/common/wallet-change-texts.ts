@@ -1,14 +1,18 @@
 import { StoredWalletError } from '@shared/storage/wallet-of-window';
 
-/** What a person reads when a wallet was not stored or not removed, or before one goes. */
-const walletChangedText = 'Your wallet was changed in another window.';
+/** What a person reads when the stored wallet is not this window's any more, or was not changed. */
+export const reloadedText =
+  'Your wallet was changed in another window, so this window was reloaded.';
+export const phraseNotSavedText =
+  'Your wallet was changed in another window. This Secret Key was not saved in this browser.';
+/** For a window that shows the Secret Key of a wallet that was stored. */
+export const walletChangedText = 'Your wallet was changed in another window.';
 export const walletThereText = 'A wallet is already stored in this browser.';
-export const storageUnreadableText =
-  'The wallet could not read what is stored in this browser, so nothing was changed. Restart the browser and try again.';
+
 const storageSilentText =
   'The wallet could not reach its storage, so nothing was changed. Restart the browser and try again.';
-const phraseNotSavedText =
-  'Your wallet was changed in another window. This Secret Key was not saved in this browser.';
+export const storageUnreadableText =
+  'The wallet could not read what is stored in this browser, so nothing was changed. Restart the browser and try again.';
 const notStoredText =
   'The wallet could not save your Secret Key, so nothing was stored. Your Secret Key stays the same. Try again.';
 const saveUnknownText =

@@ -1,5 +1,7 @@
 import { requestWindow } from '@tests/unit/request-window';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
+
+import { openStoredWallet } from '@shared/storage/wallet-of-window';
 
 import { isWalletUnlocked, lockSessionWithoutId, readUnlockId } from '@background/cat21/key-access';
 
@@ -11,6 +13,8 @@ vi.mock('@app/store/software-keys/software-key.selectors', () => ({
 }));
 
 let session: ReturnType<typeof requestWindow>['chrome']['storage']['session'];
+// The session starts for the window's own wallet; here there is none, and it was opened so.
+beforeAll(() => openStoredWallet());
 beforeEach(async () => {
   const browser = requestWindow();
   vi.stubGlobal('chrome', browser.chrome);

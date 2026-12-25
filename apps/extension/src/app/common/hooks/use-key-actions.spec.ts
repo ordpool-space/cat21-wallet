@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { resetWallet } from '@leather.io/state';
 
 import { keepRequest } from '@shared/messaging/answer-on-window-close';
+import { openStoredWallet } from '@shared/storage/wallet-of-window';
 
 import { dropUndelivered, keepUndelivered } from '@background/messaging/undelivered-answers';
 
@@ -36,7 +37,12 @@ vi.mock('@background/messaging/undelivered-answers', async importOriginal => {
 });
 vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => step('analytics') } }));
 vi.mock('@app/common/persistence', () => ({ queryClient: { clear: () => step('queries') } }));
+// The monitors load the signing libraries, which jsdom cannot run.
+vi.mock('@background/monitors/address-monitor', () => ({
+  forgetMonitoredAddresses: () => undefined,
+}));
 vi.mock('@app/common/store-utils', () => ({
+  matchLocalStorageToWallet: () => undefined,
   partiallyClearLocalStorage: () => step('local storage'),
 }));
 vi.mock('@app/query/bitcoin/address-scan', () => ({ forgetAddressScanFrontiers: () => undefined }));
@@ -69,6 +75,7 @@ beforeEach(async () => {
     local: { ...chrome.storage.local, remove: () => Promise.resolve() },
   });
   vi.stubGlobal('chrome', browser.chrome);
+  await openStoredWallet();
   await browser.chrome.storage.session.set({ encryptionKey: 'key' });
   await keepUndelivered('sent', { ...frame, response: sent });
   await keepUndelivered('refusal', { ...frame, response: { error: { code: 4001 } } });
@@ -99,7 +106,7 @@ test.each(['get', 'remove'] as const)(
 
 test('a removed wallet leaves no answer', async () => {
   await keyActions().signOut();
-  expect(browser.stored()).toEqual([]);
+  await vi.waitFor(() => expect(browser.stored()).toEqual([]));
   expect(steps).toContain('storage cleared');
 });
 
@@ -107,9 +114,9 @@ test('a page that is there hears its answer as the wallet is removed', async () 
   const response = { error: { code: 4001 } };
   await keepRequest('open', { frame, response, ifUnreadable: null, windowId: browser.windowId });
   await keyActions().signOut();
+  await vi.waitFor(() => expect(browser.stored()).toEqual([]));
   expect(browser.answers).toEqual(expect.arrayContaining([sent, response]));
   expect(browser.answers).toHaveLength(3);
-  expect(browser.stored()).toEqual([]);
 });
 
 test.each([
@@ -148,6 +155,6 @@ test.each([resetWallet.type, 'local storage', 'analytics', 'queries'])(
       'analytics',
       'queries',
     ]);
-    expect(browser.stored()).toEqual([]);
+    await vi.waitFor(() => expect(browser.stored()).toEqual([]));
   }
 );

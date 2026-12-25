@@ -1,4 +1,4 @@
-/* HACK -- Cat21: a window stores its state only beside the wallet that is stored, see
+/* HACK -- Cat21: a window stores only the state of the wallet it was opened with, see
    `wallet-of-window.ts`. Upstream:
 const driverMap = new WeakMap();
 const runtimeMap = new WeakMap();
@@ -58,7 +58,7 @@ export const storage = new ExtensionStorage(chrome.storage.local, chrome.runtime
 */
 import { logger } from '@shared/logger';
 
-import { readOwnState, writeOwnState } from './wallet-of-window';
+import { openStoredWallet, writeOwnState } from './wallet-of-window';
 
 let isLastWriteStored = true;
 
@@ -69,7 +69,7 @@ export function wasLastStateStored() {
 
 /** What redux-persist reads and stores the state with. It says nothing of a refused write. */
 export const storage = {
-  getItem: (_key: string) => readOwnState(),
+  getItem: () => openStoredWallet(),
   async setItem(_key: string, state: Record<string, unknown>) {
     try {
       // redux-persist puts the next slices into the same object while the write waits. The
@@ -82,5 +82,5 @@ export const storage = {
       throw error;
     }
   },
-  removeItem: (_key: string) => Promise.reject(new Error('The wallet goes only by its removal')),
+  removeItem: () => Promise.reject(new Error('The wallet goes only by its removal')),
 };

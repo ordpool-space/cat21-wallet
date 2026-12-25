@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RouteUrls } from '@shared/route-urls';
+import { WALLET_ID_KEY } from '@shared/storage/wallet-of-window';
 
 import {
   type SessionStorageLike,
@@ -66,6 +67,7 @@ describe('stashCat21Request', () => {
     expect(storage.state['cat21-request-pinned-id-42']).toEqual({
       intent: mintIntent,
       transport: 'mcp-nmh',
+      walletId: null,
       stashedAt: 1_700_000_000_000,
     });
   });
@@ -106,6 +108,7 @@ describe('fetchCat21Request', () => {
     expect(fetched).toEqual({
       intent: mintIntent,
       transport: 'popup',
+      walletId: null,
       stashedAt: 1_700_000_000_000,
     });
   });
@@ -162,5 +165,34 @@ describe('clearCat21Request', () => {
     expect(await fetchCat21Request(storage, 'to-clear')).not.toBeNull();
     await clearCat21Request(storage, 'to-clear');
     expect(await fetchCat21Request(storage, 'to-clear')).toBeNull();
+  });
+});
+
+describe('a request that stayed when its wallet was removed', () => {
+  let stored: Record<string, unknown> = {};
+  function storeWallet(id: string) {
+    stored = { [WALLET_ID_KEY]: id };
+    vi.stubGlobal('chrome', { storage: { local: { get: () => Promise.resolve(stored) } } });
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is there for its own wallet, and not for one that is stored afterwards', async () => {
+    const storage = makeFakeStorage();
+    storeWallet('one');
+    const { requestId } = await stashCat21Request({
+      intent: mintIntent,
+      transport: 'mcp-nmh',
+      storage,
+    });
+    expect(await fetchCat21Request(storage, requestId)).toMatchObject({ walletId: 'one' });
+    storeWallet('two');
+    expect(await fetchCat21Request(storage, requestId)).toBeNull();
+  });
+
+  it('that names no wallet is there for none', async () => {
+    const storage = makeFakeStorage();
+    storeWallet('two');
+    storage.state[cat21RequestStorageKey('old')] = { intent: mintIntent, transport: 'mcp-nmh' };
+    expect(await fetchCat21Request(storage, 'old')).toBeNull();
   });
 });

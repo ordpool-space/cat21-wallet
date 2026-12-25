@@ -4,6 +4,9 @@ import { onTestFinished } from 'vitest';
 
 import { bitcoinClient, bnsV2Client, stacksClient } from '@leather.io/query';
 
+import { clearChromeStorage } from '@shared/storage/goes-with-wallet';
+import { openStoredWallet, removeOwnWallet } from '@shared/storage/wallet-of-window';
+
 import { queryClient } from '@app/common/persistence';
 import { type RootState, store } from '@app/store';
 import { initalizeWalletSession } from '@app/store/session-restore';
@@ -116,13 +119,15 @@ async function restore(addressesWithHistory: string[]) {
 
 // The wallet is stored before it is shown, so the browser has to keep it.
 let browser: ReturnType<typeof browserStorage>;
-beforeEach(() => {
+beforeEach(async () => {
   browser = browserStorage();
   vi.stubGlobal('chrome', { ...chrome, storage: browser.chromeStorage });
+  await openStoredWallet();
 });
-afterEach(() => {
+afterEach(async () => {
   failing.at = '';
   vi.clearAllMocks();
+  await removeOwnWallet(clearChromeStorage);
   vi.unstubAllGlobals();
 });
 

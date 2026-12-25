@@ -12,6 +12,8 @@ import {
 import { convertAmountToBaseUnit, isDefined, scaleValue } from '@leather.io/utils';
 
 import { IS_TEST_ENV, MIXPANEL_TOKEN } from '@shared/environment';
+// HACK -- Cat21: see useHandleQueuedBackgroundAnalytics.
+import { ANALYTICS_QUEUE_KEY, takeList } from '@shared/storage/appended-lists';
 import {
   analytics,
   decorateAnalyticsEventsWithContext,
@@ -78,17 +80,24 @@ const analyticsQueueItemSchema = z.object({
 
 const analyticsQueueSchema = z.array(analyticsQueueItemSchema);
 
+/* HACK -- Cat21: the key is in `appended-lists.ts`. Upstream:
 const analyticsEventKey = 'backgroundAnalyticsRequests';
+*/
 
 export function useHandleQueuedBackgroundAnalytics() {
   useOnMount(() => {
     async function handleQueuedAnalytics() {
+      /* HACK -- Cat21: read and emptied in one turn, only by a window of the stored wallet. Upstream:
       const queuedEventsStore = await chrome.storage.local.get(analyticsEventKey);
+      */
 
       try {
+        /* HACK -- Cat21: see above. Upstream:
         const events = analyticsQueueSchema.parse(queuedEventsStore[analyticsEventKey] ?? []);
         if (!events.length) return;
         await chrome.storage.local.remove(analyticsEventKey);
+        */
+        const events = analyticsQueueSchema.parse((await takeList(ANALYTICS_QUEUE_KEY)) ?? []);
         events.forEach(({ eventName, properties }) =>
           analytics.untypedTrack(eventName, properties)
         );

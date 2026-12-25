@@ -2,7 +2,7 @@
  * @test-kind unit
  * Real:   the extension store and its redux-persist persistor, the in-memory-key slice,
  *         @stacks/encryption encrypt and decrypt
- * Faked:  chrome.storage.local.get (read by shared/storage/storage-driver.ts,
+ * Faked:  chrome.storage.local.get (read by shared/storage/wallet-of-window.ts,
  *         answering a persisted root shaped by keySlice's entity state and
  *         persistConfig.version) and chrome.storage.session.get (the
  *         `{ encryptionKey }` record initalizeWalletSession writes); the test chooses when each answers
@@ -11,6 +11,7 @@
 import { Transaction } from '@scure/btc-signer';
 import { bytesToHex } from '@stacks/common';
 import { encryptMnemonic } from '@stacks/encryption';
+import { lockManager } from '@tests/unit/browser-storage';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { decodeText } from '@shared/utils/text-encoding';
@@ -29,25 +30,27 @@ const mnemonic =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
 interface Harness {
-  releaseRehydration(): void;
+  releaseRehydration(): Promise<void>;
   sessionReads: number;
   sessionAnswered: Promise<void>;
 }
 
 function deferredChromeStorage(persistedRoot: unknown, sessionValue: unknown): Harness {
   const sessionAnswered = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<Record<string, unknown>>();
+  let isAsked = false;
   const harness: Harness = {
-    releaseRehydration() {
-      throw new Error('chrome.storage.local.get was never called');
+    async releaseRehydration() {
+      await vi.waitFor(() => expect(isAsked).toBe(true));
+      answer.resolve({ 'persist:root': persistedRoot, 'cat21:wallet-generation': 'one' });
     },
     sessionReads: 0,
     sessionAnswered: sessionAnswered.promise,
   };
   Object.assign(globalThis.chrome.storage.local, {
-    get(key: string) {
-      return new Promise(resolve => {
-        harness.releaseRehydration = () => resolve({ [key]: persistedRoot });
-      });
+    get() {
+      isAsked = true;
+      return answer.promise;
     },
   });
   Object.assign(globalThis.chrome.storage, {
@@ -92,6 +95,7 @@ function restoredSecretKey(state: { inMemoryKeys: { keys: Record<string, string>
 
 describe('restoreWalletSession', () => {
   beforeEach(() => {
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
     vi.resetModules();
   });
 
@@ -104,7 +108,7 @@ describe('restoreWalletSession', () => {
 
     expect(persistor.getState().bootstrapped).toBe(false);
 
-    harness.releaseRehydration();
+    await harness.releaseRehydration();
     await restoring;
 
     expect(restoredSecretKey(store.getState())).toBe(mnemonic);
@@ -115,7 +119,7 @@ describe('restoreWalletSession', () => {
     const harness = deferredChromeStorage(await persistedRootWithOneSoftwareKey(), sessionKey);
     const { restoreWalletSession, store, persistor } = await loadSubject();
 
-    harness.releaseRehydration();
+    await harness.releaseRehydration();
     await vi.waitFor(() => expect(persistor.getState().bootstrapped).toBe(true));
 
     await restoreWalletSession();
@@ -127,7 +131,7 @@ describe('restoreWalletSession', () => {
     const harness = deferredChromeStorage(await persistedRootWithOneSoftwareKey(), sessionKey);
     const { restoreWalletSession } = await loadSubject();
     const { noteSigning, unlockIdOf } = await import('./unlock-id');
-    harness.releaseRehydration();
+    await harness.releaseRehydration();
     await restoreWalletSession();
     const tx = new Transaction({ allowUnknownOutputs: true });
     tx.addInput({ txid: 'aa'.repeat(32), index: 0 });

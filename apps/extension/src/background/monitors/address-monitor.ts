@@ -1,3 +1,6 @@
+// HACK -- Cat21: see syncAddressMonitor.
+import { whileWalletIs } from '@shared/storage/wallet-of-window';
+
 import { createBitcoinTransactionMonitor } from './address-monitors/bitcoin-transaction-monitor';
 
 export interface MonitoredAddress {
@@ -20,9 +23,22 @@ export async function initAddressMonitor() {
   monitors.push(createBitcoinTransactionMonitor(addresses));
 }
 
+/* HACK -- Cat21: only the addresses of the stored wallet. Upstream:
 export async function syncAddressMonitor(addresses: MonitoredAddress[]) {
   await writeMonitoredAddressStore(addresses);
   monitors.forEach(monitor => monitor.syncAddresses(addresses));
+}
+*/
+export async function syncAddressMonitor(addresses: MonitoredAddress[], walletId: string | null) {
+  await whileWalletIs(walletId, async () => {
+    await writeMonitoredAddressStore(addresses);
+    monitors.forEach(monitor => monitor.syncAddresses(addresses));
+  });
+}
+
+/** HACK -- Cat21: the wallet is gone, and its stored addresses with it. */
+export function forgetMonitoredAddresses() {
+  monitors.forEach(monitor => monitor.syncAddresses([]));
 }
 
 const ADDRESS_MONITOR_STORE = 'addressMonitorStore';

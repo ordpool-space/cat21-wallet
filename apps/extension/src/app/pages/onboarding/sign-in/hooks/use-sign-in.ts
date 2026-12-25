@@ -13,13 +13,17 @@ import { delay } from '@leather.io/utils';
 // HACK -- Cat21: see submitMnemonicForm.
 import { logger } from '@shared/logger';
 import { RouteUrls } from '@shared/route-urls';
-import { holdsWallet, lookAtStoredWallet, walletIdOf } from '@shared/storage/wallet-of-window';
+import { holdsWallet, lookAtStoredWallet, ownWalletId } from '@shared/storage/wallet-of-window';
 import { analytics } from '@shared/utils/analytics';
 
 // HACK -- Cat21: see submitMnemonicForm.
 import { compareStoredWallet, keepPhraseToRestore } from '@app/common/phrase-to-restore';
-import { storageUnreadableText, walletThereText } from '@app/common/wallet-change-texts';
-import { store, useAppDispatch } from '@app/store';
+import {
+  storageUnreadableText,
+  walletChangedText,
+  walletThereText,
+} from '@app/common/wallet-change-texts';
+import { useAppDispatch } from '@app/store';
 import { inMemoryKeyActions } from '@app/store/in-memory-key/in-memory-key.actions';
 import { useLoading } from '@app/store/ui/ui.hooks';
 
@@ -111,11 +115,11 @@ export function useSignIn(canReplace: boolean) {
       }
       if (!canReplace) return handleSetError(walletThereText);
       const { id: replacedId, root } = stored;
-      if (replacedId === null) return handleSetError(walletThereText);
+      if (replacedId === null || replacedId !== ownWalletId()) {
+        return handleSetError(walletChangedText);
+      }
       const is = compareStoredWallet(root, getMnemonicRootKeyFingerprint(parsedKeyInput));
-      // What this window shows can be another wallet than the stored one.
-      const isSameWallet = is === 'same' && replacedId === walletIdOf(store.getState());
-      const phrase = { secretKey: parsedKeyInput, replacedId, isSameWallet };
+      const phrase = { secretKey: parsedKeyInput, replacedId, isSameWallet: is === 'same' };
       if (is === 'same') {
         keepPhraseToRestore(phrase);
         goToPassword();

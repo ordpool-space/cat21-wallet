@@ -28,6 +28,7 @@ export enum InternalMethods {
   AddressMonitorUpdated = 'AddressMonitorUpdated',
   // HACK -- Cat21: see `end-wallet.ts`.
   RemoveWallet = 'RemoveWallet',
+  EndWalletUse = 'EndWalletUse',
 }
 
 export type ExtensionMethods = ExternalMethods | InternalMethods;

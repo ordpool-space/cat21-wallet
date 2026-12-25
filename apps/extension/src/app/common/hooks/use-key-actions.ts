@@ -8,7 +8,7 @@ import { logger } from '@shared/logger';
 import { InternalMethods } from '@shared/message-types';
 import { sendMessage } from '@shared/messages';
 // HACK -- Cat21: see signOut.
-import { walletIdOf } from '@shared/storage/wallet-of-window';
+import { removeOwnWallet } from '@shared/storage/wallet-of-window';
 import { analytics } from '@shared/utils/analytics';
 
 // HACK -- Cat21: see signOut and setPassword.
@@ -16,13 +16,13 @@ import { askToRemoveWallet } from '@app/common/ask-worker';
 import { queryClient } from '@app/common/persistence';
 import { phraseToRestore } from '@app/common/phrase-to-restore';
 import { runAndGoOn } from '@app/common/run-and-go-on';
-import { partiallyClearLocalStorage } from '@app/common/store-utils';
+import { matchLocalStorageToWallet, partiallyClearLocalStorage } from '@app/common/store-utils';
 /* HACK -- Cat21: unlock and an account switch make the next address scan a
    full gap scan. */
 import { forgetAddressScanFrontiers } from '@app/query/bitcoin/address-scan';
 import { useBitcoinClient } from '@app/query/bitcoin/clients/bitcoin-client';
 import { useBnsV2Client } from '@app/query/stacks/bns/bns-v2-client';
-import { store, useAppDispatch } from '@app/store';
+import { useAppDispatch } from '@app/store';
 import { useCurrentAccountId } from '@app/store/accounts/account';
 import { userSwitchesAccount } from '@app/store/active/active.slice';
 import { createNewAccount } from '@app/store/chains/stx-chain.actions';
@@ -31,8 +31,8 @@ import { inMemoryKeyActions } from '@app/store/in-memory-key/in-memory-key.actio
 import { clearWalletSession } from '@app/store/session-restore';
 import { type ShownSecretKey, keyActions } from '@app/store/software-keys/software-key.actions';
 import { useActiveSoftwareKey } from '@app/store/software-keys/software-key.selectors';
-// HACK -- Cat21: see signOut and lockWallet.
-import { dropUndelivered, dropUndeliveredOnLock } from '@background/messaging/undelivered-answers';
+// HACK -- Cat21: see lockWallet.
+import { dropUndeliveredOnLock } from '@background/messaging/undelivered-answers';
 
 export function useKeyActions() {
   const dispatch = useAppDispatch();
@@ -69,7 +69,8 @@ export function useKeyActions() {
           logger.warn('Cannot generate new wallet when wallet already exists');
           return;
         }
-        // HACK -- Cat21: the wallet is made of this phrase alone.
+        /* HACK -- Cat21: the wallet is made of this phrase alone, and no other window
+           is told of a removal. */
         dispatch(inMemoryKeyActions.forgetWalletKeys());
         return dispatch(inMemoryKeyActions.generateWalletKey(generateMnemonic()));
       },
@@ -94,10 +95,10 @@ export function useKeyActions() {
       },
 
       async signOut() {
-        /* HACK -- Cat21: the service worker removes the wallet this window shows, so it is
-           gone also when the page closes right after. The page shows no wallet only once it
-           is, and no answer for a site outlives the wallet. Only the removal can fail the
-           sign-out: what comes after it cannot bring the wallet back. Upstream:
+        /* HACK -- Cat21: the service worker removes the wallet this window was opened
+           with, so it is gone also when the page closes right after. The page shows no
+           wallet only once it is. Only the removal can fail the sign-out: what comes after
+           it cannot bring the wallet back. Upstream:
         await clearWalletSession();
         dispatch(resetWallet());
         await clearChromeStorage();
@@ -105,13 +106,13 @@ export function useKeyActions() {
         analytics.track('sign_out');
         queryClient.clear();
         */
-        await askToRemoveWallet(walletIdOf(store.getState()));
-        const answersDropped = runAndGoOn('answers', dropUndelivered);
+        await removeOwnWallet(askToRemoveWallet);
         void runAndGoOn('state', () => dispatch(resetWallet()));
         void runAndGoOn('local storage', partiallyClearLocalStorage);
+        // The entries from here on belong to no wallet.
+        void runAndGoOn('local storage', matchLocalStorageToWallet);
         void runAndGoOn('analytics', () => analytics.track('sign_out'));
         void runAndGoOn('queries', () => queryClient.clear());
-        await answersDropped;
       },
 
       async lockWallet({ afterLock }: { afterLock?(): void }) {

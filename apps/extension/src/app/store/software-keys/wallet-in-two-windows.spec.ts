@@ -1,0 +1,302 @@
+/**
+ * @test-kind integration
+ * Real:   the store of each window with redux-persist, the encryption of the Secret Key, the
+ *         making, restoring and unlocking of a wallet, the service worker's removal
+ * Faked:  chrome.storage and the lock manager, one of each for all windows; the bitcoin API,
+ *         which knows no transaction; the web worker that stretches the password, with one hash
+ * Proves: a window writes only the wallet it was opened with, over the whole storage
+ */
+import { sha512 } from '@noble/hashes/sha512';
+import { bytesToHex } from '@noble/hashes/utils';
+import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import type { AgentPolicy } from 'ordpool-sdk/core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@shared/crypto/generate-encryption-key', () => ({
+  // 48 bytes, as the real one gives.
+  deriveEncryptionKey: ({ password, salt }: { password: string; salt: string }) =>
+    Promise.resolve(bytesToHex(sha512(`${salt} ${password}`).slice(0, 48))),
+}));
+vi.mock('@app/common/account-restoration/account-restore', () => ({
+  recurseAccountsForActivity: () => Promise.resolve(0),
+}));
+
+const ID = 'cat21:wallet-generation';
+const ROOT = 'persist:root';
+const FIRST =
+  'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+const SECOND = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+const FIRST_FINGERPRINT = '73c5da0a';
+
+let browser: ReturnType<typeof browserStorage>;
+
+async function openWorker() {
+  vi.resetModules();
+  const { endWalletUse, removeWallet } = await import(
+    '@background/messaging/internal-methods/end-wallet'
+  );
+  return (message: { method: string; payload?: { walletId: string | null } }) => {
+    if (message.method === 'RemoveWallet') return removeWallet(message.payload?.walletId ?? null);
+    if (message.method === 'EndWalletUse') return endWalletUse(message.payload?.walletId ?? null);
+    return Promise.resolve();
+  };
+}
+
+async function openWindow() {
+  vi.resetModules();
+  const { persistor, store } = await import('@app/store');
+  const { keyActions } = await import('./software-key.actions');
+  const { inMemoryKeyActions } = await import('../in-memory-key/in-memory-key.actions');
+  const { settingsSlice } = await import('../settings/settings.slice');
+  const { agentPolicySlice } = await import('../agent-policy/agent-policy.slice');
+  const restoring = await import('@app/common/phrase-to-restore');
+  const wallet = await import('@shared/storage/wallet-of-window');
+  const { askToRemoveWallet } = await import('@app/common/ask-worker');
+  const { resetWallet } = await import('@leather.io/state');
+  await vi.waitFor(() => expect(persistor.getState().bootstrapped).toBe(true));
+
+  async function setPassword(password: string) {
+    const { bitcoinClient, bnsV2Client, stacksClient } = await import('@leather.io/query');
+    const restored = restoring.phraseToRestore();
+    const [made = ''] = Object.values(store.getState().inMemoryKeys.keys);
+    await store.dispatch(
+      keyActions.setWalletEncryptionPassword({
+        password,
+        restored,
+        shown: { secretKey: restored?.secretKey ?? made, isShown: () => true },
+        btcClient: bitcoinClient({ networkName: 'mainnet', basePath: 'http://localhost' }),
+        bnsV2Client: bnsV2Client(),
+        stxClient: stacksClient('http://localhost'),
+      })
+    );
+  }
+  return {
+    store,
+    wallet,
+    setPassword,
+    enter: (phrase: string) => store.dispatch(inMemoryKeyActions.generateWalletKey(phrase)),
+    restore: (secretKey: string, isSameWallet: boolean) =>
+      restoring.keepPhraseToRestore({
+        secretKey,
+        isSameWallet,
+        replacedId: wallet.ownWalletId() ?? '',
+      }),
+    unlock: (password: string) => store.dispatch(keyActions.unlockWalletAction(password)),
+    lockHere: () => store.dispatch(inMemoryKeyActions.lockWallet()),
+    keysInMemory: () => Object.keys(store.getState().inMemoryKeys.keys),
+    /** Any change of the state has redux-persist store all of it. */
+    async clickTheme(theme: 'dark' | 'light') {
+      store.dispatch(settingsSlice.actions.setUserSelectedTheme(theme));
+      await persistor.flush();
+    },
+    setPolicy: (policy: AgentPolicy) =>
+      store.dispatch(
+        agentPolicySlice.actions.setPolicyForAccount({
+          accountId: `${FIRST_FINGERPRINT}:0`,
+          policy,
+        })
+      ),
+    async remove() {
+      await wallet.removeOwnWallet(askToRemoveWallet);
+      store.dispatch(resetWallet());
+      await persistor.flush();
+    },
+    flush: () => persistor.flush(),
+  };
+}
+type Page = Awaited<ReturnType<typeof openWindow>>;
+
+async function make(page: Page, phrase: string, password: string) {
+  page.enter(phrase);
+  await page.setPassword(password);
+  await page.flush();
+}
+
+beforeEach(async () => {
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
+  localStorage.clear();
+  browser = browserStorage();
+  vi.stubGlobal('chrome', {
+    ...chrome,
+    storage: browser.chromeStorage,
+    tabs: { query: () => Promise.resolve([]), sendMessage: () => Promise.resolve() },
+    windows: { getAll: () => Promise.resolve([]) },
+    runtime: { sendMessage: () => Promise.resolve() },
+  });
+  const worker = await openWorker();
+  Object.assign(chrome.runtime, { sendMessage: worker });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const after: [string, (page: Page) => Promise<void>][] = [
+  ['removed the wallet', page => page.remove()],
+  [
+    'removed it and made another',
+    async page => {
+      await page.remove();
+      await make(page, SECOND, 'second password');
+    },
+  ],
+  [
+    'removed it and restored the same',
+    async page => {
+      await page.remove();
+      await make(page, FIRST, 'second password');
+    },
+  ],
+];
+
+describe('an older window', { timeout: 60_000 }, () => {
+  it.each(after)('changes nothing in the whole storage once another one %s', async (_, change) => {
+    await make(await openWindow(), FIRST, 'first password');
+    const [older, newer] = [await openWindow(), await openWindow()];
+    await change(newer);
+    const before = { local: browser.local.all(), session: browser.session.all() };
+    await older.clickTheme('dark');
+    await expect(older.unlock('first password')).rejects.toMatchObject({ refusal: 'changed' });
+    older.enter(SECOND);
+    await expect(older.setPassword('third password')).rejects.toMatchObject({ refusal: 'changed' });
+    await expect(older.remove()).rejects.toMatchObject({ refusal: 'changed' });
+    expect({ local: browser.local.all(), session: browser.session.all() }).toEqual(before);
+
+    await newer.clickTheme('dark');
+    expect(browser.local.all()[ROOT]).toMatchObject({ settings: { userSelectedTheme: 'dark' } });
+  });
+
+  it('that was opened before there was a wallet leaves the one another made', async () => {
+    const [older, newer] = [await openWindow(), await openWindow()];
+    older.enter(SECOND);
+    await make(newer, FIRST, 'first password');
+    const before = { local: browser.local.all(), session: browser.session.all() };
+    await older.clickTheme('dark');
+    await expect(older.setPassword('third password')).rejects.toMatchObject({ refusal: 'changed' });
+    expect({ local: browser.local.all(), session: browser.session.all() }).toEqual(before);
+    expect(older.store.getState().softwareKeys.ids).toEqual([]);
+  });
+});
+
+describe('a stored wallet', { timeout: 60_000 }, () => {
+  it('of a state without an id keeps its bytes and its password', async () => {
+    await make(await openWindow(), FIRST, 'first password');
+    const { [ROOT]: root } = browser.local.all();
+    browser = browserStorage({ local: { [ROOT]: root } });
+    Object.assign(chrome, { storage: browser.chromeStorage });
+    const page = await openWindow();
+    expect(browser.local.writes[0]).toEqual({ [ID]: page.wallet.ownWalletId() });
+    await page.flush();
+    const { softwareKeys } = page.store.getState();
+    expect(JSON.stringify(browser.local.all()[ROOT])).toBe(JSON.stringify(root));
+    expect(root).toMatchObject({ softwareKeys });
+    await page.unlock('first password');
+    expect(page.keysInMemory()).toEqual([FIRST_FINGERPRINT]);
+  });
+
+  it('is removed with its id and its session, and only the settings are stored after', async () => {
+    const page = await openWindow();
+    await make(page, FIRST, 'first password');
+    expect(browser.session.all()).toHaveProperty('encryptionKey');
+    await page.remove();
+    expect(Object.keys(browser.local.all())).toEqual([ROOT]);
+    expect(page.wallet.holdsWallet(browser.local.all()[ROOT])).toBe(false);
+    expect(browser.session.all()).toEqual({});
+  });
+
+  it('is not made while its use cannot be stored: nothing is shown or unlocked', async () => {
+    const page = await openWindow();
+    page.enter(FIRST);
+    browser.local.before.set('set', () => Promise.reject(new Error('QUOTA_BYTES')));
+    await expect(page.setPassword('first password')).rejects.toMatchObject({ refusal: 'silent' });
+    browser.local.before.delete('set');
+    expect(page.store.getState().softwareKeys.ids).toEqual([]);
+    expect(browser.session.all()).toEqual({});
+    await page.setPassword('first password');
+    expect(page.store.getState().softwareKeys.ids).toEqual([FIRST_FINGERPRINT]);
+  });
+});
+
+describe('a wallet restored in place of the stored one', { timeout: 60_000 }, () => {
+  const policy: AgentPolicy = {
+    enabled: true,
+    maxSpendPerActionSats: 50_000,
+    dailyCapSats: 100_000,
+    maxFeeRateSatPerVbyte: 100,
+    floorPriceSatsPerCat: 1_000,
+    allowedCounterparties: [],
+    allowedOperations: ['cat21_mint'],
+  };
+
+  async function lockedWithPolicy() {
+    const first = await openWindow();
+    await make(first, FIRST, 'first password');
+    first.setPolicy(policy);
+    await first.flush();
+    await chrome.storage.local.set({ logs: ['a line'], 'cat21:spend-ledger': { sats: 9 } });
+    localStorage.setItem('cat21-session-bc1p', 'a login');
+    return openWindow();
+  }
+
+  it('changes nothing before the password is set', async () => {
+    const page = await lockedWithPolicy();
+    const before = browser.local.all();
+    page.restore(SECOND, false);
+    await page.flush();
+    expect(browser.local.all()).toEqual(before);
+    const next = await openWindow();
+    await next.unlock('first password');
+    expect(next.keysInMemory()).toEqual([FIRST_FINGERPRINT]);
+  });
+
+  it('keeps the limits when it is the same one', async () => {
+    const page = await lockedWithPolicy();
+    const before = page.wallet.ownWalletId();
+    page.restore(FIRST, true);
+    await page.setPassword('new password');
+    await page.flush();
+    expect(page.wallet.ownWalletId()).not.toBe(before);
+    expect(page.store.getState().agentPolicy.policies).toEqual({
+      [`${FIRST_FINGERPRINT}:0`]: policy,
+    });
+    const next = await openWindow();
+    await expect(next.unlock('first password')).rejects.toThrow();
+    await next.unlock('new password');
+    expect(next.keysInMemory()).toEqual([FIRST_FINGERPRINT]);
+  });
+
+  it('starts with nothing of the other one', async () => {
+    const page = await lockedWithPolicy();
+    page.restore(SECOND, false);
+    await page.setPassword('new password');
+    await page.flush();
+    expect(page.store.getState().agentPolicy.policies).toEqual({});
+    const { [ROOT]: root, ...rest } = browser.local.all();
+    expect(rest).toEqual({ [ID]: page.wallet.ownWalletId(), 'cat21:spend-ledger': { sats: 9 } });
+    expect(JSON.stringify(root)).not.toContain(FIRST_FINGERPRINT);
+    expect(localStorage.getItem('cat21-session-bc1p')).toBeNull();
+  });
+
+  it('that could not be stored leaves the other one, with its password', async () => {
+    const page = await lockedWithPolicy();
+    const before = browser.local.all();
+    page.restore(SECOND, false);
+    browser.local.before.set('set', () => Promise.reject(new Error('QUOTA_BYTES')));
+    await expect(page.setPassword('new password')).rejects.toMatchObject({ refusal: 'silent' });
+    browser.local.before.delete('set');
+    expect(JSON.stringify(browser.local.all()[ROOT])).toBe(JSON.stringify(before[ROOT]));
+    expect(browser.local.all()[ID]).toBe(before[ID]);
+    const next = await openWindow();
+    await next.unlock('first password');
+    expect(next.keysInMemory()).toEqual([FIRST_FINGERPRINT]);
+  });
+
+  it('is refused when the stored wallet is another one than the person confirmed', async () => {
+    const page = await lockedWithPolicy();
+    page.restore(SECOND, false);
+    const other = await openWindow();
+    other.restore(FIRST, true);
+    await other.setPassword('other password');
+    await other.flush();
+    const before = browser.local.all();
+    await expect(page.setPassword('new password')).rejects.toMatchObject({ refusal: 'changed' });
+    expect(browser.local.all()).toEqual(before);
+  });
+});
