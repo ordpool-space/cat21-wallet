@@ -2,8 +2,8 @@
  * @test-kind integration
  * Real:   the store of each window with redux-persist, the encryption of the Secret Key, the
  *         making, restoring and unlocking of a wallet, the service worker's removal
- * Faked:  chrome.storage and the lock manager, one of each for all windows; the bitcoin API,
- *         which knows no transaction; the web worker that stretches the password, with one hash
+ * Faked:  chrome.storage and the lock manager, one of each for all windows; the search for
+ *         accounts with transactions; the web worker that stretches the password, with one hash
  * Proves: a window writes only the wallet it was opened with, over the whole storage
  */
 import { sha512 } from '@noble/hashes/sha512';
@@ -11,14 +11,17 @@ import { bytesToHex } from '@noble/hashes/utils';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
 import type { AgentPolicy } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import z from 'zod';
 
 vi.mock('@shared/crypto/generate-encryption-key', () => ({
   // 48 bytes, as the real one gives.
   deriveEncryptionKey: ({ password, salt }: { password: string; salt: string }) =>
     Promise.resolve(bytesToHex(sha512(`${salt} ${password}`).slice(0, 48))),
 }));
+/** The last account the search for transactions finds. */
+const search = vi.hoisted(() => ({ result: () => Promise.resolve(0) }));
 vi.mock('@app/common/account-restoration/account-restore', () => ({
-  recurseAccountsForActivity: () => Promise.resolve(0),
+  recurseAccountsForActivity: () => search.result(),
 }));
 
 const ID = 'cat21:wallet-generation';
@@ -47,6 +50,7 @@ async function openWindow() {
   const { persistor, store } = await import('@app/store');
   const { keyActions } = await import('./software-key.actions');
   const { inMemoryKeyActions } = await import('../in-memory-key/in-memory-key.actions');
+  const { createNewAccount } = await import('../chains/stx-chain.actions');
   const { settingsSlice } = await import('../settings/settings.slice');
   const { agentPolicySlice } = await import('../agent-policy/agent-policy.slice');
   const restoring = await import('@app/common/phrase-to-restore');
@@ -90,6 +94,9 @@ async function openWindow() {
       store.dispatch(settingsSlice.actions.setUserSelectedTheme(theme));
       await persistor.flush();
     },
+    lastAccount: (fingerprint = FIRST_FINGERPRINT) =>
+      store.getState().chains.stx[fingerprint]?.highestAccountIndex,
+    addAccount: () => store.dispatch(createNewAccount(FIRST_FINGERPRINT)),
     setPolicy: (policy: AgentPolicy) =>
       store.dispatch(
         agentPolicySlice.actions.setPolicyForAccount({
@@ -127,7 +134,10 @@ beforeEach(async () => {
   const worker = await openWorker();
   Object.assign(chrome.runtime, { sendMessage: worker });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  search.result = () => Promise.resolve(0);
+  vi.unstubAllGlobals();
+});
 
 const after: [string, (page: Page) => Promise<void>][] = [
   ['removed the wallet', page => page.remove()],
@@ -299,6 +309,69 @@ describe('a wallet restored in place of the stored one', { timeout: 60_000 }, ()
     await expect(next.unlock('first password')).rejects.toThrow();
     await next.unlock('new password');
     expect(next.keysInMemory()).toEqual([FIRST_FINGERPRINT]);
+  });
+
+  /** Three accounts, two of them made in another window that `page` has not heard of. */
+  async function withThreeAccounts() {
+    const first = await openWindow();
+    await make(first, FIRST, 'first password');
+    const page = await openWindow();
+    // A window stores its whole state once when it starts, also over accounts that another one
+    // makes meanwhile. The accounts here are made after that write.
+    await page.flush();
+    first.addAccount();
+    first.addAccount();
+    await first.flush();
+    expect(first.lastAccount()).toBe(2);
+    expect(page.lastAccount()).toBe(0);
+    expect(storedLastAccount()).toBe(2);
+    return page;
+  }
+  function storedLastAccount(fingerprint = FIRST_FINGERPRINT) {
+    const { [ROOT]: root } = browser.local.all();
+    return z
+      .object({
+        chains: z.object({
+          stx: z.record(z.string(), z.object({ highestAccountIndex: z.number() })),
+        }),
+      })
+      .parse(root).chains.stx[fingerprint].highestAccountIndex;
+  }
+
+  it.each<[string, () => Promise<number>, number]>([
+    ['finds no transaction', () => Promise.resolve(0), 2],
+    ['finds one of an account before the last', () => Promise.resolve(1), 2],
+    ['finds one of a later account', () => Promise.resolve(5), 5],
+    ['fails', () => Promise.reject(new Error('no network')), 2],
+    ['has no answer', () => new Promise<number>(() => undefined), 2],
+  ])('has the accounts of the same one when the search %s', async (_, result, last) => {
+    const page = await withThreeAccounts();
+    let isAsked = false;
+    search.result = () => {
+      isAsked = true;
+      return result();
+    };
+    page.restore(FIRST, true);
+    await page.setPassword('new password');
+    // Whole from the first write on, before the search has ended.
+    expect(storedLastAccount()).toBeGreaterThanOrEqual(2);
+    await vi.waitFor(() => expect(page.lastAccount()).toBe(last));
+    await page.flush();
+    expect(isAsked).toBe(true);
+    expect([page.lastAccount(), storedLastAccount()]).toEqual([last, last]);
+    expect((await openWindow()).lastAccount()).toBe(last);
+  });
+
+  it.each([0, 1, 5])('has of another one the accounts the search finds, up to %i', async last => {
+    const page = await withThreeAccounts();
+    search.result = () => Promise.resolve(last);
+    page.restore(SECOND, false);
+    await page.setPassword('new password');
+    const [fingerprint] = page.store.getState().softwareKeys.ids;
+    await vi.waitFor(() => expect(page.lastAccount(fingerprint)).toBe(last));
+    await page.flush();
+    expect(storedLastAccount(fingerprint)).toBe(last);
+    expect(page.lastAccount()).toBeUndefined();
   });
 
   it('starts with nothing of the other one', async () => {

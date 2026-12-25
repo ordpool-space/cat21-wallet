@@ -2,6 +2,9 @@
    checks that are commented out below.
 import { AddressVersion } from '@stacks/transactions';
 */
+// HACK -- Cat21: see lastAccountIndexIn.
+import z from 'zod';
+
 import {
   deriveRootKeychainFromMnemonicSync,
   getMnemonicRootKeyFingerprint,
@@ -29,6 +32,7 @@ import { storedPartOf } from '@shared/storage/redux-persist';
 import {
   StoredWalletError,
   createStoredWallet,
+  lookAtStoredWallet,
   replaceStoredWallet,
 } from '@shared/storage/wallet-of-window';
 import { assumedZeroFingerprint } from '@shared/utils';
@@ -56,6 +60,13 @@ import { inMemoryKeySlice } from '../in-memory-key/in-memory-key.slice';
 import { selectWalletEntities } from '../wallets/wallet.selectors';
 import { selectSoftwareKeys, selectWalletSalt } from './software-key.selectors';
 import { keySlice } from './software-key.slice';
+
+/** HACK -- Cat21: the index of the last account of a stored wallet; null when it names none. */
+function lastAccountIndexIn(root: unknown, fingerprint: string) {
+  const chain = z.object({ highestAccountIndex: z.number().int().nonnegative() });
+  const wallet = z.object({ chains: z.object({ stx: z.object({ [fingerprint]: chain }) }) });
+  return wallet.safeParse(root).data?.chains.stx[fingerprint].highestAccountIndex ?? null;
+}
 
 /** HACK -- Cat21: the Secret Key a page shows to the person who sets its password. */
 export interface ShownSecretKey {
@@ -99,6 +110,10 @@ function setWalletEncryptionPassword(args: {
     await initalizeWalletSession(encryptionKey);
     */
     const isSameWallet = restored?.isSameWallet ?? false;
+    // The same wallet keeps its accounts as they are stored, whatever this window knows of them.
+    const lastAccountIndex = isSameWallet
+      ? lastAccountIndexIn((await lookAtStoredWallet()).root, fingerprint)
+      : null;
     const actions = [
       ...(isSameWallet ? [] : [resetWallet()]),
       inMemoryKeySlice.actions.generateWalletKey(secretKey),
@@ -116,6 +131,14 @@ function setWalletEncryptionPassword(args: {
         salt,
         key: { type: 'software', id: fingerprint, encryptedSecretKey },
       }),
+      ...(lastAccountIndex === null
+        ? []
+        : [
+            stxChainSlice.actions.restoreAccountIndex({
+              fingerprint,
+              accountIndex: lastAccountIndex,
+            }),
+          ]),
     ];
     const root = storedPartOf(stateAfter(getState(), actions));
     /** From here on the wallet is stored, also when the person leaves the page. */
@@ -235,10 +258,15 @@ function setWalletEncryptionPassword(args: {
         },
       })
         .then(recursiveActivityIndex => {
+          // HACK -- Cat21: the same wallet has the accounts it had, also those never used.
+          const known = isSameWallet
+            ? (getState().chains.stx[fingerprint]?.highestAccountIndex ?? 0)
+            : 0;
           dispatch(
             stxChainSlice.actions.restoreAccountIndex({
               fingerprint,
-              accountIndex: recursiveActivityIndex,
+              // HACK -- Cat21: see `known`. Upstream: accountIndex: recursiveActivityIndex,
+              accountIndex: Math.max(known, recursiveActivityIndex),
             })
           );
           const end = performance.now();
