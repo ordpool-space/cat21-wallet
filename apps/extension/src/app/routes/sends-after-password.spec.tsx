@@ -1,3 +1,12 @@
+// @vitest-environment jsdom
+/**
+ * @test-kind integration
+ * Real:   the app as `app/index.tsx` starts it, with every route of its route table, the store with redux-persist, the
+ *         queries and services behind the pages
+ * Faked:  chrome, the network (it records and refuses), argon2
+ * Proves: the result of a send is said once the wallet is open, whatever page is open then, and
+ *         until then nothing of the payment is stored or shown
+ */
 import '@tests/unit/jsdom-bytes';
 
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -41,8 +50,8 @@ async function signedTransaction(index = 0) {
   return { rawTx: tx.hex, txid: tx.id };
 }
 
-export function testSendsAfterPassword(page: 'index' | 'popup') {
-  describe(`a send from ${page}.html`, () => {
+describe('a locked wallet this window read at its start', { timeout: 60_000 }, () => {
+  describe.each(['index', 'popup'])('a send from %s.html', page => {
     const recipient = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
     const elsewhere = 'The wallet may be on another account or network now.';
     const answers = {
@@ -548,4 +557,4 @@ export function testSendsAfterPassword(page: 'index' | 'popup') {
       }
     );
   });
-}
+});

@@ -1,3 +1,12 @@
+// @vitest-environment jsdom
+/**
+ * @test-kind integration
+ * Real:   the app as `app/index.tsx` starts it, with every route of its route table, the store with redux-persist, the
+ *         queries and services behind the pages
+ * Faked:  chrome, the network (it records and refuses), argon2
+ * Proves: each address of the route table opens its own page again after the password, and
+ *         nothing else of that page is kept
+ */
 import '@tests/unit/jsdom-bytes';
 
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
@@ -275,8 +284,8 @@ function passwordOf(pathname: string) {
   return pathname === RouteUrls.ViewSecretKey;
 }
 
-export function testPagesAfterPassword(page: 'index' | 'popup') {
-  describe(`in ${page}.html`, () => {
+describe('a locked wallet this window read at its start', { timeout: 60_000 }, () => {
+  describe.each(['index', 'popup'])('in %s.html', page => {
     const cases = Object.entries(outcomes).map(([address, outcome]) => ({ address, ...outcome }));
 
     it('has one of the cases below for each address of the route table', async () => {
@@ -383,4 +392,4 @@ export function testPagesAfterPassword(page: 'index' | 'popup') {
       expect(screen.queryByTestId('kept-toast')).toBeNull();
     });
   });
-}
+});
