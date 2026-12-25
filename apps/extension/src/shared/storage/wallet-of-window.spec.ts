@@ -22,6 +22,11 @@ function walletRoot(encryptedSecretKey: string, theme = 'light') {
     _persist: { version: 3, rehydrated: true },
   };
 }
+/** As another window stores it once an unlock told the fingerprint. */
+function withFingerprint(root: ReturnType<typeof walletRoot>, fingerprint: string) {
+  const text = JSON.stringify(root).replaceAll('e87a850b', fingerprint);
+  return JSON.parse(text) as unknown;
+}
 const emptyRoot = {
   settings: { theme: 'light' },
   softwareKeys: { ids: [], entities: {} },
@@ -287,6 +292,48 @@ describe('a wallet whose id the storage does not take', () => {
     await expect(page.assertOwnWallet()).rejects.toMatchObject({ refusal: 'changed' });
   });
 
+  it.each([
+    ['told', walletRoot('first')],
+    ['not told', walletRoot('first')],
+    ['told', withFingerprint(walletRoot('first'), '73c5da0a')],
+    ['not told', withFingerprint(walletRoot('first'), '73c5da0a')],
+  ])('takes over the id another window gave the same wallet, %s', async (how, root) => {
+    takeNoWrite();
+    const page = await openWindow();
+    takeWrites();
+    if (how === 'not told') browser.stopTelling();
+    const other = await openWindow();
+    await other.writeOwnState(root);
+    const id = browser.local.all()[ID];
+    expect(other.ownWalletId()).toBe(id);
+    expect([page.oldWindow(), page.isWithoutStoredId()]).toEqual([null, true]);
+    await page.assertOwnWallet();
+    expect([page.oldWindow(), page.isWithoutStoredId()]).toEqual([null, false]);
+    expect(page.ownWalletId()).toBe(id);
+    expect(browser.local.all()).toEqual({ [ROOT]: root, [ID]: id });
+  });
+
+  it('takes over an id told together with the same wallet', async () => {
+    takeNoWrite();
+    const page = await openWindow();
+    takeWrites();
+    await browser.local.put({ [ROOT]: walletRoot('first', 'dark'), [ID]: 'one' });
+    expect(page.oldWindow()).toBeNull();
+    await page.assertOwnWallet();
+    expect([page.oldWindow(), page.ownWalletId()]).toEqual([null, 'one']);
+  });
+
+  it('takes over no id of a Ledger, since all of them look the same', async () => {
+    const ledger = { wallets: { ids: ['a'], entities: { a: { type: 'ledger' } } } };
+    start({ [ROOT]: ledger });
+    takeNoWrite();
+    const page = await openWindow();
+    takeWrites();
+    await browser.local.put({ [ID]: 'one' });
+    await expect(page.assertOwnWallet()).rejects.toMatchObject({ refusal: 'changed' });
+    expect(page.oldWindow()).toBe('changed');
+  });
+
   it('is none once it went elsewhere', async () => {
     takeNoWrite();
     const page = await openWindow();
@@ -295,6 +342,30 @@ describe('a wallet whose id the storage does not take', () => {
     await expect(page.assertOwnWallet()).rejects.toMatchObject({ refusal: 'changed' });
     expect(page.oldWindow()).toBe('removed');
     expect(browser.local.all()).toEqual({});
+  });
+});
+
+describe('two windows of the same wallet', () => {
+  it('are both not old when one corrects its fingerprint, however slow the storage is', async () => {
+    const known = withFingerprint(walletRoot('first'), '73c5da0a');
+    const [one, two] = [await openWindow(), await openWindow()];
+    vi.useFakeTimers();
+    const slow = () => new Promise<void>(resolve => setTimeout(resolve, 30_000));
+    for (const step of ['get', 'set'] as const) browser.local.before.set(step, slow);
+    const steps = Promise.all([
+      two.writeOwnState(walletRoot('first', 'dark')),
+      one.writeOwnState(known),
+      two.assertOwnWallet(),
+      two.writeOwnState(walletRoot('first')),
+      one.writeOwnState(known),
+      one.assertOwnWallet(),
+    ]);
+    await vi.advanceTimersByTimeAsync(600_000);
+    await steps;
+    expect([one.oldWindow(), two.oldWindow()]).toEqual([null, null]);
+    expect(one.ownWalletId()).toBe(two.ownWalletId());
+    expect(browser.local.all()[ROOT]).toEqual(known);
+    expect(browser.local.writes.filter(write => ROOT in write)).toHaveLength(4);
   });
 });
 

@@ -110,9 +110,18 @@ function secretsIn(value: unknown): string[] {
  */
 export function walletIdOf(stored: unknown): string | null {
   if (!holdsWallet(stored)) return null;
+  return bytesToHex(sha256(utf8ToBytes(JSON.stringify(secretsOf(stored)))));
+}
+
+function secretsOf(stored: unknown) {
   const root = fromText(stored);
   const slices = isRecord(root) ? walletSlices.map(name => fromText(root[name])) : [];
-  return bytesToHex(sha256(utf8ToBytes(JSON.stringify(secretsIn(slices).sort()))));
+  return secretsIn(slices).sort();
+}
+
+/** Whether both hold the same Secret Key as it was stored once. Nobody can say so of a Ledger. */
+function isSurelySameWallet(one: unknown, other: unknown) {
+  return secretsOf(one).length > 0 && walletIdOf(one) === walletIdOf(other);
 }
 
 async function readStored(): Promise<StoredWallet> {
@@ -306,6 +315,8 @@ let own: string | null | undefined;
  * written. Each of these steps tries to store the id first (`storeMissingId`).
  */
 let missingId: string | null = null;
+/** The state this window read then: another window of the same wallet may give it an id first. */
+let rootWithoutId: unknown;
 const missingIdListeners = new Set<() => void>();
 let whenIdStored: (() => Promise<void>) | null = null;
 /** Set for good once another wallet is stored, or none any more. */
@@ -341,6 +352,11 @@ function follow(changes: Record<string, chrome.storage.StorageChange>, area: str
   if (known === undefined) return;
   const next: unknown = changes[WALLET_ID_KEY].newValue;
   if (next === (known ?? undefined)) return;
+  // Another window gave the same wallet its id; the next step here takes it over.
+  if (missingId !== null && next !== undefined) {
+    const root = changes[ROOT_KEY];
+    if (root === undefined || isSurelySameWallet(rootWithoutId, root.newValue)) return;
+  }
   if (next === undefined && isChanging) {
     hasGone = true;
     return;
@@ -414,10 +430,12 @@ export async function storeMissingId(): Promise<void> {
       }
     } else if (stored.id !== missingId) {
       if (stored.id === undefined) throw new StoredWalletError('unreadable');
-      becomeOld(stored.id === null ? 'removed' : 'changed');
-      return false;
+      if (stored.id === null || !isSurelySameWallet(rootWithoutId, stored.root)) {
+        becomeOld(stored.id === null ? 'removed' : 'changed');
+        return false;
+      }
     }
-    own = missingId;
+    own = stored.id ?? missingId;
     setMissingId(null);
     return true;
   });
@@ -485,6 +503,7 @@ export async function openStoredWallet(): Promise<unknown> {
     });
   } catch (error) {
     if (found.made === null || own !== undefined) throw error;
+    rootWithoutId = found.root;
     setMissingId(found.made);
     return found.root;
   }
