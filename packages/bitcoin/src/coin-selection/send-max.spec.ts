@@ -152,6 +152,39 @@ describe('the coins together pay for the transaction', () => {
   });
 });
 
+describe('two recipients, each with an output that a node relays', () => {
+  const smallest = { [payment]: 294, [taproot]: 330 };
+  function sendAllToBoth(utxos: InputData[], sats: Record<string, number>, order: string[]) {
+    return determineUtxosForSpendAll({
+      utxos,
+      feeRate: 5,
+      recipients: order.map(address => ({ address, amount: createMoney(sats[address], 'BTC') })),
+    });
+  }
+
+  test.each([
+    { first: 'P2WPKH', order: [payment, taproot] },
+    { first: 'P2TR', order: [taproot, payment] },
+  ])('$first first', ({ order }) => {
+    const plenty = [coin('a', 100_000)];
+    const fee = sendAllToBoth(plenty, smallest, order).fee.amount.toNumber();
+
+    const enough = [coin('a', fee + 294 + 330)];
+    const { outputs } = sendAllToBoth(enough, smallest, order);
+    expect(outputs).toEqual(order.map(address => ({ address, value: BigInt(smallest[address]) })));
+
+    // The coins pay for both outputs, not for one of them.
+    const tooLittle = [coin('a', fee + 294 + 330 - 1)];
+    expect(() => sendAllToBoth(tooLittle, smallest, order)).toThrow('InsufficientFunds');
+
+    // Neither recipient makes up for the other.
+    for (const short of order) {
+      const sats = { [payment]: 50_000, [taproot]: 40_000, [short]: smallest[short] - 1 };
+      expect(() => sendAllToBoth(plenty, sats, order)).toThrow('InsufficientFunds');
+    }
+  });
+});
+
 test('the maximum is the amount sent, or zero where nothing can be sent', () => {
   const sets = [
     [600],
