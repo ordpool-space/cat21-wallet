@@ -154,6 +154,9 @@ for (const [file, slowdowns] of [
         await field.fill(TEST_PASSWORD);
         await button.click();
         await expectOpen(page, session, place, before);
+        // An empty window stays: on Linux the browser ends with its last one, and the fixtures
+        // still ask it.
+        await context.newPage();
         await closeOnceAnswered(page);
       });
     }
