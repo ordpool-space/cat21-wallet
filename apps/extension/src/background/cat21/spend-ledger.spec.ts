@@ -683,16 +683,143 @@ describe('spend ledger: a damaged one', () => {
     expect(await refusals(ledger)).toEqual([new SpendLedgerError('persist-failed'), OPENS]);
   });
 
-  it.each(['fails', 'is lost'])('a new ledger whose write %s: still locked', async how => {
+  it('a mark that cannot be read but names a later day counts as set on that day', async () => {
+    const local = memoryArea({ ...carried(), [SPEND_LEDGER_DAMAGED_KEY]: ['2026-12-20'] });
+    const ledger = createSpendLedger({ local, now: clockAt(AT_NOON).now });
+    const opens = Date.parse('2026-12-22T00:00:00.000Z');
+    expect(await refusals(ledger)).toEqual([opens, opens]);
+    expect(local.store.get(SPEND_LEDGER_DAMAGED_KEY)).toEqual({ day: '2026-12-20' });
+  });
+
+  it('storage that does not answer is no damage: refused, and nobody is asked to go on', async () => {
     const local = damagedArea('corrupt', { day: FOUND });
-    local.set.mockImplementationOnce(() =>
-      how === 'fails' ? Promise.reject(new Error('full')) : Promise.resolve()
-    );
-    const ledger = createSpendLedger({ local, now: () => new Date(OPENS + DAY) });
-    const refusal: unknown = await ledger.spentToday(ACCOUNT).catch((e: unknown) => e);
-    expect(refusal).toBeInstanceOf(RecordDamagedError);
-    expect(refusal).toMatchObject({ opensAt: null });
-    expect(local.store.get(SPEND_LEDGER_DAMAGED_KEY)).toEqual({ day: FOUND });
-    expect(await ledger.spentToday(ACCOUNT)).toBe(0);
+    const ledger = createSpendLedger({ local, now: clockAt(AT_NOON).now });
+    local.get.mockRejectedValueOnce(new Error('no answer'));
+    const goOn = vi.fn(() => Promise.resolve());
+    await expect(
+      ledger.bookIfAllowed(ACCOUNT, 1, () => Promise.resolve(true), undefined, goOn)
+    ).rejects.toEqual(new SpendLedgerError('read-failed'));
+    expect(goOn).not.toHaveBeenCalled();
+    expect(local.set).not.toHaveBeenCalled();
+  });
+
+  it('a question whether to go on that is never answered ends in time, and the next one runs', async () => {
+    vi.useFakeTimers();
+    try {
+      const local = damagedArea('corrupt', { day: FOUND });
+      const ledger = createSpendLedger({ local, now: clockAt(AT_NOON).now });
+      function pay(goOn: () => Promise<void>) {
+        return ledger
+          .bookIfAllowed(ACCOUNT, 1, () => Promise.resolve(true), undefined, goOn)
+          .catch((e: unknown) => e);
+      }
+      const unanswered = pay(() => new Promise(() => undefined));
+      const next = pay(() => Promise.resolve());
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await unanswered).toBeInstanceOf(Error);
+      expect(await next).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  describe('a new ledger that is not stored once the lock is over', () => {
+    const AFTER = new Date(OPENS + DAY);
+    const notStored = { reason: 'persist-failed' };
+    function area(...landing: string[]) {
+      const local = damagedArea('corrupt', { day: FOUND });
+      local.set.mockImplementationOnce(items => {
+        for (const key of landing) local.store.set(key, items[key]);
+        return landing.length ? Promise.resolve() : Promise.reject(new Error('full'));
+      });
+      return local;
+    }
+
+    it.each([
+      ['the write fails', []],
+      ['nothing of it lands', ['none']],
+      ['the end of the mark does not land', [SPEND_LEDGER_KEY]],
+    ])('%s: refused also for one who may go on, and the next one counts', async (_, landing) => {
+      const ledger = createSpendLedger({ local: area(...landing), now: () => AFTER });
+      const goOn = vi.fn(() => Promise.resolve());
+      function pay() {
+        return ledger.bookIfAllowed(ACCOUNT, 20_000, () => Promise.resolve(true), undefined, goOn);
+      }
+      await expect(pay()).rejects.toMatchObject(notStored);
+      expect(await pay()).toBe(20_000);
+      expect(await ledger.spentToday(ACCOUNT)).toBe(20_000);
+      expect(goOn).not.toHaveBeenCalled();
+    });
+
+    it('storage does not answer when it is read back: refused, and the next one counts', async () => {
+      const local = damagedArea('corrupt', { day: FOUND });
+      const ledger = createSpendLedger({ local, now: () => AFTER });
+      const { get } = local;
+      const read = get.getMockImplementation();
+      let isWritten = false;
+      get.mockImplementation(key => {
+        if (local.set.mock.calls.length === 1 && !isWritten) {
+          isWritten = true;
+          return Promise.reject(new Error('no answer'));
+        }
+        return read ? read(key) : Promise.resolve({});
+      });
+      const goOn = vi.fn(() => Promise.resolve());
+      function pay() {
+        return ledger.bookIfAllowed(ACCOUNT, 20_000, () => Promise.resolve(true), undefined, goOn);
+      }
+      await expect(pay()).rejects.toMatchObject(notStored);
+      expect(await pay()).toBe(20_000);
+      expect(goOn).not.toHaveBeenCalled();
+    });
+
+    it('two payments at once: the first is refused, the second is in the new ledger', async () => {
+      const ledger = createSpendLedger({ local: area(), now: () => AFTER });
+      const goOn = vi.fn(() => Promise.resolve());
+      const [first, second] = await Promise.allSettled(
+        [20_000, 300].map(sats =>
+          ledger.bookIfAllowed(ACCOUNT, sats, () => Promise.resolve(true), undefined, goOn)
+        )
+      );
+      expect(first).toMatchObject({ status: 'rejected', reason: notStored });
+      expect(second).toEqual({ status: 'fulfilled', value: 300 });
+      expect(await ledger.spentToday(ACCOUNT)).toBe(300);
+      expect(goOn).not.toHaveBeenCalled();
+    });
+
+    it('the write lands late: refused until it is answered, then counted from zero', async () => {
+      vi.useFakeTimers();
+      try {
+        const local = damagedArea('corrupt', { day: FOUND });
+        const answers: (() => void)[] = [];
+        local.set.mockImplementationOnce(
+          items =>
+            new Promise(resolve => {
+              answers.push(() => {
+                for (const [key, value] of Object.entries(items)) local.store.set(key, value);
+                resolve();
+              });
+            })
+        );
+        const ledger = createSpendLedger({ local, now: () => AFTER });
+        const goOn = vi.fn(() => Promise.resolve());
+        function pay() {
+          return ledger
+            .bookIfAllowed(ACCOUNT, 20_000, () => Promise.resolve(true), undefined, goOn)
+            .catch((e: unknown) => e);
+        }
+        const first = pay();
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(await first).toMatchObject(notStored);
+        expect(await pay()).toMatchObject(notStored);
+        answers[0]();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(await pay()).toBe(20_000);
+        expect(await ledger.spentToday(ACCOUNT)).toBe(20_000);
+        expect(goOn).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });

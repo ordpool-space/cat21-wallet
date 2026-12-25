@@ -68,7 +68,7 @@ import { type Cat21PostBidArgs, type Cat21RpcDeps, Cat21RpcService } from './cat
 import { storedAccount, storedAgentAccount } from './decode-agent-policy';
 import { assertOrderInUse } from './order-in-use';
 import type { Cat21ActionKind } from './popup-bridge';
-import { RecordDamagedError, type SpentBeside } from './spend-ledger';
+import { NewLedgerNotStoredError, RecordDamagedError, type SpentBeside } from './spend-ledger';
 import type { TouchedCoins } from './spent-coins';
 import { isRootUnreadable } from './stored-root';
 import type { Cat21Intent, Cat21RpcDenyReason, Cat21RpcResult, SignPurpose } from './types';
@@ -375,6 +375,9 @@ export async function runAutonomousCat21Call(
     }
     if (err instanceof RecordDamagedError) {
       return denied('policy-denied', agentLockedDetail(err.opensAt));
+    }
+    if (err instanceof NewLedgerNotStoredError) {
+      return denied('policy-denied', agentLockedDetail(null));
     }
     return denied(
       'intent-invariant-violated',

@@ -33,9 +33,11 @@
  * ledger can belong to the current day, and a new one begins, in one write with the
  * end of the mark. A mark that cannot be read counts as set today. A mark that could not
  * be stored is set by a later read, on that day or a later one, so its day names the
- * earliest end; while an earlier write is unanswered, or the new ledger could not be
- * stored, nothing is named. Only a value that was read is
- * damaged: storage that does not answer marks nothing.
+ * earliest end; while an earlier write is unanswered, nothing is named. Once the lock is
+ * over every spend counts again: while the new ledger cannot be stored, each is refused
+ * (`persist-failed`).
+ *
+ * Only a value that was read is damaged: storage that does not answer marks nothing.
  *
  * Residual risk, accepted: `chrome.storage.local` is writable from every
  * extension context, content scripts included, so a defect in one could
@@ -93,6 +95,14 @@ export class RecordDamagedError extends SpendLedgerError {
   ) {
     super('record-damaged', options);
     this.name = 'RecordDamagedError';
+  }
+}
+
+/** The lock of a damaged ledger is over, but the new ledger could not be stored. */
+export class NewLedgerNotStoredError extends SpendLedgerError {
+  constructor(options?: { cause: unknown }) {
+    super('persist-failed', options);
+    this.name = 'NewLedgerNotStoredError';
   }
 }
 
@@ -296,16 +306,19 @@ export function createSpendLedger(deps: {
     if (stored !== day) throw new RecordDamagedError(earliest);
   }
 
-  /** Ends the mark in one write with the ledger that counts from now on. */
+  /**
+   * Ends the mark in one write with the ledger that counts from now on. The day it begins
+   * on is counted, so a write that fails refuses, for a person too.
+   */
   async function beginAgain(ledger: StoredLedger): Promise<StoredLedger> {
     let marked: string | null | undefined;
     try {
       await write(ledger, { [SPEND_LEDGER_DAMAGED_KEY]: { day: null } });
       marked = decodeMark(await readKey(SPEND_LEDGER_DAMAGED_KEY));
     } catch (cause) {
-      throw new RecordDamagedError(null, { cause });
+      throw new NewLedgerNotStoredError({ cause });
     }
-    if (marked !== null) throw new RecordDamagedError(null);
+    if (marked !== null) throw new NewLedgerNotStoredError();
     return ledger;
   }
 

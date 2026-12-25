@@ -67,14 +67,18 @@ async function harness(
   const root = await storedRoot({ walletType: opts.walletType });
   const keyAccess = keyAccessOn(areas(root));
   const clock = { now: new Date('2026-12-13T12:00:00Z') };
+  const failing = { writes: 0, reads: 0 };
   const store = new Map<string, unknown>(
     opts.storedLedger === undefined ? [] : [[SPEND_LEDGER_KEY, opts.storedLedger]]
   );
   const ledger = createSpendLedger({
     local: {
-      get: (key: string) => Promise.resolve(store.has(key) ? { [key]: store.get(key) } : {}),
+      get: (key: string) =>
+        failing.reads-- > 0
+          ? Promise.reject(new Error('no answer'))
+          : Promise.resolve(store.has(key) ? { [key]: store.get(key) } : {}),
       set: (items: Record<string, unknown>) => {
-        if (opts.isFull) return Promise.reject(new Error('full'));
+        if (opts.isFull || failing.writes-- > 0) return Promise.reject(new Error('full'));
         for (const [k, v] of Object.entries(items)) store.set(k, structuredClone(v));
         return Promise.resolve();
       },
@@ -102,7 +106,7 @@ async function harness(
     transportOf: vi.fn(opts.transportOf ?? (() => Promise.resolve(null))),
     spentToday: (id: string) => ledger.spentToday(id),
   };
-  return { wires, ledger, clock, store };
+  return { wires, ledger, clock, store, failing };
 }
 
 /** The compressed public key of m/86'/0'/0'/0/0 of the fixture seed, hex. */
@@ -375,6 +379,40 @@ describe('a manual spend while the ledger is damaged', () => {
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
     expect(store.get(SPEND_LEDGER_KEY)).toEqual({ carriedOver: true, accounts: {} });
     expect(await answerCat21SpendRequest(booking(), OWN_PAGE, wires)).toEqual(GOES_ON);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(20_000);
+  });
+
+  it.each([
+    ['with limits and the tick', POLICY],
+    ['without limits', undefined],
+  ])('a person %s, while storage does not answer: refused, nothing booked', async (_, policy) => {
+    const { wires, store, failing } = await harness({ policy, storedLedger: 'corrupt' });
+    failing.reads = 1;
+    expect(await answerCat21SpendRequest(booking({ isTicked: true }), OWN_PAGE, wires)).toEqual({
+      ok: false,
+      reason: 'read-failed',
+    });
+    expect([...store]).toEqual([[SPEND_LEDGER_KEY, 'corrupt']]);
+  });
+
+  it.each([
+    ['a person with the tick', null],
+    ['an agent', 'kept'],
+  ])('%s, while the new ledger is not stored: refused, then booked', async (_, requestId) => {
+    const { wires, ledger, clock, failing } = await harness({
+      policy: POLICY,
+      storedLedger: 'corrupt',
+      transportOf: () => Promise.resolve('mcp-nmh'),
+    });
+    await answerCat21SpendRequest(booking(), OWN_PAGE, wires);
+    clock.now = new Date(OPENS);
+    failing.writes = 1;
+    const request = booking({ requestId, isTicked: requestId === null });
+    expect(await answerCat21SpendRequest(request, OWN_PAGE, wires)).toEqual({
+      ok: false,
+      reason: 'persist-failed',
+    });
+    expect(await answerCat21SpendRequest(request, OWN_PAGE, wires)).toEqual(GOES_ON);
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(20_000);
   });
 });

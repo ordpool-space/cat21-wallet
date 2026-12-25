@@ -49,7 +49,7 @@ import { createOneAtATime } from './one-at-a-time';
 import { assertOrderInUse } from './order-in-use';
 import type { CoinSpend } from './outspend-read';
 import { createNoteTransaction, createSendTransaction } from './send-transaction';
-import { RecordDamagedError, createSpendLedger } from './spend-ledger';
+import { NewLedgerNotStoredError, RecordDamagedError, createSpendLedger } from './spend-ledger';
 import { RELEASE_MS, SECOND_LOOK_MS, createSpentCoins } from './spent-coins';
 import type { Cat21Intent } from './types';
 
@@ -407,7 +407,8 @@ describe('an autonomous call runs in the background: the real service, signer, k
 
 describe('a call while the spend ledger is damaged', () => {
   // The day the agent can spend again: two changes of the UTC day after it was found.
-  const LOCKED = agentLockedDetail(Date.parse('2026-12-14T00:00:00Z'));
+  const OPENS = Date.parse('2026-12-14T00:00:00Z');
+  const LOCKED = agentLockedDetail(OPENS);
   const calls = [
     ['cat21_mint', { recipient: BIP86_FIRST_ADDRESS, feeRate: 2 }],
     ['cat21_transfer', { catId: CAT_ID, recipient: BIP84_SECOND_ADDRESS, feeRate: 2 }],
@@ -434,19 +435,24 @@ describe('a call while the spend ledger is damaged', () => {
   });
 
   it.each([
-    ['the earliest end', { atLeast: Date.parse('2026-12-14T00:00:00Z') }],
-    ['no end that is known', null],
-  ])('%s reaches the agent, asked for first or while booking', async (_, opensAt) => {
+    [
+      'the earliest end',
+      new RecordDamagedError({ atLeast: OPENS }),
+      agentLockedDetail({ atLeast: OPENS }),
+    ],
+    ['no end that is known', new RecordDamagedError(null), agentLockedDetail(null)],
+    ['a new ledger that is not stored', new NewLedgerNotStoredError(), agentLockedDetail(null)],
+  ])('%s: refused as the daily limit used up', async (_, refusal, detail) => {
     const { wires, broadcast } = await harness({ storedLedger: 'corrupt' });
     const [[type, intent]] = calls;
     const payload = { ...intent, mode: 'autonomous' as const };
     const early = {
       ...wires,
-      spentToday: () => Promise.reject(new RecordDamagedError(opensAt)),
+      spentToday: () => Promise.reject(refusal),
     };
     expect(await runAutonomousCat21Call({ type, payload }, early)).toEqual({
       ok: false,
-      value: { reason: 'policy-denied', detail: agentLockedDetail(opensAt) },
+      value: { reason: 'policy-denied', detail },
     });
     expect(broadcast).not.toHaveBeenCalled();
   });
