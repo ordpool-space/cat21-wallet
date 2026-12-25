@@ -56,6 +56,7 @@ export function renderFundingDialog(
       }
       approveDisabled={isApproveBlocked(model)}
       onApprove={() => undefined}
+      shown=""
       onReject={() => undefined}
       onOpenLimits={null}
     />

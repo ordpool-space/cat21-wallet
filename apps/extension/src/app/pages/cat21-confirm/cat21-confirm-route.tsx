@@ -85,7 +85,7 @@ import {
 } from '@app/features/cat21-confirmation/cat21-mint-landing';
 import { Cat21ProceedsLine } from '@app/features/cat21-confirmation/cat21-proceeds-line';
 import { Cat21UncheckedDayNotice } from '@app/features/cat21-confirmation/cat21-unchecked-day-notice';
-import { useIsMovedByMessage } from '@app/features/toasts/use-is-moved-by-message';
+import { textOfShown } from '@app/features/shown-fee/text-of-shown';
 import { useSignedBefore } from '@app/query/bitcoin/utxos/use-signed-before';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 import { useCurrentAgentPolicyAccountKey } from '@app/store/agent-policy/agent-policy.hooks';
@@ -164,7 +164,6 @@ function Cat21ConfirmRoute() {
   const location = useLocation();
   const navigate = useNavigate();
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const isMovedByMessage = useIsMovedByMessage();
   const [error, setError] = useState<string | null>(null);
   // What `error` is about (`refusalCode`).
   const [errorCode, setErrorCode] = useState<string | null>(null);
@@ -1103,7 +1102,6 @@ function Cat21ConfirmRoute() {
     outcomeUnknown ||
     catUnitHoldsApprove(catUnit) ||
     signedBefore.isReading ||
-    isMovedByMessage ||
     consentRequestOpen ||
     otherOwner !== null ||
     agentLock !== null ||
@@ -1143,6 +1141,17 @@ function Cat21ConfirmRoute() {
       onOpenLimits={opensLimits ? () => void navigate(RouteUrls.Cat21AgentPolicy) : null}
       // An intent over the agent bridge: the person did not click it themselves.
       requestedByAgent={transport === 'mcp-nmh'}
+      shown={textOfShown([
+        declared,
+        costLineModel,
+        proceedsModel,
+        catUnitView,
+        fundingModel,
+        mintLanding,
+        assetConsents,
+        refusalSentence,
+        signedBefore.isSigned,
+      ])}
       onApprove={() => confirm(declared)}
       onReject={() => {
         if (urlRequest.status === 'ready') {

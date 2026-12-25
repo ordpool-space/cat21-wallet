@@ -1,11 +1,13 @@
 import { TransactionRequestSelectors } from '@tests/selectors/requests.selectors';
 import { useFormikContext } from 'formik';
 
-import { Button } from '@leather.io/ui';
-
 import { StacksTransactionFormValues } from '@shared/models/form.model';
 
+import { ApproveButton } from '@app/features/shown-fee/approve-button';
+import { textOfShown } from '@app/features/shown-fee/text-of-shown';
 import { useTransactionError } from '@app/features/stacks-transaction-request/hooks/use-transaction-error';
+import { useCurrentAccountId } from '@app/store/accounts/account';
+import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
 import { useStacksHighFeeWarningContext } from '../stacks-high-fee-warning/stacks-high-fee-warning-container';
 
@@ -17,6 +19,8 @@ export function StacksTxSubmitAction({ canSubmit }: Props) {
   const { handleSubmit, values, validateForm, isSubmitting } =
     useFormikContext<StacksTransactionFormValues>();
 
+  const account = useCurrentAccountId();
+  const network = useCurrentNetwork();
   const context = useStacksHighFeeWarningContext();
 
   const error = useTransactionError();
@@ -33,16 +37,19 @@ export function StacksTxSubmitAction({ canSubmit }: Props) {
   }
 
   return (
-    <Button
+    // HACK -- Cat21: takes a deliberate press only. Upstream: a Button with
+    // onClick={onConfirmTransaction}
+    <ApproveButton
       aria-busy={isSubmitting}
       data-testid={TransactionRequestSelectors.BtnConfirmTransaction}
       disabled={isDisabled}
       fullWidth
       mt="space.04"
-      onClick={onConfirmTransaction}
+      shown={textOfShown([values, account, network.id])}
+      onApprove={onConfirmTransaction}
       type="submit"
     >
       Confirm
-    </Button>
+    </ApproveButton>
   );
 }

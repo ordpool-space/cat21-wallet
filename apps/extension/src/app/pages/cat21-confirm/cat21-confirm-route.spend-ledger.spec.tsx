@@ -16,11 +16,15 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
+import { hold } from '@tests/unit/approve-without-hold';
 import { ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import { storedRoot } from '@tests/unit/stored-root';
 import { BroadcastOutcomeUnknownError, parseCatId } from 'ordpool-sdk/core';
 import { REHYDRATE } from 'redux-persist';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+
+import { createMarketData, createMarketPair } from '@leather.io/models';
+import { createMoney } from '@leather.io/utils';
 
 import { CAT21_LIMITS_PORT } from '@shared/cat21-limits-messages';
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
@@ -47,6 +51,12 @@ import { Cat21ConfirmDialogRoute } from './cat21-confirm-route';
 import type { DeclaredCat21Intent } from './declared-cat21-intent';
 import { assertSignedAsShown } from './signed-as-shown';
 import { useCat21RpcDeps } from './use-cat21-rpc-deps';
+
+// The second a button waits is of no matter here.
+vi.mock(
+  '@app/features/shown-fee/use-deliberate-press',
+  () => import('@tests/unit/approve-without-hold')
+);
 
 /**
  * The real confirm route on a Path-3 request (an agent's AUTONOMOUS mint
@@ -129,6 +139,9 @@ interface RouteMocks {
   clickRead(): Promise<void>;
   /** The coins a transaction the network no longer knows was signed for. */
   freedCoins(): Promise<Set<string>>;
+  /** A bitcoin in US dollars, and who hears of another price. */
+  dollars: number | null;
+  onPrice: (() => void)[];
 }
 
 // The store reads the wallet of this window as soon as it is loaded.
@@ -163,6 +176,8 @@ const mocks = vi.hoisted(
     isUnlocked: true,
     clickRead: () => Promise.resolve(),
     freedCoins: () => Promise.resolve(new Set()),
+    dollars: null,
+    onPrice: [],
   })
 );
 
@@ -267,9 +282,21 @@ vi.mock('@app/common/cat21-orderbook/cat21-orderbook-client', async importOrigin
 vi.mock('@app/common/cat21-orderbook/use-cat21-session-signer', () => ({
   useCat21SessionSigner: () => ({ ordinalsAddress: ORDINALS, signBip322: mocks.signSession }),
 }));
-vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
-  useCryptoCurrencyMarketDataMeanAverage: () => undefined,
-}));
+vi.mock('@app/query/common/market-data/market-data.hooks', async () => {
+  const { useSyncExternalStore } = await import('react');
+  function subscribe(listener: () => void) {
+    mocks.onPrice.push(listener);
+    return () => void mocks.onPrice.splice(mocks.onPrice.indexOf(listener), 1);
+  }
+  return {
+    useCryptoCurrencyMarketDataMeanAverage() {
+      const dollars = useSyncExternalStore(subscribe, () => mocks.dollars);
+      return dollars === null
+        ? undefined
+        : createMarketData(createMarketPair('BTC', 'USD'), createMoney(dollars * 100, 'USD'));
+    },
+  };
+});
 vi.mock('@app/features/cat21-confirmation/cat21-funding-notice', async importOriginal => ({
   ...(await importOriginal<object>()),
   useRuneEtchingTxids: () => ({}),
@@ -300,6 +327,8 @@ beforeEach(async () => {
   mocks.stored = { accountIndex: 0, networkId: 'mainnet' };
   mocks.isUnlocked = true;
   mocks.clickRead = () => Promise.resolve();
+  mocks.dollars = null;
+  hold.isReal = false;
   mocks.sign.mockReset();
   mocks.send.mockReset().mockRejectedValue(new Error('no case expects a send'));
   mocks.freedCoins = () => Promise.resolve(new Set());
@@ -789,17 +818,25 @@ describe('a manual mint in a wallet without the funds', () => {
   const LIMIT = 'cat21-funding-notice-limit';
 
   const COIN = { txid: 'aa'.repeat(32), vout: 0, value: 100_000, address: PAYMENT };
+  const SMALL_COIN = { ...COIN, txid: 'bb'.repeat(32), value: 1_500 };
+  const SAME_SIZED_COIN = { ...COIN, txid: 'cc'.repeat(32) };
   const SIMULATED = { timeout: 4_000 };
 
+  function plainOutput(value: number) {
+    const output = { indexed: true, sat_ranges: ranges(value), address: PAYMENT };
+    return {
+      ord: { ...output, inscriptions: [], runes: {} },
+      cat21Ord: { ...output, cats: [], runes: null },
+    };
+  }
+
   beforeEach(() => {
-    const output = { indexed: true, sat_ranges: ranges(COIN.value), address: PAYMENT };
     vi.stubGlobal(
       'fetch',
       ordOutputFetch({
-        [`${COIN.txid}:${COIN.vout}`]: {
-          ord: { ...output, inscriptions: [], runes: {} },
-          cat21Ord: { ...output, cats: [], runes: null },
-        },
+        [`${COIN.txid}:0`]: plainOutput(COIN.value),
+        [`${SMALL_COIN.txid}:0`]: plainOutput(SMALL_COIN.value),
+        [`${SAME_SIZED_COIN.txid}:0`]: plainOutput(SAME_SIZED_COIN.value),
       })
     );
   });
@@ -875,6 +912,59 @@ describe('a manual mint in a wallet without the funds', () => {
     fireEvent.click(tryAgain);
     await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SIMULATED);
   }, 20_000);
+
+  it('takes the press one second after the screen is complete, whatever the price does', async () => {
+    hold.isReal = true;
+    policy();
+    mocks.request = { mode: 'manual', transport: 'popup' };
+    mocks.coins = [COIN];
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SIMULATED);
+    for (const dollars of [100_000, 200_000]) {
+      const before = document.body.textContent;
+      act(() => {
+        mocks.dollars = dollars;
+        mocks.onPrice.forEach(listener => listener());
+      });
+      expect(document.body.textContent).not.toBe(before);
+      expect(approve().hasAttribute('disabled')).toBe(false);
+    }
+    act(() => void window.dispatchEvent(new Event('focus')));
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SIMULATED);
+  }, 20_000);
+
+  it.each([
+    // The way back is to a coin that was read before.
+    ['another amount', [SMALL_COIN, COIN]],
+    ['the same amount from a coin it has to read', [SAME_SIZED_COIN]],
+  ])(
+    'takes the press one second after the cost shows %s',
+    async (_, coins) => {
+      hold.isReal = true;
+      policy();
+      mocks.request = { mode: 'manual', transport: 'popup' };
+      mocks.coins = [COIN];
+      const client = renderRoute();
+      await ledgerAsked();
+      await answerLedger({ ok: true, sats: 0 });
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SIMULATED);
+      fireEvent.click(screen.getByTestId('cat21-cost-details-toggle'));
+      for (const next of coins) {
+        const cost = screen.getByTestId('cat21-cost-line').textContent;
+        await setCoins(client, [next]);
+        await waitFor(
+          () => expect(screen.getByTestId('cat21-cost-line').textContent).not.toBe(cost),
+          SIMULATED
+        );
+        expect(approve().hasAttribute('disabled')).toBe(true);
+        await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SIMULATED);
+      }
+    },
+    20_000
+  );
 
   /** A click fails, then the coins go, so the box stands beside that click's refusal. */
   async function refuseThenLoseFunds(

@@ -9,6 +9,12 @@ import type { Cat21AcceptBidIntent } from '@background/cat21/types';
 
 import { cantAcceptLabel, readConfirmableCatUnit } from './cat21-cat-unit.model';
 
+// The second a button waits is of no matter here.
+vi.mock(
+  '@app/features/shown-fee/use-deliberate-press',
+  () => import('@tests/unit/approve-without-hold')
+);
+
 /**
  * The asset-safety matrix, row 4, the hard cases of accepting a bid that no
  * confirmation lifts, as the seller's manual confirm dialog shows them: the

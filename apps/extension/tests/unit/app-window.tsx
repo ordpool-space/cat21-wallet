@@ -679,6 +679,13 @@ export async function unlock() {
   await ended();
 }
 
+/** One press of an approve button, once it can be pressed. */
+export async function press(name: string) {
+  const button = await screen.findByRole<HTMLButtonElement>('button', { name });
+  await waitFor(() => expect(button.disabled).toBe(false));
+  fireEvent.click(button, { detail: 1 });
+}
+
 export function passwordField() {
   return screen.queryByTestId(SettingsSelectors.EnterPasswordInput);
 }

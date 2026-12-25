@@ -22,7 +22,8 @@ import {
   inputsTheWalletNames,
   useNamedContents,
 } from '@app/features/plain-send-coins/psbt-signed-inputs-content';
-import { useDeliberatePress } from '@app/features/shown-fee/use-deliberate-press';
+import { ApproveButton } from '@app/features/shown-fee/approve-button';
+import { textOfShown } from '@app/features/shown-fee/text-of-shown';
 import { useBreakOnNonCompliantEntity } from '@app/query/common/compliance-checker/compliance-checker.query';
 import { useOnOriginTabClose } from '@app/routes/hooks/use-on-tab-closed';
 import { useCurrentAccountNativeSegwitIndexZeroPayer } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
@@ -201,28 +202,15 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     review.fastestRate.isReading ||
     review.isReadingAddresses ||
     named.isChecking;
-  // HACK -- Cat21: what the dialog says about a very high fee is not what it said before.
-  const feeWarning = highFee?.token ?? null;
-  const [lastFeeWarning, setLastFeeWarning] = useState<string | null>();
-  const [isWarningNew, setIsWarningNew] = useState(false);
-  if (!isReading && lastFeeWarning !== feeWarning) {
-    setLastFeeWarning(feeWarning);
-    setIsWarningNew(lastFeeWarning !== undefined);
-  }
-  // HACK -- Cat21: a press that was meant for the window before approves neither a new fee nor a
-  // new sentence about it.
-  const isSomethingNew = isFeeNew || isWarningNew;
-  const { isHeld, pressProps } = useDeliberatePress(
-    JSON.stringify(isSomethingNew ? [isFeeNew, feeWarning] : null)
-  );
-  const { setEnd, isSeen } = useSeen(
-    isReading
-      ? null
-      : JSON.stringify(
-          [psbtHex, review.refusal, review.standing.note, review.fee, review.shown, named.contents],
-          (_, value: unknown) => (typeof value === 'bigint' ? value.toString() : value)
-        )
-  );
+  const content = textOfShown([
+    psbtHex,
+    review.refusal,
+    review.standing.note,
+    review.fee,
+    review.shown,
+    named.contents,
+  ]);
+  const { setEnd, isSeen } = useSeen(isReading ? null : content);
   const waitsFor = whatConfirmWaitsFor();
   const waitId = useId();
   useTellRefusal(isRefused, onRefusalShown);
@@ -382,7 +370,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
             >
               Cancel
             </Button>
-            <Button
+            <ApproveButton
               flexGrow={1}
               // HACK -- Cat21: upstream: aria-busy={isBroadcasting}
               aria-busy={signing.isRunning || isBroadcasting}
@@ -398,14 +386,15 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
                 requestEnd.isReading ||
                 requestEnd.reason !== null ||
                 !isEveryBoxTicked ||
-                !isSeen ||
-                (isSomethingNew && isHeld)
+                !isSeen
               }
-              // HACK -- Cat21: a new fee and a new sentence about it take a press of their own.
-              {...(isSomethingNew ? pressProps(onConfirm) : { onClick: onConfirm })}
+              // HACK -- Cat21: takes a deliberate press only. A tick and a new fee start the second
+              // too: the button is off until every box is ticked and while the fee is read.
+              shown={content}
+              onApprove={onConfirm}
             >
               Confirm
-            </Button>
+            </ApproveButton>
           </ButtonRow>
         }
       >

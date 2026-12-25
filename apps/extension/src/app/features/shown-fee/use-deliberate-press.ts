@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type MouseEvent, useEffect, useState } from 'react';
+import { type KeyboardEvent, type MouseEvent, useEffect, useRef, useState } from 'react';
 
 import { secondsInMs } from '@leather.io/utils';
 
@@ -9,29 +9,57 @@ const HOLD = secondsInMs(1);
 
 /**
  * Keeps a press that was meant for something else from approving what came under
- * the pointer: a screen that opens where another button was, or a new number in
- * place of the one before. `shown` names what the button approves.
+ * the pointer: a screen that opens where another button was, a button that turns
+ * on, or a new number in place of the one before. `shown` names what the button
+ * approves; it is `null` while there is nothing to approve.
  *
- * For the first second the button is off (`isHeld`), and again after every
- * change of `shown` and when a message moves the page. After it a click counts
- * only when it is the first of its series, and a held key does not count.
+ * The button is off (`isHeld`) without `shown`, for the first second with it, and
+ * again after every change of it, whenever the window comes to the front and when a
+ * message moves the page. After that a click counts only when it is the first of its
+ * series, and a held key does not count.
  */
-export function useDeliberatePress(shown: string) {
+export function useDeliberatePress(shown: string | null) {
   const [released, setReleased] = useState<string | null>(null);
   const isMoved = useIsMovedByMessage();
+  const [timesInFront, setTimesInFront] = useState(0);
+  // Read at the press, which can follow a focus before the next render.
+  const isOpen = useRef(false);
   // State adjusted during render, React's pattern for a changed input.
-  if (released != null && released !== shown) setReleased(null);
+  if (released !== null && released !== shown) setReleased(null);
+
   useEffect(() => {
-    const timer = setTimeout(() => setReleased(shown), HOLD);
-    return () => clearTimeout(timer);
-  }, [shown]);
+    if (shown === null) return;
+    const timer = setTimeout(() => {
+      isOpen.current = true;
+      setReleased(shown);
+    }, HOLD);
+    return () => {
+      isOpen.current = false;
+      clearTimeout(timer);
+    };
+  }, [shown, timesInFront]);
+
+  useEffect(() => {
+    function onFront() {
+      if (document.visibilityState === 'hidden') return;
+      isOpen.current = false;
+      setReleased(null);
+      setTimesInFront(times => times + 1);
+    }
+    window.addEventListener('focus', onFront);
+    document.addEventListener('visibilitychange', onFront);
+    return () => {
+      window.removeEventListener('focus', onFront);
+      document.removeEventListener('visibilitychange', onFront);
+    };
+  }, []);
 
   return {
-    isHeld: released === null || isMoved,
+    isHeld: shown === null || released !== shown || isMoved,
     pressProps(onPress: () => unknown) {
       return {
         onClick(event: MouseEvent) {
-          if (event.detail > 1) return;
+          if (event.detail > 1 || !isOpen.current) return;
           void onPress();
         },
         onKeyDown(event: KeyboardEvent) {

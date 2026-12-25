@@ -152,6 +152,7 @@ describe('a long id in the SDK’s sentences wraps', () => {
   it('the dialog’s submit error', () => {
     render(
       <Cat21ConfirmationDialog
+        shown=""
         onOpenLimits={null}
         copy={mintCopy}
         fundingNotice={null}

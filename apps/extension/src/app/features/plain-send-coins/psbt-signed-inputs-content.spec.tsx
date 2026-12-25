@@ -22,6 +22,12 @@ import {
   twoRareSatNumbers,
 } from './plain-send-coins.fixtures';
 
+// The second a button waits is of no matter here.
+vi.mock(
+  '@app/features/shown-fee/use-deliberate-press',
+  () => import('@tests/unit/approve-without-hold')
+);
+
 /**
  * A site's signPsbt names what sits on each input the wallet signs, on both of
  * its paths: sign only, and sign and broadcast (`broadcast: true`, which skips

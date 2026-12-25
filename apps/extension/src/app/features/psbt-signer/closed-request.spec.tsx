@@ -9,6 +9,7 @@ import * as RadixTooltip from '@radix-ui/react-tooltip';
 import * as btc from '@scure/btc-signer';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+import { hold } from '@tests/unit/approve-without-hold';
 import {
   type EsploraAnswer,
   esploraTransaction,
@@ -59,7 +60,6 @@ const mocks = vi.hoisted(() => ({
   post: vi.fn(),
   holdsTaproot: vi.fn(),
   closeWindow: vi.fn(),
-  isHolding: false,
 }));
 // No scan ran yet: the wallet knows its addresses from its keys alone.
 vi.mock('@leather.io/services', async importOriginal => ({
@@ -103,16 +103,10 @@ vi.mock('@app/features/fee-editor/fee-editor.context', () => ({
   }),
 }));
 // Without the first second in which the page takes no press, unless a test is about it.
-vi.mock('@app/features/shown-fee/use-deliberate-press', async importOriginal => {
-  const { useDeliberatePress } =
-    await importOriginal<typeof import('@app/features/shown-fee/use-deliberate-press')>();
-  return {
-    useDeliberatePress(shown: string) {
-      const press = useDeliberatePress(shown);
-      return mocks.isHolding ? press : { isHeld: false, pressProps: () => undefined };
-    },
-  };
-});
+vi.mock(
+  '@app/features/shown-fee/use-deliberate-press',
+  () => import('@tests/unit/approve-without-hold')
+);
 // The network's rates are current and stay the same.
 vi.mock('@app/query/bitcoin/fees/current-fee-rates', async importOriginal => {
   function peek() {
@@ -367,7 +361,7 @@ beforeEach(() => {
   Object.assign(browser.chrome.runtime, { connect });
   vi.stubGlobal('chrome', browser.chrome);
   vi.stubGlobal('fetch', esploraTxFetch({ [api]: network }).fetch);
-  mocks.isHolding = false;
+  hold.isReal = false;
   mocks.post.mockReset();
   mocks.holdsTaproot.mockReset();
   mocks.closeWindow.mockReset();
@@ -1552,7 +1546,7 @@ describe('a request the person cancelled', () => {
 
 describe('the first second of a sendTransfer request, in which Approve is off', () => {
   beforeEach(() => {
-    mocks.isHolding = true;
+    hold.isReal = true;
   });
   function approveButton() {
     return screen.getByText('Approve').closest('button');

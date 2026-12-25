@@ -20,6 +20,7 @@ import { PostConditionsDetailsLayout } from '@app/features/rpc-stacks-transactio
 import { useStacksRpcTransactionRequestContext } from '@app/features/rpc-stacks-transaction-request/stacks/stacks-rpc-transaction-request.context';
 import { useSignAndBroadcastStacksTransaction } from '@app/features/rpc-stacks-transaction-request/stacks/use-sign-and-broadcast-stacks-transaction';
 import { TransactionActionsWithSpend } from '@app/features/rpc-stacks-transaction-request/transaction-actions/transaction-actions-with-spend';
+import { textOfShown } from '@app/features/shown-fee/text-of-shown';
 
 import {
   getDecodedRpcStxCallContractRequest,
@@ -67,6 +68,8 @@ export function RpcStxCallContract() {
           isSponsored={isSponsored}
           // TODO: Calculate total request
           txAmount={createMoney(0, 'STX')}
+          // HACK -- Cat21: see `ApproveButton`.
+          shown={textOfShown([nonce])}
           onApprove={onApproveTransaction}
         />
       }

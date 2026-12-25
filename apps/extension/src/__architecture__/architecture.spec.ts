@@ -2292,7 +2292,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // that leaves open whether the transaction went out, and so does a cat
     // UTXO still being read or refused, and what was signed with the coins before.
     expect(src).toMatch(
-      /const approveDisabled =\s*shownLimits\.state !== 'read' \|\|\s*isApproveBlocked\(fundingModel\) \|\|\s*!amountShown \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*signedBefore\.isReading \|\|\s*isMovedByMessage \|\|\s*consentRequestOpen \|\|\s*otherOwner !== null \|\|\s*agentLock !== null \|\|\s*\(isTickNeeded && !isDayTicked\);/
+      /const approveDisabled =\s*shownLimits\.state !== 'read' \|\|\s*isApproveBlocked\(fundingModel\) \|\|\s*!amountShown \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*signedBefore\.isReading \|\|\s*consentRequestOpen \|\|\s*otherOwner !== null \|\|\s*agentLock !== null \|\|\s*\(isTickNeeded && !isDayTicked\);/
     );
     expect(src).toMatch(
       /const consentRequestOpen =\s*consentHoldsApprove\(catUnit, consentOutlook, assetConsents\) \|\| landingRequestOpen;/

@@ -11,6 +11,7 @@ import { getTransactionActions } from '@app/components/rpc-transaction-request/g
 import { TransactionActionsTitle } from '@app/components/rpc-transaction-request/transaction-actions-title';
 import { TransactionError } from '@app/components/rpc-transaction-request/transaction-error';
 import { useFeeEditorContext } from '@app/features/fee-editor/fee-editor.context';
+import { textOfShown } from '@app/features/shown-fee/text-of-shown';
 
 import { useRpcTransactionRequest } from '../use-rpc-transaction-request';
 
@@ -19,12 +20,15 @@ interface TransactionActionsWithSpendProps {
   isSponsored: boolean;
   txAmount: Money;
   onApprove(): Promise<void>;
+  /* HACK -- Cat21: what else the window shows and the person can change (`textOfShown`). */
+  shown: string;
 }
 export function TransactionActionsWithSpend({
   isLoading,
   isSponsored,
   txAmount,
   onApprove,
+  shown,
 }: TransactionActionsWithSpendProps) {
   const { availableBalance, marketData, selectedFee } = useFeeEditorContext();
   const { status } = useRpcTransactionRequest();
@@ -62,6 +66,8 @@ export function TransactionActionsWithSpend({
         isBroadcasting: status === 'broadcasting',
         isSubmitted: status === 'submitted',
         isError: isInsufficientBalance,
+        // HACK -- Cat21: see `ApproveButton`. The price is not part of it.
+        shown: textOfShown([txAmount, selectedFee?.txFee, isSponsored, shown]),
         onCancel: () => closeWindow(),
         onApprove,
       })}

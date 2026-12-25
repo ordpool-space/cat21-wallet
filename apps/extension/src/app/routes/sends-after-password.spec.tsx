@@ -26,6 +26,7 @@ import {
   openApp,
   openWithoutState,
   password,
+  press,
   quiet,
   restoreOther,
   secret,
@@ -106,13 +107,9 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
     }
     /** Presses the button of the open review page. */
     async function pressConfirm() {
-      const confirm = await screen.findByRole<HTMLButtonElement>('button', {
-        name: 'Confirm and send transaction',
-      });
-      await waitFor(() => expect(confirm.disabled).toBe(false));
-      fireEvent.click(confirm, { detail: 1 });
+      await press('Confirm and send transaction');
       // The coins are not known in this window, so it asks before it sends.
-      fireEvent.click(await screen.findByRole('button', { name: 'I understand, continue' }));
+      await press('I understand, continue');
     }
     async function confirmSend(app: OpenApp, sent = payment) {
       const order = nextOrder();

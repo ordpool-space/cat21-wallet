@@ -12,6 +12,8 @@ import { useOnMount } from '@app/common/hooks/use-on-mount';
 import { ErrorLabel } from '@app/components/error-label';
 import { FaviconDisplayer } from '@app/components/favicon-displayer/favicon-displayer';
 import { WalletName } from '@app/components/wallet-name';
+import { ApproveButton } from '@app/features/shown-fee/approve-button';
+import { textOfShown } from '@app/features/shown-fee/text-of-shown';
 
 interface ConnectAccountLayoutProps {
   banner?: ReactNode;
@@ -24,6 +26,8 @@ interface ConnectAccountLayoutProps {
   notConnectable?: string | null;
   /* HACK -- Cat21: answers the site before "Deny" closes the window. */
   onUserDenies?(): Promise<void>;
+  /* HACK -- Cat21: the account and the network that "Confirm" shares (`textOfShown`). */
+  shown: string;
 }
 export function ConnectAccountLayout({
   banner,
@@ -34,6 +38,7 @@ export function ConnectAccountLayout({
   onClickRequestedByLink,
   notConnectable = null,
   onUserDenies,
+  shown,
 }: ConnectAccountLayoutProps) {
   const originLogoAnimation = useAnimationControls();
   const contentDisappears = useAnimationControls();
@@ -151,15 +156,18 @@ export function ConnectAccountLayout({
               <Button key="cancel" variant="outline" onClick={() => void userDenies()}>
                 Deny
               </Button>,
-              <Button
+              // HACK -- Cat21: takes a deliberate press only. Upstream: a Button with
+              // onClick={userApprovesGetAddresses}
+              <ApproveButton
                 key="confirm"
-                onClick={userApprovesGetAddresses}
+                shown={textOfShown([requester, shown])}
+                onApprove={userApprovesGetAddresses}
                 // HACK -- Cat21: see `notConnectable`.
                 disabled={notConnectable !== null}
                 data-testid="get-addresses-approve-button"
               >
                 Confirm
-              </Button>,
+              </ApproveButton>,
             ]}
           >
             {/* HACK -- Cat21: why "Confirm" is off. Upstream has no children here. */}

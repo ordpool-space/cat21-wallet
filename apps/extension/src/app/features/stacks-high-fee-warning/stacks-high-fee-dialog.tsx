@@ -16,6 +16,8 @@ import { StacksSendFormValues } from '@shared/models/form.model';
 
 import { openInNewTab } from '@app/common/utils/open-in-new-tab';
 import { ButtonRow } from '@app/components/layout';
+import { ApproveButton } from '@app/features/shown-fee/approve-button';
+import { textOfShown } from '@app/features/shown-fee/text-of-shown';
 
 import { useStacksHighFeeWarningContext } from './stacks-high-fee-warning-container';
 
@@ -38,8 +40,10 @@ export function HighFeeSheet({ learnMoreUrl }: HighFeeSheetProps) {
           <Button onClick={() => setShowHighFeeWarningSheet(false)} variant="outline" flexGrow={1}>
             Edit fee
           </Button>
-          <Button
-            onClick={() => {
+          {/* HACK -- Cat21: takes a deliberate press only. Upstream: a Button with onClick. */}
+          <ApproveButton
+            shown={textOfShown([values])}
+            onApprove={() => {
               setHasBypassedFeeWarning(true);
               handleSubmit();
             }}
@@ -48,7 +52,7 @@ export function HighFeeSheet({ learnMoreUrl }: HighFeeSheetProps) {
             flexGrow={1}
           >
             Yes, I'm sure
-          </Button>
+          </ApproveButton>
         </ButtonRow>
       }
     >

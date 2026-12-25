@@ -5,6 +5,7 @@ import { ChainId } from '@stacks/network';
 import { UnsignedMessage } from '@shared/signature/signature-types';
 
 import { NoFeesWarningRow } from '@app/components/no-fees-warning-row';
+import { textOfShown } from '@app/features/shown-fee/text-of-shown';
 
 import { MessagePreviewBox } from '../../../features/message-signer/message-preview-box';
 import { SignMessageActions } from '../../../features/message-signer/stacks-sign-message-action';
@@ -32,6 +33,8 @@ export function StacksSignatureRequestMessageContent({
       <NoFeesWarningRow chainId={payload.network?.chainId ?? ChainId.Testnet} />
       <SignMessageActions
         isLoading={isLoading}
+        // HACK -- Cat21: see `ApproveButton`.
+        shown={textOfShown([payload.message, payload.appName, payload.network?.chainId])}
         onSignMessageCancel={onCancelMessageSigning}
         onSignMessage={() => void onSignMessage({ messageType: 'utf8', message: payload.message })}
       />

@@ -44,6 +44,7 @@ describe('TransactionActionsWithSpend', () => {
       <TransactionActionsWithSpend
         isLoading={false}
         isSponsored={false}
+        shown=""
         txAmount={createMoney(2_000_000, 'STX')}
         onApprove={() => Promise.resolve()}
       />
@@ -65,6 +66,7 @@ describe('TransactionActionsWithSpend', () => {
       <TransactionActionsWithSpend
         isLoading={false}
         isSponsored={false}
+        shown=""
         txAmount={createMoney(2_000_000, 'STX')}
         onApprove={() => Promise.resolve()}
       />

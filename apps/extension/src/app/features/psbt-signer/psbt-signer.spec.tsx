@@ -10,6 +10,7 @@ import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PsbtSelectors } from '@tests/selectors/requests.selectors';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+import { hold } from '@tests/unit/approve-without-hold';
 import {
   type EsploraAnswer,
   type EsploraOutput,
@@ -62,6 +63,12 @@ import type { CoinSpend } from '@background/cat21/outspend-read';
 
 import { PsbtSigner } from './psbt-signer';
 import type { RequestApproval } from './psbt-signing.types';
+
+// The second a button waits is of no matter here.
+vi.mock(
+  '@app/features/shown-fee/use-deliberate-press',
+  () => import('@tests/unit/approve-without-hold')
+);
 
 /**
  * A site's request to sign a PSBT through the real page, the real signer and a
@@ -1630,6 +1637,48 @@ describe('Confirm after the end of the request was seen', () => {
   });
 });
 
+describe('the second before Confirm takes a press', () => {
+  beforeEach(() => {
+    hold.isReal = true;
+  });
+  afterEach(() => {
+    hold.isReal = false;
+  });
+  async function untilConfirmIsOn() {
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+  }
+  function reopen() {
+    act(() => void window.dispatchEvent(new Event('focus')));
+  }
+
+  it('comes with the request, and again when the window comes to the front', async () => {
+    serveCoins([paymentInput]);
+    openRequest('signPsbt', { inputs: [paymentInput] });
+    await untilConfirmIsOn();
+    reopen();
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    fireEvent.click(confirmButton());
+    await untilConfirmIsOn();
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    fireEvent.click(confirmButton(), { detail: 2 });
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    fireEvent.click(confirmButton(), { detail: 1 });
+    expect(signatures(await signedPsbt())).toEqual([1]);
+  });
+
+  it('comes again with every tick', async () => {
+    const inputs = [ordinalsInput, secondCoin];
+    serveCoins([ordinalsInput]);
+    openRequest('signPsbt', { inputs });
+    await tickFee();
+    expect(feeBox()?.checked).toBe(true);
+    // Nothing but the second is missing: the end is in view and the box is ticked.
+    await waitFor(() => expect(descriptionOfConfirm()).toBeNull());
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    await untilConfirmIsOn();
+  });
+});
+
 describe('several inputs', () => {
   it.each([
     ['ALL', ALL],
@@ -2004,6 +2053,10 @@ describe('a very high fee', () => {
       openTyped({ inputs: [rich], outputs });
       return payBox();
     }
+    function holdForReal() {
+      hold.isReal = true;
+      onTestFinished(() => void (hold.isReal = false));
+    }
 
     it('keeps its box, and waits for the tick', async () => {
       await openBox();
@@ -2021,7 +2074,9 @@ describe('a very high fee', () => {
     });
 
     it('needs a new tick, and Confirm waits a second after the new sentence', async () => {
+      holdForReal();
       fireEvent.click(await openBox());
+      await pass(1_000);
       await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
       await pass(tenMinutes);
       expect(confirmButton()).toHaveProperty('disabled', true);
@@ -2055,6 +2110,7 @@ describe('a very high fee', () => {
     });
 
     it('takes a press one second after its warning is gone', async () => {
+      holdForReal();
       await openBox();
       await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
       await pass(tenMinutes);
@@ -2730,8 +2786,10 @@ describe.each<WayIn>(['signPsbt', 'legacy'])(
       await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     });
 
-    /** From here on the timers of the window run only when a test lets time pass. */
+    /** From here on the timers of the window, its second too, run only when a test lets time pass. */
     function holdTime() {
+      hold.isReal = true;
+      onTestFinished(() => void (hold.isReal = false));
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       onTestFinished(() => void vi.useRealTimers());
     }

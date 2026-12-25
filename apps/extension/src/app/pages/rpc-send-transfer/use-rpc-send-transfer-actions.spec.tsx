@@ -6,7 +6,15 @@ import { useStore } from 'react-redux';
 import { bytesToHex } from '@noble/hashes/utils';
 import type { Store } from '@reduxjs/toolkit';
 import * as btc from '@scure/btc-signer';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import {
   type EsploraAnswer,
   esploraTransaction,
@@ -207,9 +215,8 @@ function changeCoins(page: ReturnType<typeof openPage>, txids: string[]) {
   });
   page.rerender();
 }
-/** The page takes no approval in its first second. */
 function untilApproveIsOn() {
-  return vi.waitFor(() => expect(lastActions().isApproveOff).toBe(false), 3_000);
+  return vi.waitFor(() => expect(lastActions().isApproveOff).toBe(false));
 }
 async function approve(mode: 'mainnet' | 'testnet', answer: EsploraAnswer | undefined) {
   const api = esploraTxFetch(answer === undefined ? {} : { [apis[mode]]: { [txid]: answer } });
@@ -237,6 +244,7 @@ beforeEach(async () => {
   await keepRequest(requestKey, { frame, response: 'rejected', ifUnreadable: 'unknown' });
 });
 afterEach(() => {
+  cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -726,25 +734,62 @@ describe('the age of the fee a sendTransfer shows', () => {
     expect(page.result.current.change).toBeNull();
   });
 
-  it('takes no approval in the first second of the page and of a new fee, and then only a new press', async () => {
-    openAt();
-    expect(lastActions().isApproveOff).toBe(true);
-    await untilApproveIsOn();
-    mocks.rates.current = networkRates(10, 20, 30);
-    await approveAt(11 * MINUTE);
-    expect(lastActions().isApproveOff).toBe(true);
-    await untilApproveIsOn();
-
-    // And so it is with every further one.
-    mocks.rates.current = networkRates(11, 21, 31);
-    await approveAt(22 * MINUTE);
-    expect(lastActions().isApproveOff).toBe(true);
-    await untilApproveIsOn();
-
-    const { onClick } = lastActions().approveProps;
-    await act(() => onClick({ detail: 2 }));
+  it('names something else to approve with every new fee, and only then', async () => {
+    const page = openAt();
+    const seen = [lastActions().shown];
+    for (const [index, at] of [11, 22].entries()) {
+      mocks.rates.current = networkRates(10 + index, 20 + index, 30 + index);
+      page.rerender();
+      expect(lastActions().shown).toBe(seen[index]);
+      await approveAt(at * MINUTE);
+      seen.push(lastActions().shown);
+    }
+    expect(new Set(seen).size).toBe(3);
     expect(mocks.broadcast).not.toHaveBeenCalled();
-    await act(() => onClick({ detail: 1 }));
+  });
+
+  it('takes no approval in the first second of the page and of a new fee, and then only a new press', async () => {
+    const { getTransactionActions } = await vi.importActual<
+      typeof import('@app/components/rpc-transaction-request/get-transaction-actions')
+    >('@app/components/rpc-transaction-request/get-transaction-actions');
+    function buttons() {
+      return (
+        <>
+          {getTransactionActions({
+            ...lastActions(),
+            onApprove: () => mocks.approve.current(),
+            onCancel: () => undefined,
+          })}
+        </>
+      );
+    }
+    function button() {
+      return screen.getByRole<HTMLButtonElement>('button', { name: 'Approve' });
+    }
+    async function click(detail: number) {
+      await act(async () => {
+        fireEvent.click(button(), { detail });
+        await Promise.resolve();
+      });
+    }
+    openAt();
+    await untilApproveIsOn();
+    const row = render(buttons());
+    // A new fee at each of the first two, and none at the third.
+    for (const [index, at] of [11, 22, 23].entries()) {
+      expect(button().disabled).toBe(true);
+      await waitFor(() => expect(button().disabled).toBe(false), { timeout: 3_000 });
+      mocks.rates.current = networkRates(10 + index, 20 + index, 30 + index);
+      vi.setSystemTime(START + at * MINUTE);
+      await click(2);
+      expect(mocks.broadcast).not.toHaveBeenCalled();
+      const { shown } = lastActions();
+      await click(1);
+      if (index === 2) break;
+      await vi.waitFor(() => expect(lastActions().shown).not.toBe(shown));
+      await untilApproveIsOn();
+      row.rerender(buttons());
+    }
     await vi.waitFor(() => expect(mocks.broadcast).toHaveBeenCalledTimes(1));
   });
 

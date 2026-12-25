@@ -37,6 +37,7 @@ import {
   opened,
   otherWords,
   passwordField,
+  press,
   quiet,
   reloaded,
   secret,
@@ -253,7 +254,7 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
       await act(() => app.router.navigate(RouteUrls.IncreaseBtcFee, { state }));
       fireEvent.click(await screen.findByRole('button', { name: 'Raise the fee' }));
       // The coins are not known in this window, so it asks before it sends.
-      fireEvent.click(await screen.findByRole('button', { name: 'I understand, continue' }));
+      await press('I understand, continue');
       const { rawTx, answer } = await order.promise;
       async function answerNow() {
         await act(async () => {

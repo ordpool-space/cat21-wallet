@@ -10,6 +10,7 @@ import { NoFeesWarningRow } from '@app/components/no-fees-warning-row';
 import { PopupHeader } from '@app/features/container/headers/popup.header';
 import { MessagePreviewBox } from '@app/features/message-signer/message-preview-box';
 import { MessageSigningRequestLayout } from '@app/features/message-signer/message-signing-request.layout';
+import { textOfShown } from '@app/features/shown-fee/text-of-shown';
 import { AccountGate } from '@app/routes/account-gate';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
@@ -69,6 +70,8 @@ function RpcSignBip322Message() {
         <NoFeesWarningRow chainId={chain.stacks.chainId} />
         <SignMessageActions
           isLoading={isLoading}
+          // HACK -- Cat21: see `ApproveButton`.
+          shown={textOfShown([origin, message, address])}
           onSignMessage={() => onUserApproveBip322MessageSigningRequest()}
           onSignMessageCancel={() => onUserRejectBip322MessageSigningRequest()}
         />

@@ -34,7 +34,7 @@ import { RequestEndedError } from '@app/features/psbt-signer/request-ended-error
 // HACK -- Cat21: the transaction on the screen is the one "Approve" signs.
 import { rateOfChoice } from '@app/features/shown-fee/fee-choice';
 import { approvalStep, buildTransaction } from '@app/features/shown-fee/shown-transaction';
-import { useDeliberatePress } from '@app/features/shown-fee/use-deliberate-press';
+import { textOfShown } from '@app/features/shown-fee/text-of-shown';
 import {
   isCurrent,
   useCurrentFeeRates,
@@ -136,10 +136,6 @@ export function useRpcSendTransferActions() {
     shown.transaction.kind === 'built'
       ? shown.transaction.tx.inputs.map(({ txid, vout }) => `${txid}:${vout}`)
       : []
-  );
-  // The window opens, and comes back from the fee editor, where another button may have been.
-  const { isHeld, pressProps } = useDeliberatePress(
-    shown.transaction.kind === 'built' ? shown.transaction.tx.hex : ''
   );
   // A valid fee needs no present rates.
   const isShownFeeValid = useIsCurrent(shown.calculatedAt);
@@ -348,17 +344,18 @@ export function useRpcSendTransferActions() {
       isBroadcasting,
       isSubmitted,
       // HACK -- Cat21: a request that ended is not approved again, none while it
-      // waits for fee rates, for its transaction or for what is known of its coins, and
-      // nothing in its first second on the screen.
+      // waits for fee rates, for its transaction or for what is known of its coins.
       isApproveOff:
         isReadingEnd ||
         endReason !== null ||
         isWaitingForRates ||
         isBuildFailed ||
-        isHeld ||
         signedBefore.isReading,
       // HACK -- Cat21: a press meant for what was there before does not approve.
-      approveProps: pressProps(onApprove),
+      shown: textOfShown([
+        shown.transaction.kind === 'built' ? shown.transaction.tx.hex : null,
+        signedBefore.isSigned,
+      ]),
       onCancel,
       onApprove,
     });
@@ -368,8 +365,8 @@ export function useRpcSendTransferActions() {
     isWithoutTransaction,
     isWaitingForRates,
     isBuildFailed,
-    isHeld,
     signedBefore.isReading,
+    signedBefore.isSigned,
     isBroadcasting,
     isSubmitted,
     navigate,
@@ -379,7 +376,6 @@ export function useRpcSendTransferActions() {
     coins,
     fees.standard,
     onSetSelectedFee,
-    pressProps,
     readNow,
     amount,
     documentId,

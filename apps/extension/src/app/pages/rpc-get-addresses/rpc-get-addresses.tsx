@@ -2,7 +2,10 @@ import { closeWindow } from '@shared/utils';
 
 import { useSwitchAccountSheet } from '@app/common/switch-account/use-switch-account-sheet-context';
 import { CurrentAccountDisplayer } from '@app/features/current-account/current-account-displayer';
+import { textOfShown } from '@app/features/shown-fee/text-of-shown';
 import { useOnOriginTabClose } from '@app/routes/hooks/use-on-tab-closed';
+import { useCurrentAccountId } from '@app/store/accounts/account';
+import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
 import { ConnectAccountLayout } from '../../components/connect-account/connect-account.layout';
 import { useGetAddresses } from './use-get-addresses';
@@ -15,6 +18,8 @@ export function RpcGetAddresses() {
   useOnOriginTabClose(() => closeWindow());
 
   const { toggleSwitchAccount } = useSwitchAccountSheet();
+  const account = useCurrentAccountId();
+  const network = useCurrentNetwork();
 
   if (origin === null) {
     closeWindow();
@@ -29,6 +34,8 @@ export function RpcGetAddresses() {
       onUserApprovesGetAddresses={onUserApproveGetAddresses}
       notConnectable={notConnectable}
       onUserDenies={onUserDenies}
+      // HACK -- Cat21: see `ApproveButton`.
+      shown={textOfShown([account, network.id])}
     />
   );
 }
