@@ -109,7 +109,7 @@ export function useKeyActions() {
         const answersDropped = runAndGoOn('answers', dropUndelivered);
         void runAndGoOn('state', () => dispatch(resetWallet()));
         void runAndGoOn('local storage', partiallyClearLocalStorage);
-        analytics.track('sign_out');
+        void runAndGoOn('analytics', () => analytics.track('sign_out'));
         void runAndGoOn('queries', () => queryClient.clear());
         await answersDropped;
       },
