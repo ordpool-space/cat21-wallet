@@ -8,7 +8,7 @@ import { resetWallet } from '@leather.io/state';
 
 import { keepRequest } from '@shared/messaging/answer-on-window-close';
 
-import { keepUndelivered } from '@background/messaging/undelivered-answers';
+import { dropUndelivered, keepUndelivered } from '@background/messaging/undelivered-answers';
 
 import { useKeyActions } from './use-key-actions';
 
@@ -29,6 +29,11 @@ function step(name: string) {
   steps.push(name);
   if (failing.step === name) throw new Error('no such step');
 }
+vi.mock('@background/messaging/undelivered-answers', async importOriginal => {
+  const original =
+    await importOriginal<typeof import('@background/messaging/undelivered-answers')>();
+  return { ...original, dropUndelivered: vi.fn(original.dropUndelivered) };
+});
 vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => step('analytics') } }));
 vi.mock('@app/common/persistence', () => ({ queryClient: { clear: () => step('queries') } }));
 vi.mock('@app/common/store-utils', () => ({
@@ -117,6 +122,18 @@ test.each([
   await (end === 'locked' ? actions.lockWallet({}) : actions.signOut());
   expect(steps).toContain(step);
   expect(browser.stored()).not.toContain('key');
+});
+
+test('a removed wallet is told as removed when its answers are not dropped', async () => {
+  vi.mocked(dropUndelivered).mockRejectedValueOnce(new Error('no storage'));
+  await keyActions().signOut();
+  expect(steps).toEqual([
+    'storage cleared',
+    resetWallet.type,
+    'local storage',
+    'analytics',
+    'queries',
+  ]);
 });
 
 test.each([resetWallet.type, 'local storage', 'analytics', 'queries'])(

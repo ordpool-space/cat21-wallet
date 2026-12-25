@@ -248,6 +248,23 @@ describe('a wallet in place of the stored one', () => {
     ).rejects.toEqual(refused('silent'));
     expect(stored()).toEqual(one);
   });
+
+  it('leaves the stored one when its page says no in the step that writes', async () => {
+    await browser.local.put({ 'persist:root': one });
+    const before = JSON.stringify(browser.local.all());
+    const window = await openWindow();
+    const no = new Error('left');
+    await expect(
+      window.replaceStoredWallet(two, {
+        replacedId: String(walletIdOf(one)),
+        beforeWrite() {
+          throw no;
+        },
+      })
+    ).rejects.toBe(no);
+    expect(browser.local.writes).toEqual([]);
+    expect(JSON.stringify(browser.local.all())).toBe(before);
+  });
 });
 
 describe('the removal', () => {

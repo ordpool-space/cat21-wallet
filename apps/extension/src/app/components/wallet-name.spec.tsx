@@ -11,6 +11,10 @@ import { WelcomeLayout } from '@app/pages/onboarding/welcome/welcome.layout';
 
 vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('@app/common/hooks/use-key-actions', () => ({ useKeyActions: () => ({}) }));
+vi.mock('@app/store/software-keys/software-key.selectors', async original => ({
+  ...(await original<object>()),
+  useHasTwoWallets: () => false,
+}));
 vi.mock('@app/common/switch-account/use-switch-account-sheet-context', () => ({
   useSwitchAccountSheet: () => ({}),
 }));

@@ -6,6 +6,8 @@
  * Faked:  chrome.storage and the messages between the tabs, the lock manager, argon2, analytics
  * Proves: the stored wallet is the one whose words a page showed last, and it stays until
  *         another one is stored in its place
+ * Not covered: the addresses the service worker watches. It is asked here for the removal of a
+ *         wallet alone, and what else a tab sends to it gets no answer.
  */
 import '@tests/unit/jsdom-bytes';
 
@@ -651,6 +653,35 @@ describe('a stored wallet stays', { timeout: 60_000 }, () => {
     expect(await opens(first)).toBe(words);
   });
 
+  it.each(['its page was left', 'the window holds other words'])(
+    'when the password for the other one is ready and %s by then',
+    async what => {
+      const { words } = await twoTabsAndAWallet();
+      await openSame(RouteUrls.Home);
+      const before = JSON.stringify(stored());
+      fireEvent.click(view.getByText('forgot'));
+      await paste(otherWords);
+      goOn();
+      await submit(second);
+      const derivation = await derivationAt(0);
+      if (what === 'its page was left') {
+        goBack();
+      } else {
+        const { keepPhraseToRestore, phraseToRestore } = await import(
+          '@app/common/phrase-to-restore'
+        );
+        const phrase = phraseToRestore();
+        expect(phrase?.secretKey).toBe(otherWords);
+        if (phrase) keepPhraseToRestore({ ...phrase, secretKey: lastWords });
+      }
+      derivation.end();
+      await settle();
+      expect(logged.join('\n')).toContain('The wallet was not saved');
+      expect(JSON.stringify(stored())).toBe(before);
+      expect(await opens(first)).toBe(words);
+    }
+  );
+
   it('until the other one is stored whole, which then opens alone', async () => {
     await twoTabsAndAWallet();
     const writesBefore = browser.local.writes.length;
@@ -875,6 +906,132 @@ describe('a lock or a removal in another tab', { timeout: 60_000 }, () => {
     expect(walletsStored()).toBe(1);
     expect(sent).toContain(resetWallet.type);
   });
+});
+
+describe('a wallet that was removed in another tab', { timeout: 60_000 }, () => {
+  const connectedSite = 'cats.example';
+  const secretsSchema = z.object({
+    softwareKeys: z.object({
+      ids: z.array(z.string()),
+      salt: z.string(),
+      entities: z.record(z.string(), z.object({ encryptedSecretKey: z.string() })),
+    }),
+  });
+  /** What only this wallet has: its fingerprint, its salt, its encrypted Secret Key, its site. */
+  function ownParts() {
+    const { ids, salt, entities } = secretsSchema.parse(stored()).softwareKeys;
+    return [...ids, salt, ...ids.map(id => entities[id].encryptedSecretKey), connectedSite];
+  }
+  function partsIn(entries: unknown, parts: string[]) {
+    const all = JSON.stringify(entries);
+    return parts.filter(part => all.includes(part));
+  }
+  /** Those of them that any entry of the local storage has, whatever its name. */
+  function partsStored(parts: string[]) {
+    return partsIn(browser.local.all(), parts);
+  }
+  async function makeWalletWithSite() {
+    const { mine } = await twoTabsAndAWallet();
+    act(
+      () =>
+        void mine.store.dispatch({
+          type: 'appPermissions/updatePermission',
+          payload: { origin: connectedSite, requestedAccounts: '2026-01-01T00:00:00.000Z' },
+        })
+    );
+    await settle();
+    const parts = ownParts();
+    expect(partsStored(parts)).toEqual(parts);
+    return { maker: mine, parts };
+  }
+  async function removeIn(remover: Tab) {
+    goTo(remover);
+    await act(() => remover.signOut());
+    await settle();
+  }
+  /** A setting that has nothing to do with the wallet, switched, and its write asked for. */
+  async function switchSetting({ store }: Tab) {
+    const isOn = store.getState().settings.isNotificationsEnabled;
+    locks.asked.length = 0;
+    act(() => void store.dispatch({ type: 'settings/toggleNotificationsEnabled' }));
+    await settle();
+    expect(store.getState().settings.isNotificationsEnabled).toBe(!isOn);
+    expect(store.getState().softwareKeys.ids).toHaveLength(1);
+    expect(store.getState().appPermissions.ids).toEqual([connectedSite]);
+    expect(locks.asked).toEqual(['cat21-stored-wallet']);
+  }
+  /** Each leaves a tab that shows the removed wallet, and what was that wallet's. */
+  const tabs = {
+    'that wrote its state before': async () => {
+      const { maker, parts } = await makeWalletWithSite();
+      await removeIn(await openSame(RouteUrls.Home));
+      return { tab: maker, parts, isWaiting: false, switchIt: () => switchSetting(maker) };
+    },
+    'that read its state and stored none of its own': async () => {
+      const { maker, parts } = await makeWalletWithSite();
+      // A tab stores its state once as it starts.
+      const refused = vi.fn(() => Promise.reject(new Error('no space')));
+      browser.local.before.set('set', refused);
+      const before = stored();
+      const reader = await openSame(RouteUrls.Home);
+      await settle();
+      expect(refused).toHaveBeenCalled();
+      expect(stored()).toEqual(before);
+      browser.local.before.delete('set');
+      await removeIn(maker);
+      return { tab: reader, parts, isWaiting: false, switchIt: () => switchSetting(reader) };
+    },
+    'whose write waits for the removal': async () => {
+      const { maker, parts } = await makeWalletWithSite();
+      const remover = await openSame(RouteUrls.Home);
+      const release: (() => void)[] = [];
+      const isHeld = new Promise<void>(resolve => void release.push(resolve));
+      browser.local.before.set('remove', () => isHeld);
+      goTo(remover);
+      const removal = remover.signOut();
+      await settle();
+      expect(partsStored(parts)).toEqual(parts);
+      await switchSetting(maker);
+      async function switchIt() {
+        browser.local.before.delete('remove');
+        release.forEach(run => run());
+        await act(() => removal);
+        await settle();
+      }
+      return { tab: maker, parts, isWaiting: true, switchIt };
+    },
+  };
+
+  it.each(Object.entries(tabs))('is not brought back by a tab %s', async (_, begin) => {
+    const { parts, switchIt } = await begin();
+    const writesBefore = browser.local.writes.length;
+    await switchIt();
+    // Not for a moment either, before another tab stores its own state.
+    expect(partsIn(browser.local.writes.slice(writesBefore), parts)).toEqual([]);
+    expect(partsStored(parts)).toEqual([]);
+    expect(JSON.stringify(browser.local.all())).not.toMatch(/encryptedSecretKey|"salt/u);
+    expect(walletsStored()).toBe(0);
+    expect(logged.join('\n')).toContain('The state of this window was not stored');
+  });
+
+  it.each(Object.entries(tabs))(
+    'does not touch the one stored after it, in a tab %s',
+    async (_, begin) => {
+      const { tab: older, parts, isWaiting, switchIt } = await begin();
+      if (isWaiting) await switchIt();
+      await openWindow(RouteUrls.Onboarding);
+      const words = await toWords();
+      answerAtOnce();
+      await setPassword(second);
+      await settle();
+      expect(walletsStored()).toBe(1);
+      const before = JSON.stringify(browser.local.all());
+      await switchSetting(older);
+      expect(JSON.stringify(browser.local.all())).toBe(before);
+      expect(partsStored(parts)).toEqual([]);
+      expect(await opens(second)).toBe(words);
+    }
+  );
 });
 
 describe('a tab with words that are stored nowhere', { timeout: 60_000 }, () => {

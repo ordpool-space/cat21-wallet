@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * @test-kind integration
- * Real:   the app with every route of its route table, the store with redux-persist, the
+ * Real:   the app as `app/index.tsx` starts it, with every route of its route table, the store with redux-persist, the
  *         queries and services behind the pages
  * Faked:  chrome, the network (it records and refuses), argon2
  * Proves: a page shows an address, or asks for one, only of a wallet that this window stored
@@ -11,23 +11,50 @@ import '@tests/unit/jsdom-bytes';
 
 import type { RouteObject } from 'react-router';
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
+import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
+import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
 import { answerAtOnce, loadPasswordWorker } from '@tests/unit/password-worker';
 import http from 'node:http';
 import https from 'node:https';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { InternalMethods } from '@shared/message-types';
 import { RouteUrls } from '@shared/route-urls';
 
 interface OpenRouter {
   routes: RouteObject[];
   state: { location: { pathname: string; state: unknown } };
-  navigate(path: string): Promise<void>;
+  navigate(path: string, options?: { state: unknown }): Promise<void>;
+  subscribe(listener: (state: OpenRouter['state']) => void): void;
 }
-const opened = vi.hoisted<{ routers: OpenRouter[] }>(() => ({ routers: [] }));
+// As the builds the browser tests run: no query is asked a second time, and none is stored.
+vi.hoisted(() => {
+  process.env.WALLET_ENVIRONMENT = 'testing';
+});
+interface Opened {
+  routers: OpenRouter[];
+  roots: { unmount(): void }[];
+  /** The addresses the newest window went to after the one it was opened at, in order. */
+  visited: string[];
+}
+const opened = vi.hoisted<Opened>(() => ({
+  routers: [],
+  visited: [],
+  roots: [],
+}));
+vi.mock('react-dom/client', async original => {
+  const client = await original<typeof import('react-dom/client')>();
+  function createRoot(...parts: Parameters<typeof client.createRoot>) {
+    const root = client.createRoot(...parts);
+    opened.roots.push(root);
+    return root;
+  }
+  return { ...client, createRoot };
+});
 vi.mock('@sentry/react', async original => ({
   ...(await original<object>()),
   wrapCreateBrowserRouterV7:
@@ -35,6 +62,10 @@ vi.mock('@sentry/react', async original => ({
     (...parts: unknown[]) => {
       const router = create(...parts);
       opened.routers.push(router);
+      opened.visited.length = 0;
+      router.subscribe(({ location }) => {
+        if (opened.visited.at(-1) !== location.pathname) opened.visited.push(location.pathname);
+      });
       return router;
     },
 }));
@@ -43,25 +74,56 @@ vi.mock('@leather.io/ui/styles', () => ({}));
 const password = 'the first passphrase with 9 Words!';
 /** BIP39 reference vector. */
 const words = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+const otherWords =
+  'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
 /** Also a shortened address or the start of an extended key counts. */
-const addressLike = /\b(?:bc1[a-z0-9]{3,}|[xz]pub[a-z0-9]{3,}|SP[0-9A-Z]{6,})/giu;
+const addressLike = /(?:bc1|BC1)[a-zA-Z0-9]{3,}|[xz]pub[a-zA-Z0-9]{3,}|\bSP[0-9A-Z]{6,}/gu;
+/** A pending transaction, as the activity list hands it to the page that raises its fee. */
+const btcTx = {
+  txid: '77'.repeat(32),
+  version: 2,
+  locktime: 0,
+  size: 222,
+  weight: 561,
+  fee: 141,
+  status: { confirmed: false },
+  vin: [],
+  vout: [],
+};
+const crashText = 'The CAT-21 wallet has crashed';
 
 let browser: ReturnType<typeof browserStorage>;
 let asked: string[] = [];
+/** What went to the service worker, as a message or over a port. */
 let messages: string[] = [];
 let copied: string[] = [];
 /** Everything that was in the page at any moment, also what was taken away at once. */
 let drawn: string[] = [];
+/** Each address whose page gave way to the error page. */
+let crashed: string[] = [];
 let observer: MutationObserver;
 
 function note({ addedNodes, target }: MutationRecord) {
   for (const node of [...addedNodes, target]) {
-    drawn.push('outerHTML' in node ? String(node.outerHTML) : (node.textContent ?? ''));
+    // The receive page draws an address in groups of four, which only its text joins.
+    const text = node.textContent ?? '';
+    drawn.push(text);
+    if ('outerHTML' in node) drawn.push(String(node.outerHTML));
+    if (text.includes(crashText)) {
+      crashed.push(opened.routers.at(-1)?.state.location.pathname ?? 'no router');
+    }
   }
 }
-function addressesDrawn() {
+function noteWhatIsLeft() {
   observer.takeRecords().forEach(note);
-  return [...new Set(drawn.flatMap(html => html.match(addressLike) ?? []))];
+}
+function addressesDrawn() {
+  noteWhatIsLeft();
+  return [...new Set(drawn.flatMap(part => part.match(addressLike) ?? []))];
+}
+function crashedPages() {
+  noteWhatIsLeft();
+  return [...new Set(crashed)];
 }
 function refuse(...parts: unknown[]): never {
   asked.push(parts.map(part => (typeof part === 'string' ? part : JSON.stringify(part))).join(' '));
@@ -75,6 +137,7 @@ beforeEach(() => {
   messages = [];
   copied = [];
   drawn = [];
+  crashed = [];
   opened.routers.length = 0;
   observer = new MutationObserver(records => records.forEach(note));
   observer.observe(document.body, {
@@ -86,13 +149,10 @@ beforeEach(() => {
   vi.spyOn(http, 'request').mockImplementation(refuse);
   vi.spyOn(https, 'request').mockImplementation(refuse);
   vi.spyOn(XMLHttpRequest.prototype, 'open').mockImplementation(refuse);
-  for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
-    vi.spyOn(console, level).mockImplementation(() => undefined);
-  }
 });
 afterEach(() => {
   observer.disconnect();
-  cleanup();
+  closeApp();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -103,6 +163,21 @@ async function wait(ms: number) {
   });
 }
 
+function closeApp() {
+  act(() => opened.roots.splice(0).forEach(root => root.unmount()));
+  document.getElementById('app')?.remove();
+}
+
+const quietMs = 1000;
+/** Until the pages have asked nothing for a while. */
+async function quiet() {
+  let before;
+  do {
+    before = asked.length;
+    await wait(quietMs);
+  } while (asked.length > before);
+}
+
 /** A window of the app at this address, with the wallet and the session the storage has. */
 async function openApp(address: string) {
   window.history.replaceState(null, '', address);
@@ -110,11 +185,19 @@ async function openApp(address: string) {
   Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
-    value: { writeText: async (text: string) => void copied.push(text) },
+    value: {
+      writeText(text: string) {
+        copied.push(text);
+        return Promise.resolve();
+      },
+    },
   });
-  vi.stubGlobal('fetch', async (input: unknown, init?: { body?: unknown }) =>
-    refuse(input instanceof Request ? input.url : String(input), init?.body ?? '')
-  );
+  function refuseFetch(input: unknown, init?: { body?: unknown }) {
+    return new Promise(() =>
+      refuse(input instanceof Request ? input.url : String(input), init?.body ?? '')
+    );
+  }
+  vi.stubGlobal('fetch', refuseFetch);
   // The router makes a request of each address. Node takes no signal of jsdom.
   const NodeRequest = Request;
   vi.stubGlobal(
@@ -129,9 +212,9 @@ async function openApp(address: string) {
     refuse(url);
   });
   class ResizeObserver {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
+    observe = () => undefined;
+    unobserve = () => undefined;
+    disconnect = () => undefined;
   }
   function requestIdleCallback(run: () => void) {
     return setTimeout(run, 0);
@@ -148,10 +231,16 @@ async function openApp(address: string) {
       removeEventListener: () => undefined,
     }),
   });
+  /** Answers by callback or promise, as the browser does. */
+  function query(_: object, callback?: (tabs: object[]) => void) {
+    const tabs = [{ id: 7 }];
+    callback?.(tabs);
+    return Promise.resolve(tabs);
+  }
   vi.stubGlobal('chrome', {
     ...chrome,
     storage: browser.chromeStorage,
-    tabs: { query: async () => [{ id: 7 }], create: async () => ({ id: 8 }) },
+    tabs: { query, create: () => Promise.resolve({ id: 8 }) },
     runtime: {
       id: 'cat21',
       getURL: (path: string) => path,
@@ -162,16 +251,19 @@ async function openApp(address: string) {
         onMessage: { addListener: () => undefined },
         onDisconnect: { addListener: () => undefined },
       }),
-      sendMessage: async (message: unknown) => void messages.push(JSON.stringify(message)),
+      sendMessage(message: unknown) {
+        messages.push(JSON.stringify(message));
+        return Promise.resolve();
+      },
     },
   });
-  const { restoreWalletSession } = await import('@app/store/session-restore');
+  const container = document.createElement('div');
+  container.id = 'app';
+  document.body.append(container);
+  opened.routers.length = 0;
+  await import('@app/index');
   const { store } = await import('@app/store');
-  const { App } = await import('@app/app');
-  await restoreWalletSession();
-  const before = opened.routers.length;
-  render(<App />);
-  await vi.waitFor(() => expect(opened.routers.length).toBeGreaterThan(before));
+  await vi.waitFor(() => expect(opened.routers).not.toHaveLength(0));
   await wait(50);
   const router = opened.routers.at(-1);
   if (!router) throw new Error('The app has no router');
@@ -195,9 +287,16 @@ function addressesOf({ routes }: OpenRouter) {
   );
   return [...new Set(paths)];
 }
+function stateFor(path: string) {
+  return path === RouteUrls.IncreaseBtcFee ? { state: { btcTx } } : undefined;
+}
 async function visitAll({ router }: OpenApp) {
   for (const path of addressesOf(router)) {
-    await act(() => router.navigate(path));
+    await act(() => router.navigate(path, stateFor(path)));
+    await wait(20);
+    if (!path.startsWith(`/${RouteUrls.Receive}`)) continue;
+    // Opened from the home page, which then stays behind it.
+    await act(() => router.navigate(path, { state: { backgroundLocation: { pathname: '/' } } }));
     await wait(20);
   }
   await wait(500);
@@ -215,7 +314,7 @@ async function storeWords({ store }: OpenApp) {
   answerAtOnce();
   const { encryptedSecretKey, salt } = await encryptMnemonic({ secretKey: words, password });
   const fingerprint = getMnemonicRootKeyFingerprint(words);
-  await act(async () => {
+  act(() => {
     store.dispatch(
       userAddsWallet({
         wallet: { createdOn: '2026-01-01T00:00:00.000Z', fingerprint, type: 'software' },
@@ -234,34 +333,29 @@ async function storeWords({ store }: OpenApp) {
   );
 }
 
+function expectHomePage() {
+  expect(screen.getAllByTestId(HomePageSelectors.HomePageContainer)).toHaveLength(1);
+  expect(screen.getAllByTestId(SettingsSelectors.CurrentAccountDisplayName)).not.toHaveLength(0);
+  expect(crashedPages()).toEqual([]);
+}
+
+/** A window opened over a stored wallet whose key the browser session does not have. */
+async function lockedApp(address: string, session: Record<string, unknown> = {}) {
+  const maker = await openApp('/index.html#/');
+  await makeWords(maker);
+  await storeWords(maker);
+  closeApp();
+  await browser.session.put(session);
+  return openApp(address);
+}
+
 describe('a Secret Key this window has not stored', { timeout: 180_000 }, () => {
-  it('has no address on any page, and nothing is asked for one', async () => {
-    const app = await openApp('/index.html#/');
-    const paths = addressesOf(app.router);
-    expect(paths).toEqual(
-      expect.arrayContaining(['/receive/btc', '/send/btc', '/send/btc/confirm', '/get-addresses'])
-    );
-    // What the pages ask for without any Secret Key.
-    await visitAll(app);
-    const askedWithout = new Set(asked);
-    asked = [];
-
-    await makeWords(app);
-    await act(() => app.router.navigate(RouteUrls.BackUpSecretKey));
-    expect(screen.getAllByTestId(OnboardingSelectors.SecretKey)).not.toHaveLength(0);
-    await visitAll(app);
-
-    expect(addressesDrawn()).toEqual([]);
-    expect(asked.filter(request => !askedWithout.has(request))).toEqual([]);
-    expect(messages.join('\n').match(addressLike)).toBeNull();
-    expect(copied).toEqual([]);
-    await act(() => app.router.navigate(RouteUrls.BackUpSecretKey));
-    expect(
-      screen.getAllByTestId(OnboardingSelectors.SecretKey).map(({ textContent }) => textContent)
-    ).toEqual(words.split(' '));
-  });
-
-  it('has its addresses on the same pages once this window has stored it', async () => {
+  // First, since the other test proves nothing where the pages show and ask nothing at all.
+  it.each([
+    { path: '/receive/btc', isDrawn: true },
+    { path: '/send/btc', isDrawn: false },
+    { path: RouteUrls.IncreaseBtcFee, isDrawn: false },
+  ])('has its address at $path once this window has stored it', async ({ path, isDrawn }) => {
     const app = await openApp('/index.html#/');
     await makeWords(app);
     await storeWords(app);
@@ -269,28 +363,136 @@ describe('a Secret Key this window has not stored', { timeout: 180_000 }, () => 
       '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks'
     );
     const { address } = getNativeSegwitMainnetAddressFromMnemonic(words)(0);
-    await act(() => app.router.navigate('/receive/btc'));
-    await wait(100);
-    expect(addressesDrawn()).toContain(address);
+    // The service worker is told which addresses to watch.
+    const watched = messages.filter(message =>
+      message.includes(InternalMethods.AddressMonitorUpdated)
+    );
+    expect(watched.at(-1)).toContain(address);
+    // The window went to the home page by itself, which asks for the balance.
+    expect(app.router.state.location.pathname).toBe(RouteUrls.Home);
+    expectHomePage();
+    await quiet();
+    expect(asked.join('\n')).toContain(address);
+    // A page that shows and asks nothing of its own, until the pages before it are done.
+    await act(() => app.router.navigate(RouteUrls.UnauthorizedRequest));
+    await quiet();
+    noteWhatIsLeft();
+    drawn = [];
     asked = [];
-    await act(() => app.router.navigate('/send/btc'));
-    await wait(500);
-    expect(asked.join('\n')).toMatch(addressLike);
+    await wait(quietMs);
+    expect([addressesDrawn(), asked]).toEqual([[], []]);
+
+    await act(() => app.router.navigate(path, stateFor(path)));
+    await wait(quietMs);
+    expect(app.router.state.location.pathname).toBe(path);
+    expect(crashedPages()).toEqual([]);
+    if (!isDrawn) {
+      expect(asked.join('\n')).toMatch(addressLike);
+      return;
+    }
+    expect(screen.getByTestId(SharedComponentsSelectors.AddressDisplayer).textContent).toBe(
+      address
+    );
+    expect(addressesDrawn().join('\n')).toContain(address);
+  });
+
+  async function paste(phrase: string) {
+    const input = await screen.findByTestId('mnemonic-input-1');
+    input.focus();
+    fireEvent.paste(input, { clipboardData: { getData: () => phrase } });
+    // Longer than the page waits after a Secret Key was entered.
+    await wait(700);
+  }
+  async function makeNew() {
+    fireEvent.click(await screen.findByTestId(OnboardingSelectors.SignUpBtn));
+    await screen.findByTestId(OnboardingSelectors.BackUpSecretKeyBtn);
+  }
+  const ways = {
+    'made new': {
+      start: () => openApp('/index.html#/'),
+      async enter({ router }: OpenApp) {
+        await act(() => router.navigate(RouteUrls.Onboarding));
+        await makeNew();
+      },
+      leadsTo: RouteUrls.BackUpSecretKey,
+      staysAt: RouteUrls.BackUpSecretKey,
+    },
+    'entered as an existing one': {
+      start: () => openApp('/index.html#/'),
+      async enter({ router }: OpenApp) {
+        await act(() => router.navigate(RouteUrls.Onboarding));
+        fireEvent.click(await screen.findByTestId(OnboardingSelectors.SignInLink));
+        await paste(words);
+      },
+      leadsTo: RouteUrls.SetPassword,
+      staysAt: RouteUrls.SetPassword,
+    },
+    'entered in place of a forgotten password': {
+      start: () => lockedApp('/index.html#/'),
+      async enter({ router }: OpenApp) {
+        await act(() => router.navigate(RouteUrls.ForgotPassword));
+        await paste(otherWords);
+        for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box);
+        fireEvent.click(screen.getByRole('button', { name: 'Remove and restore' }));
+        await wait(100);
+      },
+      leadsTo: RouteUrls.SetPassword,
+      // It is dropped as its page is left, and the stored wallet is locked.
+      staysAt: RouteUrls.Unlock,
+    },
+  };
+
+  it.each(Object.entries(ways))(
+    'has no address on any page, and nothing leaves with one, when it was %s',
+    async (_, { start, enter, leadsTo, staysAt }) => {
+      const app = await start();
+      const paths = addressesOf(app.router);
+      expect(paths).toEqual(
+        expect.arrayContaining(['/receive/btc', '/send/btc', '/send/btc/confirm', '/get-addresses'])
+      );
+      // What the pages ask for without this Secret Key.
+      await visitAll(app);
+      const askedWithout = new Set(asked);
+      noteWhatIsLeft();
+      asked = [];
+      messages = [];
+      drawn = [];
+
+      await enter(app);
+      expect(app.router.state.location.pathname).toBe(leadsTo);
+      await visitAll(app);
+
+      expect(crashedPages()).toEqual([]);
+      expect(addressesDrawn()).toEqual([]);
+      expect(asked.filter(request => !askedWithout.has(request))).toEqual([]);
+      expect(messages.filter(message => message.match(addressLike))).toEqual([]);
+      expect(JSON.stringify([browser.local.all(), browser.session.all()])).not.toMatch(addressLike);
+      expect(copied).toEqual([]);
+      // Where it is still there, the pages could have shown its addresses.
+      await act(() => app.router.navigate(leadsTo));
+      expect(app.router.state.location.pathname).toBe(staysAt);
+    }
+  );
+
+  it('asks for nothing either when the Back button leads to the home page', async () => {
+    const app = await openApp('/index.html#/');
+    expect(app.router.state.location.pathname).toBe(RouteUrls.Onboarding);
+    await makeNew();
+    await quiet();
+    asked = [];
+    opened.visited.length = 0;
+    for (const _ of ['the start page', 'the home page']) {
+      act(() => window.history.back());
+      await wait(100);
+    }
+    await wait(quietMs);
+    expect(opened.visited).toEqual([RouteUrls.Onboarding, RouteUrls.Home, RouteUrls.Onboarding]);
+    expect(asked.filter(request => request.match(addressLike))).toEqual([]);
+    expect(addressesDrawn()).toEqual([]);
   });
 });
 
 describe('a locked wallet this window read at its start', { timeout: 60_000 }, () => {
-  const formState = 'form-state-7';
-  const begun = { symbol: 'btc', recipient: 'the recipient typed before', amount: '0.0123' };
-
-  async function lockedApp(address: string) {
-    const maker = await openApp('/index.html#/');
-    await makeWords(maker);
-    await storeWords(maker);
-    cleanup();
-    await browser.session.put({ [formState]: begun });
-    return openApp(address);
-  }
   async function unlock() {
     answerAtOnce();
     fireEvent.change(await screen.findByTestId(SettingsSelectors.EnterPasswordInput), {
@@ -300,20 +502,26 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
     await wait(700);
   }
 
-  it.each([RouteUrls.Settings, '/receive/btc', '/send/btc'])(
-    'asks for the password at %s in a tab, and opens the home page after it',
-    async path => {
-      const { router } = await lockedApp(`/index.html#${path}`);
-      expect(router.state.location.pathname).toBe(RouteUrls.Unlock);
-      await unlock();
-      expect(router.state.location.pathname).toBe(RouteUrls.Home);
-    }
-  );
+  it.each([
+    '/index.html#/',
+    '/index.html#/no-such-page',
+    `/index.html#${RouteUrls.Settings}`,
+    '/index.html#/receive/btc',
+    '/index.html#/send/btc',
+    '/popup.html#/',
+  ])('asks for the password once at %s, and opens the home page after it', async address => {
+    const { router } = await lockedApp(address);
+    expect(router.state.location.pathname).toBe(RouteUrls.Unlock);
+    await unlock();
+    expect(opened.visited).toEqual([RouteUrls.Unlock, RouteUrls.Home]);
+    expectHomePage();
+  });
 
   it('asks in the popup too, and the send form begun there comes back whole', async () => {
-    const { router } = await lockedApp('/popup.html#/');
+    const begun = { symbol: 'btc', recipient: 'the recipient typed before', amount: '0.0123' };
+    const { router } = await lockedApp('/popup.html#/', { 'form-state-7': begun });
     expect(router.state.location.pathname).toBe(RouteUrls.Unlock);
-    expect(browser.session.all()[formState]).toEqual(begun);
+    expect(browser.session.all()['form-state-7']).toEqual(begun);
     await unlock();
     expect(router.state.location.pathname).toBe('/send/btc');
     expect(router.state.location.state).toEqual(begun);

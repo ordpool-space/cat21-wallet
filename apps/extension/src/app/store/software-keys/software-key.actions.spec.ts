@@ -1,9 +1,12 @@
 import { browserStorage } from '@tests/unit/browser-storage';
 import axios from 'axios';
+import { onTestFinished } from 'vitest';
 
 import { bitcoinClient, bnsV2Client, stacksClient } from '@leather.io/query';
 
+import { queryClient } from '@app/common/persistence';
 import { type RootState, store } from '@app/store';
+import { initalizeWalletSession } from '@app/store/session-restore';
 
 import { getNativeSegwitMainnetAddressFromMnemonic } from '../accounts/blockchain/bitcoin/native-segwit-account.hooks';
 import { getTaprootMainnetAddressFromMnemonic } from '../accounts/blockchain/bitcoin/taproot-account.hooks';
@@ -60,6 +63,20 @@ function isPlainAction(value: unknown): value is { type: string; payload?: unkno
   );
 }
 
+/** The step after the write that fails. */
+const failing = vi.hoisted(() => ({ at: '' }));
+vi.mock('../accounts/blockchain/bitcoin/taproot-account.hooks', async importOriginal => {
+  const original =
+    await importOriginal<typeof import('../accounts/blockchain/bitcoin/taproot-account.hooks')>();
+  return {
+    ...original,
+    getTaprootMainnetAddressFromMnemonic(secretKey: string) {
+      if (failing.at === 'addresses') throw new Error('no address');
+      return original.getTaprootMainnetAddressFromMnemonic(secretKey);
+    },
+  };
+});
+
 async function restore(addressesWithHistory: string[]) {
   const btcClient = bitcoinClient({ networkName: 'mainnet', basePath: BITCOIN_API });
   // The IO port the lookup reads (its esplora request is pinned in
@@ -98,10 +115,13 @@ async function restore(addressesWithHistory: string[]) {
 }
 
 // The wallet is stored before it is shown, so the browser has to keep it.
+let browser: ReturnType<typeof browserStorage>;
 beforeEach(() => {
-  vi.stubGlobal('chrome', { ...chrome, storage: browserStorage().chromeStorage });
+  browser = browserStorage();
+  vi.stubGlobal('chrome', { ...chrome, storage: browser.chromeStorage });
 });
 afterEach(() => {
+  failing.at = '';
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
@@ -137,5 +157,49 @@ describe('restore account lookup', { timeout: 30_000 }, () => {
     const nativeSegwitProbes = probedAddresses.filter(a => a.startsWith('bc1q')).length;
     const taprootProbes = probedAddresses.filter(a => a.startsWith('bc1p')).length;
     expect(taprootProbes).toBe(nativeSegwitProbes);
+  });
+});
+
+describe('a wallet that was stored', () => {
+  const locks = 'inMemoryKey/lockWallet';
+  it.each([
+    ['the state', 'state'],
+    ['the queries', 'queries'],
+    ['the session', 'session'],
+    ['the lock after the session', 'lock'],
+    ['the addresses of the account lookup', 'addresses'],
+  ])('is told as stored when the step after it fails: %s', async (_, step) => {
+    failing.at = step;
+    const clear = vi.spyOn(queryClient, 'clear').mockImplementation(() => {
+      if (step === 'queries') throw new Error('no queries');
+    });
+    onTestFinished(() => clear.mockRestore());
+    if (step === 'session' || step === 'lock') {
+      vi.mocked(initalizeWalletSession).mockRejectedValueOnce(new Error('no session'));
+    }
+    const btcClient = bitcoinClient({ networkName: 'mainnet', basePath: BITCOIN_API });
+    vi.spyOn(btcClient.addressApi, 'getAddressTransactionCount').mockResolvedValue(0);
+    const thunk = keyActions.setWalletEncryptionPassword({
+      password: 'password',
+      stxClient: stacksClient('https://api.hiro.so'),
+      bnsV2Client: bnsV2Client(),
+      btcClient,
+      shown: { secretKey: MNEMONIC, isShown: () => true },
+      restored: null,
+    });
+    const dispatched: string[] = [];
+    const dispatch = vi.fn<Parameters<typeof thunk>[0]>().mockImplementation((action: unknown) => {
+      if (!isPlainAction(action)) return;
+      dispatched.push(action.type);
+      if (step === 'state' || (step === 'lock' && action.type === locks))
+        throw new Error('no state');
+    });
+    await expect(thunk(dispatch, () => store.getState(), undefined)).resolves.toBeUndefined();
+    expect(JSON.stringify(browser.local.all()['persist:root'])).toContain('encrypted');
+    expect(clear).toHaveBeenCalledTimes(1);
+    // Each step of the state runs, also after one that fails.
+    expect(dispatched).toContain('softwareKeys/createSoftwareWalletComplete');
+    expect(dispatched.includes(locks)).toBe(step === 'session' || step === 'lock');
+    expect(initalizeWalletSession).toHaveBeenCalledTimes(1);
   });
 });
