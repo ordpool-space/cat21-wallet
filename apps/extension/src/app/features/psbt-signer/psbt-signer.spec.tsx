@@ -21,6 +21,7 @@ import {
   nameOfTx,
   txidNamed,
 } from '@tests/unit/esplora-tx-fetch';
+import { handEncodedPsbt } from '@tests/unit/hand-encoded-psbt';
 import { largeScriptCoin, oversizedInputs } from '@tests/unit/oversized-inputs';
 import {
   coinsSent,
@@ -867,6 +868,77 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('every input of a request through %
     if (version === 0) return expectRefused(inTwoWays);
     expect(await screen.findByTestId('error')).toBeTruthy();
     expect(mocks.sendMessage).not.toHaveBeenCalled();
+  });
+
+  describe.each([
+    ['the payment key', segwitPayment().script],
+    ['the ordinals key', taprootPayment().script],
+  ])('tells the value of a coin of %s from its transaction', (_, script) => {
+    const to = { script: foreignSh.script, amount: 0n };
+    it.each([
+      { told: 1n, sent: 0n, isKnown: true },
+      { told: 1n, sent: 0n, isKnown: false },
+      { told: 0n, sent: 1n, isKnown: true },
+      { told: 0n, sent: 1n, isKnown: false },
+    ])(
+      'and refuses $told sats in the request for $sent sats in its parent (on the network: $isKnown)',
+      async ({ told, sent, isKnown }) => {
+        const { hex, txid: from } = handEncodedPsbt({ script, told, sent, hasParent: true, to });
+        const listed = { ...outputOf(own(script)), value: Number(sent) };
+        network[apis.mainnet] = isKnown ? { [from]: [listed] } : {};
+        openRequest(wayIn, { inputs: [], hex });
+        await expectRefused(inTwoWays);
+        expect(document.body.textContent).not.toContain('0.00000001');
+      }
+    );
+
+    // Our own coin of 0 sats without its parent looks like a message to sign.
+    it.each([
+      { told: 1n, sent: 0n, sentence: differently },
+      { told: 10_000n, sent: 20_000n, sentence: differently },
+      { told: 0n, sent: 1n, sentence: 'sign a message as if it were a transaction' },
+    ])(
+      'and refuses $told sats in a request without the parent for $sent sats on the network',
+      async ({ told, sent, sentence }) => {
+        const { hex, txid: from } = handEncodedPsbt({ script, told, sent, hasParent: false, to });
+        const listed = { ...outputOf(own(script)), value: Number(sent) };
+        network[apis.mainnet] = { [from]: [listed] };
+        openRequest(wayIn, { inputs: [], hex });
+        await expectRefused(sentence);
+        await waitFor(expectNoAmount);
+      }
+    );
+
+    it('and keeps what the request says of a message whose coin the network has as told', async () => {
+      const { hex, txid: from } = handEncodedPsbt({
+        script,
+        told: 0n,
+        sent: 0n,
+        hasParent: false,
+        to,
+      });
+      network[apis.mainnet] = { [from]: [{ ...outputOf(own(script)), value: 0 }] };
+      openRequest(wayIn, { inputs: [], hex });
+      await expectRefused('sign a message as if it were a transaction');
+      await waitFor(() => expect(screen.queryByText('Checking…')).toBeNull());
+      expect(api.calls).toEqual([`${apis.mainnet}/tx/${from}`]);
+      expect(screen.getByText('Inputs and Outputs')).toBeTruthy();
+      expect(screen.getByText('Raw transaction')).toBeTruthy();
+    });
+
+    it('and signs when both say the same', async () => {
+      const { hex, txid: from } = handEncodedPsbt({
+        script,
+        told: 1n,
+        sent: 1n,
+        hasParent: true,
+        to,
+      });
+      network[apis.mainnet] = { [from]: [{ ...outputOf(own(script)), value: 1 }] };
+      openRequest(wayIn, { inputs: [], hex });
+      await confirm();
+      expect(signatures(await signedPsbt())).toEqual([1]);
+    });
   });
 
   it('refuses a parent transaction that is not the one the input names', async () => {
@@ -4149,6 +4221,31 @@ describe('a coin this wallet signed for before', () => {
         'The wallet could not check which coins are already spent, so the website got no signature.'
       );
       expectNoSignature(wayIn);
+    }
+  );
+
+  it.each([false, true])(
+    'gives its signature to nobody when the legacy popup closes while the coin is noted: %s',
+    async isClosed => {
+      const noted = Promise.withResolvers<void>();
+      const isNoting = vi.fn(() => noted.promise);
+      worker = sendingWorker(
+        () => Promise.reject(new Error('nothing is sent here')),
+        isNoting,
+        spend
+      );
+      vi.stubGlobal('chrome', chromeOf());
+      serveCoins(inputs);
+      const page = openRequest('legacy', { inputs });
+      await confirm();
+      await waitFor(() => expect(isNoting).toHaveBeenCalled());
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      if (isClosed) page.unmount();
+      noted.resolve();
+      if (!isClosed) return expect(signatures(await signedPsbt())).toEqual([1]);
+      await waitFor(() => expect(notes()).toHaveProperty([coinOfRequest]));
+      await new Promise(resolve => setTimeout(resolve));
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
     }
   );
 
