@@ -25,8 +25,8 @@ import { test } from '../../fixtures/fixtures';
 // On this machine and answered by a route: nothing listens on the port.
 const siteUrl = 'http://localhost:4822/';
 /**
- * Storing and opening a wallet turn the password into a key first. A busy machine takes longer
- * for it than the usual five seconds.
+ * Opening a wallet turns the password into a key first, storing one does it twice: to encrypt,
+ * and to check that the password opens it. A busy machine takes over three seconds for each.
  */
 const afterPassword = { timeout: 60_000 };
 /** The BIP39 test vector of sixteen bytes 0x7f, public. */
@@ -276,6 +276,7 @@ test('a Secret Key on the screen goes when the wallet is locked in another windo
   page,
   settingsPage,
 }) => {
+  test.slow();
   await globalPage.setupAndUseApiCalls(extensionId);
   await onboardingPage.signInWithPublicTestWallet(extensionId);
   const second = await openWindow(context, extensionId);
@@ -283,7 +284,9 @@ test('a Secret Key on the screen goes when the wallet is locked in another windo
   await settingsPage.openViewSecretKeyPage();
   await page.getByTestId(SettingsSelectors.EnterPasswordInput).fill(TEST_PASSWORD);
   await page.getByTestId(SettingsSelectors.UnlockWalletBtn).click();
-  await expect(page.getByTestId(SettingsSelectors.CopyKeyToClipboardBtn)).toBeVisible();
+  await expect(page.getByTestId(SettingsSelectors.CopyKeyToClipboardBtn)).toBeVisible(
+    afterPassword
+  );
 
   const isClosed = page.waitForEvent('close');
   await second.home.lock();
