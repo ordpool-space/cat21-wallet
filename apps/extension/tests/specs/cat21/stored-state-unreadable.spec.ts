@@ -2,7 +2,11 @@ import { type BrowserContext, type Page, expect } from '@playwright/test';
 import { publicTestFingerprint } from '@tests/page-object-models/onboarding.page';
 import { HomePageSelectors } from '@tests/selectors/home.selectors';
 
-import { closeOnceAnswered, followRequests } from '../../fixtures/close-once-answered';
+import {
+  closeOnceAnswered,
+  followRequests,
+  waitForOpenRequests,
+} from '../../fixtures/close-once-answered';
 import { test } from '../../fixtures/fixtures';
 import { takeUxPicture } from '../../fixtures/ux-picture';
 
@@ -66,6 +70,7 @@ test('a window without the stored state says so, stores nothing and opens again'
   await site.waitForFunction(`'Cat21Provider' in window`);
 
   await page.evaluate(name => localStorage.setItem(name, 'yes'), flag);
+  await waitForOpenRequests(page, []);
   await page.goto('about:blank');
   const before = await readStored(context);
 

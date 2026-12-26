@@ -2,6 +2,7 @@ import { type BrowserContext, expect } from '@playwright/test';
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 
+import { followRequests, waitForOpenRequests } from '../../fixtures/close-once-answered';
 import { test } from '../../fixtures/fixtures';
 import { takeUxPicture } from '../../fixtures/ux-picture';
 
@@ -32,8 +33,10 @@ test('a damaged wallet goes once the person signs out, and the welcome page foll
   onboardingPage,
   page,
 }) => {
+  followRequests(context);
   await globalPage.setupAndUseApiCalls(extensionId);
   await onboardingPage.signInWithPublicTestWallet(extensionId);
+  await waitForOpenRequests(page, []);
   await page.goto('about:blank');
   await damageStored(context);
 

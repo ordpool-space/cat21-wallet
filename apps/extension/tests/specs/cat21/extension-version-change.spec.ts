@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 import { walletIdOf } from '@shared/storage/wallet-of-window';
 
+import { followRequests, waitForOpenRequests } from '../../fixtures/close-once-answered';
 import { test } from '../../fixtures/fixtures';
 
 /*
@@ -97,12 +98,14 @@ test.describe('the next version of the extension', () => {
       page,
     }) => {
       test.slow();
+      followRequests(context);
       await globalPage.setupAndUseApiCalls(extensionId);
       await onboardingPage.signInWithPublicTestWallet(extensionId);
       const before = await readRunning(context);
       expect(before?.id).toEqual(expect.any(String));
 
       writeVersion(nextVersion);
+      await waitForOpenRequests(page, []);
       await reload(context, extensionId);
       await expect
         .poll(async () => (await readRunning(context))?.version, { timeout: 30_000 })

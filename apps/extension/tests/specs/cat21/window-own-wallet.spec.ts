@@ -13,7 +13,11 @@ import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 
 import { walletIdOf } from '@shared/storage/wallet-of-window';
 
-import { closeOnceAnswered, followRequests } from '../../fixtures/close-once-answered';
+import {
+  closeOnceAnswered,
+  followRequests,
+  waitForOpenRequests,
+} from '../../fixtures/close-once-answered';
 import { test } from '../../fixtures/fixtures';
 
 /**
@@ -108,6 +112,7 @@ test.describe('a wallet that ends in another window', () => {
     page,
   }) => {
     test.slow();
+    followRequests(context);
     await globalPage.setupAndUseApiCalls(extensionId);
     await onboardingPage.signInWithPublicTestWallet(extensionId);
     const second = await openWindow(context, extensionId);
@@ -117,6 +122,8 @@ test.describe('a wallet that ends in another window', () => {
       wallets: [publicTestFingerprint],
     });
 
+    // Signing out can close the other window.
+    await waitForOpenRequests(page, []);
     await second.home.signOut();
     await expect(second.page.getByTestId(OnboardingSelectors.SignUpBtn)).toBeVisible();
     // The browser closes the window, or the window shows no page of that wallet any more.
@@ -277,6 +284,7 @@ test('a Secret Key on the screen goes when the wallet is locked in another windo
   settingsPage,
 }) => {
   test.slow();
+  followRequests(context);
   await globalPage.setupAndUseApiCalls(extensionId);
   await onboardingPage.signInWithPublicTestWallet(extensionId);
   const second = await openWindow(context, extensionId);
@@ -288,6 +296,7 @@ test('a Secret Key on the screen goes when the wallet is locked in another windo
     afterPassword
   );
 
+  await waitForOpenRequests(page, []);
   const isClosed = page.waitForEvent('close');
   await second.home.lock();
   await isClosed;
@@ -303,6 +312,7 @@ test('"Forgot password?" changes nothing before the new password is set', async 
   page,
 }) => {
   test.slow();
+  followRequests(context);
   await globalPage.setupAndUseApiCalls(extensionId);
   await onboardingPage.signInWithPublicTestWallet(extensionId);
   await homePage.lock();
@@ -318,7 +328,7 @@ test('"Forgot password?" changes nothing before the new password is set', async 
   await password.click();
   await other.getByRole('button', { name: 'Remove and restore' }).click();
   await expect(other.getByTestId(OnboardingSelectors.NewPasswordInput)).toBeVisible();
-  await other.close();
+  await closeOnceAnswered(other);
 
   expect(await readStored(context)).toEqual(before);
   await page.getByTestId(SettingsSelectors.EnterPasswordInput).fill(TEST_PASSWORD);
@@ -335,9 +345,11 @@ test('a stored wallet opens with its password in two windows and keeps its bytes
   page,
 }) => {
   test.slow();
+  followRequests(context);
   await globalPage.setupAndUseApiCalls(extensionId);
   await onboardingPage.signInWithTestAccount(extensionId);
   await homePage.lock();
+  await waitForOpenRequests(page, []);
   await page.goto('about:blank');
   const { id, key } = await readStored(context);
   expect(id).toEqual(expect.any(String));
@@ -349,7 +361,7 @@ test('a stored wallet opens with its password in two windows and keeps its bytes
     await expect(opened.getByTestId(HomePageSelectors.HomePageContainer)).toBeVisible(
       afterPassword
     );
-    await opened.close();
+    await closeOnceAnswered(opened);
   }
   expect(await readStored(context)).toMatchObject({ id, key });
 });
