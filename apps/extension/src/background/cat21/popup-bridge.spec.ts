@@ -8,6 +8,7 @@ import { walletIdOf } from '@shared/storage/wallet-of-window';
 import {
   REQUEST_STORAGE_TIMEOUT_MS,
   type SessionStorageLike,
+  agentAnswerOf,
   cat21ActionForRoute,
   cat21RequestStorageKey,
   claimCat21Outgoing,
@@ -54,6 +55,16 @@ const mintIntent: Cat21MintIntent = {
 describe('cat21RequestStorageKey', () => {
   it('formats the key as cat21-request-<id> so a future grep finds every persisted intent', () => {
     expect(cat21RequestStorageKey('abc-123')).toBe('cat21-request-abc-123');
+  });
+});
+
+describe('agentAnswerOf', () => {
+  it('leaves out the code that picks the sentence of the window', () => {
+    const value = { reason: 'broadcast-failed' as const, detail: 'nothing was sent' };
+    expect(agentAnswerOf({ ok: false, value: { ...value, sendRefusal: 'locked' } })).toEqual({
+      ok: false,
+      value,
+    });
   });
 });
 

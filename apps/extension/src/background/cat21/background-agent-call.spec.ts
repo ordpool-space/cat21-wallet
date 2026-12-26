@@ -46,7 +46,12 @@ import { postBidToCat21Orderbook } from '@app/common/cat21-orderbook/cat21-order
 
 import { createAgentLimits } from './agent-limits';
 import { type AgentCallWires, runAutonomousCat21Call } from './background-agent-call';
-import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './background-signer';
+import {
+  type ExpectedAccount,
+  SignerError,
+  createBackgroundSigner,
+  keyAccessOn,
+} from './background-signer';
 import { ordContentPorts, postBidWithSession } from './cat21-deps-io';
 import type { Cat21RpcDeps } from './cat21-rpc.service';
 import { createOneAtATime } from './one-at-a-time';
@@ -3257,6 +3262,43 @@ describe('a stored state that cannot be read any more once the agent signed', ()
       expect(all.session.size).toBe(0);
     }
   );
+
+  it.each(names)('is told in words, without the code a window reads: %s', async way => {
+    const sending = await accountFor(way);
+    function refused() {
+      return Promise.reject(new SendRefusedError('storage-failed'));
+    }
+    sending.wires.sendTransaction = refused;
+    sending.wires.noteTransaction = refused;
+    expect(await runAutonomousCat21Call(ways[way], sending.wires)).toEqual({
+      ok: false,
+      value: {
+        reason: 'broadcast-failed',
+        detail: expect.stringMatching(
+          /storage-failed: The wallet could not read its own state, so nothing was sent\.$/u
+        ),
+      },
+    });
+
+    const signing = await accountFor(way);
+    const { signerFor } = signing.wires;
+    function unsigned() {
+      return Promise.reject(new SignerError('storage-failed'));
+    }
+    signing.wires.signerFor = (...args) => ({
+      ...signerFor(...args),
+      signSilently: unsigned,
+      signBidInputs: unsigned,
+    });
+    expect(await runAutonomousCat21Call(ways[way], signing.wires)).toEqual({
+      ok: false,
+      value: {
+        reason: 'broadcast-failed',
+        detail:
+          'sign-failed: storage-failed: The wallet could not read its own state, so nothing was signed. Try again.',
+      },
+    });
+  });
 
   it.each(names)('is not asked for once it left: %s', async way => {
     const all = await accountFor(way);
