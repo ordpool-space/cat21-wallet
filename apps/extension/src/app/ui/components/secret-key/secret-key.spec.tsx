@@ -18,10 +18,12 @@ const navigate = vi.hoisted(() => vi.fn<(to: string) => void>());
 vi.mock('react-router', () => ({ useNavigate: () => navigate }));
 vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => undefined } }));
 
-/** The first words of the BIP39 list, and a reference vector of BIP39. */
+/** The first words of the BIP39 list, and two reference vectors of BIP39. */
 const words =
   'abandon ability able about above absent absorb abstract absurd abuse access accident';
 const otherWords = 'gravity machine north sort system female filter attitude volume fold club stay';
+const wordsWithRepeats =
+  'legal winner thank year wave sausage worth useful legal winner thank yellow';
 const hidden = Array(12).fill('******').join(' ');
 
 const copy = vi.fn<(text: string | undefined) => boolean>();
@@ -119,4 +121,14 @@ describe('the backup button is ready once the Secret Key was shown', () => {
       expect(isReady()).toBe(true);
     }
   );
+});
+
+it('no word of another Secret Key stays on the page, also one that is in it twice', () => {
+  const { rerender } = render(<SecretKey secretKey={wordsWithRepeats} />);
+  press(SettingsSelectors.ShowSecretKeyBtn);
+  expect(wordsOnPage()).toBe(wordsWithRepeats);
+  rerender(<SecretKey secretKey={otherWords} />);
+  expect(wordsOnPage()).toBe(hidden);
+  press(SettingsSelectors.ShowSecretKeyBtn);
+  expect(wordsOnPage()).toBe(otherWords);
 });

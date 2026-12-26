@@ -56,7 +56,8 @@ export function SecretKey({ secretKey }: SecretKeyProps) {
     <Stack gap="space.05">
       <SecretKeyGrid>
         {secretKeyWords?.map((word, index) => (
-          <SecretKeyWord key={word} word={showSecretKey ? word : '******'} num={index + 1} />
+          // HACK -- Cat21: a Secret Key can have a word twice. Upstream: key={word}
+          <SecretKeyWord key={index} word={showSecretKey ? word : '******'} num={index + 1} />
         ))}
       </SecretKeyGrid>
       <Flex
