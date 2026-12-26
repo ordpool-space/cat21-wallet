@@ -459,11 +459,13 @@ describe('a wallet restored in place of the stored one', { timeout: 60_000 }, ()
     unlock: {},
   };
 
+  let windowEnd = Promise.withResolvers<void>();
   it.each([
     ['the local rest could not be removed', 'local', () => Promise.reject(new Error('IO error'))],
     ['the session could not be removed', 'session', () => Promise.reject(new Error('IO error'))],
-    ['the window ended before', 'session', () => new Promise<void>(() => undefined)],
+    ['the window ended before', 'session', () => windowEnd.promise],
   ] as const)('has nothing of the other one when %s', async (label, area, remove) => {
+    windowEnd = Promise.withResolvers();
     const page = await lockedWithPolicy();
     const firstId = page.wallet.ownWalletId();
     await browser.local.put(beside);
@@ -502,7 +504,10 @@ describe('a wallet restored in place of the stored one', { timeout: 60_000 }, ()
     await next.unlock('new password');
     expect(next.keysInMemory()).toHaveLength(1);
     expect(next.keysInMemory()).not.toContain(FIRST_FINGERPRINT);
-    if (!isEnding) await setting;
+    // The window that ended still runs here. Left alone it goes on at its time limit, in the
+    // storage of a later case.
+    windowEnd.resolve();
+    await setting;
   });
 
   it.each([
