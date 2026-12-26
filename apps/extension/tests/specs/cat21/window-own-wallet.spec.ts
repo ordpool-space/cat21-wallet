@@ -144,6 +144,7 @@ test.describe('a wallet that ends in another window', () => {
       extensionId,
       globalPage,
       onboardingPage,
+      page,
     }) => {
       test.setTimeout(180_000);
       followRequests(context);
@@ -158,6 +159,8 @@ test.describe('a wallet that ends in another window', () => {
 
       const newer = await openWindow(context, extensionId);
       await newer.home.waitForHomePageReady();
+      // Signing out can close the first window too.
+      await waitForOpenRequests(page, []);
       await newer.home.signOut();
       await newer.onboarding.signInExistingUser(secretKey);
       await expect.poll(async () => (await readStored(context)).id).not.toBe(before.id);
