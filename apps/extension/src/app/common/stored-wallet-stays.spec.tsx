@@ -1424,6 +1424,27 @@ describe('the limits of an agent', { timeout: 60_000 }, () => {
     expect(stored()).toEqual(before);
     expect(await agentLimits.read()).toEqual(limitsBefore);
   });
+
+  it('of a window from before the same Secret Key was stored again are not saved either', async () => {
+    const { mine, words } = await twoTabsAndAWallet();
+    const other = await openSame(RouteUrls.ForgotPassword);
+    const { ids } = storedSchema.parse(stored()).softwareKeys;
+    answerAtOnce();
+    // The same words, so the page doesn't ask before it goes on.
+    await paste(words);
+    await submit(second);
+    await arrivesAt('wallet');
+    // The same account, so the limits of the old window would be the ones that count.
+    expect(storedSchema.parse(stored()).softwareKeys.ids).toEqual(ids);
+    const limitsBefore = await agentLimits.read();
+    expect(limitsBefore.accounts).toEqual({});
+    expect(await save(mine, false)).toEqual({ outcome: 'agent-mode-not-checked' });
+    expect(await save(mine, false, 'none')).toEqual({ outcome: 'agent-mode-stays-off' });
+    expect(await agentLimits.read()).toEqual(limitsBefore);
+    // The new window saves its own.
+    goTo(other);
+    expect(await save(other, false, 'none')).toEqual({ outcome: 'stored' });
+  });
 });
 
 describe('two windows of a wallet of an earlier version', { timeout: 60_000 }, () => {
