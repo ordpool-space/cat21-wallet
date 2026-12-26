@@ -207,6 +207,43 @@ test.describe('Bitcoin RBF increase fee', () => {
     });
   }
 
+  // HACK -- Cat21: where the whole list fits, nothing asks to scroll.
+  test('that a list which fits the window can be submitted without scrolling', async ({
+    page,
+    homePage,
+    context,
+  }) => {
+    const signed = await signedBtcTx(mockPendingNativeSegwitBtcTx);
+    const { tx } = signed;
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await mockMixedUtxoRequests(page, [
+      {
+        txid: tx.vin[0].txid,
+        vout: tx.vin[0].vout,
+        value: String(tx.vin[0].prevout.value),
+        height: 810200,
+        address: TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
+        path: "m/84'/0'/0'/0/0",
+      },
+    ]);
+    await mockPendingBitcoinTransactions(page, [tx]);
+    await mockTransactionReads(page, [signed]);
+    const sent = await keepPosted(context);
+    await mockCoinContents(context, spentCoins(tx));
+
+    await homePage.clickActivityTab();
+    await page.getByText('Increase fee').click(listLoaded);
+    const submit = page.getByTestId(ActivitySelectors.TransactionSubmitAction);
+    await expect(submit).toBeEnabled();
+    await expect(page.getByTestId('increase-fee-to-read')).toHaveCount(0);
+    for (const part of await page.getByTestId('increase-fee-output').all()) {
+      await expectWholeAndUncovered(part);
+    }
+    await takeUxPicture(page, 'increase-fee-fits-1280');
+    await submit.click();
+    await expect.poll(() => sent.length, { timeout: 30_000 }).toBe(1);
+  });
+
   // HACK -- Cat21: everything the dialog can say at once, on a small screen and in a tab.
   test('that the new fee stays in view however long the dialog is', async ({
     page,

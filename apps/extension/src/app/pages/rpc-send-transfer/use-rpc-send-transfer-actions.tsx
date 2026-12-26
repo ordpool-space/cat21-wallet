@@ -152,7 +152,13 @@ export function useRpcSendTransferActions({ keptOut }: ShownBeside) {
 
   /* The end of the page has to be in the window once for this transaction and these
      kept-out coins. While something else keeps "Approve" off, that is what the page says. */
-  const { setEnd, setContent, isSeen } = useSeen(
+  const {
+    setEnd,
+    setContent,
+    setBar,
+    isSeen,
+    isToScroll: isEndBelow,
+  } = useSeen(
     shown.transaction.kind === 'built' && !signedBefore.isReading
       ? textOfShown([shown.transaction.tx.hex, signedBefore.isSigned, keptOut])
       : null
@@ -183,7 +189,7 @@ export function useRpcSendTransferActions({ keptOut }: ShownBeside) {
   const isInsufficientBalance = availableBalance.amount.isLessThan(amount.amount);
   // HACK -- Cat21: "Approve" is there and waits for nothing but the end of the page.
   const isToScroll =
-    !isSeen &&
+    isEndBelow &&
     !isHeldBack &&
     !isLoadingBalance &&
     !isInsufficientBalance &&
@@ -446,6 +452,7 @@ export function useRpcSendTransferActions({ keptOut }: ShownBeside) {
     // HACK -- Cat21: for the end of the page (`useSeen`) and the sentence about it.
     setEnd,
     setContent,
+    setBar,
     isToScroll,
     endId,
   };

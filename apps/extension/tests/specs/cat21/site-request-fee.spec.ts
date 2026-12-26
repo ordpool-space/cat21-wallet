@@ -442,7 +442,7 @@ test('a coin that arrives while the window is open pays only after its own scan'
   await context.clock.install();
   await page.goto(`chrome-extension://${extensionId}/index.html`);
   await onboardingPage.signInWithTestAccount(extensionId);
-  const { popup, approve, answer, close } = await openRequest(context, page, 45_000);
+  const { popup, approve, answer, close, seeToEnd } = await openRequest(context, page, 45_000);
 
   await feeRow(popup).click();
   await expect(popup.getByText('Edit fee')).toBeVisible();
@@ -453,12 +453,14 @@ test('a coin that arrives while the window is open pays only after its own scan'
   await expect(approve).toBeVisible();
 
   // The window holds the transaction over the coin before, until the approval calculates it again.
+  await seeToEnd();
   await approve.click();
   await expect(popup.getByRole('alert')).toHaveText(coinsLine);
   expect(sent).toEqual([]);
 
   // The inscription coin is the largest one, so a selection over every coin takes it.
   const { fee } = await readSendRequest(popup);
+  await seeToEnd();
   await approve.click();
   await expect.poll(() => sent.length).toBe(1);
   expect(readTransaction(sent[0]).inputs).toEqual([`${clean.txid}:${clean.vout}`]);

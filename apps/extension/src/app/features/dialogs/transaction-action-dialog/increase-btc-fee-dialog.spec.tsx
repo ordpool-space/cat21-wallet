@@ -582,6 +582,21 @@ describe('IncreaseBtcFeeSheet: Submit waits for the end of the list', () => {
     expect(end.compareDocumentPosition(field())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
+  it.each([
+    ['the last output', [], () => screen.getAllByTestId('increase-fee-output').at(-1)],
+    [
+      'the transactions that are replaced too',
+      [spender('bb')],
+      () => screen.getByTestId('increase-fee-descendants-dropped'),
+    ],
+  ])('the end is the lower edge of the last lines: %s', (_label, descendants, lastLines) => {
+    descendantsState.current = { status: 'known', descendants, feeSats: 1_000 };
+    openIn({ isInView: false });
+    const box = screen.getByTestId('increase-fee-list-end').parentElement;
+    expect(box?.contains(lastLines() ?? null)).toBe(true);
+    expect(box?.contains(field())).toBe(false);
+  });
+
   it.each(['3', '25', '3x', ''])('stays live while the person types another fee: %j', rate => {
     const { rerender } = seenAndBackUp();
     fireEvent.change(field(), { target: { value: rate } });

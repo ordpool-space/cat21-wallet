@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
-import { openWindow, scrollToEnd, setContentHeight } from '@tests/unit/scrolled-window';
+import { openWindow, scrollToEnd, scrollUp, setContentHeight } from '@tests/unit/scrolled-window';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type MarketData, createMarketData, createMarketPair } from '@leather.io/models';
@@ -244,6 +244,22 @@ describe('the button of the send review', () => {
     expect(button().disabled).toBe(false);
   });
 
+  it('waits again below another address, however high the review is', async () => {
+    const { show } = await openUnseen();
+    const end = screen.getByTestId(SendCryptoAssetSelectors.ConfirmationDetailsEnd);
+    act(() => setContentHeight(end, 300));
+    act(scrollToEnd);
+    await pass(1_000);
+    act(scrollUp);
+    expect(button().disabled).toBe(false);
+    show({ values });
+    // The end is the same element at the same height, so the other address alone counts.
+    expect(screen.getByTestId(SendCryptoAssetSelectors.ConfirmationDetailsEnd)).toBe(end);
+    expect(end.offsetTop).toBe(300);
+    expect(button().disabled).toBe(true);
+    expect(reason()).toBe(sentence);
+  });
+
   it.each(others)('does not wait for the end in view below another %s', async (_, next) => {
     const { show } = await openLive();
     openWindow();
@@ -290,6 +306,10 @@ describe('the button of the send review', () => {
     const region = screen.getByRole('region', { name: 'Transaction' });
     expect(region.tabIndex).toBe(0);
     expect(region.style.marginBottom).toBe('0px');
+    // The card ends with the window, so what its footer needs is taken from the review.
+    expect(region.style.maxHeight).toBe('none');
+    expect(region.style.minHeight).toBe('160px');
+    expect(region.parentElement?.style.maxHeight).toBe('calc(100vh - 72px)');
     const end = screen.getByTestId(SendCryptoAssetSelectors.ConfirmationDetailsEnd);
     const last = screen.getByText('~10 min');
     expect(last.compareDocumentPosition(end)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);

@@ -7,9 +7,9 @@ import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
-// HACK -- Cat21: `styled` for the chosen rate. Upstream:
+// HACK -- Cat21: `styled` for the chosen rate, `Box` for the room below the end. Upstream:
 // import { Stack } from 'leather-styles/jsx';
-import { Stack, styled } from 'leather-styles/jsx';
+import { Box, Stack, styled } from 'leather-styles/jsx';
 
 import { decodeBitcoinTx } from '@leather.io/bitcoin';
 import type { CryptoCurrency } from '@leather.io/models';
@@ -121,7 +121,12 @@ export function BtcSendFormConfirmation() {
 
   /* HACK -- Cat21: the send is confirmed once the end of the page was in the window. The
      fiat value changes by itself and is not part of what has to be seen again. */
-  const { setEnd, setContent, isSeen } = useSeen(
+  const {
+    setEnd,
+    setContent,
+    isSeen,
+    isToScroll: isEndBelow,
+  } = useSeen(
     signedBefore.isReading
       ? null
       : textOfShown([
@@ -146,7 +151,7 @@ export function BtcSendFormConfirmation() {
     return isFirstVisit ? new SendRefusedError(change).message : otherOwnerText;
   }
   const ofNoUse = whyOfNoUse();
-  const isToScroll = !isSeen && !signedBefore.isReading && ofNoUse === null;
+  const isToScroll = isEndBelow && ofNoUse === null;
 
   const nav = useSendFormNavigate();
   // HACK -- Cat21: also tells a result that comes when this page is gone.
@@ -266,8 +271,9 @@ export function BtcSendFormConfirmation() {
               'aria-label': 'Transaction',
               tabIndex: 0,
             }}
-            // HACK -- Cat21: no line of the review is behind the button, whatever its size.
-            isFooterInFlow
+            // HACK -- Cat21: no line of the review is behind the button, whatever its size, and
+            // the button is in the window.
+            isInWindow
             dataTestId={SendCryptoAssetSelectors.ConfirmationDetails}
             footer={
               // HACK -- Cat21: the notes stand with the button, seen without scrolling.
@@ -305,9 +311,10 @@ export function BtcSendFormConfirmation() {
               value={transferAmount}
             />
 
-            {/* HACK -- Cat21: with the end of what has to be seen, and its height for lines
-                that come later. */}
-            <Stack ref={setContent} position="relative" pb="space.06" px="space.06" width="100%">
+            {/* HACK -- Cat21: with the end of what has to be seen, which is its last line and not
+                the room below it, and its height for lines that come later. Upstream:
+            <Stack pb="space.06" px="space.06" width="100%"> */}
+            <Stack ref={setContent} position="relative" px="space.06" width="100%">
               <InfoCardRow
                 title="To"
                 value={<FormAddressDisplayer address={recipient} />}
@@ -356,6 +363,7 @@ export function BtcSendFormConfirmation() {
                 data-testid={SendCryptoAssetSelectors.ConfirmationDetailsEnd}
               />
             </Stack>
+            <Box flexShrink={0} height="space.06" />
           </Card>
         </Page>
       </Content>

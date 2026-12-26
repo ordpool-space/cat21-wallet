@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test';
+import { type Locator, type Page, expect } from '@playwright/test';
 import { TEST_PASSWORD } from '@tests/mocks/constants';
 import {
   RECIPIENT,
@@ -47,6 +47,45 @@ async function reviewSend(sendPage: SendPage, extensionId: string) {
   await sendPage.previewSendTxButton.click();
   await sendPage.feesListItem.filter({ hasText: 'High' }).click();
   await expect(sendPage.confirmationDetails).toBeVisible();
+}
+
+/** The wallet knows that it signed for the coin of the send before. */
+function noteSignedBefore(page: Page) {
+  return page.evaluate(
+    async ([outpoint, earlier]) => {
+      await chrome.storage.session.set({
+        'cat21:spent-coins': {
+          [outpoint]: { network: 'mainnet', notes: [], answer: null, freedFrom: [earlier] },
+        },
+      });
+    },
+    [`${coins[0].txid}:${coins[0].vout}`, 'b2'.repeat(32)]
+  );
+}
+
+/** Scrolls to every line of `part` in turn, and names those that cannot be read then. */
+function linesOutOfReach(part: Locator) {
+  return part.evaluate(region => {
+    const missed: string[] = [];
+    const texts = document.createTreeWalker(region, NodeFilter.SHOW_TEXT);
+    for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+      const holder = text.parentElement;
+      if (!holder || holder.closest('[aria-hidden]') || !text.textContent?.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      for (let line = 0; line < range.getClientRects().length; line++) {
+        region.scrollIntoView({ block: 'start' });
+        const first = range.getClientRects()[line];
+        const box = region.getBoundingClientRect();
+        region.scrollTop += first.top + first.height / 2 - box.top - box.height / 2;
+        const { x, y, width, height, bottom } = range.getClientRects()[line];
+        const met = document.elementFromPoint(x + width / 2, y + height / 2);
+        const isWhole = y >= box.top - 1 && bottom <= Math.min(box.bottom, innerHeight) + 1;
+        if (!isWhole || !met || !holder.contains(met)) missed.push(`${text.textContent} (${line})`);
+      }
+    }
+    return missed;
+  });
 }
 
 test('a send reviewed before the wallet was locked starts again', async ({
@@ -122,16 +161,7 @@ test('the review says before the button that a coin was signed for before', asyn
   await mockPlainSendAccount(context, coins);
   await page.goto(`chrome-extension://${extensionId}/index.html`);
   await onboardingPage.signInWithTestAccount(extensionId);
-  await page.evaluate(
-    async ([outpoint, earlier]) => {
-      await chrome.storage.session.set({
-        'cat21:spent-coins': {
-          [outpoint]: { network: 'mainnet', notes: [], answer: null, freedFrom: [earlier] },
-        },
-      });
-    },
-    [`${coins[0].txid}:${coins[0].vout}`, 'b2'.repeat(32)]
-  );
+  await noteSignedBefore(page);
   await reviewSend(sendPage, extensionId);
 
   const note = page.getByTestId(SharedComponentsSelectors.SignedBefore);
@@ -144,6 +174,32 @@ test('the review says before the button that a coin was signed for before', asyn
   const noteBox = await note.boundingBox();
   const buttonBox = await sendPage.infoCardButton.boundingBox();
   expect(noteBox && buttonBox && noteBox.y + noteBox.height <= buttonBox.y).toBe(true);
+});
+
+test('every line above a note in large text can be read, and then the button is reached', async ({
+  context,
+  page,
+  extensionId,
+  onboardingPage,
+  sendPage,
+}) => {
+  await mockPlainSendAccount(context, coins);
+  await page.goto(`chrome-extension://${extensionId}/index.html`);
+  await onboardingPage.signInWithTestAccount(extensionId);
+  await noteSignedBefore(page);
+  await reviewSend(sendPage, extensionId);
+  await page.addStyleTag({ content: 'html { font-size: 200% }' });
+
+  await expect(page.getByTestId(SharedComponentsSelectors.SignedBefore)).toBeVisible();
+  const region = page.getByRole('region', { name: 'Transaction' });
+  expect((await region.boundingBox())?.height).toBeGreaterThanOrEqual(160);
+  await takeUxPicture(page, 'send-review-note-large-text-390');
+  expect(await linesOutOfReach(region)).toEqual([]);
+
+  await sendPage.seeToEndOfReview();
+  await expect(sendPage.infoCardButton).toBeEnabled();
+  await sendPage.infoCardButton.scrollIntoViewIfNeeded();
+  await expect(sendPage.infoCardButton).toBeInViewport({ ratio: 1 });
 });
 
 test('a send whose outcome is unknown says so, and leads home only', async ({

@@ -192,12 +192,14 @@ test('a reviewed send older than ten minutes is shown at the present rates first
   await expect(sendPage.confirmationDetails).toContainText('Chosen rate: 20 sat/vB');
   await expect(page.getByRole('alert')).toHaveText(ratesChangedLine);
   expect(sent).toEqual([]);
-  await sendPage.seeToEndOfReview();
   await expectInView(
     page.getByTestId(SendCryptoAssetSelectors.ConfirmationDetailsFee),
     page.getByRole('alert'),
     sendPage.infoCardButton
   );
+  await sendPage.seeToEndOfReview();
+  await expect(sendPage.infoCardButton).toBeEnabled();
+  await expect(sendPage.infoCardButton).toBeInViewport({ ratio: 1 });
   await capture(page, 'review-send-rates-changed');
 
   const { fee } = await readReview(page);

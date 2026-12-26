@@ -36,7 +36,11 @@ import { useFeeEditorContext } from '@app/features/fee-editor/fee-editor.context
 // HACK -- Cat21: what the request keeps out, named before Approve.
 import { notEnoughText } from '@app/features/plain-send-coins/not-enough-text';
 import { PlainSendCoinsNotice } from '@app/features/plain-send-coins/plain-send-coins-notice';
-import { keptOutText } from '@app/features/plain-send-coins/plain-send-coins.model';
+import {
+  heldCoinsLine,
+  keptOutText,
+  keptOutView,
+} from '@app/features/plain-send-coins/plain-send-coins.model';
 import { heldForShortfall } from '@app/features/plain-send-coins/plain-send-fees';
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 // HACK -- Cat21: says that the request ended.
@@ -89,10 +93,18 @@ export function RpcSendTransfer() {
     isSignedBefore,
     setEnd,
     setContent,
+    setBar,
     isToScroll,
     endId,
   } = useRpcSendTransferActions({ keptOut: keptOutText(sendCoins) });
   const showOverlay = isBroadcasting || isSubmitted;
+  /* HACK -- Cat21: the empty room below the last line, in pixels: 12 below the notice, and
+     12 below its text or 20 below the fee. */
+  const isFeeLast =
+    droppedChange === 0 &&
+    heldCoinsLine(sendCoins) === null &&
+    keptOutView(sendCoins, () => null) === null;
+  const roomBelowLastLine = isFeeLast ? 32 : 24;
   // HACK -- Cat21: whether the coins in use are what the request lacks.
   const held = heldForShortfall(sendCoins, shownRate, { recipients, isSendingMax: false });
 
@@ -115,9 +127,10 @@ export function RpcSendTransfer() {
   }, [amount, marketData, shownFee]);
 
   return (
-    <TransactionWrapper showOverlay={showOverlay} contentRef={setContent}>
+    <TransactionWrapper showOverlay={showOverlay}>
       <Approver requester={origin} width="100%">
-        <Box position="relative">
+        {/* HACK -- Cat21: all that has to be seen. Upstream: <Box position="relative"> */}
+        <Box ref={setContent} position="relative">
           <BackgroundOverlay show={showOverlay} />
           <TransactionHeader
             // HACK -- Cat21: a request sends bitcoin only. Upstream:
@@ -173,7 +186,18 @@ export function RpcSendTransfer() {
             />
           </Box>
         </Box>
+        {/* HACK -- Cat21: the end of it, above the empty room. The lines move in from above, and
+            their end is only where they come to rest. */}
+        <Box className="skip-animation" position="relative">
+          <EndOfShown
+            end={setEnd}
+            style={{ bottom: roomBelowLastLine }}
+            data-testid={EndOfRequestSelectors.SendTransfer}
+          />
+        </Box>
         <Approver.Actions actions={approverActions}>
+          {/* HACK -- Cat21: what is behind these buttons is not seen. */}
+          <Box ref={setBar} />
           {/* HACK -- Cat21: why the request is not approved any more. */}
           <PsbtRefusal reason={endReason} isReadingAgain={false} />
           {/* HACK -- Cat21: the fee to check, where it is seen without scrolling. */}
@@ -227,11 +251,6 @@ export function RpcSendTransfer() {
           ) : null}
         </Approver.Actions>
       </Approver>
-      {/* HACK -- Cat21: the page keeps room for the buttons below its content, so its end is
-          in the window once no line is behind them. */}
-      <Box position="relative">
-        <EndOfShown end={setEnd} bottom={0} data-testid={EndOfRequestSelectors.SendTransfer} />
-      </Box>
     </TransactionWrapper>
   );
 }

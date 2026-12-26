@@ -7,5 +7,6 @@ type End = EndOfRequestSelectors | SendCryptoAssetSelectors.ConfirmationDetailsE
 
 /** Scrolls until the end of what has to be seen is in the window, as a person does before approving. */
 export function seeToEnd(page: Page, end: End) {
-  return page.getByTestId(end).scrollIntoViewIfNeeded();
+  // A footer can lie over the lower edge of the window, so the end goes to its middle.
+  return page.getByTestId(end).evaluate(mark => mark.scrollIntoView({ block: 'center' }));
 }

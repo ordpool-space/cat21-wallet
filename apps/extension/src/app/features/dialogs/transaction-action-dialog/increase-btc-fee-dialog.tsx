@@ -75,8 +75,7 @@ function firstNotKnown(first: CoinSetState, second: CoinSetState) {
 }
 
 /* HACK -- Cat21: the transactions the replacement drops, named before Submit. */
-function DroppedDescendants({ message }: { message: string | null }) {
-  if (message == null) return null;
+function DroppedDescendants({ message }: { message: string }) {
   return <Caption data-testid="increase-fee-descendants-dropped">{message}</Caption>;
 }
 
@@ -201,9 +200,10 @@ function IncreaseFeeOf({ txid }: { txid: string }) {
           droppedMessage,
         ])
       : null;
-  const { setEnd, setContent, isSeen } = useSeen(list);
-  const isToScroll = list !== null && !isSeen;
+  const { setEnd, setContent, isSeen, isToScroll } = useSeen(list);
   const waitId = useId();
+  /* HACK -- Cat21: the end is that of the last line, without the room above the fee field. */
+  const endOfList = <EndOfShown end={setEnd} data-testid="increase-fee-list-end" bottom={0} />;
 
   /* HACK -- Cat21: the balance line reads "Balance unknown" for an unread
      balance; the fee increase itself comes out of the transaction's own
@@ -320,12 +320,15 @@ function IncreaseFeeOf({ txid }: { txid: string }) {
                     */}
                     <Caption>Transaction {truncateMiddle(txid, 8)}</Caption>
                     {offersBump && original !== null && originalFeeSats !== null && (
-                      <ReplacementOutputs
-                        outputs={original.outputs}
-                        isMint={original.locktime === 21}
-                        originalFeeSats={originalFeeSats}
-                        quoteFee={quoteFee}
-                      />
+                      <Box position="relative">
+                        <ReplacementOutputs
+                          outputs={original.outputs}
+                          isMint={original.locktime === 21}
+                          originalFeeSats={originalFeeSats}
+                          quoteFee={quoteFee}
+                        />
+                        {droppedMessage === null && endOfList}
+                      </Box>
                     )}
                     <Stack gap="space.04">
                       {/* HACK -- Cat21: the fee input only on known coins. */}
@@ -350,13 +353,14 @@ function IncreaseFeeOf({ txid }: { txid: string }) {
                         </Caption>
                       )}
                       {/* HACK -- Cat21: what the replacement drops along with the original. */}
-                      {offersBump && descendants.status === 'known' && (
-                        <DroppedDescendants message={droppedMessage} />
+                      {offersBump && droppedMessage !== null && (
+                        <Flex position="relative" flexDirection="column">
+                          <DroppedDescendants message={droppedMessage} />
+                          {endOfList}
+                        </Flex>
                       )}
                       {offersBump && originalFeeSats !== null && (
-                        <Stack gap="space.01" position="relative">
-                          {/* HACK -- Cat21: the end of the list, for useSeen. */}
-                          <EndOfShown end={setEnd} data-testid="increase-fee-list-end" top={0} />
+                        <Stack gap="space.01">
                           {/* HACK -- Cat21: Upstream:
                           <BitcoinCustomFeeInput
                             isSendingMax={false}

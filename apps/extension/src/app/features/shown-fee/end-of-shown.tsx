@@ -14,11 +14,12 @@ interface EndOfShownProps extends Omit<BoxProps, 'end'> {
 }
 
 /**
- * The end of what has to be seen: a point that takes no room, at the edge that is
- * named (`top` or `bottom`) of the positioned element it stands in.
+ * The end of what has to be seen: a point that takes no room, right below the `bottom`
+ * of the positioned element it stands in, so the last line above it is whole in the
+ * window by then.
  */
 export function EndOfShown({ end, ...edge }: EndOfShownProps) {
-  return <Box ref={end} position="absolute" height="1px" width="1px" {...edge} />;
+  return <Box ref={end} position="absolute" height="1px" width="1px" mb="-1px" {...edge} />;
 }
 
 interface WaitsForEndProps {
