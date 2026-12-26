@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { useEffect, useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 
 import { base64, hex } from '@scure/base';
@@ -43,9 +43,12 @@ import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
 import { RouteUrls } from '@shared/route-urls';
 import { openStoredWallet, walletIdOf } from '@shared/storage/wallet-of-window';
 
+import { assertSigningOwnWallet } from '@app/common/assert-signing-own-wallet';
 import { postBidToCat21Orderbook } from '@app/common/cat21-orderbook/cat21-orderbook-client';
 import { readAgainInterval } from '@app/common/hooks/use-read-again-while-held';
+import { endMissedLock, missedLockReason, subscribeToMissedLock } from '@app/common/missed-lock';
 import {
+  lockedText,
   nothingSignedText,
   otherOwnerInRequestText,
   otherOwnerText,
@@ -2253,6 +2256,211 @@ describe('a tick before the coins are read again', () => {
         expect(mocks.sign).not.toHaveBeenCalled();
       }
     );
+  });
+
+  describe('an agent asks and the window missed that the wallet was locked', () => {
+    const CALL = 'call-1';
+    const requests: [string, () => Record<string, unknown>][] = [
+      ['cat21_mint', () => ({ recipient: RECIPIENT, feeRate: 5, mode: 'manual' })],
+      [
+        'cat21_transfer',
+        () => ({ catId: CAT_ID, recipient: RECIPIENT, feeRate: 5, mode: 'manual' }),
+      ],
+      ['cat21_create_ask', () => askForTheCat().bid],
+      ['cat21_accept_bid', () => bidToAccept()],
+      ['cat21_place_bid', () => bidForTheCat().bid],
+    ];
+
+    /** What the browser session holds; it outlives the page. */
+    let stored: Map<string, unknown>;
+    /** What was booked on the day's limit. */
+    let booked: unknown[];
+    const signed = vi.fn();
+
+    function unlockedAs(name: string) {
+      return `${walletIdOf(storedRoot())}:${name}`;
+    }
+
+    /** The real relay of the service worker, up to the address of the window it opens. */
+    async function agentAsks(type: string, payload: Record<string, unknown>) {
+      const hears: ((message: unknown) => void)[] = [];
+      mocks.sendMessage.mockImplementation((message: unknown) => {
+        for (const hear of [...hears]) hear(message);
+        return Promise.resolve();
+      });
+      const answered = vi.fn();
+      const asks: ((message: unknown) => void)[] = [];
+      const opened = Promise.withResolvers<string>();
+      function notAsked(): Promise<never> {
+        return Promise.reject(new Error('not asked here'));
+      }
+      attachNativeHostToPopupRelay({
+        port: {
+          postMessage: answered,
+          onMessage: { addListener: listener => asks.push(listener) },
+          onDisconnect: { addListener: () => undefined },
+        },
+        hello: { readNetwork: () => null, subscribe: () => () => undefined },
+        storage: chrome.storage.session,
+        triggerPopupOpen(route, urlParams) {
+          opened.resolve(`${route}?${urlParams.toString()}`);
+          return Promise.resolve();
+        },
+        onMessage: {
+          addListener: listener => hears.push(listener),
+          removeListener: listener => hears.splice(hears.indexOf(listener), 1),
+        },
+        readOnlyProbes: {
+          listCatsAtActiveAccount: notAsked,
+          readWalletStatus: notAsked,
+          readFeeRates: notAsked,
+          orderbookAsks: notAsked,
+          orderbookBids: notAsked,
+          readCat21OrdStatus: notAsked,
+        },
+        verifyResultBusSender: () => true,
+        runAutonomous: notAsked,
+        resolveAcceptBid: notAsked,
+      });
+      asks.forEach(listener => listener({ id: CALL, type, payload }));
+      return { answered, address: await opened.promise };
+    }
+
+    /** The stored request says that the window confirms it by itself. */
+    function withoutClick() {
+      for (const [key, entry] of stored)
+        if (key.startsWith('cat21-request-')) Object(Object(entry).intent).mode = 'autonomous';
+    }
+
+    /** The password page takes the place of the route, as `AccountGate` does it, at the same address. */
+    function Page() {
+      const reason = useSyncExternalStore(subscribeToMissedLock, missedLockReason);
+      return reason === null ? <Cat21ConfirmDialogRoute /> : <p>{reason}</p>;
+    }
+
+    beforeEach(() => {
+      policy({ dailyCapSats: 1_000_000 });
+      onCatCoin = [];
+      mocks.coins = [CLEAN];
+      booked = [];
+      signed.mockReset();
+      // As the real signer: it asks right before the signature, also for the orderbook.
+      async function signAsReal() {
+        await assertSigningOwnWallet({
+          ...MADE_FOR,
+          isAccountNamedByRequest: false,
+          isNetworkNamedBySite: false,
+        });
+        signed();
+        throw new Error('a signature was made');
+      }
+      mocks.sign.mockImplementation(signAsReal);
+      mocks.signSession.mockImplementation(signAsReal);
+      stored = new Map<string, unknown>([
+        ['encryptionKey', 'session-key'],
+        ['walletUnlockId', unlockedAs('this unlock')],
+      ]);
+      vi.stubGlobal('chrome', {
+        ...chrome,
+        storage: {
+          ...chrome.storage,
+          session: {
+            get: (keys: string | string[]) =>
+              Promise.resolve(
+                Object.fromEntries(
+                  [keys].flat().flatMap(key => (stored.has(key) ? [[key, stored.get(key)]] : []))
+                )
+              ),
+            set(items: Record<string, unknown>) {
+              for (const [key, value] of Object.entries(items))
+                stored.set(key, structuredClone(value));
+              return Promise.resolve();
+            },
+            remove(keys: string | string[]) {
+              for (const key of [keys].flat()) stored.delete(key);
+              return Promise.resolve();
+            },
+          },
+        },
+        runtime: {
+          ...chrome.runtime,
+          connect({ name }: { name: string }) {
+            const listeners: ((message: unknown) => void)[] = [];
+            return {
+              postMessage(message: unknown) {
+                if (name === CAT21_LIMITS_PORT) {
+                  void mocks.limits().then(answer => listeners.forEach(hear => hear(answer)));
+                  return;
+                }
+                if (Object(message).kind === 'book-manual') booked.push(message);
+                queueMicrotask(() => listeners.forEach(hear => hear({ ok: true, sats: 0 })));
+              },
+              disconnect: () => undefined,
+              onMessage: {
+                addListener: (listener: (message: unknown) => void) => listeners.push(listener),
+              },
+              onDisconnect: { addListener: () => undefined },
+            };
+          },
+        },
+      });
+    });
+    afterEach(() => {
+      endMissedLock();
+      mocks.signSession.mockReset();
+    });
+
+    describe.each(['with a click', 'without a click'])('%s', how => {
+      it.each(requests)(
+        '%s: it is refused once, and does not run again after the password',
+        async (type, payload) => {
+          const agent = await agentAsks(type, payload());
+          if (how === 'without a click') withoutClick();
+          // Locked, and unlocked again elsewhere; nothing told this window.
+          stored.set('walletUnlockId', unlockedAs('the next unlock'));
+          render(
+            <QueryClientProvider
+              client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+            >
+              <MemoryRouter initialEntries={['/', agent.address]}>
+                <Routes>
+                  <Route path="/" element={<p>Left</p>} />
+                  <Route path="*" element={<Page />} />
+                </Routes>
+              </MemoryRouter>
+            </QueryClientProvider>
+          );
+          if (how === 'with a click') {
+            await screen.findByTestId('cat21-confirmation-approve', undefined, SETTLED);
+            await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SETTLED);
+            expect(agent.answered).not.toHaveBeenCalled();
+            fireEvent.click(approve());
+          }
+          await screen.findByText(lockedText, undefined, SETTLED);
+          await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+          expect(agent.answered).toHaveBeenCalledWith({
+            type: `${type}:result`,
+            id: CALL,
+            payload: {
+              ok: false,
+              value: expect.objectContaining({ detail: expect.stringContaining(lockedText) }),
+            },
+          });
+
+          // The password: the page that was open comes back in the unlock of this moment.
+          keepUnlockId(unlockedAs('the next unlock'));
+          act(() => endMissedLock());
+          await screen.findByTestId('cat21-confirm-expired', undefined, SETTLED);
+          expect(screen.queryByTestId('cat21-confirmation-approve')).toBeNull();
+          expect(answers()).toHaveLength(1);
+          expect(agent.answered).toHaveBeenCalledTimes(1);
+          expect(signed).not.toHaveBeenCalled();
+          expect(booked).toEqual([]);
+          expect(mocks.send).not.toHaveBeenCalled();
+        },
+        30_000
+      );
+    });
   });
 });
 
