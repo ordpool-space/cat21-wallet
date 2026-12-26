@@ -98,7 +98,9 @@ export function usePsbtRequest() {
           // is answered shows no second Confirm. Upstream:
           // setIsLoading(false);
 
-          // HACK -- Cat21: the signature is the one answer, also before the next render.
+          // HACK -- Cat21: a page that closed while the coins were noted answers nothing. Else the
+          // signature is the one answer, also before the next render.
+          if (!isOpen()) return;
           close();
           finalizePsbt({
             data: { hex: bytesToHex(signedPsbt) },
@@ -110,8 +112,8 @@ export function usePsbtRequest() {
           // HACK -- Cat21: nobody waits for the answer of a closed request.
           if (e instanceof RequestClosedError) return;
           return navigate(RouteUrls.RequestError, {
-            // HACK -- Cat21: no way back to a second Confirm, and a dropped signature is told
-            // as one. Upstream:
+            // HACK -- Cat21: no way back to a second Confirm, and a dropped signature and a fee
+            // that is known by now are told as such. Upstream:
             // state: { message: isError(e) ? e.message : '', title: 'Failed to sign' },
             replace: true,
             state: noSignatureState(e, { hasSignature }),

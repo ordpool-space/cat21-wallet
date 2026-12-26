@@ -50,6 +50,12 @@ describe('humanizeCat21Error', () => {
     expect(copy).not.toMatch(/Add funds/);
   });
 
+  it('says that the request describes a coin differently than the network, for a bid that does', () => {
+    expect(humanizeCat21Error('inbound-bid-mismatch', 'seller-coin-mismatch: another value')).toBe(
+      'This request describes a coin differently than the network does, so nothing was signed.'
+    );
+  });
+
   // The three SDK expert-required messages are not a lack of funds, so none of
   // them reads "Add funds". They arrive as the service renders them: the
   // `funding-pick-failed:` prefix plus the SDK message.
@@ -410,6 +416,7 @@ describe('humanizeCat21Error', () => {
       'payment-output-wrong-address',
       'policy-denied',
       'price-below-floor',
+      'seller-coin-mismatch',
       'sighash-not-all',
       'spend-above-action-cap',
       'transport-not-trusted-for-autonomous',

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 
+import { bytesToHex } from '@noble/hashes/utils';
 import type { Transaction } from '@scure/btc-signer';
 import type { TransactionInput, TransactionOutput } from '@scure/btc-signer/psbt';
 
@@ -62,9 +63,15 @@ interface PsbtSigningReview {
   fee: FeeKnowledge;
   /**
    * Reads every coin once more, until `wait` at the latest: whether the network has each one
-   * the fee waits for, and the coins to approve, with what it contradicts now.
+   * the fee waits for, whether it has one now whose content or whose place before an asset
+   * changes what the window says (what is on that coin is not read here), and the coins to
+   * approve, with what it contradicts now.
    */
-  readFeeNow(wait: AbortSignal): Promise<{ isKnown: boolean; approvedCoins: ApprovedCoin[] }>;
+  readFeeNow(wait: AbortSignal): Promise<{
+    isKnown: boolean;
+    hasNewCoin: boolean;
+    approvedCoins: ApprovedCoin[];
+  }>;
   /** Every input with its coin as the network answered it; `null` until all are read. */
   networkInputs: InputOnNetwork[] | null;
   /** The coins of the request with what is known about each: what Confirm approves. */
@@ -95,7 +102,7 @@ export function usePsbtSigningReview({
   const { segwit, taproot } = useOwnPublicKeys();
   const plan = planPsbtSigning(
     inputs,
-    outputs.length,
+    outputs,
     { segwit, taproot },
     descriptorIndexes
       ? { kind: 'descriptor', positions: descriptorIndexes, isOurs: isInDescriptor }
@@ -142,7 +149,27 @@ export function usePsbtSigningReview({
   const requestOutputs = outputs.map(({ amount = 0n, script }) => ({
     address: script ? addressOf(script) : null,
     amount,
+    script: bytesToHex(script ?? new Uint8Array()),
   }));
+  const amounts = signedAmounts({
+    ...ofOurs,
+    outputs: requestOutputs.map(({ address, amount }) => ({ address, amount })),
+    carriedBy: outpoint => assetsCarried(contents.contentOf(outpoint)),
+  });
+
+  function isCoinProven(position: number): boolean {
+    const { isProven, outpoint } = plan.coins[position];
+    return isProven || coins.coinOf(outpoint)?.state === 'found';
+  }
+  const change = whatCanChange({
+    psbtHex,
+    plan,
+    outputs: requestOutputs,
+    unsigned: amounts.unsigned,
+    proven: plan.coins.map((_, position) => isCoinProven(position)),
+    wallet,
+    contentOf: contents.contentOf,
+  });
 
   const unknownFee =
     refusal === null && networkInputs !== null
@@ -154,15 +181,6 @@ export function usePsbtSigningReview({
           unsigned,
         })
       : null;
-  function isCoinProven(position: number): boolean {
-    const { isProven, outpoint } = plan.coins[position];
-    return isProven || coins.coinOf(outpoint)?.state === 'found';
-  }
-  const amounts = signedAmounts({
-    ...ofOurs,
-    outputs: requestOutputs,
-    carriedBy: outpoint => assetsCarried(contents.contentOf(outpoint)),
-  });
   const isAnyFeeSaid = unknownFee === null || unknownFee.named !== null;
   const possible =
     refusal === null && networkInputs !== null && isAnyFeeSaid
@@ -200,10 +218,23 @@ export function usePsbtSigningReview({
     outpoint,
     shown: state,
   }));
+  /** Whether the window says something about this coin, or about assets whose way it decides. */
+  function isCoinShown(outpoint: string): boolean {
+    const position = plan.coins.findIndex(coin => coin.outpoint === outpoint);
+    return (
+      plan.targets.some(target => target.position === position) ||
+      unsigned.includes(position) ||
+      [...change.assets, ...change.info].some(coin => coin.position > position)
+    );
+  }
   async function readFeeNow(wait: AbortSignal) {
     const coinOf = await coins.readNow(wait);
     return {
       isKnown: isFeeKnownBy(plan.coins, coinOf),
+      hasNewCoin: approvedCoins.some(
+        ({ outpoint, shown }) =>
+          shown !== 'found' && coinOf(outpoint)?.state === 'found' && isCoinShown(outpoint)
+      ),
       approvedCoins: approvedCoins.map(coin =>
         coinOf(coin.outpoint)?.state === 'mismatch' ? { ...coin, shown: 'mismatch' as const } : coin
       ),
@@ -230,13 +261,7 @@ export function usePsbtSigningReview({
         sighashType,
       })),
       amounts,
-      change: whatCanChange({
-        psbtHex,
-        plan,
-        outputs: requestOutputs,
-        ownAddresses,
-        contentOf: contents.contentOf,
-      }),
+      change,
       unknownFee,
       highFee,
     },

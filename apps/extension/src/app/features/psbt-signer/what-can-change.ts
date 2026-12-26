@@ -1,16 +1,23 @@
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
-import { type CoinAssetKind, type UtxoAssetDetail, coinAssetLines } from 'ordpool-sdk/core';
+import {
+  type CoinAssetKind,
+  type UtxoAssetDetail,
+  coinAssetLines,
+  rareSatGroupInSentence,
+} from 'ordpool-sdk/core';
 
 import type { SignedInputContent } from '@app/features/plain-send-coins/plain-send-coins.types';
 
-import type { CoinAtInput, PsbtSigningPlan, SigningTarget } from './psbt-signing.types';
-import { type PlacedAsset, isLandingCertain, isTransactionFixed } from './signature-scope';
-import type { RequestOutput } from './signed-amounts';
-
-/** What stands for everything on a coin that could not be named. */
-export const unknownAsset = 'whatever is on this coin';
-const maxNamedAssets = 3;
+import {
+  type AssetsAtRisk,
+  type AssetsInfo,
+  assetsOnTheWay,
+  unknownAsset,
+} from './assets-on-the-way';
+import type { PsbtSigningPlan, WalletAddresses } from './psbt-signing.types';
+import { type PlacedAsset, isTransactionFixed } from './signature-scope';
+import type { RequestOutput, UnsignedCoin } from './signed-amounts';
 
 const whatCanChangeCopy = {
   coinsAdded:
@@ -21,13 +28,6 @@ const whatCanChangeCopy = {
   outputPerCard: 'Each signature protects only the output on its own card.',
   outputOnSomeCards:
     'A coin whose card names a protected output can be spent as soon as that one output is paid. What you sign now for your other coins only counts if every output stays as shown.',
-  exchanged: (asset: string, amount: string, address: string) =>
-    `Whoever completes this transaction gets ${asset}. You get ${amount} at ${address}.`,
-  exchangedConsent: (asset: string, value: string, amount: string) =>
-    `I give away ${asset} and the ${value} it sits on for ${amount}.`,
-  mayBeLost: (asset: string) =>
-    `Others can change this transaction so that ${asset} goes to someone else.`,
-  mayBeLostConsent: (asset: string) => `I understand that I may lose ${asset}.`,
 };
 
 /** What others can change once the wallet signed. */
@@ -41,36 +41,35 @@ export type OpenAfterSigning =
   /** Some signatures protect one output, the others all of them. */
   | { kind: 'output-on-some-cards' };
 
-/** The assets of a coin whose way is open after signing: one box to tick. */
-export interface AssetsAtRisk extends CoinAtInput {
-  names: string[];
-  /** What the coin holds and what the protected output pays us for it, or `null` without such a one. */
-  exchange: { value: bigint; paid: RequestOutput } | null;
-  /** Names this very statement for this very request; another content or request has another one. */
+/** The assets of a coin that leave this account or may leave it, with its box. */
+interface AssetsToConfirm extends AssetsAtRisk {
+  /**
+   * Names this very statement for this very request: another content, place, address or amount
+   * has another one, so a tick is for what stood beside it.
+   */
   token: string;
 }
 
 export interface WhatCanChange {
   /** `null` when the signatures fix the whole transaction. */
   open: OpenAfterSigning | null;
-  assets: AssetsAtRisk[];
+  /** What leaves this account or may leave it: one box per coin. */
+  assets: AssetsToConfirm[];
+  /** What is said without a box: another account of ours gets it, or nothing is signed for it. */
+  info: AssetsInfo[];
 }
 
 interface WhatCanChangeArgs {
   /** The request as it was sent, so that a tick is for this one only. */
   psbtHex: string;
   plan: PsbtSigningPlan;
-  outputs: RequestOutput[];
-  ownAddresses: readonly string[];
+  outputs: (RequestOutput & { script: string })[];
+  /** The coins of ours the request spends and does not ask to sign (`signedAmounts`). */
+  unsigned: Pick<UnsignedCoin, 'position' | 'spentBy' | 'signedFor'>[];
+  /** For each input whether script and value of its coin are proven. */
+  proven: readonly boolean[];
+  wallet: Pick<WalletAddresses, 'own' | 'home'>;
   contentOf(outpoint: string): SignedInputContent;
-}
-
-/** "A", "A and B", "A, B and C", "A, B, C and 4 more". */
-function listOf(names: string[]): string {
-  const rest = names.length - maxNamedAssets;
-  const shown = rest > 0 ? [...names.slice(0, maxNamedAssets), `${rest} more`] : names;
-  if (shown.length === 1) return shown[0];
-  return `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
 }
 
 type FormatAmount = (amount: bigint) => string;
@@ -94,29 +93,21 @@ export function openText(open: OpenAfterSigning, formatAmount: FormatAmount): st
   }
 }
 
-/** What the dialog says about the assets of a coin, and the statement the person ticks. */
-export function assetsText({ names, exchange }: AssetsAtRisk, formatAmount: FormatAmount) {
-  const asset = listOf(names);
-  if (exchange === null) {
-    return {
-      text: whatCanChangeCopy.mayBeLost(asset),
-      statement: whatCanChangeCopy.mayBeLostConsent(asset),
-    };
-  }
-  const paid = formatAmount(exchange.paid.amount);
-  return {
-    text: whatCanChangeCopy.exchanged(asset, paid, exchange.paid.address ?? ''),
-    statement: whatCanChangeCopy.exchangedConsent(asset, formatAmount(exchange.value), paid),
-  };
-}
-
-function placeOf(kind: CoinAssetKind | undefined): PlacedAsset {
+/** Where an asset sits: of a rare sat the scan says it, of the others that are on a sat it does not. */
+function placeOf(kind: CoinAssetKind | undefined, rareSatOffset: number | undefined): PlacedAsset {
   if (kind === undefined) return { kind: 'unknown' };
-  return kind === 'rune' ? { kind } : { kind: 'sat', offset: null };
+  if (kind === 'rune') return { kind };
+  const isPlaced = kind === 'rare-sat' && rareSatOffset !== undefined;
+  return { kind: 'sat', offset: isPlaced ? BigInt(rareSatOffset) : null };
 }
 
 interface NamedAsset {
+  /** The line of the asset, as the window lists what a coin carries. */
   name: string;
+  /** The asset as a sentence names it; the same for every line about one sat. */
+  inSentence: string;
+  /** Whether `inSentence` names more than one thing. */
+  isSeveral: boolean;
   /** What `name` shortens, or `null` when it is complete. */
   fullName: string | null;
   asset: PlacedAsset;
@@ -124,17 +115,56 @@ interface NamedAsset {
 
 const unknownContent: NamedAsset = {
   name: unknownAsset,
+  inSentence: unknownAsset,
+  isSeveral: false,
   fullName: null,
   asset: { kind: 'unknown' },
 };
 
-/** Each named asset with its place; the scan does not say on which sat most of them sit. */
+/** The rare sats of a coin in the order of their lines, each entry one kind of one sat. */
+function rareSatsOf({ rareSat, rareSats }: UtxoAssetDetail) {
+  if (rareSats.length > 0 || !rareSat) return rareSats;
+  return [{ sat: rareSat.sat, block: rareSat.block, kind: rareSat.rarity, offset: undefined }];
+}
+
+/** The ids of the cats of a coin whose number is not known. They share one line, which names none of them. */
+export function unnumberedCatIds({ catIds, cats }: UtxoAssetDetail): string[] {
+  if (cats.length === 0) return catIds;
+  return cats.flatMap(({ catId, number }) => (number === null ? [catId] : []));
+}
+
+/** How a sentence names these cats. */
+function unnumberedCats(count: number): string {
+  return count === 1
+    ? 'a cat whose number is not known'
+    : `${count} cats whose numbers are not known`;
+}
+
+/** Each named asset with its place. The lines of the rare sats stand in the order of `rareSats`. */
 function placedAssets(assets: UtxoAssetDetail): NamedAsset[] {
-  const named = coinAssetLines(assets).map(({ parts, text, title }) => ({
-    name: text,
-    fullName: title,
-    asset: placeOf(parts?.kind),
-  }));
+  const lines = coinAssetLines(assets);
+  const rareSats = rareSatsOf(assets);
+  const numbered = assets.cats.filter(({ number }) => number !== null).length;
+  const unnumbered = unnumberedCatIds(assets).length;
+  const firstRareSat = lines.findIndex(({ parts }) => parts?.kind === 'rare-sat');
+  const firstCat = lines.findIndex(({ parts }) => parts?.kind === 'cat');
+  const named = lines.map(({ parts, text, title }, index): NamedAsset => {
+    const kind = parts?.kind;
+    const rareSat = kind === 'rare-sat' ? rareSats[index - firstRareSat] : undefined;
+    // The line of the cats without a number stands behind those of the numbered ones.
+    const isUnnumbered = kind === 'cat' && index === firstCat + numbered;
+    function inSentence() {
+      if (rareSat) return rareSatGroupInSentence(rareSats.filter(({ sat }) => sat === rareSat.sat));
+      return isUnnumbered ? unnumberedCats(unnumbered) : text;
+    }
+    return {
+      name: text,
+      inSentence: inSentence(),
+      isSeveral: isUnnumbered && unnumbered > 1,
+      fullName: title,
+      asset: placeOf(kind, rareSat?.offset),
+    };
+  });
   const isComplete = named.length > 0 && !assets.incomplete;
   return isComplete ? named : [...named, unknownContent];
 }
@@ -162,15 +192,17 @@ export function assetsCarried(content: SignedInputContent): CoinContents {
 }
 
 /**
- * What others can still change once the wallet signed, from the inputs the
- * wallet signs and the types it signs them with. A request whose signatures fix
- * everything leaves nothing open; an asset is named only when its way is.
+ * Where the assets of a request go, and what others can still change once the
+ * wallet signed, from the inputs the wallet signs and the types it signs them
+ * with. A request whose signatures fix everything leaves nothing open.
  */
 export function whatCanChange({
   psbtHex,
   plan,
   outputs,
-  ownAddresses,
+  unsigned,
+  proven,
+  wallet,
   contentOf,
 }: WhatCanChangeArgs): WhatCanChange {
   const { coins, targets } = plan;
@@ -182,37 +214,52 @@ export function whatCanChange({
     }
     if (single.length < targets.length) return { kind: 'output-on-some-cards' };
     if (single.length > 1) return { kind: 'output-per-card' };
-    return { kind: 'one-output', output: outputs[single[0].position] };
+    const { address, amount } = outputs[single[0].position];
+    return { kind: 'one-output', output: { address, amount } };
+  }
+  function coinAt(position: number) {
+    const { outpoint } = coins[position];
+    return { position, outpoint, carries: assetsCarried(contentOf(outpoint)) };
   }
 
-  function assetsOf(target: SigningTarget): AssetsAtRisk[] {
-    const { position, outpoint, amount, scope, sighashType } = target;
-    const names = placedContent(contentOf(outpoint))
-      .filter(
-        ({ asset }) =>
-          !isLandingCertain({
-            signed: target,
-            asset,
-            inputAmounts: coins.map(coin => coin.amount),
-            outputAmounts: outputs.map(output => output.amount),
-          })
-      )
-      .map(({ name }) => name);
-    if (names.length === 0) return [];
-    const ownOutput = scope.outputs === 'own-position' ? outputs[position] : undefined;
-    const isPaidToUs = !!ownOutput?.address && ownAddresses.includes(ownOutput.address);
-    return [
-      {
-        position,
-        outpoint,
-        names,
-        exchange: isPaidToUs ? { value: amount, paid: ownOutput } : null,
-        token: bytesToHex(
-          sha256(utf8ToBytes(JSON.stringify([psbtHex, position, sighashType, names])))
-        ),
-      },
-    ];
-  }
-
-  return { open: openAfterSigning(), assets: targets.flatMap(assetsOf) };
+  const { assets, info } = assetsOnTheWay({
+    tx: {
+      inputValues: coins.map(({ amount }) => amount),
+      outputs: outputs.map(({ address, amount, script }) => ({ address, script, value: amount })),
+    },
+    coins: [
+      ...targets.map(({ position, scope, spentBy }) => ({
+        ...coinAt(position),
+        scope,
+        signedFor: null,
+        isOurs: spentBy === 'our-key',
+      })),
+      ...unsigned.map(({ position, signedFor, spentBy }) => ({
+        ...coinAt(position),
+        scope: null,
+        signedFor,
+        isOurs: spentBy === 'our-key',
+      })),
+    ],
+    proven,
+    wallet,
+  });
+  const typeAt = new Map(targets.map(({ position, sighashType }) => [position, sighashType]));
+  return {
+    open: openAfterSigning(),
+    assets: assets.map(risk => ({
+      ...risk,
+      token: bytesToHex(
+        sha256(
+          utf8ToBytes(
+            JSON.stringify(
+              ['assets', psbtHex, typeAt.get(risk.position), risk],
+              (_, value: unknown) => (typeof value === 'bigint' ? value.toString() : value)
+            )
+          )
+        )
+      ),
+    })),
+    info,
+  };
 }

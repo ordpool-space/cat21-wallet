@@ -4,6 +4,7 @@ import type * as btc from '@scure/btc-signer';
 
 import {
   getPsbtTxInputs,
+  getPsbtTxOutputs,
   makeNativeSegwitAddressIndexDerivationPath,
   makeTaprootAddressIndexDerivationPath,
 } from '@leather.io/bitcoin';
@@ -67,7 +68,7 @@ export function usePsbtSigningGate() {
       const keys = { segwit, taproot };
       const plan = planPsbtSigning(
         getPsbtTxInputs(tx),
-        tx.outputsLength,
+        getPsbtTxOutputs(tx),
         keys,
         request,
         allowedSighash

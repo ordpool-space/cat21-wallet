@@ -17,6 +17,7 @@ import {
 
 import { stoppedSentenceIn } from '@app/common/nothing-signed';
 import { otherOwnerTextHere } from '@app/common/request-window';
+import { coinOnNetworkCopy } from '@app/features/psbt-signer/coin-on-network';
 
 import { type FundingNoticeModel, truncateMiddle } from './cat21-funding-notice.model';
 
@@ -313,6 +314,7 @@ export function humanizeCat21Error(
   }
   // Bid and price mismatches.
   if (has('wrong-price')) return 'The price does not match the bid. Refresh and try again.';
+  if (has('seller-coin-mismatch')) return coinOnNetworkCopy.mismatch;
   if (has('payment-output-wrong-address')) {
     return 'This bid pays the wrong address. Ask the buyer for a fresh bid.';
   }

@@ -25,6 +25,8 @@ export const RECIPIENT = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
 interface PlainSendCoin extends AddressCoinMock {
   /** The coin carries an inscription. */
   inscribed: boolean;
+  /** How many inscriptions an inscribed coin carries: one, when left out. */
+  inscriptionCount?: number;
   /** The coin is the output of a mint and carries its cat. */
   hasCat?: boolean;
 }
@@ -95,7 +97,8 @@ export async function mockOrdOutputs(context: BrowserContext, coins: PlainSendCo
         json: { ...answer, cats: coin.hasCat ? [`${coin.txid}i0`] : [], runes: null },
       });
     }
-    const inscriptions = coin.inscribed ? [`${coin.txid}i0`] : [];
+    const count = coin.inscribed ? (coin.inscriptionCount ?? 1) : 0;
+    const inscriptions = Array.from({ length: count }, (_, index) => `${coin.txid}i${index}`);
     return route.fulfill({ json: { ...answer, inscriptions, runes: {} } });
   });
 }

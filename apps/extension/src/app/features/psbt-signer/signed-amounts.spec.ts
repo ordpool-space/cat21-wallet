@@ -280,6 +280,7 @@ describe('an own coin the request does not sign', () => {
   it('is not handed out when its older signature fixes other outputs than shown', () => {
     for (const [signedFor, type] of [
       ['every', ALL],
+      ['every-output', ALL_ANYONECANPAY],
       ['one', SINGLE],
       ['none', btc.SigHash.NONE],
       [null, ALL],
@@ -291,7 +292,7 @@ describe('an own coin the request does not sign', () => {
       const { plan, shown } = shownRequest({ tx, keys, wallet, request, allowed });
       expect(shown.amounts.unsigned).toMatchObject([{ position: 1, signedFor }]);
       const signed = sign({ tx, plan });
-      for (const other of ['every', 'one', 'none', 'unknown', null] as const) {
+      for (const other of ['every', 'every-output', 'one', 'none', 'unknown', null] as const) {
         const unsigned = shown.amounts.unsigned.map(coin => ({ ...coin, signedFor: other }));
         const seen = { ...shown, amounts: { ...shown.amounts, unsigned } };
         const checked = expect(() => assertSignedAsShown(tx, signed, seen, oursWith(network)));
@@ -914,8 +915,14 @@ describe('whatever the wallet signs is shown', () => {
       for (const [where, other] of changedOnce(complete)) {
         // The same content or tick once more says nothing else.
         if (/^(contents|ticked) with \d/u.test(where)) continue;
-        // The place of an asset on its coin decides nothing where every signature fixes it.
-        if (/^contents\.\d+\.carries/u.test(where)) continue;
+        const [, at] = /^contents\.(\d+)\.carries/u.exec(where) ?? [];
+        if (at !== undefined) {
+          // What a coin carries decides nothing where all of it comes back to the account, and
+          // two kinds of assets can go the same way.
+          const { position } = complete.contents[Number(at)];
+          const named = [...complete.change.assets, ...complete.change.info];
+          if (!named.some(coin => coin.position === position) || where.endsWith('.kind')) continue;
+        }
         places.add(where.replaceAll(/\d+/gu, 'n'));
         expect(() => assertSignedAsShown(tx, signed, other as ShownRequest, check), where).toThrow(
           signedAsShownCopy.differs
@@ -953,25 +960,58 @@ describe('whatever the wallet signs is shown', () => {
         "amounts.unsigned.n.carries.assets with n twice",
         "amounts.unsigned.n.carries.assets without n",
         "amounts.unsigned.n.carries.assets.n.asset.kind",
+        "amounts.unsigned.n.carries.assets.n.inSentence",
+        "amounts.unsigned.n.carries.assets.n.isSeveral",
         "amounts.unsigned.n.carries.isComplete",
         "amounts.unsigned.n.outpoint",
         "amounts.unsigned.n.position",
         "amounts.unsigned.n.spentBy",
         "change.assets with n twice",
         "change.assets without n",
+        "change.assets.n.assets with n twice",
+        "change.assets.n.assets without n",
+        "change.assets.n.assets.n.isSeveral",
+        "change.assets.n.assets.n.targets with n twice",
+        "change.assets.n.assets.n.targets without n",
+        "change.assets.n.assets.n.targets.n.isCertain",
+        "change.assets.n.assets.n.targets.n.isOnlyForRunes",
+        "change.assets.n.assets.n.targets.n.output.address",
+        "change.assets.n.assets.n.targets.n.output.script",
+        "change.assets.n.assets.n.targets.n.output.vout",
+        "change.assets.n.assets.n.targets.n.reason",
         "change.assets.n.exchange gone",
-        "change.assets.n.exchange.paid.address",
-        "change.assets.n.exchange.paid.amount",
-        "change.assets.n.exchange.value",
-        "change.assets.n.names with n twice",
-        "change.assets.n.names without n",
+        "change.assets.n.exchange.address",
+        "change.assets.n.exchange.amount",
+        "change.assets.n.isWholeCoin",
         "change.assets.n.outpoint",
         "change.assets.n.position",
+        "change.assets.n.price",
+        "change.assets.n.value",
+        "change.info with n twice",
+        "change.info without n",
+        "change.info.n.assets with n twice",
+        "change.info.n.assets without n",
+        "change.info.n.assets.n.isSeveral",
+        "change.info.n.assets.n.targets with n twice",
+        "change.info.n.assets.n.targets without n",
+        "change.info.n.assets.n.targets.n.isCertain",
+        "change.info.n.assets.n.targets.n.isOnlyForRunes",
+        "change.info.n.assets.n.targets.n.output.address",
+        "change.info.n.assets.n.targets.n.output.script",
+        "change.info.n.assets.n.targets.n.output.vout",
+        "change.info.n.assets.n.targets.n.reason",
+        "change.info.n.outpoint",
+        "change.info.n.position",
         "change.open gone",
         "change.open.kind",
         "change.open.output.address",
         "change.open.output.amount",
         "contents without n",
+        "contents.n.carries.assets with n twice",
+        "contents.n.carries.assets without n",
+        "contents.n.carries.assets.n.inSentence",
+        "contents.n.carries.assets.n.isSeveral",
+        "contents.n.carries.isComplete",
         "contents.n.outpoint",
         "contents.n.position",
         "inputs with n twice",
@@ -996,7 +1036,16 @@ describe('whatever the wallet signs is shown', () => {
     for (const { tx, network, plan, shown } of rounds.slice(0, 60)) {
       const { amounts, change } = shown;
       const [{ position, outpoint }] = plan.targets;
-      const box = { position, outpoint, names: ['A'], exchange: null, token: 'a' };
+      const box = {
+        position,
+        outpoint,
+        assets: [{ name: 'A', isSeveral: false, targets: [] }],
+        value: 1n,
+        isWholeCoin: false,
+        price: null,
+        exchange: null,
+        token: 'a',
+      };
       const others: ShownRequest[] = [
         { ...shown, amounts: { ...amounts, groups: [...amounts.groups, extra] } },
         {
@@ -1054,4 +1103,139 @@ describe('a transaction the signer hands back', () => {
       );
     }
   });
+});
+
+describe('an asset on a coin, by the sighash type of its signature', () => {
+  const { NONE, NONE_ANYONECANPAY } = btc.SigHash;
+  /** ANYONECANPAY alone, which is no sighash type. */
+  const flagAlone = 0x80;
+  const stays: string[] = [];
+  const leaves = ['foreign'];
+  const canChange = ['can-change'];
+  const leavesAndCanChange = ['foreign', 'can-change'];
+  /** The reasons with a tick when the asset comes home and when it goes to a stranger; `null`: refused. */
+  type Reasons = [home: string[], stranger: string[]] | null;
+  const byType: [name: string, type: number, now: Reasons, before: Reasons][] = [
+    ['DEFAULT', DEFAULT, [stays, leaves], [stays, leaves]],
+    ['ALL', ALL, [stays, leaves], [stays, leaves]],
+    ['SINGLE', SINGLE, [stays, leaves], [canChange, canChange]],
+    ['NONE', NONE, null, [canChange, canChange]],
+    ['DEFAULT with ANYONECANPAY', flagAlone, null, [canChange, canChange]],
+    [
+      'ALL with ANYONECANPAY',
+      ALL_ANYONECANPAY,
+      [canChange, leavesAndCanChange],
+      [canChange, leavesAndCanChange],
+    ],
+    [
+      'SINGLE with ANYONECANPAY',
+      SINGLE_ANYONECANPAY,
+      [canChange, canChange],
+      [canChange, canChange],
+    ],
+    ['NONE with ANYONECANPAY', NONE_ANYONECANPAY, null, [canChange, canChange]],
+  ];
+  const forms = [
+    ['P2TR', ordinals],
+    ['P2WPKH', payment],
+  ] as const;
+  const inscribed: SignedInputContent = { state: 'assets', assets: assetDetails.inscription };
+  function contentOf(outpoint: string): SignedInputContent {
+    return outpoint.endsWith(':0') ? inscribed : { state: 'plain' };
+  }
+
+  /** The older signature of input 0 with exactly this type in its bytes. */
+  function signBefore(tx: btc.Transaction, script: Uint8Array, type: number) {
+    const { privateKey, publicKey } = script === ordinals ? taprootKey : segwitKey;
+    const isNamed = type !== flagAlone && !(type === DEFAULT && script === payment);
+    const named = isNamed ? type : ALL;
+    tx.updateInput(0, { sighashType: named }, true);
+    tx.signIdx(privateKey, 0, [named]);
+    if (isNamed) return;
+    const { partialSig = [], tapKeySig = new Uint8Array() } = tx.getInput(0);
+    if (script === ordinals) {
+      const typed = Uint8Array.from([...tapKeySig.slice(0, 64), type]);
+      tx.updateInput(0, { tapKeySig: typed }, true);
+    } else {
+      const [[, signature]] = partialSig;
+      const typed = Uint8Array.from([...signature.slice(0, -1), type]);
+      // The library keeps the signature a key has, so that one goes first.
+      tx.updateInput(0, { partialSig: undefined }, true);
+      tx.updateInput(0, { partialSig: [[publicKey, typed]] }, true);
+    }
+  }
+  function requestWith(script: Uint8Array, type: number, when: 'now' | 'before', to: Uint8Array) {
+    const paid = [
+      { script: to, amount: 1_000n },
+      { script: payment, amount: 900n },
+    ];
+    const isNow = when === 'now';
+    const spent = [spend(script, 1_000n, isNow ? type : undefined), spend(payment, 1_000n)];
+    const request = signingRequestOf(isNow ? undefined : [1]);
+    const { network, tx } = requestOf(spent, paid, isNow ? undefined : [1]);
+    if (!isNow) signBefore(tx, script, type);
+    return { network, tx, ...shownRequest({ tx, keys, wallet, request, allowed, contentOf }) };
+  }
+
+  const rows = forms.flatMap(([form, script]) =>
+    byType.flatMap(([name, type, now, before]) => [
+      { form, script, name, type, when: 'now' as const, reasons: now },
+      { form, script, name, type, when: 'before' as const, reasons: before },
+    ])
+  );
+  it.each(rows)('$form, $name, signed $when', ({ name, script, type, when, reasons }) => {
+    if (reasons === null) {
+      expect(requestWith(script, type, when, payment).plan.refusal).not.toBeNull();
+      return;
+    }
+    // An ECDSA signature has no type 0x00, so nobody knows what an older one with it fixes.
+    const isNoType = name === 'DEFAULT' && script === payment && when === 'before';
+    const expected = isNoType ? [canChange, canChange] : reasons;
+    [payment, foreign].forEach((to, at) => {
+      const { network, plan, shown, tx } = requestWith(script, type, when, to);
+      expect(plan.refusal).toBeNull();
+      const { assets } = shown.change;
+      expect(
+        assets.flatMap(risk => risk.assets.flatMap(({ targets }) => targets.map(t => t.reason)))
+      ).toEqual(expected[at]);
+      const signed = sign({ tx, plan });
+      expect(() => assertSignedAsShown(tx, signed, shown, oursWith(network))).not.toThrow();
+      if (assets.length === 0) return;
+      const without = { ...shown, change: { ...shown.change, assets: [] }, ticked: [] };
+      expect(() => assertSignedAsShown(tx, signed, without, oursWith(network))).toThrow(
+        signedAsShownCopy.differs
+      );
+    });
+  });
+
+  it.each(
+    forms.flatMap(([form, script]) => [
+      { form, script, name: 'SINGLE', type: SINGLE, exchange: null },
+      {
+        form,
+        script,
+        name: 'SINGLE with ANYONECANPAY',
+        type: SINGLE_ANYONECANPAY,
+        exchange: 900n,
+      },
+    ])
+  )(
+    '$form, $name, larger than the output of ours it protects: can change',
+    ({ script, type, exchange }) => {
+      const spent = [spend(script, 1_000n, type), spend(payment, 1_000n)];
+      const paid = [
+        { script: payment, amount: 900n },
+        { script: foreign, amount: 900n },
+      ];
+      const { network, tx } = requestOf(spent, paid);
+      const request = signingRequestOf(undefined);
+      const { plan, shown } = shownRequest({ tx, keys, wallet, request, allowed, contentOf });
+      expect(shown.change.assets).toHaveLength(1);
+      const [risk] = shown.change.assets;
+      expect(risk.assets.flatMap(({ targets }) => targets.map(t => t.reason))).toEqual(canChange);
+      expect(risk.exchange?.amount ?? null).toBe(exchange);
+      const signed = sign({ tx, plan });
+      expect(() => assertSignedAsShown(tx, signed, shown, oursWith(network))).not.toThrow();
+    }
+  );
 });

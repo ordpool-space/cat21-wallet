@@ -111,6 +111,8 @@ const first: Input = {
   witnessUtxo: { script: btc.p2wpkh(foreignKey.publicKey).script, amount },
 };
 
+const added: Input = { ...first, index: 2 };
+
 /** The transaction with a signature of this type on its input 1. */
 function signedWith({ input, privateKey }: Form, sighashType: number, outputs = [paid, paid]) {
   const tx = psbtOf([first, { ...input, sighashType }], outputs);
@@ -143,10 +145,14 @@ function fixedBy(tx: btc.Transaction, isOurKeyAlone: boolean) {
     outputsLength: tx.outputsLength,
   });
 }
-/** Whether the signature on input 1 holds in the same transaction with other outputs. */
-function holdsWith(tx: btc.Transaction, outputs: (typeof paid)[]) {
+/** Whether the signature on input 1 holds in the same transaction with other outputs, or more coins. */
+function holdsWith(tx: btc.Transaction, outputs: (typeof paid)[], more: Input[] = []) {
   const { finalScriptSig: _, finalScriptWitness: __, ...input } = tx.getInput(1);
-  const other = psbtOf([tx.getInput(0) as Input, input as Input], outputs);
+  const { txid: id, index, witnessUtxo } = input;
+  const unsignedCoin = { txid: id, index, witnessUtxo };
+  // The library takes no more coins once a signature stands, so the signature comes last.
+  const other = psbtOf([tx.getInput(0) as Input, unsignedCoin, ...more], outputs);
+  other.updateInput(1, input, true);
   try {
     return carriesOwnSignature(other, 1, keys);
   } catch {
@@ -157,7 +163,7 @@ function holdsWith(tx: btc.Transaction, outputs: (typeof paid)[]) {
 describe('what a signature that is there already fixes of the outputs', () => {
   const types: [string, number, string][] = [
     ['ALL', ALL, 'every'],
-    ['ALL with ANYONECANPAY', ALL_ANYONECANPAY, 'every'],
+    ['ALL with ANYONECANPAY', ALL_ANYONECANPAY, 'every-output'],
     ['SINGLE', SINGLE, 'one'],
     ['SINGLE with ANYONECANPAY', SINGLE_ANYONECANPAY, 'one'],
     ['NONE', NONE, 'none'],
@@ -172,8 +178,11 @@ describe('what a signature that is there already fixes of the outputs', () => {
     const tx = signedWith(form, type);
     expect(fixedBy(tx, form.isOurKeyAlone)).toBe(fixed);
     expect(holdsWith(tx, [paid, paid])).toBe(true);
-    expect(holdsWith(tx, [changed, paid])).toBe(fixed !== 'every');
+    const isEveryOutput = fixed === 'every' || fixed === 'every-output';
+    expect(holdsWith(tx, [changed, paid])).toBe(!isEveryOutput);
     expect(holdsWith(tx, [paid, changed])).toBe(fixed === 'none');
+    // 0x80 is the flag of the type that lets others add coins.
+    expect(holdsWith(tx, [paid, paid], [added])).toBe((type & 0x80) !== 0);
   });
 
   it('is every output for the default type of taproot', () => {
@@ -349,6 +358,8 @@ describe('several signatures of ours on one coin', () => {
     ['unknown', null, SINGLE],
     ['one', SINGLE, ALL],
     ['none', NONE, ALL],
+    ['one', SINGLE, ALL_ANYONECANPAY],
+    ['every-output', ALL_ANYONECANPAY, ALL],
   ])('count as the weakest of them: %s', (fixed, weak, strong) => {
     const [ours, second] = [segwitKey.privateKey, secondAccountKeys.segwit.privateKey];
     const options = { isOurKeyAlone: false, position: 1, outputsLength: 2 };

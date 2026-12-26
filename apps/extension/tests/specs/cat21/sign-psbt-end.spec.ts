@@ -1,35 +1,45 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { type BrowserContext, type Page, expect } from '@playwright/test';
 import * as btc from '@scure/btc-signer';
-import { closeOnceAnswered } from '@tests/fixtures/close-once-answered';
+import { closeOnceAnswered, waitForOpenRequests } from '@tests/fixtures/close-once-answered';
+import { confirmWithAssetTick } from '@tests/fixtures/confirm-signature';
 import { requestReady } from '@tests/fixtures/request-ready';
 import {
   PAYMENT_ADDRESS,
   RECIPIENT,
+  mockOrdOutputs,
   mockPlainSendAccount,
   paymentCoin,
 } from '@tests/mocks/mock-plain-send-account';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { test } from '../../fixtures/fixtures';
 
 /**
  * Confirm of a signPsbt request waits until the end of the request was in the
- * window, for a coin that carries an inscription and signatures that fix
- * everything, so that no box asks for a tick.
+ * window, for a coin that carries an inscription and comes back to the account
+ * as it is, so that no box asks for a tick; and with a box where it leaves.
  */
+const here = path.dirname(fileURLToPath(import.meta.url));
+const OUT_DIR =
+  process.env.CAT21_UX_CAPTURE_DIR ?? path.join(here, '../../../playwright-report/ux-capture');
 const toScroll = 'Scroll down to see the whole request.';
 const checkingCoins = 'Checking your coins.';
 const small = { width: 390, height: 600 };
 const coin = paymentCoin('a1', 100_000, true);
+const funds = paymentCoin('a2', 30_000);
 
 // Signing in and the coin scan each take a while on a busy machine.
 test.setTimeout(120_000);
 
 test.beforeEach(async ({ context, extensionId, onboardingPage, page }) => {
-  await mockPlainSendAccount(context, [coin]);
+  await mockPlainSendAccount(context, [coin, funds]);
   await page.goto(`chrome-extension://${extensionId}/index.html`);
   await onboardingPage.signInWithTestAccount(extensionId);
+  await waitForOpenRequests(page, []);
   await page.goto('localhost:3000', { waitUntil: 'networkidle' });
 });
 
@@ -47,13 +57,20 @@ async function holdContents(context: BrowserContext) {
 }
 
 /** The window of the request does not close itself: the test does, once its reads are answered. */
-async function openRequest(context: BrowserContext, site: Page, size: typeof small) {
+async function openRequest(
+  context: BrowserContext,
+  site: Page,
+  size: typeof small,
+  inscribedTo = PAYMENT_ADDRESS
+) {
   const tx = new btc.Transaction();
   const script = btc.OutScript.encode(btc.Address().decode(PAYMENT_ADDRESS));
-  const witnessUtxo = { script, amount: BigInt(coin.value) };
-  tx.addInput({ txid: hexToBytes(coin.txid), index: coin.vout, witnessUtxo });
-  tx.addOutputAddress(RECIPIENT, 70_000n);
-  tx.addOutputAddress(PAYMENT_ADDRESS, 29_500n);
+  for (const { txid, value, vout } of [coin, funds]) {
+    const witnessUtxo = { script, amount: BigInt(value) };
+    tx.addInput({ txid: hexToBytes(txid), index: vout, witnessUtxo });
+  }
+  tx.addOutputAddress(inscribedTo, BigInt(coin.value));
+  tx.addOutputAddress(RECIPIENT, 29_500n);
   const request = JSON.stringify({ hex: bytesToHex(tx.toPSBT()), network: 'mainnet' });
   const release = await holdContents(context);
   const popupOpens = context.waitForEvent('page');
@@ -131,6 +148,54 @@ test('Confirm waits for the end of the request, and says so', async ({ context, 
   await expect(popup.getByText('See less')).toHaveCount(1);
   await expect(confirm).toBeEnabled();
   await confirm.click();
+  expect(await answer).toHaveProperty('result.hex');
+  await closeOnceAnswered(popup);
+});
+
+test('Confirm waits for the tick for an inscription that leaves', async ({ context, page }) => {
+  const request = await openRequest(context, page, small, RECIPIENT);
+  const { answer, confirm, popup, release, waitsFor } = request;
+  release();
+  await expect(waitsFor).toHaveText(toScroll);
+  await turnWheelToEnd(request);
+  await expect(waitsFor).toHaveText('Tick the box above before you confirm.');
+  await expect(confirm).toBeDisabled();
+  const warning = popup.getByTestId(SendCryptoAssetSelectors.PsbtCanChange);
+  await expect(warning).toContainText('which is not an address of this wallet.');
+  const address = warning.getByRole('button');
+  await address.click();
+  await expect(address).toHaveText(RECIPIENT);
+  await confirmWithAssetTick(popup, /^I give away Inscription .+ and the .+ it sits on to \S+\.$/u);
+  expect(await answer).toHaveProperty('result.hex');
+  await closeOnceAnswered(popup);
+});
+
+test('five inscriptions that leave stand by name where the sentences count them', async ({
+  context,
+  page,
+}) => {
+  await mockOrdOutputs(context, [{ ...coin, inscriptionCount: 5 }]);
+  const request = await openRequest(context, page, { width: 390, height: 1600 }, RECIPIENT);
+  const { answer, popup, release } = request;
+  release();
+  const warning = popup.getByTestId(SendCryptoAssetSelectors.PsbtCanChange);
+  await expect(warning).toContainText('and 2 more go to');
+  const carried = popup.getByTestId(SendCryptoAssetSelectors.PsbtSignedInputAsset);
+  await expect(carried).toHaveText(
+    [0, 1, 2, 3, 4].map(n => new RegExp(`^Inscription .+i${n}$`, 'u'))
+  );
+  for (const name of await carried.all()) await expect(name).toBeVisible();
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  // The end of the window's entrance animations.
+  await popup.addStyleTag({ content: '* { opacity: 1 !important }' });
+  await popup.screenshot({
+    path: path.join(OUT_DIR, 'sign-five-assets-390.png'),
+    animations: 'disabled',
+  });
+  await confirmWithAssetTick(
+    popup,
+    /^I give away Inscription .+ and 2 more and the .+ they sit on to \S+\.$/u
+  );
   expect(await answer).toHaveProperty('result.hex');
   await closeOnceAnswered(popup);
 });

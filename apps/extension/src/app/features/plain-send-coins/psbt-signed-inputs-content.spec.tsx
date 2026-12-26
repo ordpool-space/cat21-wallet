@@ -132,7 +132,7 @@ vi.mock('@app/features/psbt-signer/hooks/use-psbt-signing-review', () => ({
     highFeeComparison: 'reading',
     shown: {
       amounts: { groups: [], ownRules: [], unsigned: [], sent: 0n },
-      change: { open: null, assets: [] },
+      change: { open: null, assets: [], info: [] },
       unknownFee: null,
       highFee: null,
     },

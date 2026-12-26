@@ -28,9 +28,12 @@ it.each([
     [],
   ],
 ])('the error page of %s', (_, state, message, items) => {
-  render(<RequestError />, {
-    wrapper: walletWrapper({ initialEntries: [{ pathname: '/', state }] }),
-  });
+  const Wrapper = walletWrapper({ initialEntries: [{ pathname: '/', state }] });
+  render(
+    <Wrapper>
+      <RequestError />
+    </Wrapper>
+  );
   expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(message);
   expect(screen.queryAllByRole('listitem').map(item => item.textContent)).toEqual(items);
   expect(screen.queryAllByRole('list')).toHaveLength(items.length);

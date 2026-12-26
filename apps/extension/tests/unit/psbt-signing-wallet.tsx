@@ -189,7 +189,11 @@ export function coinsSent(inputs: Input[]): Input[] {
 
 /** A PSBT over the given inputs, their coins sent, and outputs. */
 export function psbtOf(inputs: Input[], outputs: Output[] = [foreignOutput]) {
-  const tx = new btc.Transaction({ allowUnknownInputs: true, disableScriptCheck: true });
+  const tx = new btc.Transaction({
+    allowUnknownInputs: true,
+    allowUnknownOutputs: true,
+    disableScriptCheck: true,
+  });
   for (const input of coinsSent(inputs)) tx.addInput(input);
   // The sighash types of the inputs say nothing yet: nobody signed.
   for (const output of outputs) tx.addOutput(output, true);

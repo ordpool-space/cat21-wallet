@@ -845,6 +845,7 @@ export class Cat21RpcService {
     if (!validation.ok) {
       return bidMismatch(validation);
     }
+    if (!namesCoinOfChain(psbtBytes, catUtxo)) return otherCoinNamed();
 
     // What the seller hands over: every cat and ord inscription on the coin,
     // each named in the intent (ord's `offer accept` rule). A name given
@@ -1178,6 +1179,7 @@ export class Cat21RpcService {
   }
 
   private readBid(intent: Cat21AcceptBidIntent): AcceptBidProceeds | { refused: Cat21RpcResult } {
+    // The dialog reads the bid before the cat is loaded too; the coin is compared once it is.
     const gated = this.gatePipeline({ kind: 'accept_bid', intent });
     if ('result' in gated) return { refused: gated.result };
     const validation = validateAcceptBid(
@@ -1189,12 +1191,20 @@ export class Cat21RpcService {
       },
       this.deps.validateBidPsbt
     );
-    return validation.ok
-      ? {
-          pricePaidSats: validation.pricePaidSats,
-          sellerInputValueSats: validation.sellerInputValueSats,
-        }
-      : { refused: bidMismatch(validation) };
+    if (!validation.ok) return { refused: bidMismatch(validation) };
+    const cat = this.readCatUtxo(gated.resources.catId);
+    if (
+      'catUtxo' in cat &&
+      cat.catUtxo.txid === intent.expectedSellerUtxo.txid &&
+      cat.catUtxo.vout === intent.expectedSellerUtxo.vout &&
+      !namesCoinOfChain(gated.resources.bidPsbtBytes, cat.catUtxo)
+    ) {
+      return { refused: otherCoinNamed() };
+    }
+    return {
+      pricePaidSats: validation.pricePaidSats,
+      sellerInputValueSats: validation.sellerInputValueSats,
+    };
   }
 
   /**
@@ -1475,6 +1485,28 @@ function denied(
   funding?: FundingBlockedErrorJson
 ): Cat21RpcResult {
   return { ok: false, value: { reason, detail, ...(funding ? { funding } : {}) } };
+}
+
+/**
+ * Whether the bid names the script and value the cat's coin has on the chain,
+ * everywhere it names them: in the witness UTXO, which the price counts from, and
+ * in the previous transaction, when it carries one. The signature commits to them.
+ */
+function namesCoinOfChain(psbtBytes: Uint8Array, coin: TransferUtxo): boolean {
+  const { witnessUtxo, nonWitnessUtxo } = btc.Transaction.fromPSBT(psbtBytes).getInput(0);
+  const named = [witnessUtxo, ...(nonWitnessUtxo ? [nonWitnessUtxo.outputs.at(coin.vout)] : [])];
+  return named.every(
+    output =>
+      output?.amount === BigInt(coin.value) &&
+      hex.encode(output.script) === hex.encode(coin.scriptPubKey)
+  );
+}
+
+function otherCoinNamed(): Cat21RpcResult {
+  return denied(
+    'inbound-bid-mismatch',
+    'seller-coin-mismatch: the bid names another script or value for the cat coin than the chain has'
+  );
 }
 
 /** Denial for a bid whose PSBT is not what the intent expects. */

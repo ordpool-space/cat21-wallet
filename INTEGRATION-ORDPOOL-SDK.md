@@ -162,6 +162,11 @@ request is refused. A request is signed as a whole or not at all:
 - Every signature has to fix at least one output. `NONE`, with and without
   `ANYONECANPAY`, is refused, also when `allowedSighash` names it, and so is
   `SINGLE` at an input without an output at its position.
+- `signMessage`, which shows the text, is the only way to a signature on a message.
+  `signPsbt` refuses the forms of BIP 322 and BIP 127: an input the wallet signs
+  with 0 sats, an input of anyone whose `nonWitnessUtxo` is the `to_spend` of a
+  message or that has the field `PSBT_IN_POR_COMMITMENT`, and a signature that
+  fixes one output only, 0 sats to `OP_RETURN` without data.
 - An input the wallet signs has to show how its coin can be spent
   (`redeemScript`, `witnessScript`, or `tapInternalKey` with `tapMerkleRoot` or
   `tapLeafScript`, as its form needs). A legacy input (P2PKH, P2SH multisig)

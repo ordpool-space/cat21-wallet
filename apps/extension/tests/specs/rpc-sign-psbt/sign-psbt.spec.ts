@@ -8,7 +8,11 @@ import { bytesToHex } from '@stacks/common';
 // HACK -- Cat21: the testnet's bitcoin API runs on this machine.
 import { clickThatClosesPopup } from '@tests/click-that-closes-popup';
 import { answerTestnetFeeRates } from '@tests/fixtures/answer-in-page';
-import { confirmSignature, confirmVeryHighFee } from '@tests/fixtures/confirm-signature';
+import {
+  confirmSignature,
+  confirmVeryHighFee,
+  tickEveryAsset,
+} from '@tests/fixtures/confirm-signature';
 import { LOOPBACK_TESTNET, startLoopbackTestnet } from '@tests/fixtures/loopback-testnet';
 import { requestReady } from '@tests/fixtures/request-ready';
 import { TEST_ACCOUNT_SECRET_KEY } from '@tests/page-object-models/onboarding.page';
@@ -167,8 +171,12 @@ test.describe('Sign PSBT', () => {
       const popup = await context.waitForEvent('page');
       await ratesRead?.();
       await popup.waitForTimeout(1000);
-      // HACK -- Cat21: Confirm is free once the end of the request was in view.
-      if (buttonToPress === 'Confirm') return confirmSignature(popup);
+      // HACK -- Cat21: no index can say what a testnet coin carries, and each request here pays
+      // somebody else, so its boxes are ticked. Confirm is free once the end was in view.
+      if (buttonToPress === 'Confirm') {
+        await tickEveryAsset(popup);
+        return confirmSignature(popup);
+      }
       // HACK -- Cat21: the two inputs of `createTestPsbt` pay almost all they hold as the fee.
       if (buttonToPress === 'Confirm very high fee') {
         await test
@@ -177,6 +185,7 @@ test.describe('Sign PSBT', () => {
             /^The fee is very high: 0\.15859292\sBTC.*, about 29,748 times what a fast confirmation costs right now\.$/u,
             requestReady
           );
+        await tickEveryAsset(popup);
         return confirmVeryHighFee(popup);
       }
       const btn = popup.locator(`text="${buttonToPress}"`);
@@ -459,6 +468,7 @@ test.describe('Sign PSBT', () => {
     const popup = await popupOpened;
     await popup.setViewportSize({ width: 390, height: 600 });
     await ratesRead();
+    await tickEveryAsset(popup);
     await confirmVeryHighFee(popup);
 
     const request = await requestPromise;

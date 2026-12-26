@@ -6,42 +6,70 @@ import {
   taprootKey,
   taprootPayment,
 } from '@tests/unit/psbt-signing-wallet';
+import type { UtxoAssetDetail } from 'ordpool-sdk/core';
 
-import { getPsbtTxInputs } from '@leather.io/bitcoin';
+import { getPsbtTxInputs, getPsbtTxOutputs } from '@leather.io/bitcoin';
 
+import { assetDetails } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
+import type { SignedInputContent } from '@app/features/plain-send-coins/plain-send-coins.types';
+
+import { assetsText } from './asset-texts';
 import { planPsbtSigning } from './psbt-signing-plan';
-import { whatCanChange } from './what-can-change';
+import { assetsCarried, whatCanChange } from './what-can-change';
 
 const home = segwitPayment().address ?? '';
 const { ALL_ANYONECANPAY, SINGLE, SINGLE_ANYONECANPAY } = btc.SigHash;
 
+/** The names hold no-break spaces between a word and its number. */
+function plainSpaces(text: string): string {
+  return text.replaceAll('\u00a0', ' ');
+}
+
+interface Shown {
+  address?: string;
+  amount?: bigint;
+  content?: SignedInputContent;
+}
+const notRead: SignedInputContent = { state: 'unknown', reason: 'HTTP 503' };
+/** Every coin says the same: that nobody knows what it carries, unless `content` is another. */
+function toConfirm(
+  psbtHex: string,
+  types: (number | undefined)[],
+  { address = home, amount = 4_000n, content = notRead }: Shown = {}
+) {
+  const script = taprootPayment().script;
+  const tx = psbtOf(
+    types.map((sighashType, index) => ({
+      txid: 'ab'.repeat(32),
+      index,
+      witnessUtxo: { script, amount: 5_000n },
+      sighashType,
+    })),
+    types.map(() => ({ script: segwitPayment().script, amount: 4_000n }))
+  );
+  const keys = { segwit: segwitKey.publicKey, taproot: taprootKey.publicKey };
+  const plan = planPsbtSigning(
+    getPsbtTxInputs(tx),
+    getPsbtTxOutputs(tx),
+    keys,
+    { kind: 'own-inputs' },
+    [ALL_ANYONECANPAY, SINGLE, SINGLE_ANYONECANPAY]
+  );
+  expect(plan.refusal).toBeNull();
+  return whatCanChange({
+    psbtHex,
+    plan,
+    outputs: types.map(() => ({ address, amount, script: '0014' })),
+    unsigned: [],
+    proven: types.map(() => true),
+    wallet: { own: new Set([home]), home: [home] },
+    contentOf: () => content,
+  }).assets;
+}
+
 describe('the token of a tick', () => {
-  function tokensOf(psbtHex: string, types: (number | undefined)[]) {
-    const script = taprootPayment().script;
-    const tx = psbtOf(
-      types.map((sighashType, index) => ({
-        txid: 'ab'.repeat(32),
-        index,
-        witnessUtxo: { script, amount: 5_000n },
-        sighashType,
-      })),
-      types.map(() => ({ script: segwitPayment().script, amount: 4_000n }))
-    );
-    const keys = { segwit: segwitKey.publicKey, taproot: taprootKey.publicKey };
-    const plan = planPsbtSigning(getPsbtTxInputs(tx), types.length, keys, { kind: 'own-inputs' }, [
-      ALL_ANYONECANPAY,
-      SINGLE,
-      SINGLE_ANYONECANPAY,
-    ]);
-    expect(plan.refusal).toBeNull();
-    // Every coin says the same: that nobody knows what it carries.
-    return whatCanChange({
-      psbtHex,
-      plan,
-      outputs: types.map(() => ({ address: home, amount: 4_000n })),
-      ownAddresses: [home],
-      contentOf: () => ({ state: 'unknown', reason: 'HTTP 503' }),
-    }).assets.map(({ token }) => token);
+  function tokensOf(...args: Parameters<typeof toConfirm>) {
+    return toConfirm(...args).map(({ token }) => token);
   }
 
   it('is the same for the same request', () => {
@@ -55,5 +83,127 @@ describe('the token of a tick', () => {
       ...tokensOf('aa', [ALL_ANYONECANPAY]),
     ];
     expect(new Set(tokens).size).toBe(4);
+  });
+
+  it('is another one for another place, amount or content of the same request', () => {
+    const inscribed: SignedInputContent = { state: 'assets', assets: assetDetails.inscription };
+    const others: Shown[] = [
+      {},
+      { address: 'bc1q-foreign' },
+      { address: 'bc1q-foreign', content: inscribed },
+      { address: 'bc1q-foreign', amount: 5_000n },
+      { address: 'bc1q-another', amount: 5_000n },
+    ];
+    const tokens = others.flatMap(shown => tokensOf('aa', [undefined], shown));
+    expect(new Set(tokens).size).toBe(others.length);
+  });
+});
+
+describe('what a coin carries', () => {
+  it('has the place of each rare sat, behind assets whose sat is not known', () => {
+    const { inscription, rareSat, rune } = assetDetails;
+    const [first] = rareSat.rareSats;
+    const assets = {
+      ...inscription,
+      ...{ runeNames: rune.runeNames, runeBalances: rune.runeBalances },
+      rareSat: rareSat.rareSat,
+      rareSats: [
+        { ...first, offset: 7 },
+        { ...first, offset: 900 },
+      ],
+    };
+    const { assets: named } = assetsCarried({ state: 'assets', assets });
+    expect(named.map(({ asset }) => asset)).toEqual([
+      { kind: 'sat', offset: null },
+      { kind: 'rune' },
+      { kind: 'sat', offset: 7n },
+      { kind: 'sat', offset: 900n },
+    ]);
+  });
+});
+
+describe('an asset in the sentences of its box', () => {
+  /** A signature that fixes every output but no other coin: the asset goes to a foreign address. */
+  function saidOf(content: SignedInputContent) {
+    const boxes = toConfirm('aa', [undefined], { address: 'bc1qalien', amount: 5_000n, content });
+    return boxes.map(risk => {
+      const { lines, statement } = assetsText(risk, {
+        formatAmount: amount => `${amount} sats`,
+        shorten: address => address,
+      });
+      return [
+        ...lines.map(([start]) => (typeof start === 'string' ? start : start.address)),
+        statement,
+      ];
+    });
+  }
+  function carrying(assets: UtxoAssetDetail): SignedInputContent {
+    return { state: 'assets', assets };
+  }
+  const { cat, inscription, rareSat, rune } = assetDetails;
+  const [uncommon] = rareSat.rareSats;
+  const [numbered] = cat.cats;
+  const unnumbered = { ...numbered, number: null };
+
+  it.each<[string, SignedInputContent, string, string]>([
+    ['a cat', carrying(cat), 'Cat #7 goes to ', 'Cat #7'],
+    [
+      'an inscription',
+      carrying(inscription),
+      'Inscription abababab…abababi0 goes to ',
+      'Inscription abababab…abababi0',
+    ],
+    ['a rune', carrying(rune), 'Rune UNCOMMON•GOODS 1 ⧉ goes to ', 'Rune UNCOMMON•GOODS 1 ⧉'],
+    [
+      'a rare sat',
+      carrying(rareSat),
+      'The uncommon sat from block 390625 goes to ',
+      'the uncommon sat from block 390625',
+    ],
+    [
+      'a rare sat of two kinds, once',
+      carrying({ ...rareSat, rareSats: [uncommon, { ...uncommon, kind: 'palindrome-2d' }] }),
+      'The uncommon sat from block 390625, also a 2D palindrome goes to ',
+      'the uncommon sat from block 390625, also a 2D palindrome',
+    ],
+    [
+      'a rare sat the scan names without its place',
+      carrying({ ...rareSat, rareSats: [] }),
+      'The uncommon sat from block 390625 goes to ',
+      'the uncommon sat from block 390625',
+    ],
+    [
+      'a cat without a number behind one with a number',
+      carrying({ ...cat, cats: [numbered, unnumbered] }),
+      'Cat #7 and a cat whose number is not known go to ',
+      'Cat #7 and a cat whose number is not known',
+    ],
+    [
+      'a cat the scan gives by its id alone',
+      carrying({ ...cat, cats: [] }),
+      'A cat whose number is not known goes to ',
+      'a cat whose number is not known',
+    ],
+    [
+      'content nobody knows',
+      notRead,
+      'Whatever is on this coin goes to ',
+      'whatever is on this coin',
+    ],
+  ])('is %s', (_, content, line, name) => {
+    const sits = name.includes(' and ') ? 'they sit' : 'it sits';
+    expect(saidOf(content).map(said => said.map(plainSpaces))).toEqual([
+      [line, `I give away ${name} and the 5000 sats ${sits} on to bc1qalien.`],
+    ]);
+  });
+
+  it('is several cats without a number, with the verb for several', () => {
+    const content = carrying({ ...cat, cats: [unnumbered, unnumbered] });
+    expect(saidOf(content)).toEqual([
+      [
+        '2 cats whose numbers are not known go to ',
+        'I give away 2 cats whose numbers are not known and the 5000 sats they sit on to bc1qalien.',
+      ],
+    ]);
   });
 });

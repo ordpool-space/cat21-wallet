@@ -19,11 +19,16 @@ import {
   followRequests,
   waitForOpenRequests,
 } from '../../fixtures/close-once-answered';
-import { confirmSignature } from '../../fixtures/confirm-signature';
+import {
+  confirmSignature,
+  confirmVeryHighFee,
+  confirmWithAssetTick,
+} from '../../fixtures/confirm-signature';
 import { test } from '../../fixtures/fixtures';
 import { startLoopbackBitcoinApi } from '../../fixtures/loopback-bitcoin-api';
 import {
   cat21OrdKeyOf,
+  coinbaseTxidAt,
   fundCleanCoin,
   getCatIdAtOutput,
   getEsploraTx,
@@ -139,19 +144,27 @@ function signedHexOf(response: unknown): string {
   throw new Error(`The wallet returned no signed PSBT: ${JSON.stringify(response)}`);
 }
 
-/** The site asks for a signature of one input, the person confirms, and the site gets the PSBT. */
+/**
+ * The site asks for a signature of one input, or of every input of the wallet, the person
+ * confirms, and the site gets the PSBT. With `statement` the person ticks it first, and
+ * then the very high fee when the request has one.
+ */
 async function signedBySite(
   context: BrowserContext,
   site: Page,
   psbt: Uint8Array,
-  signAtIndex: number
+  signAtIndex?: number,
+  statement?: RegExp,
+  isFeeVeryHigh = false
 ) {
   const { popup, response } = await requestSignature(context, site, {
     hex: bytesToHex(psbt),
     network: 'regtest',
     signAtIndex,
   });
-  await confirmSignature(popup);
+  const confirm = isFeeVeryHigh ? confirmVeryHighFee : confirmSignature;
+  if (statement) await confirmWithAssetTick(popup, statement, confirm);
+  else await confirm(popup);
   return btc.Transaction.fromPSBT(hexToBytes(signedHexOf(await response)));
 }
 
@@ -162,6 +175,11 @@ async function sendAndMine(tx: btc.Transaction) {
   await waitElectrsSynced();
   return getEsploraTx(tx.id);
 }
+
+/** The statements about the one cat of a request, by where it goes. */
+const goesToFee = /^I know that .+ goes to the miner as fee and is lost\.$/u;
+const givesAway = /^I give away .+ and the .+ it sits on to \S+\.$/u;
+const givesAwayForPrice = /^I give away .+ and the .+ it sits on to \S+ for .+\.$/u;
 
 /** Somebody else in a trade, with one key for payment and cats; a fixed test key. */
 const tradePartnerKey = new Uint8Array(32).fill(0x21);
@@ -573,9 +591,10 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
       destinations: { recipientAddress: recipient, senderChangeAddress: owner },
       feeSats: Number(feeSats),
     });
-    // A site asks for one input at a time and hands the signed PSBT on.
-    const catSigned = await signedBySite(context, site, transfer.psbt, 0);
-    const signedTransfer = await signedBySite(context, site, catSigned.toPSBT(), 1);
+    // A site asks for one input at a time and hands the signed PSBT on, which the wallet
+    // reads anew: the cat it signed for leaves, so it is ticked again.
+    const catSigned = await signedBySite(context, site, transfer.psbt, 0, givesAway);
+    const signedTransfer = await signedBySite(context, site, catSigned.toPSBT(), 1, givesAway);
     signedTransfer.finalize();
     await sendAndMine(signedTransfer);
     const output = await waitForCatAtOutput(signedTransfer.id, 0);
@@ -643,7 +662,13 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     signedByBuyer.finalizeIdx(1);
     const offer = signedByBuyer.toPSBT();
 
-    const settlement = await signedBySite(context, await openSite(context), offer, 0);
+    const settlement = await signedBySite(
+      context,
+      await openSite(context),
+      offer,
+      0,
+      givesAwayForPrice
+    );
     settlement.finalizeIdx(0);
     const settled = await sendAndMine(settlement);
     expect(settled.vout[1]).toMatchObject({
@@ -653,5 +678,125 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     const output = await waitForCatAtOutput(settlement.id, 0);
     expect(output.address).toBe(buyer);
     expect(output.cats).toContain(cat21OrdKeyOf(cat.catId));
+  });
+
+  test.describe('where the cat of a request goes', () => {
+    interface CatRequest {
+      /** The cat first, or a payment coin of the wallet before it. */
+      isCatFirst: boolean;
+      /** What the outputs pay, given the value of the cat's coin and of a payment coin. */
+      outputs(cat: bigint, coin: bigint): [address: string, amount: bigint][];
+      /** What the person ticks; without it the window has no box. */
+      statement?: RegExp;
+      /** The fee is so high that it takes a tick of its own. */
+      isFeeVeryHigh?: boolean;
+    }
+
+    /** The wallet signs a request with a cat and payment coins, and the node takes it. */
+    async function settle(
+      context: BrowserContext,
+      keys: Awaited<ReturnType<typeof walletKeys>>,
+      { isCatFirst, outputs, statement, isFeeVeryHigh }: CatRequest
+    ) {
+      const { internalKey, ordinals, ordinalsAddress, payment } = keys;
+      const cat = await catInput(ordinalsAddress, ordinals.script);
+      const coin = await fundingInput(owner, payment.script);
+      const last = await fundingInput(owner, payment.script);
+      const tx = new btc.Transaction();
+      for (const input of isCatFirst ? [cat.input, coin, last] : [coin, cat.input, last]) {
+        tx.addInput({
+          txid: input.txid,
+          index: input.vout,
+          witnessUtxo: { script: input.scriptPubKey, amount: BigInt(input.value) },
+          ...(input === cat.input ? { tapInternalKey: internalKey } : {}),
+        });
+      }
+      for (const [address, amount] of outputs(BigInt(cat.input.value), BigInt(coin.value))) {
+        tx.addOutputAddress(address, amount, regtest);
+      }
+      const site = await openSite(context);
+      const signed = await signedBySite(
+        context,
+        site,
+        tx.toPSBT(),
+        undefined,
+        statement,
+        isFeeVeryHigh
+      );
+      signed.finalize();
+      await sendAndMine(signed);
+      return { txid: signed.id, catKey: cat21OrdKeyOf(cat.catId) };
+    }
+
+    test('back to the wallet, without a box', async ({ context, page, extensionId }) => {
+      const keys = await walletKeys(page, extensionId);
+      const { txid, catKey } = await settle(context, keys, {
+        isCatFirst: true,
+        outputs: (cat, coin) => [
+          [keys.ordinalsAddress, cat],
+          [owner, 2n * coin - feeSats],
+        ],
+      });
+      const output = await waitForCatAtOutput(txid, 0);
+      expect(output.address).toBe(keys.ordinalsAddress);
+      expect(output.cats).toContain(catKey);
+    });
+
+    test('to a foreign address, with its tick', async ({ context, page, extensionId }) => {
+      const keys = await walletKeys(page, extensionId);
+      const recipient = newRegtestAddress('bech32m');
+      const { txid, catKey } = await settle(context, keys, {
+        isCatFirst: true,
+        outputs: (cat, coin) => [
+          [recipient, cat],
+          [owner, 2n * coin - feeSats],
+        ],
+        statement: givesAway,
+      });
+      const output = await waitForCatAtOutput(txid, 0);
+      expect(output.address).toBe(recipient);
+      expect(output.cats).toContain(catKey);
+    });
+
+    test('to a foreign address behind a payment coin of the wallet, with its tick', async ({
+      context,
+      page,
+      extensionId,
+    }) => {
+      const keys = await walletKeys(page, extensionId);
+      const recipient = newRegtestAddress('bech32m');
+      const { txid, catKey } = await settle(context, keys, {
+        isCatFirst: false,
+        outputs: (cat, coin) => [
+          [keys.ordinalsAddress, cat],
+          [recipient, coin],
+          [owner, coin - feeSats],
+        ],
+        statement: givesAway,
+      });
+      const output = await waitForCatAtOutput(txid, 1);
+      expect(output.address).toBe(recipient);
+      expect(output.cats).toContain(catKey);
+    });
+
+    test('into the fee, with its tick and the one of a very high fee', async ({
+      context,
+      page,
+      extensionId,
+    }) => {
+      const keys = await walletKeys(page, extensionId);
+      const { txid, catKey } = await settle(context, keys, {
+        isCatFirst: false,
+        outputs: (_, coin) => [[owner, coin]],
+        statement: goesToFee,
+        // The cat's coin and a whole payment coin are the fee.
+        isFeeVeryHigh: true,
+      });
+      // The miner has the cat: it is on the coinbase output of the block.
+      const { status } = await getEsploraTx(txid);
+      if (status.block_height === undefined) throw new Error(`${txid} is in no block`);
+      const output = await waitForCatAtOutput(coinbaseTxidAt(status.block_height), 0);
+      expect(output.cats).toContain(catKey);
+    });
   });
 });

@@ -1,5 +1,6 @@
 import { base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
+import { RawPSBTV0 } from '@scure/btc-signer/psbt';
 import {
   BroadcastNotSentError,
   BroadcastOutcomeUnknownError,
@@ -2692,12 +2693,12 @@ describe('Cat21RpcService.acceptBid', () => {
 
   // Build a real PSBT with the seller's cat input at index 0 and a
   // payment output at index 1 matching the wallet's payment address.
-  function buildRealBidPsbt(): string {
+  function buildRealBidPsbt(witnessUtxo = { script: p2trOrdinals.script, amount: 546n }): string {
     const tx = new btc.Transaction({ allowUnknownInputs: true });
     tx.addInput({
       txid: 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210',
       index: 0,
-      witnessUtxo: { script: p2wpkhMainnet.script, amount: 546n },
+      witnessUtxo,
       sighashType: btc.SigHash.ALL,
     });
     tx.addOutputAddress(p2wpkhMainnet.address!, 546n, btc.NETWORK);
@@ -2990,7 +2991,7 @@ describe('Cat21RpcService.acceptBid', () => {
       tx.addInput({
         txid: SELLER_UTXO.txid,
         index: SELLER_UTXO.vout,
-        witnessUtxo: { script: p2wpkhAccount.script, amount: 546n },
+        witnessUtxo: { script: p2trOrdinals.script, amount: 546n },
       });
       tx.addInput({
         txid: 'ab'.repeat(32),
@@ -3363,6 +3364,119 @@ describe('Cat21RpcService.acceptBid', () => {
       }
     );
 
+    it.each(
+      (['manual', 'autonomous'] as const).flatMap(mode => [
+        { mode, field: 'script', coin: { script: p2wpkhAccount.script, amount: 546n } },
+        { mode, field: 'value', coin: { script: p2trOrdinals.script, amount: 547n } },
+      ])
+    )(
+      '$mode: refuses a bid whose cat coin has another $field than the coin on the chain, before signing',
+      async ({ mode, coin }) => {
+        const result = await service.acceptBid(
+          makeAcceptBidIntent({ bidPsbt: buildRealBidPsbt(coin), mode }),
+          mode === 'manual' ? 'popup' : 'mcp-nmh'
+        );
+        expect(result).toMatchObject({
+          ok: false,
+          value: {
+            reason: 'inbound-bid-mismatch',
+            detail: expect.stringContaining('names another script or value for the cat coin'),
+          },
+        });
+        expect(deps.evaluateAgentPolicy).not.toHaveBeenCalled();
+        expect(deps.signSilently).not.toHaveBeenCalled();
+        expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+      }
+    );
+
+    describe('a bid with the witness UTXO and the previous transaction of the cat coin', () => {
+      const chainSats = 546n;
+      const kinds = [
+        { kind: 'P2TR', script: p2trOrdinals.script },
+        { kind: 'P2WPKH', script: p2wpkhAccount.script },
+      ];
+
+      function intentNaming(script: Uint8Array, named: { witness: bigint; parent: bigint }) {
+        const parent = new btc.Transaction();
+        parent.addOutput({ script, amount: named.parent });
+        // Final, because only a final transaction has its txid.
+        parent.addInput({
+          txid: '11'.repeat(32),
+          index: 0,
+          finalScriptWitness: [new Uint8Array(1)],
+        });
+        const coin = { txid: parent.id, vout: 0 };
+        const tx = new btc.Transaction();
+        tx.addInput({
+          txid: coin.txid,
+          index: coin.vout,
+          nonWitnessUtxo: parent.unsignedTx,
+          witnessUtxo: { script, amount: named.parent },
+        });
+        tx.addOutputAddress(p2wpkhMainnet.address!, chainSats, btc.NETWORK);
+        tx.addOutputAddress(ACCOUNT_PAYMENT_ADDR, 100_000n + chainSats, btc.NETWORK);
+        // btc-signer adds only a pair that agrees, so the witness UTXO is set in the raw PSBT.
+        const raw = RawPSBTV0.decode(tx.toPSBT(0));
+        raw.inputs[0] = { ...raw.inputs[0], witnessUtxo: { script, amount: named.witness } };
+        deps = makeAcceptDeps({
+          resolveCatUtxo: vi.fn(() => ({
+            ...coin,
+            value: Number(chainSats),
+            scriptPubKey: script,
+          })),
+          catUtxoContent: {
+            inspectCatUtxo: vi.fn((outpoint: string) => Promise.resolve(catAt(outpoint))),
+          },
+        });
+        service = new Cat21RpcService(deps);
+        return makeAcceptBidIntent({
+          bidPsbt: hex.encode(RawPSBTV0.encode(raw)),
+          expectedSellerUtxo: coin,
+        });
+      }
+
+      it.each(kinds)(
+        '$kind: accepts it when both name the coin on the chain',
+        async ({ script }) => {
+          const intent = intentNaming(script, { witness: chainSats, parent: chainSats });
+          expect(service.acceptBidRefusal(intent)).toBeNull();
+          expect(await service.acceptBid(intent, 'popup')).toMatchObject({ ok: true });
+        }
+      );
+
+      it.each(
+        kinds.flatMap(kind => [
+          { ...kind, field: 'witness UTXO', named: { witness: 9_000n, parent: chainSats } },
+          { ...kind, field: 'previous transaction', named: { witness: chainSats, parent: 9_000n } },
+        ])
+      )(
+        '$kind: refuses it before the click and before signing when the $field names another value',
+        async ({ script, named }) => {
+          const intent = intentNaming(script, named);
+          const refusal = {
+            reason: 'inbound-bid-mismatch',
+            detail:
+              'seller-coin-mismatch: the bid names another script or value for the cat coin than the chain has',
+          };
+          expect(service.acceptBidRefusal(intent)).toEqual(refusal);
+          expect(service.acceptBidProceeds(intent)).toBeNull();
+          expect(await service.acceptBid(intent, 'popup')).toEqual({ ok: false, value: refusal });
+          expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+        }
+      );
+    });
+
+    it('leaves the coin uncompared while the cat is not loaded, and compares it once it is', () => {
+      const intent = makeAcceptBidIntent({
+        bidPsbt: buildRealBidPsbt({ script: p2trOrdinals.script, amount: 547n }),
+      });
+      deps.resolveCatUtxo.mockImplementationOnce(() => {
+        throw new Error('cat-data-not-loaded');
+      });
+      expect(service.acceptBidRefusal(intent)).toBeNull();
+      expect(service.acceptBidRefusal(intent)).toMatchObject({ reason: 'inbound-bid-mismatch' });
+    });
+
     it('ACCEPTS overpay: pricePaidSats > expectedPriceSats is a tip the seller pockets', async () => {
       deps = makeAcceptDeps({
         validateBidPsbt: vi.fn(
@@ -3521,7 +3635,7 @@ describe('Cat21RpcService.acceptBid', () => {
       tx.addInput({
         txid: 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210',
         index: 0,
-        witnessUtxo: { script: p2wpkhMainnet.script, amount: 546n },
+        witnessUtxo: { script: p2trOrdinals.script, amount: 546n },
         sighashType: btc.SigHash.ALL,
       });
       tx.addOutputAddress(p2wpkhMainnet.address!, 546n, btc.NETWORK);

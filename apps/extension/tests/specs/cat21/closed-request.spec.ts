@@ -19,7 +19,7 @@ import {
   followRequests,
   waitForOpenRequests,
 } from '../../fixtures/close-once-answered';
-import { confirmSignature, readToEnd } from '../../fixtures/confirm-signature';
+import { confirmSignature, readToEnd, tickEveryAsset } from '../../fixtures/confirm-signature';
 import { test } from '../../fixtures/fixtures';
 import { startLoopbackBitcoinApi } from '../../fixtures/loopback-bitcoin-api';
 import { requestReady } from '../../fixtures/request-ready';
@@ -121,6 +121,12 @@ test.describe('the closed window of a signPsbt request', () => {
     return posted;
   }
 
+  /** Nobody can say what the coin carries, and a part of it pays the fee, so there is a box. */
+  async function readAndTick(popup: Page) {
+    await tickEveryAsset(popup);
+    await readToEnd(popup);
+  }
+
   function confirmButton(popup: Page) {
     return popup.getByTestId('sign-psbt-confirm-button');
   }
@@ -138,7 +144,7 @@ test.describe('the closed window of a signPsbt request', () => {
   test('gives the rejection of the person when the dialog could sign', async ({ context }) => {
     await serveCoin(context);
     const { popup, answer } = await requestBroadcast(context, script);
-    await readToEnd(popup);
+    await readAndTick(popup);
     await closeOnceAnswered(popup);
     expect(await answer).toMatchObject({ error: { code: 4001 } });
   });
@@ -191,7 +197,7 @@ test.describe('the closed window of a signPsbt request', () => {
     const { site, popup, answer, sentTxid } = await requestBroadcast(context, script);
     const heard = await recordAnswers(site);
     const requestUrl = popup.url();
-    await readToEnd(popup);
+    await readAndTick(popup);
     await loseMessages(popup);
     await confirmButton(popup).click();
     await expect.poll(() => storedAnswers(popup)).toEqual(['answered: answer']);
@@ -212,7 +218,7 @@ test.describe('the closed window of a signPsbt request', () => {
     const posted = await servePost(context);
     const { popup, answer } = await requestBroadcast(context, script);
     const requestUrl = popup.url();
-    await readToEnd(popup);
+    await readAndTick(popup);
     // The read after Confirm fails; every read after that one works.
     await context.route(
       url => url.pathname.endsWith(`/tx/${txid}`),
@@ -252,7 +258,7 @@ test.describe('the closed window of a signPsbt request', () => {
     await serveCoin(context);
     const posted = await servePost(context);
     const { popup, answer } = await requestBroadcast(context, script);
-    await readToEnd(popup);
+    await readAndTick(popup);
     const otherOpens = context.waitForEvent('page');
     await popup.evaluate(url => void chrome.windows.create({ url }), popup.url());
     const other = await otherOpens;
@@ -293,7 +299,7 @@ test.describe('the closed window of a signPsbt request', () => {
     await serveCoin(context);
     const posted = await servePost(context);
     const { popup, answer, sentTxid } = await requestBroadcast(context, script);
-    await readToEnd(popup);
+    await readAndTick(popup);
     await loseMessages(popup);
     await confirmButton(popup).click();
     await expect.poll(() => storedAnswers(popup)).toEqual(['answered: answer']);
@@ -307,7 +313,7 @@ test.describe('the closed window of a signPsbt request', () => {
     const posted = await servePost(context);
     const { popup, answer, sentTxid } = await requestBroadcast(context, script);
     const requestUrl = popup.url();
-    await readToEnd(popup);
+    await readAndTick(popup);
     await loseMessages(popup);
     await confirmButton(popup).click();
     await expect.poll(() => storedAnswers(popup)).toEqual(['answered: answer']);
@@ -327,7 +333,7 @@ test.describe('the closed window of a signPsbt request', () => {
     const { site, popup, answer } = await requestBroadcast(context, script);
     // The document that asked is gone before its answer, and its script with it.
     const ended = answer.catch(() => 'gone');
-    await readToEnd(popup);
+    await readAndTick(popup);
     await loseMessages(popup);
     await confirmButton(popup).click();
     await expect.poll(() => storedAnswers(popup)).toEqual(['answered: answer']);
@@ -361,7 +367,7 @@ test.describe('the closed window of a signPsbt request', () => {
   }) => {
     await serveCoin(context);
     const { popup, answer } = await requestBroadcast(context, script);
-    await readToEnd(popup);
+    await readAndTick(popup);
     await page.goto(`chrome-extension://${extensionId}/index.html`);
     await homePage.signOut();
     expect(await answer).toMatchObject({ error: { code: 4001 } });
@@ -410,7 +416,7 @@ test.describe('the closed window of a signPsbt request', () => {
       const { site, popup, answer, sentTxid } = await requestBroadcast(context, script);
       const sent = { result: { txid: sentTxid } };
       const left = answer.catch(() => 'left');
-      await readToEnd(popup);
+      await readAndTick(popup);
       await leave(context, site);
       expect(await left).toBe('left');
       await wallet.goto(`chrome-extension://${extensionId}/index.html`);
@@ -499,7 +505,7 @@ test.describe('the closed window of a signPsbt request', () => {
       );
       const { site, popup, answer } = await requestBroadcast(context, script);
       const left = answer.catch(() => 'left');
-      await readToEnd(popup);
+      await readAndTick(popup);
       await leave(context, site);
       expect(await left).toBe('left');
       await confirmButton(popup).click();
@@ -520,7 +526,7 @@ test.describe('the closed window of a signPsbt request', () => {
       await serveCoin(context);
       const { site, popup, answer } = await requestBroadcast(context, script);
       const left = answer.catch(() => 'left');
-      await readToEnd(popup);
+      await readAndTick(popup);
       await leave(context, site);
       expect(await left).toBe('left');
       await context.route(
@@ -558,7 +564,7 @@ test.describe('the closed window of a signPsbt request', () => {
   }) => {
     await serveCoin(context);
     const { popup, answer } = await requestBroadcast(context, script);
-    await readToEnd(popup);
+    await readAndTick(popup);
     await stopBeforeWindowIsStored(context, popup);
     await closeOnceAnswered(popup);
     expect(await answer).toMatchObject({ error: { code: 4001 } });
@@ -567,7 +573,7 @@ test.describe('the closed window of a signPsbt request', () => {
   test('stays open when the background starts and finds its window', async ({ context }) => {
     await serveCoin(context);
     const { popup, answer } = await requestBroadcast(context, script);
-    await readToEnd(popup);
+    await readAndTick(popup);
     await stopBeforeWindowIsStored(context, popup);
     // The event of another window that closes starts the background.
     const windowId = await popup.evaluate(async () => {
@@ -611,6 +617,7 @@ test.describe('the closed window of a signPsbt request', () => {
         bitcoinUrl: api.url,
       });
       const { popup, answer } = await requestBroadcast(context, script, 'local');
+      await tickEveryAsset(popup);
       await confirmSignature(popup);
       await expect.poll(() => api.posted).toHaveLength(1);
       const sent = btc.Transaction.fromRaw(hexToBytes(api.posted[0]));

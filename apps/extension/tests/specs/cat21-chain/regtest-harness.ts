@@ -390,6 +390,13 @@ export function blockHeight(): number {
   return Number(bitcoinCli(['getblockcount']));
 }
 
+/** The transaction that pays the miner of the block at `height`, its fees included. */
+export function coinbaseTxidAt(height: number): string {
+  const hash = bitcoinCli(['getblockhash', String(height)]);
+  const [coinbase] = parseJson<{ tx: string[] }>(bitcoinCli(['getblock', hash])).tx;
+  return coinbase;
+}
+
 /** Mine `n` blocks to a fresh miner address, returning the new height. */
 export function mine(n: number): number {
   const addr = minerNewAddress();

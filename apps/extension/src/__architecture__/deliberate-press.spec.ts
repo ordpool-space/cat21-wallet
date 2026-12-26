@@ -149,6 +149,7 @@ const notApproving: Record<string, Record<string, string[]>> = {
       '() => coinsUnknown.retry()',
     ],
     'features/plain-send-coins/psbt-signed-inputs-content.tsx': ['onRetry'],
+    'features/psbt-signer/components/psbt-what-can-change.tsx': ['onTryAgain'],
     'features/psbt-signer/psbt-request-network.tsx': ['onReadAgain'],
     'pages/rpc-send-transfer/rpc-send-transfer.tsx': ['buildAgain'],
   },
@@ -228,6 +229,7 @@ const notApproving: Record<string, Record<string, string[]>> = {
     'features/psbt-signer/components/psbt-request-details-section-header.tsx': [
       '() => onSetShowDetails(!showDetails)',
     ],
+    'features/psbt-signer/components/shortened-text.tsx': ['() => setIsOpen(!isOpen)'],
     'features/rpc-stacks-transaction-request/stacks/contract-call/function-arguments/function-argument-item.tsx':
       ['() => setIsExpanded(!isExpanded)'],
     'features/stacks-transaction-request/legacy-contract-deploy-details/contract-deploy-details.tsx':

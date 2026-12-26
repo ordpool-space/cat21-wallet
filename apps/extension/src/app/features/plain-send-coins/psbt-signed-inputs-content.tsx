@@ -6,9 +6,10 @@ import { truncateMiddle } from '@leather.io/utils';
 
 import { Cat21CoinContentLine } from '@app/features/cat21-confirmation/cat21-coin-content-line';
 import { coinOnNetworkCopy } from '@app/features/psbt-signer/coin-on-network';
+import { ShortenedText } from '@app/features/psbt-signer/components/shortened-text';
 import type { CoinsOnNetwork } from '@app/features/psbt-signer/hooks/use-coins-on-network';
 import type { ShownContent } from '@app/features/psbt-signer/psbt-signing.types';
-import { assetsCarried } from '@app/features/psbt-signer/what-can-change';
+import { assetsCarried, unnumberedCatIds } from '@app/features/psbt-signer/what-can-change';
 
 import { plainSendCopy, useCoinLinkFor } from './plain-send-coins-notice';
 import { coinOutpoint } from './plain-send-coins.model';
@@ -123,13 +124,30 @@ interface NamedContents {
   isChecking: boolean;
   /** What the dialog says each named coin carries, at its input. */
   contents: ShownContent[];
+  /** Whether the content of a coin, or the coin itself, had no answer, so that another read may give it. */
+  isUnread(outpoint: string): boolean;
+  readUnreadAgain(): void;
 }
 
 export function useNamedContents(inputs: SignedInput[], coins: CoinsOnNetwork): NamedContents {
   const signed = signedOutpoints(inputs);
   const outpoints = outpointsToScan(signed);
-  const { contentOf } = useContentsOfCoins(outpoints, coins);
+  const { contentOf, retryScans } = useContentsOfCoins(outpoints, coins);
   return {
+    isUnread(outpoint) {
+      const coin = coins.coinOf(outpoint)?.state;
+      if (coin !== 'found') return coin === 'read-failed';
+      const content = contentOf(outpoint);
+      return (
+        content.state === 'unknown' || (content.state === 'assets' && content.assets.incomplete)
+      );
+    },
+    readUnreadAgain() {
+      retryScans();
+      if (outpoints.some(outpoint => coins.coinOf(outpoint)?.state === 'read-failed')) {
+        coins.readAgain();
+      }
+    },
     isChecking: outpoints.some(outpoint => contentOf(outpoint).state === 'checking'),
     contents: signed.flatMap(({ position, outpoint }) =>
       outpoint === null ? [] : [{ position, outpoint, carries: assetsCarried(contentOf(outpoint)) }]
@@ -268,6 +286,17 @@ function SignedInputLine({ content, linkFor, onRetry }: SignedInputLineProps) {
             asset
             testId={SendCryptoAssetSelectors.PsbtSignedInputAsset}
           />
+        ))}
+        {/* Their line has no number to know a cat by, so each stands here with its id. */}
+        {unnumberedCatIds(content.assets).map(catId => (
+          <styled.span
+            key={catId}
+            textStyle="body.02"
+            overflowWrap="anywhere"
+            data-testid={SendCryptoAssetSelectors.PsbtSignedInputCatId}
+          >
+            Cat id <ShortenedText text={catId} />
+          </styled.span>
         ))}
       </>
     );

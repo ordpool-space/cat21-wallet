@@ -2,6 +2,7 @@ import { bytesToHex } from '@noble/hashes/utils';
 import { OutScript, SigHash, type Transaction } from '@scure/btc-signer';
 import type { TransactionInput } from '@scure/btc-signer/psbt';
 
+import { type CoinOnTheWay, assetsOnTheWay } from './assets-on-the-way';
 import { outputsFixedBySignatures } from './carried-signatures';
 import { isFinalInput } from './existing-signature';
 import { veryHighFeeOf } from './high-fee';
@@ -19,7 +20,7 @@ import { SignatureDiffersError } from './signature-not-given';
 import { signatureScopeOf } from './signature-scope';
 import type { AddressAmount, AmountGroup, SignedAmounts } from './signed-amounts';
 import { feeNamedByRequest } from './unknown-fee';
-import { type AssetsAtRisk, type OpenAfterSigning, unknownAsset } from './what-can-change';
+import type { OpenAfterSigning } from './what-can-change';
 
 /** @knipignore -- the spec compares the sentence with it. */
 export const signedAsShownCopy = {
@@ -60,7 +61,7 @@ export const nothingShown: ShownRequest = {
   inputs: [],
   amounts: { groups: [], ownRules: [], unsigned: [], sent: 0n },
   contents: [],
-  change: { open: null, assets: [] },
+  change: { open: null, assets: [], info: [] },
   unknownFee: null,
   highFee: null,
   fastestRate: null,
@@ -270,28 +271,12 @@ function toBeShown(
   function contentOf({ outpoint, position }: CoinAtInput) {
     return contents.find(coin => coin.position === position && coin.outpoint === outpoint)?.carries;
   }
-  /** What needs a tick: where a sat goes is certain with one fixed output only for the first coin in it. */
-  function atRisk({
-    amount,
-    outpoint,
-    position,
-    type,
-  }: (typeof signed)[number]): Omit<AssetsAtRisk, 'token'>[] {
-    const isAllFixed = !isSingle(type) && !isOpenForCoins(type);
-    const { assets = [], isComplete = false } = contentOf({ outpoint, position }) ?? {};
-    if (isAllFixed) return [];
-    const isSatCertain =
-      isSingle(type) && !isOpenForCoins(type) && position === 0 && amount <= paid[0].amount;
-    const named = assets.filter(({ asset }) => asset.kind !== 'sat' || !isSatCertain);
-    const names = [...named.map(({ name }) => name), ...(isComplete ? [] : [unknownAsset])];
-    if (names.length === 0) return [];
-    const { address } = paid[position] ?? {};
-    const isPaidToUs = isSingle(type) && !!address && wallet.home.includes(address);
-    const exchange = isPaidToUs ? { value: amount, paid: paid[position] } : null;
-    return [{ position, outpoint, names, exchange }];
-  }
-
   if (![...signed, ...unsigned].every(contentOf)) return null;
+  function onTheWay(input: FinishedInput): CoinOnTheWay {
+    const { outpoint, position } = input;
+    const carries = contentOf(input) ?? { assets: [], isComplete: false };
+    return { position, outpoint, scope: null, signedFor: null, isOurs: isOurs(input), carries };
+  }
   const scoped = signed.flatMap(({ position, script, type }) => {
     const scope = signatureScopeOf(type);
     return scope ? [{ position, scope, script }] : [];
@@ -321,7 +306,25 @@ function toBeShown(
             isProven: position => inputs[position].isProven,
           })
         : null,
-    change: { open: open(), assets: signed.flatMap(atRisk) },
+    change: {
+      open: open(),
+      ...assetsOnTheWay({
+        tx: {
+          inputValues: inputs.map(({ amount }) => amount),
+          outputs: paid.map(({ address, amount }, vout) => ({
+            address,
+            script: bytesToHex(after.getOutput(vout).script ?? new Uint8Array()),
+            value: amount,
+          })),
+        },
+        coins: [
+          ...signed.map(input => ({ ...onTheWay(input), scope: signatureScopeOf(input.type) })),
+          ...unsigned.map(input => ({ ...onTheWay(input), signedFor: signedBefore(input) })),
+        ],
+        proven: inputs.map(({ isProven }) => isProven),
+        wallet,
+      }),
+    },
     amounts: {
       groups: [...(uncounted.length > 0 ? [cardOf([], uncounted, [], null)] : []), ...cards],
       ownRules: signed.filter(input => !isOurs(input)).map(placeOf),
@@ -348,14 +351,14 @@ function inOneOrder(amounts: SignedAmounts): SignedAmounts {
  * finished transaction: the type in the bytes of each new signature, the coins
  * and the outputs. From these it works out everything the dialog has to have
  * shown, and compares it as a whole: the inputs, each card with its amounts,
- * coins and protected output, each line about a coin, what stays open, and each
- * box, which has to be ticked. A fee that rests on a coin nobody proved has a
- * box too, unless the signatures fix the one the request names and every coin of
- * ours is proven. So has a very high one, by what the new signatures fix and the
- * size its proven coins give that. Every coin has to be proven once more by the
- * transaction it comes from, unless each signature is invalid for any other coin.
- * The wallet makes no final scripts here, so new ones are refused, and so is an
- * answer without a transaction.
+ * coins and protected output, each line about a coin, where its assets go, what
+ * stays open, and each box, which has to be ticked. A fee that rests on a coin
+ * nobody proved has a box too, unless the signatures fix the one the request
+ * names and every coin of ours is proven. So has a very high one, by what the new
+ * signatures fix and the size its proven coins give that. Every coin has to be
+ * proven once more by the transaction it comes from, unless each signature is
+ * invalid for any other coin. The wallet makes no final scripts here, so new ones
+ * are refused, and so is an answer without a transaction.
  *
  * Which addresses are ours comes from `wallet`, not from the dialog. What a coin
  * carries is not checked, but that it was looked up for the very coin the input
@@ -411,7 +414,7 @@ export function assertSignedAsShown(
     !isFeeAgreed ||
     !isHighFeeAgreed ||
     textOf(inOneOrder(shown.amounts)) !== textOf(amounts) ||
-    textOf({ open: shown.change.open, assets: boxes }) !== textOf(change) ||
+    textOf({ ...shown.change, assets: boxes }) !== textOf(change) ||
     !shown.change.assets.every(({ token }) => shown.ticked.includes(token))
   ) {
     throw new SignatureDiffersError(signedAsShownCopy.differs);

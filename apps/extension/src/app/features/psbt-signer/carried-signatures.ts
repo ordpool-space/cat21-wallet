@@ -9,12 +9,21 @@ import { ecdsaPublicKeyToSchnorr } from '@leather.io/bitcoin';
 import { isFinalInput, schnorrSighashOf } from './existing-signature';
 import { withoutAnnex } from './input-form';
 
-/** What signatures that are there already fix of the outputs, the weakest first. */
-const weakestFirst = ['none', 'unknown', 'one', 'every'] as const;
+/**
+ * What signatures that are there already fix of the transaction, the weakest first:
+ *   - `none`: no output
+ *   - `unknown`: nobody can say
+ *   - `one`: the output at the position of the coin
+ *   - `every-output`: all outputs, while others can still add coins
+ *   - `every`: all outputs and all coins
+ */
+const weakestFirst = ['none', 'unknown', 'one', 'every-output', 'every'] as const;
 export type OutputsFixed = (typeof weakestFirst)[number];
 
 /** The part of a sighash type that says which outputs it covers. */
 const outputsMask = 0x1f;
+/** The flag of a sighash type whose signature fixes no other coin (ANYONECANPAY). */
+const anyoneCanPay = 0x80;
 const compressedKeyLength = 33;
 
 /** The sighash type in the last byte of an ECDSA signature, or `null` when it has no valid form. */
@@ -57,7 +66,7 @@ interface CarriedArgs {
 
 /**
  * What the signatures an input already carries for one of `publicKeys` fix of
- * the outputs, as the request gives them, or `null` when it carries none.
+ * the transaction, as the request gives them, or `null` when it carries none.
  * Nobody knows which of several is used, so the weakest counts. Read is the type
  * in the bytes of the signature, not the one the input names. A final input
  * whose script decides which signature counts is not known.
@@ -87,7 +96,7 @@ export function outputsFixedBySignatures(
     if (type === null) return 'unknown';
     const outputs = type & outputsMask;
     if (outputs === SigHash.NONE) return 'none';
-    if (outputs !== SigHash.SINGLE) return 'every';
+    if (outputs !== SigHash.SINGLE) return (type & anyoneCanPay) !== 0 ? 'every-output' : 'every';
     if (position < outputsLength) return 'one';
     // Without an output at its position, SINGLE fixes none before taproot (BIP 143,
     // "hashOutputs"; a legacy one signs the number 1) and is not valid in taproot (BIP 341).

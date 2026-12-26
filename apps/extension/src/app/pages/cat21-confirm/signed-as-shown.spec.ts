@@ -34,14 +34,14 @@ interface Coin {
 }
 type Output = [address: string, sats: number];
 
-function psbt(coin: Coin, outputs: Output[]): Uint8Array {
+function psbt(coin: Coin, outputs: Output[], firstSats = CAT_SATS): Uint8Array {
   const tx = new btc.Transaction({ lockTime: 21 });
   tx.addInput({
     txid: coin.txid,
     index: coin.vout,
     witnessUtxo: {
       script: btc.OutScript.encode(btc.Address().decode(ORDINALS)),
-      amount: BigInt(CAT_SATS),
+      amount: BigInt(firstSats),
     },
   });
   tx.addInput({
@@ -270,6 +270,20 @@ describe('a signature is for what the window shows', () => {
       `signed-not-as-shown: ${part}`
     );
   });
+
+  it.each([CAT_SATS + 1, CAT_SATS - 1])(
+    'a bid holds the coin of the cat at the value it has, not at %i',
+    firstSats => {
+      const outputs: Output[] = [
+        [ORDINALS, CAT_SATS],
+        [SELLER, 21_000 + firstSats],
+      ];
+      const fee = FUNDING_SATS - CAT_SATS - 21_000;
+      expect(() =>
+        assertSignedAsShown(psbt(catCoin, outputs, firstSats), bid, showingFee(fee))
+      ).toThrow('signed-not-as-shown: value of the cat');
+    }
+  );
 
   it('the refusal reads as one sentence', () => {
     expect(humanizeCat21Error('broadcast-failed', 'signed-not-as-shown: price')).toBe(

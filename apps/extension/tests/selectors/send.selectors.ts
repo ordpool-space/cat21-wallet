@@ -20,6 +20,7 @@ export enum SendCryptoAssetSelectors {
   // HACK -- Cat21: what each input a signPsbt request signs carries.
   PsbtSignedInputContent = 'psbt-signed-input-content',
   PsbtSignedInputAsset = 'psbt-signed-input-asset',
+  PsbtSignedInputCatId = 'psbt-signed-input-cat-id',
   PsbtSignedInputHeading = 'psbt-signed-input-heading',
   PsbtSignedInputUnknown = 'psbt-signed-input-unknown',
   PsbtSignedInputNotCheckable = 'psbt-signed-input-not-checkable',
@@ -43,6 +44,8 @@ export enum SendCryptoAssetSelectors {
   PsbtAmountsCount = 'psbt-amounts-count',
   PsbtProtected = 'psbt-protected',
   PsbtCanChange = 'psbt-can-change',
+  PsbtAssetsInfo = 'psbt-assets-info',
+  PsbtReadContentAgain = 'psbt-read-content-again',
   PsbtToRead = 'psbt-to-read',
   SendFiatValue = 'send-fiat-value',
   AmountFieldInputErrorLabel = 'amount-field-input-error-label',

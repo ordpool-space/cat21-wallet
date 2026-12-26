@@ -2,15 +2,16 @@ import { ripemd160 } from '@noble/hashes/ripemd160';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
-import type { TransactionInput } from '@scure/btc-signer/psbt';
+import type { TransactionInput, TransactionOutput } from '@scure/btc-signer/psbt';
 
 import { ecdsaPublicKeyToSchnorr, isDisallowedSighash } from '@leather.io/bitcoin';
 
 import { isSignedBefore } from './existing-signature';
 import { hasForeignLeaf, inputFormOf } from './input-form';
+import { isMessageInput, isMessageOutput } from './message-form';
 import { txidOf } from './parent-transaction';
 import type { PsbtSigningPlan, SigningTarget, SpentCoin } from './psbt-signing.types';
-import { isEveryCoinFixed, signatureScopeOf } from './signature-scope';
+import { isEveryCoinFixed, isOutputFixed, signatureScopeOf } from './signature-scope';
 
 /** @knipignore -- the specs compare the sentences with it. */
 export const signingPlanCopy = {
@@ -28,6 +29,8 @@ export const signingPlanCopy = {
     `This request does not show how the coin of input ${position + 1} can be spent, so nothing was signed.`,
   noParent: (position: number) =>
     `This request does not carry the transaction the coin of input ${position + 1} comes from, so its amount is not certain and nothing was signed.`,
+  messageNotShown:
+    'This website may be asking you to sign a message as if it were a transaction. The wallet cannot show you that message, so nothing was signed.',
   notInDescriptor:
     'This account is not part of the descriptor in this request, so nothing was signed.',
 };
@@ -134,11 +137,15 @@ export function readSpentCoin(input: TransactionInput): { coin: SpentCoin } | { 
  * request is signed as asked or refused as a whole: every input has to say
  * which coin it spends, each coin is spent once, at least one is ours, and each
  * one the wallet signs has our key, a form and an amount the request proves, and
- * a sighash type that fixes an output and that the request may use.
+ * a sighash type that fixes an output and that the request may use. Nothing is
+ * signed that can count as a signature on a message whose text the dialog does
+ * not have (BIP 322 and BIP 127): no coin of 0 sats, which is what such a
+ * signature spends, no coin beside an input that carries the message, and
+ * nothing that fixes the output of a signed message and no other.
  */
 export function planPsbtSigning(
   inputs: TransactionInput[],
-  outputCount: number,
+  outputs: TransactionOutput[],
   keys: OwnPublicKeys,
   request: SigningRequest,
   allowedSighash: number[] | undefined
@@ -161,6 +168,8 @@ export function planPsbtSigning(
   if (request.kind === 'descriptor' && !request.isOurs) {
     return refuse(signingPlanCopy.notInDescriptor);
   }
+
+  if (inputs.some(isMessageInput)) return refuse(signingPlanCopy.messageNotShown);
 
   for (const input of inputs) {
     const read = readSpentCoin(input);
@@ -195,9 +204,12 @@ export function planPsbtSigning(
       return refuse(signingPlanCopy.sighashNotAllowed);
     }
     const scope = signatureScopeOf(sighashType);
-    if (!scope || (scope.outputs === 'own-position' && position >= outputCount)) {
+    if (!scope || (scope.outputs === 'own-position' && position >= outputs.length)) {
       return refuse(signingPlanCopy.noFixedOutput);
     }
+    const [fixed, ...others] = outputs.filter((_, at) => isOutputFixed({ position, scope }, at));
+    const isMessage = others.length === 0 && fixed !== undefined && isMessageOutput(fixed);
+    if (coin.amount === 0n || isMessage) return refuse(signingPlanCopy.messageNotShown);
     // The descriptor itself gives the script of the inputs it locks.
     const form =
       request.kind === 'descriptor'

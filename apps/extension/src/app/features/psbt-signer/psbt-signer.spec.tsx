@@ -38,9 +38,10 @@ import {
 import { requestWindow } from '@tests/unit/request-window';
 import { isWatched, openWindow, scrollToEnd } from '@tests/unit/scrolled-window';
 import { sendingWorker } from '@tests/unit/sending-worker';
+import { messageCoin, messageOutput } from '@tests/unit/signed-message';
 import { givePagesTime } from '@tests/unit/whole-page';
 import { createUnsecuredToken } from 'jsontokens';
-import { type UtxoClassification } from 'ordpool-sdk/core';
+import { type UtxoClassification, parseCatId, shortenIdentifier } from 'ordpool-sdk/core';
 
 import { getPsbtTxInputs } from '@leather.io/bitcoin';
 import {
@@ -316,6 +317,16 @@ function feeBox() {
 async function tickFee() {
   fireEvent.click(await screen.findByRole('checkbox', { name: feeConsent }));
 }
+/** Ticks the box of every coin whose assets leave or may leave; there is one at least. */
+async function tickAssets() {
+  const boxes = await screen.findAllByRole<HTMLInputElement>('checkbox', {
+    name: /^I (?:give|know|understand)/u,
+  });
+  for (const box of boxes) {
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+  }
+}
 /** The PSBT the site gets back. */
 async function signedPsbt() {
   await waitFor(() => expect(mocks.sendMessage).toHaveBeenCalledTimes(1));
@@ -447,12 +458,34 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('a request through %s', wayIn => {
     expect(mocks.sendMessage).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['mainnet', 'segwit', 'withParent'],
+    ['mainnet', 'taproot', 'withoutParent'],
+    ['testnet', 'segwit', 'withoutParent'],
+    ['testnet', 'taproot', 'withParent'],
+  ] as const)(
+    'refuses a message it cannot show, before Confirm: %s, %s, %s',
+    async (networkId, kind, parent) => {
+      const coin = messageCoin('A text of the site', kind, networkId)[parent];
+      const hex = bytesToHex(psbtOf([coin], [messageOutput]).toPSBT());
+      openRequest(wayIn, { inputs: [], hex, networkId });
+      const refusal = await screen.findByTestId(SendCryptoAssetSelectors.PsbtRefusal);
+      expect(refusal.textContent).toContain(
+        'This website may be asking you to sign a message as if it were a transaction. The wallet cannot show you that message, so nothing was signed.'
+      );
+      expect(confirmButton()).toHaveProperty('disabled', true);
+      fireEvent.click(confirmButton());
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+    }
+  );
+
   it('signs a testnet coin the testnet has, and shows the network', async () => {
     network[apis.testnet] = { [txid]: [outputOf(paymentInput, 'testnet')] };
     openRequest(wayIn, { inputs: [paymentInput], networkId: 'testnet' });
     expect(screen.getByTestId(SendCryptoAssetSelectors.PsbtNetwork).textContent).toBe(
       'Network: Testnet3'
     );
+    await tickAssets();
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1]);
   });
@@ -478,6 +511,7 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('a request through %s', wayIn => {
       'This coin was not found on the network.'
     );
     await tickFee();
+    await tickAssets();
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1]);
   });
@@ -564,6 +598,7 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('a request through %s', wayIn => {
     expect(confirmButton()).toHaveProperty('disabled', true);
     scan.reject(new Error('ord answered HTTP 503'));
     await screen.findByTestId(SendCryptoAssetSelectors.PsbtSignedInputUnknown);
+    await tickAssets();
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
   });
 
@@ -673,6 +708,8 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('every input of a request through %
       const fee = await screen.findByTestId(SendCryptoAssetSelectors.PsbtFeeUnknown);
       expect(fee.textContent).toBe(feeUnknown);
       expect(screen.queryByText('0.00009 BTC')).toBeNull();
+      // No index can say what a testnet coin carries.
+      if (mode === 'testnet') await tickAssets();
       await confirm();
       expect(signatures(await signedPsbt())).toEqual([1, 0]);
     }
@@ -739,6 +776,7 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('every input of a request through %
     const content = await screen.findByTestId(SendCryptoAssetSelectors.PsbtSignedInputUnknown);
     expect(content.getAttribute('title')).toBe(reason);
     await tickFee();
+    await tickAssets();
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1]);
   });
@@ -1391,6 +1429,7 @@ describe('Confirm of a request that leaves something open', () => {
     mocks.scan.mockRejectedValue(new Error('ord answered HTTP 503'));
     serveCoins([paymentInput]);
     openTyped({ inputs: [paymentInput], outputs: [back, away] });
+    await tickAssets();
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     const scan = Promise.withResolvers<UtxoClassification>();
     mocks.scan.mockReturnValue(scan.promise);
@@ -1403,9 +1442,10 @@ describe('Confirm of a request that leaves something open', () => {
       return scan.promise;
     });
     await waitFor(() => expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([toScroll]));
-    expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
     expect(confirmButton()).toHaveProperty('disabled', true);
     act(scrollToEnd);
+    expect(descriptionOfConfirm()).toBe(toTick);
+    await tickAssets();
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1]);
   });
@@ -1417,6 +1457,7 @@ describe('Confirm of a request that leaves something open', () => {
     openTyped({ inputs: [paymentInput], outputs: [back, away] });
     await waitFor(() => expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([toScroll]));
     act(scrollToEnd);
+    await tickAssets();
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     for (const _ of ['first', 'second']) {
       const scan = Promise.withResolvers<UtxoClassification>();
@@ -1427,7 +1468,9 @@ describe('Confirm of a request that leaves something open', () => {
       );
       expect(confirmButton()).toHaveProperty('disabled', true);
       scan.reject(new Error('ord answered HTTP 503'));
-      await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+      await waitFor(() => expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([toTick]));
+      await tickAssets();
+      expect(confirmButton()).toHaveProperty('disabled', false);
       expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([]);
     }
   });
@@ -1531,6 +1574,21 @@ describe('Confirm after the end of the request was seen', () => {
     expect(document.body.textContent).toBe(before);
   });
 
+  it('waits for a new tick for an asset with another PSBT, and with the first one again', async () => {
+    mocks.scan.mockResolvedValue(hasAssets(assetDetails.inscription));
+    serveCoins([paymentInput]);
+    const tx = psbtOf([paymentInput]);
+    const { show } = showDialog({ psbtHex: bytesToHex(tx.toPSBT()) });
+    await tickAssets();
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    tx.updateInput(0, { sequence: 0 }, true);
+    for (const other of [{ psbtHex: bytesToHex(tx.toPSBT()) }, {}]) {
+      show(other);
+      await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+      expect(confirmButton()).toHaveProperty('disabled', true);
+    }
+  });
+
   it('waits when another input is signed', async () => {
     const inputs = [paymentInput, ordinalsInput];
     serveCoins(inputs);
@@ -1543,7 +1601,10 @@ describe('Confirm after the end of the request was seen', () => {
   it('waits when the fee cannot be checked any more', async () => {
     const inputs = [ordinalsInput, secondCoin];
     serveCoins(inputs);
-    const { readAgain } = await showSeen({ psbtHex: bytesToHex(psbtOf(inputs).toPSBT()) });
+    const { readAgain } = await showSeen({
+      psbtHex: bytesToHex(psbtOf(inputs).toPSBT()),
+      indexesToSign: [0],
+    });
     serveCoins([ordinalsInput]);
     readAgain();
     await screen.findByTestId(SendCryptoAssetSelectors.PsbtFeeUnknown);
@@ -1564,7 +1625,7 @@ describe('Confirm after the end of the request was seen', () => {
     /** The dialog with its box ticked, free to confirm. */
     async function showTicked(props: Shown) {
       serveCoins([ordinalsInput]);
-      const dialog = showDialog(props);
+      const dialog = showDialog({ indexesToSign: [0], ...props });
       await tickFee();
       await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
       return dialog;
@@ -1610,7 +1671,10 @@ describe('Confirm after the end of the request was seen', () => {
     it('waits when it is another coin', async () => {
       const both = [...inputs, { ...secondCoin, txid: 'ef'.repeat(32) }];
       serveCoins(both.slice(0, 2));
-      const { readAgain } = showDialog({ psbtHex: bytesToHex(psbtOf(both).toPSBT()) });
+      const { readAgain } = showDialog({
+        psbtHex: bytesToHex(psbtOf(both).toPSBT()),
+        indexesToSign: [0],
+      });
       await tickFee();
       await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
       serveCoins([both[0], both[2]]);
@@ -1674,7 +1738,7 @@ describe('the second before Confirm takes a press', () => {
   it('comes again with every tick', async () => {
     const inputs = [ordinalsInput, secondCoin];
     serveCoins([ordinalsInput]);
-    openRequest('signPsbt', { inputs });
+    openRequest('signPsbt', { inputs, signAtIndex: [0] });
     await tickFee();
     expect(feeBox()?.checked).toBe(true);
     // Nothing but the second is missing: the end is in view and the box is ticked.
@@ -1823,6 +1887,26 @@ describe('a very high fee', () => {
     fireEvent.click(confirmButton());
     expect(mocks.sendMessage).not.toHaveBeenCalled();
     fireEvent.click(box);
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1]);
+  });
+
+  it.each(['fee', 'asset'])('has a box beside the one for an asset: %s first', async first => {
+    mocks.scan.mockResolvedValue(hasAssets(assetDetails.inscription));
+    serveCoins([rich]);
+    openTyped({ inputs: [rich], outputs: [{ script: foreignScript, amount: 5_000n }] });
+    const feeFirst = [
+      await payBox(),
+      await screen.findByRole('checkbox', { name: /^I (?:give|know|understand)/u }),
+    ];
+    const [one, other] = first === 'fee' ? feeFirst : feeFirst.reverse();
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTickAll));
+    fireEvent.click(one);
+    expect(one).toHaveProperty('checked', true);
+    expect(other).toHaveProperty('checked', false);
+    expect(descriptionOfConfirm()).toBe(toTickAll);
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    fireEvent.click(other);
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1]);
   });
@@ -2512,7 +2596,7 @@ describe('an asset on a coin whose signature leaves its way open', () => {
     await scanned();
     const [text = ''] = textOf(SendCryptoAssetSelectors.PsbtCanChange);
     expect(text).toContain(
-      `Whoever completes this transaction gets ${name}. You get 0.00004 BTC at ${addressOf(ownScript, 'mainnet')}.`
+      `Whoever completes this transaction gets ${name}. You get 0.00004 BTC at ${shortenIdentifier(addressOf(ownScript, 'mainnet'))}.`
     );
     expect(text).toContain(`I give away ${name} and the 0.00005 BTC it sits on for 0.00004 BTC.`);
     expect(confirmButton()).toHaveProperty('disabled', true);
@@ -2522,9 +2606,31 @@ describe('an asset on a coin whose signature leaves its way open', () => {
   });
 
   it.each([
-    ['another output is protected', SINGLE_ANYONECANPAY, [away, price]],
-    ['others can add coins', ALL_ANYONECANPAY, [price]],
-  ])('needs a tick for its loss when %s', async (_, sighashType, outputs) => {
+    [
+      'its output is protected and every coin is fixed',
+      SINGLE,
+      [price],
+      `I understand that I may lose ${name}.`,
+    ],
+    [
+      'another output is protected',
+      SINGLE_ANYONECANPAY,
+      [away, price],
+      `I understand that I may lose ${name}.`,
+    ],
+    [
+      'others can add coins, beside a part that pays the fee',
+      ALL_ANYONECANPAY,
+      [price],
+      `I know that ${name} may go to the miner as fee and be lost.`,
+    ],
+    [
+      'others can add coins',
+      ALL_ANYONECANPAY,
+      [{ script: ownScript, amount: 5_000n }],
+      `I understand that I may lose ${name}.`,
+    ],
+  ])('needs a tick for its loss when %s', async (_, sighashType, outputs, statement) => {
     const inputs = [{ ...inscribed, sighashType }];
     mocks.scan.mockResolvedValue(hasAssets(assetDetails.inscription));
     serveCoins(inputs);
@@ -2534,7 +2640,7 @@ describe('an asset on a coin whose signature leaves its way open', () => {
     expect(text).toContain(
       `Others can change this transaction so that ${name} goes to someone else.`
     );
-    expect(text).toContain(`I understand that I may lose ${name}.`);
+    expect(text).toContain(statement);
     expect(confirmButton()).toHaveProperty('disabled', true);
     fireEvent.click(box());
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
@@ -2599,6 +2705,417 @@ describe('an asset on a coin whose signature leaves its way open', () => {
     fireEvent.click(box());
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1]);
+  });
+});
+
+describe('where the assets of a request go', () => {
+  const name = 'Inscription abababab…abababi0';
+  const inscribed = hasAssets(assetDetails.inscription);
+  const foreignAddress = addressOf(foreignScript, 'mainnet');
+  const all = { script: foreignScript, amount };
+  function assetBox() {
+    return screen.getByRole<HTMLInputElement>('checkbox', { name: /^I (?:give|know|understand)/u });
+  }
+  function warning() {
+    return textOf(SendCryptoAssetSelectors.PsbtCanChange).join();
+  }
+  /** Only the coin of our ordinals address carries something. */
+  function scanFindsOnOrdinals(answer: UtxoClassification) {
+    mocks.scan.mockImplementation((outpoint: string) =>
+      Promise.resolve(outpoint === `${txidNamed(txid)}:1` ? answer : cleanScan)
+    );
+  }
+
+  it('is said, and ticked before Confirm', async () => {
+    scanFindsOnOrdinals(inscribed);
+    serveCoins([ordinalsInput]);
+    openTyped({ inputs: [ordinalsInput], outputs: [all] });
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+    expect(warning()).toContain(
+      `${name} goes to ${shortenIdentifier(foreignAddress)}, which is not an address of this wallet.`
+    );
+    expect(warning()).toContain(
+      `I give away ${name} and the 0.00005 BTC it sits on to ${shortenIdentifier(foreignAddress)}.`
+    );
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    fireEvent.click(assetBox());
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1]);
+  });
+
+  it('stand by name in the window, each of them, where the sentences count them', async () => {
+    const id = 'ab'.repeat(32);
+    const inscriptionIds = [0, 1, 2, 3, 4].map(index => `${id}i${index}`);
+    const names = inscriptionIds.map(each => `Inscription ${shortenIdentifier(each)}`);
+    scanFindsOnOrdinals(hasAssets({ ...assetDetails.inscription, inscriptionIds }));
+    serveCoins([ordinalsInput]);
+    openTyped({ inputs: [ordinalsInput], outputs: [all] });
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+    expect(warning()).toContain(`I give away ${names.slice(0, 3).join(', ')} and 2 more and the`);
+    expect(textOf(SendCryptoAssetSelectors.PsbtSignedInputAsset)).toEqual(names);
+  });
+
+  it.each([
+    ['one cat', ['12'], 'a cat whose number is not known'],
+    ['two cats', ['12', '34'], '2 cats whose numbers are not known'],
+  ])('shows the id of each cat without a number, in full on a tap: %s', async (_, tags, said) => {
+    const catIds = tags.map(tag => parseCatId(tag.repeat(32)));
+    const cats = [
+      ...assetDetails.cat.cats,
+      ...catIds.map(catId => ({ catId, number: null, sat: 1234 })),
+    ];
+    const carried = { ...assetDetails.cat, catIds: cats.map(({ catId }) => catId), cats };
+    scanFindsOnOrdinals(hasAssets(carried));
+    serveCoins([ordinalsInput]);
+    openTyped({ inputs: [ordinalsInput], outputs: [all] });
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+    expect(warning()).toContain(`I give away Cat #7 and ${said} and the`);
+    expect(textOf(SendCryptoAssetSelectors.PsbtSignedInputCatId)).toEqual(
+      catIds.map(catId => `Cat id ${shortenIdentifier(catId)}`)
+    );
+    for (const catId of catIds) {
+      const id = screen.getByRole('button', { name: shortenIdentifier(catId) });
+      fireEvent.click(id);
+      expect(id.textContent).toBe(catId);
+    }
+  });
+
+  it('names no price in a sale beside a coin with its own spending rules', async () => {
+    scanFindsOnOrdinals(inscribed);
+    const inputs = [ordinalsInput, { ...policyInput, txid: foreignTxid }];
+    serveCoins(inputs);
+    openTyped({ inputs, outputs: [all, { script: ownScript, amount }] });
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+    expect(warning()).toContain(
+      `${name} goes to ${shortenIdentifier(foreignAddress)}, which is not an address of this wallet.`
+    );
+    expect(warning()).toContain(
+      `I give away ${name} and the 0.00005 BTC it sits on to ${shortenIdentifier(foreignAddress)}.`
+    );
+    expect(textOf(SendCryptoAssetSelectors.PsbtOwnRules)).toEqual([
+      `You also sign for 0.00005 BTC held at ${addressOf(policy.script, 'mainnet')}. This coin has its own spending rules.`,
+    ]);
+  });
+
+  it('names what the account gets in a sale', async () => {
+    scanFindsOnOrdinals(inscribed);
+    const inputs = [ordinalsInput, foreign(0)];
+    serveCoins(inputs);
+    openTyped({ inputs, outputs: [all, { script: ownScript, amount: 4_000n }] });
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+    expect(warning()).toContain(
+      `${name} goes to ${shortenIdentifier(foreignAddress)}. You get 0.00004 BTC.`
+    );
+    expect(warning()).toContain('for 0.00004 BTC.');
+  });
+
+  it('opens a shortened address on a tap', async () => {
+    scanFindsOnOrdinals(inscribed);
+    serveCoins([ordinalsInput]);
+    openTyped({ inputs: [ordinalsInput], outputs: [all] });
+    const address = await screen.findByRole('button', { name: shortenIdentifier(foreignAddress) });
+    fireEvent.click(address);
+    expect(address.textContent).toBe(foreignAddress);
+    fireEvent.click(address);
+    expect(address.textContent).toBe(shortenIdentifier(foreignAddress));
+  });
+
+  it('is a line without a box when another account of the wallet gets them', async () => {
+    const script = btc.p2wpkh(secondAccountKeys.segwit.publicKey).script;
+    scanFindsOnOrdinals(inscribed);
+    serveCoins([ordinalsInput]);
+    openTyped({ inputs: [ordinalsInput], outputs: [{ script, amount }] });
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    expect(textOf(SendCryptoAssetSelectors.PsbtAssetsInfo)).toEqual([
+      `${name} goes to ${shortenIdentifier(addressOf(script, 'mainnet'))}, an address of another account of this wallet.`,
+    ]);
+    expect(warning()).toBe('');
+  });
+
+  it('is a line without a box for a coin of ours that is not signed', async () => {
+    scanFindsOnOrdinals(inscribed);
+    const inputs = [paymentInput, ordinalsInput];
+    serveCoins(inputs);
+    openTyped({ inputs, outputs: [back, { ...all, amount: 8_000n }], signAtIndex: [0] });
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    expect(textOf(SendCryptoAssetSelectors.PsbtAssetsInfo)).toEqual([
+      `${name} goes to ${shortenIdentifier(foreignAddress)}, which is not an address of this wallet.`,
+    ]);
+    expect(warning()).toBe('');
+  });
+
+  it('is asked again when the content index has an answer, and not at all when it is clean', async () => {
+    mocks.scan.mockRejectedValue(new Error('ord answered HTTP 503'));
+    serveCoins([ordinalsInput]);
+    openTyped({ inputs: [ordinalsInput], outputs: [all] });
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+    expect(warning()).toContain('Whatever is on this coin goes to');
+    fireEvent.click(assetBox());
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    mocks.scan.mockResolvedValue(cleanScan);
+    fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.PsbtReadContentAgain));
+    await waitFor(() => expect(warning()).toBe(''));
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1]);
+  });
+
+  it('is asked again when the coin itself was not read', async () => {
+    network[apis.mainnet] = { [txid]: 503 };
+    openTyped({ inputs: [ordinalsInput], outputs: [all] });
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTickAll));
+    scanFindsOnOrdinals(inscribed);
+    serveCoins([ordinalsInput]);
+    fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.PsbtReadContentAgain));
+    await waitFor(() => expect(warning()).toContain(`${name} goes to`));
+    expect(feeBox()).toBeNull();
+    expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtReadContentAgain)).toBeNull();
+  });
+
+  it('could not be checked behind a coin nobody knows', async () => {
+    scanFindsOnOrdinals(inscribed);
+    serveCoins([ordinalsInput]);
+    openTyped({
+      inputs: [secondCoin, ordinalsInput],
+      outputs: [{ ...all, amount: 10_000n }],
+      signAtIndex: [1],
+    });
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTickAll));
+    expect(warning()).toContain(
+      `Where ${name} goes could not be checked, because another coin of this transaction could not be checked.`
+    );
+    expect(warning()).toContain(`I understand that I may lose ${name}.`);
+    await tickFee();
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    fireEvent.click(assetBox());
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([0, 1]);
+  });
+
+  it('has the one box behind a coin of others nobody knows, whose fee the signature fixes', async () => {
+    scanFindsOnOrdinals(inscribed);
+    serveCoins([ordinalsInput]);
+    openTyped({ inputs: [foreign(0), ordinalsInput], outputs: [{ ...all, amount: 10_000n }] });
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+    expect(textOf(SendCryptoAssetSelectors.PsbtFeeUnknown)).toEqual([feeUnknown]);
+    expect(feeBox()).toBeNull();
+    expect(warning()).toContain(`I understand that I may lose ${name}.`);
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    fireEvent.click(assetBox());
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([0, 1]);
+  });
+
+  it('needs a tick on a test network, where no index can be asked', async () => {
+    serveCoins([ordinalsInput], 'testnet');
+    openRequest('signPsbt', { inputs: [ordinalsInput], networkId: 'testnet' });
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+    expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtReadContentAgain)).toBeNull();
+    fireEvent.click(assetBox());
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1]);
+  });
+
+  it('needs a tick at once for a coin that carries a signature of ours already', async () => {
+    scanFindsOnOrdinals(inscribed);
+    const tapInternalKey = taprootKey.publicKey.slice(1);
+    const inputs = [paymentInput, { ...ordinalsInput, tapInternalKey }];
+    serveCoins(inputs);
+    const before = psbtOf(inputs, [{ ...all, amount: 10_000n }]);
+    before.signIdx(taprootKey.privateKey, 1);
+    openRequest('signPsbt', { inputs, hex: bytesToHex(before.toPSBT()), signAtIndex: [0] });
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+    expect(textOf(SendCryptoAssetSelectors.PsbtAssetsInfo)).toEqual([]);
+    fireEvent.click(assetBox());
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1, 1]);
+  });
+
+  describe.each<WayIn>(['signPsbt', 'legacy'])('through %s', wayIn => {
+    const byForm = {
+      P2TR: { ...ordinalsInput, tapInternalKey: taprootKey.publicKey.slice(1) },
+      P2WPKH: { ...paymentInput, index: 1 },
+    };
+    const canChange = `Others can change this transaction so that ${name} goes to someone else.`;
+    const mayLose = `I understand that I may lose ${name}.`;
+    const to = shortenIdentifier(foreignAddress);
+    it.each([
+      ['P2TR', 'home', [`${canChange}${mayLose}`]],
+      ['P2WPKH', 'home', [`${canChange}${mayLose}`]],
+      [
+        'P2TR',
+        'to a stranger',
+        [
+          `${name} goes to ${to}, which is not an address of this wallet.${canChange}I give away ${name} and the 0.00005 BTC it sits on to ${to}.`,
+        ],
+      ],
+      [
+        'P2WPKH',
+        'to a stranger',
+        [
+          `${name} goes to ${to}, which is not an address of this wallet.${canChange}I give away ${name} and the 0.00005 BTC it sits on to ${to}.`,
+        ],
+      ],
+    ] as const)(
+      'need a tick where an older signature lets others add coins: %s, %s',
+      async (form, way, said) => {
+        scanFindsOnOrdinals(inscribed);
+        const sighashType = btc.SigHash.ALL_ANYONECANPAY;
+        const inputs = [paymentInput, { ...byForm[form], sighashType }];
+        serveCoins(inputs);
+        const before = psbtOf(inputs, [
+          { ...back, amount },
+          { script: way === 'home' ? ownScript : foreignScript, amount },
+        ]);
+        const { privateKey } = form === 'P2TR' ? taprootKey : segwitKey;
+        before.signIdx(privateKey, 1, [sighashType]);
+        openRequest(wayIn, { inputs, hex: bytesToHex(before.toPSBT()), signAtIndex: [0] });
+        await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+        expect(textOf(SendCryptoAssetSelectors.PsbtCanChange)).toEqual(said);
+        expect(confirmButton()).toHaveProperty('disabled', true);
+        fireEvent.click(assetBox());
+        await confirm();
+        expect(signatures(await signedPsbt())).toEqual([1, 1]);
+      }
+    );
+  });
+
+  it.each<WayIn>(['signPsbt', 'legacy'])(
+    'give the site one answer when Cancel comes in the render of Confirm, through %s',
+    async wayIn => {
+      scanFindsOnOrdinals(inscribed);
+      serveCoins([ordinalsInput]);
+      openRequest(wayIn, { inputs: [ordinalsInput] });
+      await tickAssets();
+      await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+      const cancel = screen.getByTestId('sign-psbt-deny-button');
+      act(() => {
+        confirmButton().click();
+        cancel.click();
+      });
+      expect(signatures(await signedPsbt())).toEqual([1]);
+      await act(() => new Promise<void>(resolve => setTimeout(resolve)));
+      expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  describe('after Confirm, while the fee could not be checked', () => {
+    beforeEach(() => {
+      hold.isReal = true;
+    });
+    afterEach(() => {
+      hold.isReal = false;
+    });
+    const inputs = [ordinalsInput, secondCoin];
+    async function openTicked() {
+      openTyped({ inputs, outputs: [all], signAtIndex: [0] });
+      await tickFee();
+      fireEvent.click(assetBox());
+      await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    }
+    function settled() {
+      return act(() => new Promise<void>(resolve => setTimeout(resolve)));
+    }
+
+    it('are not signed when the tick is taken back within the render of Confirm', async () => {
+      scanFindsOnOrdinals(inscribed);
+      serveCoins([ordinalsInput]);
+      await openTicked();
+      const before = api.calls.length;
+      act(() => {
+        confirmButton().click();
+        assetBox().click();
+      });
+      await waitFor(() => expect(api.calls).toHaveLength(before + inputs.length));
+      await waitFor(() => expect(descriptionOfConfirm()).toBe(toTickAll));
+      await settled();
+      expect(assetBox().checked).toBe(false);
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it('take a second on screen with a fee known by then, also when the box was clicked too', async () => {
+      scanFindsOnOrdinals(inscribed);
+      serveCoins([ordinalsInput]);
+      await openTicked();
+      serveCoins(inputs);
+      act(() => {
+        confirmButton().click();
+        assetBox().click();
+      });
+      await screen.findByTestId(SendCryptoAssetSelectors.PsbtFeeKnownNow);
+      await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+      const shownAt = performance.now();
+      fireEvent.click(assetBox());
+      expect(descriptionOfConfirm()).toBeNull();
+      expect(confirmButton()).toHaveProperty('disabled', true);
+      await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+      expect(performance.now() - shownAt).toBeGreaterThan(700);
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      await confirm();
+      expect(signatures(await signedPsbt())).toEqual([1, 0]);
+    });
+
+    const coinOnNetworkNow =
+      'The network has a coin of this request now. Check the request and approve again.';
+
+    it('take a new tick and a press of their own when the coin is found by then', async () => {
+      scanFindsOnOrdinals(inscribed);
+      await openTicked();
+      expect(warning()).toContain('Whatever is on this coin');
+      serveCoins([ordinalsInput]);
+      fireEvent.click(confirmButton(), { detail: 1 });
+      await waitFor(() => expect(warning()).toContain(`${name} goes to`));
+      await waitFor(() => expect(descriptionOfConfirm()).toBe(toTickAll));
+      expect(assetBox().checked).toBe(false);
+      expect(textOf(SendCryptoAssetSelectors.PsbtFeeKnownNow)).toEqual([coinOnNetworkNow]);
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      fireEvent.click(assetBox());
+      if (!feeBox()?.checked) await tickFee();
+      await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+      fireEvent.click(confirmButton(), { detail: 2 });
+      await settled();
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      fireEvent.click(confirmButton(), { detail: 1 });
+      expect(signatures(await signedPsbt())).toEqual([1, 0]);
+    });
+
+    it('say that the network has the coin, also when what is on it cannot be read', async () => {
+      scanFindsOnOrdinals(inscribed);
+      await openTicked();
+      mocks.scan.mockReset();
+      mocks.scan.mockRejectedValue(new Error('ord answered HTTP 503'));
+      serveCoins([ordinalsInput]);
+      fireEvent.click(confirmButton(), { detail: 1 });
+      await waitFor(() =>
+        expect(textOf(SendCryptoAssetSelectors.PsbtFeeKnownNow)).toEqual([coinOnNetworkNow])
+      );
+      await waitFor(() => expect(mocks.scan).toHaveBeenCalled());
+      await waitFor(() => expect(warning()).toContain('Whatever is on this coin'));
+      expect(confirmButton()).toHaveProperty('disabled', true);
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it('say that the network has the coin of somebody else, which is not scanned', async () => {
+      const first = { ...foreign(0), txid: 'ef'.repeat(32) };
+      scanFindsOnOrdinals(inscribed);
+      serveCoins([ordinalsInput]);
+      openTyped({
+        inputs: [first, ordinalsInput, secondCoin],
+        outputs: [{ ...all, amount: 14_000n }],
+        signAtIndex: [1],
+      });
+      await tickFee();
+      fireEvent.click(assetBox());
+      await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+      const scans = mocks.scan.mock.calls.length;
+      serveCoins([first, ordinalsInput]);
+      fireEvent.click(confirmButton(), { detail: 1 });
+      await waitFor(() =>
+        expect(textOf(SendCryptoAssetSelectors.PsbtFeeKnownNow)).toEqual([coinOnNetworkNow])
+      );
+      await waitFor(() => expect(descriptionOfConfirm()).toBe(toTickAll));
+      expect(mocks.scan).toHaveBeenCalledTimes(scans);
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -2679,6 +3196,7 @@ describe('a coin the network does not know', () => {
     const input = { txid: third.id, index: 0, nonWitnessUtxo: third.extract() };
     openRequest('signPsbt', { inputs: [input] });
     await screen.findByTestId(SendCryptoAssetSelectors.PsbtCoinNotFound);
+    await tickAssets();
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1]);
     expect(mocks.scan).not.toHaveBeenCalled();
@@ -2704,6 +3222,7 @@ describe('a coin the network does not know', () => {
   it('is compared once more after Confirm, when the network has it by then', async () => {
     openRequest('signPsbt', { inputs: [differing(ordinalsInput, { amount: 9_999n })] });
     await tickFee();
+    await tickAssets();
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     serveCoins([ordinalsInput]);
     fireEvent.click(confirmButton());
@@ -2747,9 +3266,10 @@ describe.each<WayIn>(['signPsbt', 'legacy'])(
 
     it('has a box when the one coin the wallet signs for is not known', async () => {
       openRequest(wayIn, { inputs: [ordinalsInput] });
-      await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+      await waitFor(() => expect(descriptionOfConfirm()).toBe(toTickAll));
       expect(confirmButton()).toHaveProperty('disabled', true);
       await tickFee();
+      await tickAssets();
       await confirm();
       expect(signatures(await signedPsbt())).toEqual([1]);
     });
@@ -3277,6 +3797,7 @@ describe('the tick for a fee that could not be checked', () => {
           onCancel={onCancel}
           onSignPsbt={onSignPsbt}
           psbtHex={bytesToHex(psbtOf([ordinalsInput, secondCoin]).toPSBT())}
+          indexesToSign={[0]}
         />
       </RadixTooltip.Provider>,
       { wrapper: walletWrapper() }
@@ -3315,9 +3836,10 @@ describe('the tick for a fee that could not be checked', () => {
     serveCoins([ordinalsInput]);
     openTyped({ inputs: [ordinalsInput, secondCoin], outputs: [back], signAtIndex: [0] });
     await tickFee();
+    await tickAssets();
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTickAll));
     expect(feeBox()?.checked).toBe(false);
     expect(confirmButton()).toHaveProperty('disabled', true);
   });
@@ -3327,6 +3849,7 @@ describe('the tick for a fee that could not be checked', () => {
     serveCoins([ordinalsInput]);
     openTyped({ inputs: [ordinalsInput, secondCoin], outputs: [back], signAtIndex: [0] });
     await tickFee();
+    await tickAssets();
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     const scans = mocks.scan.mock.calls.length;
     act(() => {
@@ -3342,6 +3865,7 @@ describe('the tick for a fee that could not be checked', () => {
     network[apis.mainnet] = { [txid]: 503 };
     openRequest('signPsbt', { inputs: [ordinalsInput], broadcast: true });
     await tickFee();
+    await tickAssets();
     await confirm();
     await waitFor(() => expect(mocks.broadcast).toHaveBeenCalledTimes(1));
   });
@@ -3376,6 +3900,8 @@ describe('the fee a request names for itself', () => {
     openTyped({ inputs: [ordinalsInput, secondCoin], outputs, signAtIndex });
     await tickFee();
     expect(named()).toEqual(['Fee according to the request: 0.00001 BTC']);
+    // What is on an unknown coin the wallet signs for is unknown too.
+    if (signAtIndex.includes(1)) await tickAssets();
     await confirm();
     expect(signatures(await signedPsbt()).filter(signed => signed === 1)).toHaveLength(count);
   });

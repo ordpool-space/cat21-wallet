@@ -92,10 +92,13 @@ export function assertSignedAsShown(
     const spent = txid && Array.from(txid, byte => byte.toString(16).padStart(2, '0')).join('');
     return spent === coin.txid && index === coin.vout;
   }
+  function catCoinSats(): bigint {
+    const coin = tx.getInput(0).witnessUtxo ?? refuse('the coin of the cat has no value');
+    return coin.amount;
+  }
   /** What output 1 pays the seller beside the value of the seller's own coin. */
   function price(): bigint {
-    const coin = tx.getInput(0).witnessUtxo ?? refuse('the coin of the cat has no value');
-    return sats(1) - coin.amount;
+    return sats(1) - catCoinSats();
   }
 
   /** Output 0 carries the cat, on exactly these sats. */
@@ -146,6 +149,8 @@ export function assertSignedAsShown(
       if (!spendsFirst(coin)) refuse('cat');
       if (!pays(0, context.ordinalsAddress)) refuse('recipient');
       if (!pays(1, shown.intent.sellerPaymentAddress)) refuse('seller');
+      // The price counts from the value of the cat's coin, which is the one the wallet knows.
+      if (catCoinSats() !== BigInt(coin.value)) refuse('value of the cat');
       if (price() !== BigInt(shown.intent.bidSats)) refuse('price');
       assertCatOn(coin.value);
       assertRestIsChange(2);

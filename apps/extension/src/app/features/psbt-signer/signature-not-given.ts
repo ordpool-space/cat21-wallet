@@ -14,6 +14,7 @@ export class FeeKnownError extends Error {
  * What the page after a request for a signature is opened with when the site gets none.
  * `hasSignature` says that the signer handed one out. One the signer drops itself comes as
  * one of the two errors, so the heading does not say that signing failed there either.
+ * A fee that is known by now asks for no report: the site has nothing to mend.
  */
 export function noSignatureState(error: unknown, { hasSignature }: { hasSignature: boolean }) {
   const isDropped =

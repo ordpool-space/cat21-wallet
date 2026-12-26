@@ -42,7 +42,6 @@ interface PsbtUnknownFeeProps {
 export function PsbtUnknownFee({ fee, given, onChange, isOff }: PsbtUnknownFeeProps) {
   const amountText = useAmountText();
   const { named, token, why } = fee;
-
   return (
     <PsbtRequestDetailsSectionLayout>
       <Stack gap="space.03">

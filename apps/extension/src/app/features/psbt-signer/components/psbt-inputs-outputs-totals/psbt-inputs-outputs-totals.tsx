@@ -75,6 +75,7 @@ function cardTitle({ positions, spentWith }: AmountGroup): string {
 /** What an older signature leaves open; one that fixes every output needs no word. */
 const olderSignature = {
   every: '',
+  'every-output': '',
   one: ' That signature does not protect every output.',
   none: ' That signature protects no output, so this coin can be sent anywhere.',
   unknown: ' What that signature protects could not be checked.',

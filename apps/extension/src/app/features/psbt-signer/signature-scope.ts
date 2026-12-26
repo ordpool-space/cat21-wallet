@@ -1,4 +1,5 @@
 import { OutScript, SigHash } from '@scure/btc-signer';
+import { satRangesOfInput } from 'ordpool-sdk/core';
 
 /**
  * What a signature fixes of the transaction it is made for (BIP 143 and BIP
@@ -71,8 +72,8 @@ interface LandingArgs {
   signed: ScopedInput;
   asset: PlacedAsset;
   /** The amounts of every input and output, in the order of the transaction. */
-  inputAmounts: bigint[];
-  outputAmounts: bigint[];
+  inputAmounts: readonly bigint[];
+  outputAmounts: readonly bigint[];
 }
 
 /**
@@ -85,19 +86,19 @@ interface LandingArgs {
  */
 export function isLandingCertain(args: LandingArgs): boolean {
   const { asset, signed, inputAmounts, outputAmounts } = args;
-  const before = inputAmounts.slice(0, signed.position);
   if (signed.scope.inputs !== 'every') return false;
   if (isTransactionFixed(signed)) return true;
   if (asset.kind !== 'sat') return false;
+  const { offset } = asset;
+  const ways = satRangesOfInput(
+    {
+      inputValues: inputAmounts,
+      outputs: outputAmounts.map(value => ({ value, script: '', address: null })),
+    },
+    signed.position
+  );
   // Without a known place the last sat of the coin decides: it goes the farthest.
-  const sat =
-    before.reduce((sum, amount) => sum + amount, 0n) +
-    (asset.offset ?? inputAmounts[signed.position] - 1n);
-  let end = 0n;
-  for (const [vout, amount] of outputAmounts.entries()) {
-    if (!isOutputFixed(signed, vout)) return false;
-    end += amount;
-    if (sat < end) return true;
-  }
-  return false;
+  const way = ways.find(({ to }) => offset !== null && offset < to) ?? ways.at(-1);
+  if (!way || way.vout === null) return false;
+  return outputAmounts.slice(0, way.vout + 1).every((_, vout) => isOutputFixed(signed, vout));
 }

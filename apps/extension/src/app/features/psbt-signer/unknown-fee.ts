@@ -7,6 +7,7 @@ import { type ScopedInput, isEveryCoinFixed, isTransactionFixed } from './signat
 export const unknownFeeCopy = {
   consent: 'I confirm although the fee could not be checked.',
   known: 'The fee is known now. Check it and approve again.',
+  coinKnown: 'The network has a coin of this request now. Check the request and approve again.',
   named: (amount: string) => `Fee according to the request: ${amount}`,
 };
 

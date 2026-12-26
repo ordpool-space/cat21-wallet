@@ -1,3 +1,4 @@
+import { bytesToHex } from '@noble/hashes/utils';
 import type * as btc from '@scure/btc-signer';
 import { RawOldTx } from '@scure/btc-signer/script';
 
@@ -51,21 +52,34 @@ export function shownRequest({
   isFeeKnown = true,
 }: ShownRequestArgs) {
   const inputs = getPsbtTxInputs(tx);
-  const plan = planPsbtSigning(inputs, tx.outputsLength, keys, request, allowed);
+  const plan = planPsbtSigning(inputs, getPsbtTxOutputs(tx), keys, request, allowed);
   const outputs = getPsbtTxOutputs(tx).map(({ amount = 0n, script }) => ({
     address: script ? addressOnMainnet(script) : null,
     amount,
   }));
-  const change = whatCanChange({
-    psbtHex: '',
-    plan,
-    outputs,
-    ownAddresses: wallet.home,
-    contentOf,
-  });
   function carriedBy(outpoint: string) {
     return assetsCarried(contentOf(outpoint));
   }
+  const amounts = signedAmounts({
+    plan,
+    inputs,
+    outputs,
+    wallet,
+    addressOf: addressOnMainnet,
+    carriedBy,
+  });
+  const change = whatCanChange({
+    psbtHex: '',
+    plan,
+    outputs: getPsbtTxOutputs(tx).map(({ script }, vout) => ({
+      ...outputs[vout],
+      script: bytesToHex(script ?? new Uint8Array()),
+    })),
+    unsigned: amounts.unsigned,
+    proven: plan.coins.map(({ isProven }) => isFeeKnown || isProven),
+    wallet,
+    contentOf,
+  });
   const unknownFee = isFeeKnown
     ? null
     : unknownFeeOf({
@@ -86,14 +100,7 @@ export function shownRequest({
       outpoint,
       carries: carriedBy(outpoint),
     })),
-    amounts: signedAmounts({
-      plan,
-      inputs,
-      outputs,
-      wallet,
-      addressOf: addressOnMainnet,
-      carriedBy,
-    }),
+    amounts,
     change,
     unknownFee,
     highFee: null,

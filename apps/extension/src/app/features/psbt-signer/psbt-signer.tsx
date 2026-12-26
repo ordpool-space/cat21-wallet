@@ -167,13 +167,19 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     ownInputs: review.ownInputs,
   });
   const named = useNamedContents(namedInputs, review.coins);
-  // HACK -- Cat21: an asset whose way stays open needs a tick of its own. A tick is for one
-  // statement (its token), so another request or another content shows an unticked box.
-  const [consents, setConsents] = useState<AssetConsent[]>([]);
   const { amounts, change, highFee, unknownFee } = review.shown;
+  // HACK -- Cat21: an asset that leaves the account or may leave it needs a tick of its own. A
+  // tick is for one statement (its token) and dropped as soon as that is another one: the request,
+  // the content, the place it goes to or an amount.
+  const [consents, setConsents] = useState<AssetConsent[]>([]);
+  const consentsInPlace = consents.filter(given =>
+    change.assets.some(({ token }) => token === given.token)
+  );
+  if (consentsInPlace.length < consents.length) setConsents(consentsInPlace);
   // HACK -- Cat21: a fee that could not be checked has a box of its own, unless the signatures fix
-  // the one the request names. A very high one has a box too, and one tick stands for no other. A tick is dropped as soon as its box is gone or is about another
-  // request, reason or amount, so it does not count either when the earlier one comes back.
+  // the one the request names. A very high one has a box too, and one tick stands for no other. A
+  // tick is dropped as soon as its box is gone or is about another request, reason or amount, so it
+  // does not count either when the earlier one comes back.
   const [feeConsents, setFeeConsents] = useState<AssetConsent[]>([]);
   const feeBoxes = [unknownFee, highFee].flatMap(fee => (fee?.token ? [{ token: fee.token }] : []));
   function isOfFeeBox({ token }: AssetConsent) {
@@ -186,8 +192,9 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
   ];
   const ticked = boxes.filter(box => consentGiven(box, box.given)).map(({ token }) => token);
   const isEveryBoxTicked = ticked.length === boxes.length;
-  // HACK -- Cat21: the read after Confirm made the fee known, so it is shown before anything is signed.
-  const [isFeeNew, setIsFeeNew] = useState(false);
+  // HACK -- Cat21: the read after Confirm found the fee or a coin it did not have, so what the
+  // window says now is shown before anything is signed.
+  const [isNew, setIsNew] = useState(false);
   // HACK -- Cat21: whether a box was clicked since Confirm, known before the next render.
   const isBoxClicked = useRef(false);
   const isRefused = review.refusal !== null;
@@ -253,7 +260,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     if (signing.isStarted()) return;
     setConsents([]);
     setFeeConsents([]);
-    setIsFeeNew(false);
+    setIsNew(false);
     read();
   }
 
@@ -289,11 +296,12 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
 
   /**
    * Signs what is on screen. An unchecked fee that can be checked by now is shown
-   * first, whatever was clicked in the meantime. One that stays unchecked is not
-   * signed after a click on a box.
+   * first, whatever was clicked in the meantime, and so is what a coin carries
+   * that the network has by now. A request that stays as it is is not signed
+   * after a click on a box.
    */
   async function onConfirm(): Promise<void> {
-    setIsFeeNew(false);
+    setIsNew(false);
     isBoxClicked.current = false;
     await signing.run(async () => {
       if (!unknownFee) {
@@ -302,9 +310,9 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
       }
       const wait = feeRead.start();
       try {
-        const { approvedCoins, isKnown } = await review.readFeeNow(wait.signal);
+        const { approvedCoins, hasNewCoin, isKnown } = await review.readFeeNow(wait.signal);
         if (wait.isEnded()) return;
-        if (isKnown) setIsFeeNew(true);
+        if (isKnown || hasNewCoin) setIsNew(true);
         else if (!isBoxClicked.current) await sign({ approvedCoins, wait });
       } finally {
         wait.over();
@@ -340,14 +348,14 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
         footer={
           <ButtonRow flexDirection="row" flexWrap="wrap">
             {/* HACK -- Cat21: why a click on Confirm signed nothing. */}
-            {isFeeNew && review.fee === 'known' ? (
+            {isNew && (review.fee === 'known' || review.fee === 'unknown') ? (
               <styled.p
                 textStyle="caption.01"
                 width="100%"
                 role="status"
                 data-testid={SendCryptoAssetSelectors.PsbtFeeKnownNow}
               >
-                {unknownFeeCopy.known}
+                {review.fee === 'known' ? unknownFeeCopy.known : unknownFeeCopy.coinKnown}
               </styled.p>
             ) : null}
             {/* HACK -- Cat21: why Confirm waits, right above it. */}
@@ -391,8 +399,8 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
                 !isEveryBoxTicked ||
                 !isSeen
               }
-              // HACK -- Cat21: takes a deliberate press only. A tick and a new fee start the second
-              // too: the button is off until every box is ticked and while the fee is read.
+              // HACK -- Cat21: takes a deliberate press only. A tick, a new fee and a new box start
+              // the second too: the button is off until every box is ticked and while the coins are read.
               shown={content}
               onApprove={onConfirm}
             >
@@ -445,6 +453,8 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
             given={consents}
             onChange={given => onBoxClick(() => setConsents(given))}
             isOff={signing.isRunning}
+            isUnread={named.isUnread}
+            onTryAgain={() => onReadAgain(named.readUnreadAgain)}
           />
           {/* HACK -- Cat21: what each input the wallet signs carries, always
           shown, with or without broadcast; it names and does not block. */}

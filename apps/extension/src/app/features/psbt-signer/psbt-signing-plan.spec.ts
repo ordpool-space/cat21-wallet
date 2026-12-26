@@ -11,12 +11,14 @@ import {
   taprootPayment,
 } from '@tests/unit/psbt-signing-wallet';
 
-import { getPsbtTxInputs } from '@leather.io/bitcoin';
+import { getPsbtTxInputs, getPsbtTxOutputs } from '@leather.io/bitcoin';
 
 import { type SigningRequest, planPsbtSigning, signingPlanCopy } from './psbt-signing-plan';
 
 const keys = { segwit: segwitKey.publicKey, taproot: taprootKey.publicKey };
 const txid = 'ab'.repeat(32);
+/** The one output of a request without outputs of its own. */
+const outputs = getPsbtTxOutputs(psbtOf([]));
 
 type Input = Parameters<btc.Transaction['addInput']>[0];
 
@@ -33,7 +35,13 @@ function plan(
 ) {
   const tx = psbtOf(inputs.map((input, index) => ({ txid, index, ...input })));
   const psbt = btc.Transaction.fromPSBT(tx.toPSBT());
-  return planPsbtSigning(getPsbtTxInputs(psbt), 1, keys, request, allowedSighash);
+  return planPsbtSigning(
+    getPsbtTxInputs(psbt),
+    getPsbtTxOutputs(psbt),
+    keys,
+    request,
+    allowedSighash
+  );
 }
 /** A transaction whose output 0 is the given script. */
 function parentOf(script: Uint8Array, amount: bigint) {
@@ -226,9 +234,9 @@ describe('what a request has to show about a coin the wallet signs', () => {
     expect(targets.map(({ amount, spentBy }) => [amount, spentBy])).toEqual([[9_000n, 'our-key']]);
     const [input] = getPsbtTxInputs(psbtOf([full]));
     const differing = { ...input, witnessUtxo: { script: legacy, amount: 5_000n } };
-    expect(planPsbtSigning([differing], 1, keys, { kind: 'own-inputs' }, undefined).refusal).toBe(
-      signingPlanCopy.describedTwice
-    );
+    expect(
+      planPsbtSigning([differing], outputs, keys, { kind: 'own-inputs' }, undefined).refusal
+    ).toBe(signingPlanCopy.describedTwice);
   });
 
   it('is how it can be spent', () => {
@@ -259,7 +267,7 @@ describe('what a request has to show about a coin the wallet signs', () => {
     tx.finalizeIdx(0);
     const { signedBefore, targets } = planPsbtSigning(
       getPsbtTxInputs(tx),
-      1,
+      outputs,
       keys,
       { kind: 'own-inputs' },
       undefined
@@ -336,10 +344,12 @@ describe('whether the signatures are invalid for any other coin', () => {
     const tx = psbtOf([ownP2wpkh, ordinals].map((input, index) => ({ txid, index, ...input })));
     tx.signIdx(segwitKey.privateKey, 0);
     const inputs = getPsbtTxInputs(tx);
-    expect(planPsbtSigning(inputs, 1, keys, { kind: 'own-inputs' }, undefined)).toMatchObject({
-      signedBefore: [0],
-      areCoinsFixed: false,
-    });
+    expect(planPsbtSigning(inputs, outputs, keys, { kind: 'own-inputs' }, undefined)).toMatchObject(
+      {
+        signedBefore: [0],
+        areCoinsFixed: false,
+      }
+    );
   });
 
   it('is not so either when the site did not name that input', () => {
@@ -348,7 +358,7 @@ describe('whether the signatures are invalid for any other coin', () => {
     function areFixedNow() {
       const { areCoinsFixed, refusal } = planPsbtSigning(
         getPsbtTxInputs(tx),
-        1,
+        outputs,
         keys,
         request,
         undefined
@@ -394,7 +404,13 @@ describe('what a request says about its coins', () => {
     ])
   );
   function planWith(changes: Partial<TransactionInput>) {
-    return planPsbtSigning([{ ...input, ...changes }], 1, keys, { kind: 'own-inputs' }, undefined);
+    return planPsbtSigning(
+      [{ ...input, ...changes }],
+      outputs,
+      keys,
+      { kind: 'own-inputs' },
+      undefined
+    );
   }
 
   it('takes the whole parent transaction as proof of the coin', () => {

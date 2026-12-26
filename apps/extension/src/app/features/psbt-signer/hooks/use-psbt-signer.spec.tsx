@@ -22,6 +22,7 @@ import {
   walletWrapper,
 } from '@tests/unit/psbt-signing-wallet';
 import { addressOnMainnet, shownRequest } from '@tests/unit/shown-request';
+import { messageCoin, messageOutput } from '@tests/unit/signed-message';
 import { Psbt } from 'bitcoinjs-lib';
 import AppClient from 'ledger-bitcoin';
 
@@ -413,6 +414,30 @@ describe('the Ledger path', () => {
     expect(signatures(signed)).toEqual([1]);
     expect(mocks.toDevice).not.toHaveBeenCalled();
   });
+
+  it.each(['software', 'ledger'] as const)(
+    'makes no signature on a message with a %s wallet',
+    async type => {
+      const tx = psbtOf([messageCoin('A text of the site', 'taproot').withParent], [messageOutput]);
+      await expect(
+        signer(type).signPsbt({
+          tx,
+          approval: {
+            coins: [
+              {
+                outpoint: `${bytesToHex(tx.getInput(0).txid ?? new Uint8Array())}:0`,
+                shown: 'not-found',
+              },
+            ],
+            shown: nothingShown,
+            isOpen: () => true,
+          },
+          request: { kind: 'own-inputs' },
+        })
+      ).rejects.toThrow(signingPlanCopy.messageNotShown);
+      expect(mocks.toDevice).not.toHaveBeenCalled();
+    }
+  );
 
   it('does not reach the device for a coin that differs from the network', async () => {
     const tx = requestFor([inputOf(0, segwitScript)]);
