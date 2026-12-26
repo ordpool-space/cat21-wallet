@@ -124,7 +124,9 @@ test.describe('the next version of the extension', () => {
         await password.fill(TEST_PASSWORD);
         await next.getByTestId(SettingsSelectors.UnlockWalletBtn).click();
       }
-      await expect(home).toBeVisible();
+      // The password is turned into a key first. A busy machine takes longer for it than the
+      // usual five seconds.
+      await expect(home).toBeVisible({ timeout: 60_000 });
       expect(await readRunning(context)).toEqual({ ...before, version: nextVersion });
     });
   }

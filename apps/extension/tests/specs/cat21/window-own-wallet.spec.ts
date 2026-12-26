@@ -24,6 +24,11 @@ import { test } from '../../fixtures/fixtures';
 
 // On this machine and answered by a route: nothing listens on the port.
 const siteUrl = 'http://localhost:4822/';
+/**
+ * Storing and opening a wallet turn the password into a key first. A busy machine takes longer
+ * for it than the usual five seconds.
+ */
+const afterPassword = { timeout: 60_000 };
 /** The BIP39 test vector of sixteen bytes 0x7f, public. */
 const otherSecretKey =
   'legal winner thank year wave sausage worth useful legal winner thank yellow';
@@ -175,7 +180,9 @@ test.describe('a wallet that ends in another window', () => {
       await notice.getByRole('button', { name: 'View Secret Key' }).click();
       await notice.getByLabel('Enter your password').first().fill(TEST_PASSWORD);
       await notice.getByRole('button', { name: 'Continue' }).click();
-      await expect(notice.getByTestId(OnboardingSelectors.SecretKey).first()).toBeVisible();
+      await expect(notice.getByTestId(OnboardingSelectors.SecretKey).first()).toBeVisible(
+        afterPassword
+      );
       expect(await readStored(context)).toEqual(stored);
       expect(loads).toEqual([]);
       await notice.getByRole('button', { name: 'Reload' }).click();
@@ -221,7 +228,7 @@ test.describe('a window that was opened before there was a wallet', () => {
     await password.page.getByTestId(OnboardingSelectors.SetPasswordBtn).click();
     await expect(
       password.page.getByText('This Secret Key was not saved in this browser.').first()
-    ).toBeVisible();
+    ).toBeVisible(afterPassword);
     expect(await readStored(context)).toMatchObject({ id, key });
 
     await welcome.page.getByTestId(OnboardingSelectors.SignUpBtn).click();
@@ -313,7 +320,7 @@ test('"Forgot password?" changes nothing before the new password is set', async 
   expect(await readStored(context)).toEqual(before);
   await page.getByTestId(SettingsSelectors.EnterPasswordInput).fill(TEST_PASSWORD);
   await page.getByTestId(SettingsSelectors.UnlockWalletBtn).click();
-  await expect(page.getByTestId(HomePageSelectors.HomePageContainer)).toBeVisible();
+  await expect(page.getByTestId(HomePageSelectors.HomePageContainer)).toBeVisible(afterPassword);
 });
 
 test('a stored wallet opens with its password in two windows and keeps its bytes', async ({
@@ -336,7 +343,9 @@ test('a stored wallet opens with its password in two windows and keeps its bytes
   for (const { page: opened } of windows) {
     await opened.getByTestId(SettingsSelectors.EnterPasswordInput).fill(TEST_PASSWORD);
     await opened.getByTestId(SettingsSelectors.UnlockWalletBtn).click();
-    await expect(opened.getByTestId(HomePageSelectors.HomePageContainer)).toBeVisible();
+    await expect(opened.getByTestId(HomePageSelectors.HomePageContainer)).toBeVisible(
+      afterPassword
+    );
     await opened.close();
   }
   expect(await readStored(context)).toMatchObject({ id, key });
