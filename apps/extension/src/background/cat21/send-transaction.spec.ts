@@ -1196,6 +1196,28 @@ describe('a later try the node turns down', () => {
   });
 });
 
+it('tells whether a transaction may have gone out while another send has its turn', async () => {
+  const { coins, send } = browserSession().startWorker();
+  const isLooking = Promise.withResolvers<void>();
+  const look = Promise.withResolvers<void>();
+  const other = send(order(TX_A), {
+    lastLook() {
+      isLooking.resolve();
+      return look.promise;
+    },
+  });
+  await isLooking.promise;
+  const told: boolean[] = [];
+  for (const rawTx of [TX_A, TX_B]) {
+    void coins.mayBeOut(spendOf(rawTx).txid).then(answer => told.push(answer));
+  }
+  await vi.advanceTimersByTimeAsync(0);
+  // The one about to leave is noted by now.
+  expect(told).toEqual([true, false]);
+  look.resolve();
+  await other;
+});
+
 it('tells each end of an order as data', async () => {
   expect(await answerOf(Promise.resolve('cd'.repeat(32)))).toEqual({
     result: 'sent',
