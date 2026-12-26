@@ -45,14 +45,18 @@ vi.mock('@app/common/store-utils', () => ({
   matchLocalStorageToWallet: () => undefined,
   partiallyClearLocalStorage: () => step('local storage'),
 }));
-vi.mock('@app/query/bitcoin/address-scan', () => ({ forgetAddressScanFrontiers: () => undefined }));
+vi.mock('@app/query/bitcoin/address-scan', () => ({
+  forgetAddressScanFrontiers: () => step('address scan'),
+}));
 vi.mock('@app/query/bitcoin/clients/bitcoin-client', () => ({ useBitcoinClient: () => null }));
 vi.mock('@app/query/stacks/bns/bns-v2-client', () => ({ useBnsV2Client: () => null }));
 vi.mock('@app/store/common/api-clients.hooks', () => ({ useStacksClient: () => null }));
 vi.mock('@app/store/accounts/account', () => ({ useCurrentAccountId: () => null }));
 vi.mock('@app/store/active/active.slice', () => ({ userSwitchesAccount: () => null }));
 vi.mock('@app/store/chains/stx-chain.actions', () => ({ createNewAccount: () => null }));
-vi.mock('@app/store/software-keys/software-key.actions', () => ({ keyActions: {} }));
+vi.mock('@app/store/software-keys/software-key.actions', () => ({
+  keyActions: { unlockWalletAction: (password: string) => ({ type: `unlock with ${password}` }) },
+}));
 vi.mock('@app/store/software-keys/software-key.selectors', () => ({
   useActiveSoftwareKey: () => null,
   selectSoftwareKeys: () => [],
@@ -159,4 +163,11 @@ test.each([resetWallet.type, 'local storage', 'analytics', 'queries'])(
   }
 );
 
-test.todo('an unlock checks the password, also when the next address scan cannot be prepared');
+test.each([
+  ['the next address scan is prepared', ''],
+  ['that fails', 'address scan'],
+])('an unlock checks the password when %s', async (_, name) => {
+  failing.step = name;
+  await keyActions().unlockWallet('a password');
+  expect(steps).toEqual(['address scan', 'unlock with a password']);
+});

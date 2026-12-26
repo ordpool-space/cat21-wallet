@@ -4108,7 +4108,9 @@ describe('no request reaches Leather’s API: coins and history come address by 
       /retryFailedBtcReads\(shown: ShownRead\): void \{\s*forgetAddressScanFrontiers\(\);\s*void queryClient\.refetchQueries\(/u
     );
     const keys = read(join(EXTENSION_ROOT, 'src/app/common/hooks/use-key-actions.ts'));
-    expect(keys).toMatch(/unlockWallet\(password: string\) \{\s*forgetAddressScanFrontiers\(\);/u);
+    expect(keys).toMatch(
+      /unlockWallet\(password: string\) \{\s*void runAndGoOn\('address scan', forgetAddressScanFrontiers\);/u
+    );
     expect(keys).toMatch(
       /switchAccount\(accountId: AccountId\) \{\s*forgetAddressScanFrontiers\(\);/u
     );

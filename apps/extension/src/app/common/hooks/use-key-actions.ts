@@ -75,8 +75,9 @@ export function useKeyActions() {
         return dispatch(inMemoryKeyActions.generateWalletKey(generateMnemonic()));
       },
 
+      /* HACK -- Cat21: the password is checked, whatever becomes of the address scan. */
       unlockWallet(password: string) {
-        forgetAddressScanFrontiers();
+        void runAndGoOn('address scan', forgetAddressScanFrontiers);
         return dispatch(keyActions.unlockWalletAction(password));
       },
 
