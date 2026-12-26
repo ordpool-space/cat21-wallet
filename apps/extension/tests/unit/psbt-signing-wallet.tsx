@@ -17,9 +17,13 @@ import {
 } from '@leather.io/bitcoin';
 import type { BitcoinNetworkModes } from '@leather.io/models';
 
+import { UNLOCK_ID_KEY } from '@shared/storage/unlocked-key';
 import { encodeText } from '@shared/utils/text-encoding';
 
+import { keepUnlockId } from '@app/store/unlock-id';
+
 import { type EsploraOutput, isListed, listTransaction, sentTransaction } from './esplora-tx-fetch';
+import { thisUnlock } from './request-window';
 
 /**
  * A signed-in wallet for the specs that run a site's PSBT request through the
@@ -137,9 +141,19 @@ local.get = (...parts: unknown[]) => {
   return Promise.resolve({ 'persist:root': { active, networks } });
 };
 
+/**
+ * The session of the browser says that the wallet is still in the unlock of the window. A spec
+ * with a browser of its own keeps the session of that.
+ */
+if (!('session' in chrome.storage))
+  Object.assign(chrome.storage, {
+    session: { get: () => Promise.resolve({ [UNLOCK_ID_KEY]: thisUnlock }) },
+  });
+
 export function walletWrapper({ initialEntries, ...args }: WalletWrapperArgs = {}) {
   const store = walletStore(args);
   shown = store;
+  keepUnlockId(thisUnlock);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return function Wrapper({ children }: { children: ReactNode }) {
     return (

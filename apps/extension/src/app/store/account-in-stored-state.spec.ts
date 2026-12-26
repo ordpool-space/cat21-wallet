@@ -33,9 +33,12 @@ async function openWindow(root: unknown) {
   const { selectCurrentAccount } = await import('./software-keys/software-key.selectors');
   const { selectCurrentNetwork } = await import('./networks/networks.selectors');
   const { keyActions } = await import('./software-keys/software-key.actions');
+  const { initalizeWalletSession } = await import('./session-restore');
   const { assertSigningOwnWallet } = await import('@app/common/assert-signing-own-wallet');
   const { assertOrderInUse } = await import('@background/cat21/order-in-use');
   await vi.waitFor(() => expect(persistor.getState().bootstrapped).toBe(true));
+  // What the window does once the password is right.
+  await initalizeWalletSession('the key of this unlock');
 
   function shown(): SignedFor {
     const { fingerprint, accountIndex } = selectCurrentAccount(store.getState());

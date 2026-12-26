@@ -12,6 +12,7 @@ import { initiateLeatherSessionTrackingPort } from '@shared/analytics/session-du
 import { initSentry } from '@shared/utils/analytics';
 import { warnUsersAboutDevToolsDangers } from '@shared/utils/dev-tools-warning-log';
 
+import { forgetKeysAfterMissedLock } from '@app/common/after-other-window';
 import { persistAndRenderApp } from '@app/common/persistence';
 import { keepWindowOfPage } from '@app/common/request-key';
 import { forgetCoinOrderOnChange } from '@app/features/plain-send-coins/forget-coin-order';
@@ -36,6 +37,8 @@ initiateLeatherSessionTrackingPort();
 keepWindowOfPage();
 // HACK -- Cat21: the order of the coin checks goes with the account, the network and a lock.
 forgetCoinOrderOnChange(store);
+// HACK -- Cat21: before anything can be signed.
+forgetKeysAfterMissedLock();
 
 declare global {
   interface Window {

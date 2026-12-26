@@ -241,8 +241,7 @@ export function askPublisher(session: {
   ord: Parameters<typeof resolveAskBundle>[0];
   signBip322(message: string): Promise<string>;
   storage?: SessionStorage;
-  /** Null for an ask the person confirmed. */
-  assertMayPost: (() => Promise<void>) | null;
+  assertMayPost(): Promise<void>;
   onStep?(step: AskPublishStep): void;
 }) {
   function step(name: AskPublishStep) {
@@ -271,7 +270,7 @@ export function askPublisher(session: {
     step('signing-session');
     let headers = await getOrCreateCat21Session({ address, signBip322, storage: session.storage });
     step('posting');
-    await session.assertMayPost?.();
+    await session.assertMayPost();
     let result = await publishCat21Ask({ request, headers });
     let mayBePublished = !result.ok && result.mayBePublished;
     if (!result.ok && result.error.code === 'session-rejected') {
@@ -281,7 +280,7 @@ export function askPublisher(session: {
       try {
         headers = await getOrCreateCat21Session({ address, signBip322, storage: session.storage });
         step('posting');
-        await session.assertMayPost?.();
+        await session.assertMayPost();
       } catch (refusal) {
         throw mayBePublished ? new Cat21AskPublishError(error, { mayBePublished }) : refusal;
       }
@@ -303,7 +302,7 @@ export function publishAskWithSession(session: {
   ord: Parameters<typeof resolveAskBundle>[0];
   signBip322(message: string): Promise<string>;
   storage?: SessionStorage;
-  assertMayPost: (() => Promise<void>) | null;
+  assertMayPost(): Promise<void>;
 }): Cat21RpcDeps['publishAsk'] {
   const publish = askPublisher(session);
   return async args => {

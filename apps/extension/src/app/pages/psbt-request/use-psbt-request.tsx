@@ -10,6 +10,8 @@ import { RouteUrls } from '@shared/route-urls';
 import { closeWindow } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
 
+import { assertSignedForOwnWallet } from '@app/common/assert-signing-own-wallet';
+import { useSignedFor } from '@app/common/made-for';
 import type { SignPsbtArgs } from '@app/common/psbt/requests';
 import { usePsbtRequestSearchParams } from '@app/common/psbt/use-psbt-request-params';
 import { nothingSpent } from '@app/features/psbt-signer/coin-standing';
@@ -22,6 +24,7 @@ import { noSignatureState } from '@app/features/psbt-signer/signature-not-given'
 import { nothingShown } from '@app/features/psbt-signer/signed-as-shown';
 import { transactionToNote } from '@app/features/psbt-signer/transaction-to-note';
 import { useNoteTransaction } from '@app/query/bitcoin/transaction/use-send-transaction';
+import { unlockOfWindow } from '@app/store/unlock-id';
 
 /* HACK -- Cat21: carries the requesting document's documentId (upstream 2fd3af365 carries the
  * frameId) so the answer reaches only that document, not every frame of the tab. */
@@ -36,6 +39,7 @@ export function usePsbtRequest() {
   const { isOpen, close } = useOpenRequest();
   const noteTransaction = useNoteTransaction();
   const { segwit, taproot } = useOwnPublicKeys();
+  const signedFor = useSignedFor();
 
   return useMemo(() => {
     return {
@@ -72,6 +76,8 @@ export function usePsbtRequest() {
 
         const tx = getPsbtAsTransaction(payload.hex);
         let hasSignature = false;
+        // HACK -- Cat21: a signature made in it goes to the site only while it lasts.
+        const unlock = unlockOfWindow();
 
         try {
           // HACK -- Cat21: the signer works out the inputs to sign. Upstream:
@@ -99,6 +105,7 @@ export function usePsbtRequest() {
           // HACK -- Cat21: others may finish and send it, so its coins are noted first.
           const toNote = transactionToNote(signedTx, { segwit, taproot });
           if (toNote) await noteTransaction(toNote, { mayShareUnclear: true });
+          await assertSignedForOwnWallet(signedFor, unlock);
           const signedPsbt = signedTx.toPSBT();
 
           // HACK -- Cat21: the spinner stays until the window closes, so a request that
@@ -145,6 +152,7 @@ export function usePsbtRequest() {
     navigate,
     noteTransaction,
     segwit,
+    signedFor,
     taproot,
   ]);
 }

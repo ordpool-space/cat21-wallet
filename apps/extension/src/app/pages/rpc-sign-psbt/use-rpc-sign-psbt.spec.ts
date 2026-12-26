@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
   refetchUtxos: vi.fn(),
   readEndAgain: vi.fn(),
   noteTransaction: vi.fn(),
+  lookOnceMore: vi.fn(),
   useOwnPublicKeys: vi.fn(),
   isOpen: vi.fn(),
   sentFrom: vi.fn(),
@@ -58,6 +59,11 @@ vi.mock('@shared/utils/analytics', () => ({
 
 vi.mock('@app/common/currency-formatter', () => ({
   formatCurrency: () => 'formatted',
+}));
+
+vi.mock('@app/common/made-for', () => ({ useSignedFor: () => 'signed for' }));
+vi.mock('@app/common/assert-signing-own-wallet', () => ({
+  assertSignedForOwnWallet: mocks.lookOnceMore,
 }));
 
 vi.mock('@app/common/request-key', () => ({ requestKeyOfPage: () => 'request-key' }));
@@ -248,6 +254,7 @@ describe(useRpcSignPsbt.name, () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     mocks.noteTransaction.mockReset().mockResolvedValue(undefined);
+    mocks.lookOnceMore.mockReset().mockResolvedValue(undefined);
     mocks.isOpen.mockReset().mockReturnValue(true);
     mocks.sentFrom
       .mockReset()
@@ -609,6 +616,33 @@ describe(useRpcSignPsbt.name, () => {
       error: { code: RpcErrorCode.INVALID_REQUEST, message: RpcErrorMessage.RefusedByWallet },
     });
     expect(mocks.sendMessage.mock.calls).toEqual([[tabId, refusal, { documentId }]]);
+  });
+
+  test.each([
+    ['a transaction', undefined],
+    ['a descriptor psbt', singleSigDescriptor],
+  ])('gives the site no signature of %s once the wallet was locked', async (_, descriptor) => {
+    const signedTx = buildPolicyTx(singleSigDescriptor, [1]);
+    const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
+    setRpcSignPsbtParams({ broadcast: false, descriptor, psbtHex });
+    mocks.getPsbtAsTransaction.mockReturnValue(signedTx);
+    mocks.signPsbt.mockResolvedValue(signedTx);
+    mocks.signDescriptorPsbt.mockResolvedValue(signedTx);
+    mocks.lookOnceMore.mockRejectedValue(new SendRefusedError('locked'));
+    await useRpcSignPsbt().onSignPsbt({ inputs: [], approvedCoins });
+    const refusal = createRpcErrorResponse('signPsbt', {
+      id: requestId,
+      error: { code: RpcErrorCode.INVALID_REQUEST, message: RpcErrorMessage.RefusedByWallet },
+    });
+    expect(mocks.sendMessage.mock.calls).toEqual([[tabId, refusal, { documentId }]]);
+    expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.RequestError, {
+      replace: true,
+      state: {
+        message:
+          'The wallet was locked or reloaded after this was signed, so the website got no signature. Start the request again from the site.',
+        title: 'Request not completed',
+      },
+    });
   });
 
   test('notes nothing itself of a transaction the wallet sends', async () => {

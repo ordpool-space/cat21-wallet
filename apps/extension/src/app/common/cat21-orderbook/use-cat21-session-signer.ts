@@ -23,12 +23,18 @@ import { useSignedFor } from '@app/common/made-for';
 import { useSignBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 import { useCurrentAccountTaprootPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
+import { unlockOfWindow } from '@app/store/unlock-id';
 
 interface Cat21SessionSigner {
   /** The account's ordinals (taproot, index 0) address. */
   ordinalsAddress: string;
   /** Sign `message` BIP-322 with the ordinals key; resolve base64 witness. */
   signBip322(message: string): Promise<string>;
+  /**
+   * Right before something goes to the orderbook: a login from before is used without a
+   * signature, so nothing else would notice that the wallet was locked.
+   */
+  assertMayPost(): Promise<void>;
 }
 
 export function useCat21SessionSigner(): Cat21SessionSigner {
@@ -67,6 +73,7 @@ export function useCat21SessionSigner(): Cat21SessionSigner {
       psbt.data.inputs.forEach(input => (input.tapInternalKey = Buffer.from(tapInternalKey)));
       return Promise.resolve(signTx(psbt.toBuffer()));
     }
+    const unlock = unlockOfWindow();
     const { signature } = await signBip322MessageSimple({
       message,
       address: createBitcoinAddress(ordinalsAddress),
@@ -74,9 +81,13 @@ export function useCat21SessionSigner(): Cat21SessionSigner {
       network: network.chain.bitcoin.mode,
     });
     // The login is kept beside the wallet it belongs to.
-    await assertSignedForOwnWallet(signedFor);
+    await assertSignedForOwnWallet(signedFor, unlock);
     return signature;
   }
 
-  return { ordinalsAddress, signBip322 };
+  async function assertMayPost() {
+    await assertSignedForOwnWallet(signedFor, unlockOfWindow());
+  }
+
+  return { ordinalsAddress, signBip322, assertMayPost };
 }

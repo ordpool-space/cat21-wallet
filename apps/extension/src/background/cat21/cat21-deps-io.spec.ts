@@ -437,7 +437,7 @@ describe('askPublisher: the one ask pipeline of the sell form and the agent', ()
         return Promise.resolve('sig');
       },
       storage: memoryStorage(),
-      assertMayPost: null,
+      assertMayPost: () => Promise.resolve(),
       onStep: step => steps.push(step),
     });
     expect(await publish(ask)).toEqual({ catNumber: 7 });
@@ -470,7 +470,7 @@ describe('askPublisher: the one ask pipeline of the sell form and the agent', ()
       ord: ord(),
       signBip322,
       storage: memoryStorage(),
-      assertMayPost: null,
+      assertMayPost: () => Promise.resolve(),
     });
     expect(await publish(ask)).toEqual({ catNumber: 7 });
     expect(publishCat21Ask).toHaveBeenCalledTimes(2);
@@ -521,7 +521,7 @@ describe('askPublisher: the one ask pipeline of the sell form and the agent', ()
       ord: ord(),
       signBip322: () => Promise.resolve('sig'),
       storage: memoryStorage(),
-      assertMayPost: null,
+      assertMayPost: () => Promise.resolve(),
     });
     await expect(publish(ask)).rejects.toThrow(Cat21AskPublishError);
     expect(publishCat21Ask).toHaveBeenCalledTimes(2);
@@ -537,7 +537,7 @@ describe('askPublisher: the one ask pipeline of the sell form and the agent', ()
       ord: ord(),
       signBip322: () => Promise.resolve('sig'),
       storage: memoryStorage(),
-      assertMayPost: null,
+      assertMayPost: () => Promise.resolve(),
     });
     const failure = await publish(ask).catch((err: unknown) => err);
     expect(failure).toBeInstanceOf(Cat21AskPublishError);
@@ -586,7 +586,7 @@ describe('askPublisher: the one ask pipeline of the sell form and the agent', ()
       ord: ord(),
       signBip322: () => Promise.resolve('sig'),
       storage: memoryStorage(),
-      assertMayPost: null,
+      assertMayPost: () => Promise.resolve(),
     });
     await expect(publish(ask)).rejects.toThrow(`rate-limited. ${askIsOpen}`);
   });

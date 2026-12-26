@@ -4,7 +4,8 @@
  * Real:   the signing hook of a window, its check of the stored wallet, its record of signatures
  * Faked:  chrome.storage with its events, the lock manager, the keys and the device
  * Proves: a window signs, and hands out what a device signed, only for the wallet it was opened
- *         with, and signs only for the account and the network that are set
+ *         with, and signs only for the account and the network that are set, in the unlock its
+ *         keys come from
  */
 import '@tests/unit/jsdom-bytes';
 
@@ -12,7 +13,7 @@ import * as btc from '@scure/btc-signer';
 import { pubECDSA } from '@scure/btc-signer/utils';
 import { renderHook } from '@testing-library/react';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
-import { storedRoot } from '@tests/unit/stored-root';
+import { storedLedgerRoot, storedRoot } from '@tests/unit/stored-root';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const PAYMENT = btc.p2wpkh(pubECDSA(new Uint8Array(32).fill(1)));
@@ -20,7 +21,11 @@ const CHANGED = 'Your wallet was changed in another window, so nothing was signe
 const UNREADABLE = 'The wallet could not read its own state, so nothing was signed. Try again.';
 const OTHER_OWNER =
   'The wallet is on another account or network now, so nothing was signed this time. Start again.';
+const LOCKED = 'The wallet was locked, so nothing was signed.';
+const LOCKED_AFTER =
+  'The wallet was locked or reloaded after this was signed, so nothing was sent. Start again.';
 const ROOT = 'persist:root';
+const ID = 'walletUnlockId';
 const another = { [ROOT]: storedRoot({ wallet: 'two' }) };
 
 const mocks = vi.hoisted(() => ({
@@ -73,17 +78,21 @@ beforeEach(() => {
   Object.assign(mocks, { isNetworkNamed: false, hasSwitched: false });
   Object.assign(mocks.shown, { accountIndex: 0, networkId: 'mainnet' });
   for (const name of [...mocks.address.keys()]) mocks.address.delete(name);
-  browser = browserStorage({ local: { [ROOT]: storedRoot() } });
+  browser = browserStorage({
+    local: { [ROOT]: storedRoot() },
+    session: { [ID]: 'this unlock' },
+  });
   vi.stubGlobal('chrome', { storage: browser.chromeStorage });
 });
 afterEach(() => vi.unstubAllGlobals());
 
-async function openWindow(type: string) {
+async function openWindow(type: string, unlockId: string | null = 'this unlock') {
   mocks.type = type;
   const { openStoredWallet } = await import('@shared/storage/wallet-of-window');
   const { useSignBitcoinTx } = await import('./bitcoin.hooks');
-  const { hasSignedHere } = await import('@app/store/unlock-id');
+  const { hasSignedHere, keepUnlockId } = await import('@app/store/unlock-id');
   await openStoredWallet();
+  keepUnlockId(unlockId);
   const tx = new btc.Transaction();
   const witnessUtxo = { script: PAYMENT.script, amount: 10_000n };
   tx.addInput({ txid: 'aa'.repeat(32), index: 0, witnessUtxo });
@@ -234,4 +243,122 @@ it('hands out nothing a device signed when the storage cannot be read any more',
     'The wallet could not read its own state, so nothing was sent.'
   );
   expect(mocks.toDevice).toHaveBeenCalledTimes(1);
+});
+
+/** What a lock leaves behind, and what an unlock after it does. */
+const locks: [string, () => Promise<void>][] = [
+  ['was locked', () => browser.chromeStorage.session.remove(ID)],
+  ['was locked and unlocked again', () => browser.session.put({ [ID]: 'the next unlock' })],
+];
+
+describe.each(['software', 'ledger'])('with a %s wallet that has a password', type => {
+  function signer() {
+    return type === 'ledger' ? mocks.toDevice : mocks.sign;
+  }
+
+  it.each(locks)('it signs nothing once it %s and the window missed it', async (_, lock) => {
+    const { sign, hasSignedHere } = await openWindow(type);
+    browser.stopTelling();
+    await lock();
+    await expect(sign()).rejects.toThrow(LOCKED);
+    expectNothingSigned(hasSignedHere);
+  });
+
+  it('it signs nothing when the service worker locked it, which sends no message', async () => {
+    const { sign, hasSignedHere } = await openWindow(type);
+    await browser.chromeStorage.session.remove(ID);
+    await expect(sign()).rejects.toThrow(LOCKED);
+    expectNothingSigned(hasSignedHere);
+  });
+
+  it('it signs nothing when it is locked during the last look at the wallet', async () => {
+    const { sign, hasSignedHere } = await openWindow(type);
+    browser.stopTelling();
+    browser.local.before.set('get', () => browser.chromeStorage.session.remove(ID));
+    await expect(sign()).rejects.toThrow(LOCKED);
+    expectNothingSigned(hasSignedHere);
+  });
+
+  it('it signs nothing when neither the session nor the window has an unlock', async () => {
+    const { sign, hasSignedHere } = await openWindow(type, null);
+    await browser.chromeStorage.session.remove(ID);
+    await expect(sign()).rejects.toThrow(LOCKED);
+    expectNothingSigned(hasSignedHere);
+  });
+
+  it('it signs nothing when nobody can say whether it is locked', async () => {
+    const { sign, hasSignedHere } = await openWindow(type);
+    browser.session.before.set('get', () => Promise.reject(new Error('IO error')));
+    await expect(sign()).rejects.toThrow(UNREADABLE);
+    expectNothingSigned(hasSignedHere);
+  });
+
+  it('it still signs after another window unlocked it with no lock in between', async () => {
+    const { sign } = await openWindow(type);
+    await browser.session.put({ [ID]: 'the next unlock' });
+    await sign();
+    expect(signer()).toHaveBeenCalledTimes(1);
+  });
+
+  it('it hands out no signature when it was locked meanwhile, and does not say that none was made', async () => {
+    const { sign } = await openWindow(type);
+    browser.stopTelling();
+    signer().mockImplementation(() => void browser.session.put({ [ID]: 'the next unlock' }));
+    await expect(sign()).rejects.toThrow(LOCKED_AFTER);
+    expect(signer()).toHaveBeenCalledTimes(1);
+  });
+
+  it('it hands out no signature when it was locked and unlocked in this window meanwhile', async () => {
+    const { sign } = await openWindow(type);
+    const { keepUnlockId } = await import('@app/store/unlock-id');
+    signer().mockImplementation(() => {
+      void browser.session.put({ [ID]: undefined });
+      void browser.session.put({ [ID]: 'the next unlock' });
+      keepUnlockId('the next unlock');
+    });
+    await expect(sign()).rejects.toThrow(LOCKED_AFTER);
+  });
+
+  it('it hands out no signature when nobody can say whether it was locked meanwhile', async () => {
+    const { sign } = await openWindow(type);
+    signer().mockImplementation(() => {
+      browser.session.before.set('get', () => Promise.reject(new Error('IO error')));
+    });
+    await expect(sign()).rejects.toThrow(
+      'The wallet could not read its own state, so nothing was sent.'
+    );
+  });
+});
+
+describe('a wallet on a Ledger alone', () => {
+  beforeEach(() => {
+    browser = browserStorage({ local: { [ROOT]: storedLedgerRoot() } });
+    vi.stubGlobal('chrome', { storage: browser.chromeStorage });
+  });
+
+  it('is never locked and signs without a password', async () => {
+    const { sign } = await openWindow('ledger', null);
+    expect(await sign()).toBe('what the device signed');
+  });
+
+  // All Ledgers have one name (`walletIdOf`), so it is the account that tells them apart.
+  it('asks the device for nothing once another Ledger is stored and the window missed it', async () => {
+    const { sign, hasSignedHere } = await openWindow('ledger', null);
+    browser.stopTelling();
+    await browser.local.put({ [ROOT]: storedLedgerRoot({ fingerprint: '11223344' }) });
+    await expect(sign()).rejects.toThrow(OTHER_OWNER);
+    expectNothingSigned(hasSignedHere);
+  });
+
+  it('hands out nothing when another Ledger is stored while the device signs', async () => {
+    const { sign } = await openWindow('ledger', null);
+    browser.stopTelling();
+    mocks.device.mockImplementation(async () => {
+      await browser.local.put({ [ROOT]: storedLedgerRoot({ fingerprint: '11223344' }) });
+      return 'what the device signed';
+    });
+    await expect(sign()).rejects.toThrow(
+      'The wallet is on another account now, so nothing was sent. Start again.'
+    );
+  });
 });

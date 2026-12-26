@@ -262,9 +262,11 @@ export function useCat21RpcDeps(
   // useSignBitcoinTx), and the deps object below is deliberately kept stable so
   // the agent-policy gate is not rebuilt each render. postBid reads the latest
   // signer off the ref when it actually runs (a user action, long after render).
-  const { signBip322 } = useCat21SessionSigner();
+  const { signBip322, assertMayPost } = useCat21SessionSigner();
   const signBip322Ref = useRef(signBip322);
   signBip322Ref.current = signBip322;
+  const assertMayPostRef = useRef(assertMayPost);
+  assertMayPostRef.current = assertMayPost;
   // A bid PSBT arrives with the seller's cat input (input 0) carrying
   // only its witnessUtxo; the buyer who built it cannot know the seller's
   // taproot internal key, so a taproot cat input has no `tapInternalKey`. The
@@ -573,7 +575,7 @@ export function useCat21RpcDeps(
         await publishAskWithSession({
           ord: getCat21OrdApiClient(),
           signBip322: message => signBip322Ref.current(message),
-          assertMayPost: null,
+          assertMayPost: () => assertMayPostRef.current(),
         })(ask);
       },
     };

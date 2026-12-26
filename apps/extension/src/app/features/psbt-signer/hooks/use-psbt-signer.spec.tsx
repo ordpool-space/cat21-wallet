@@ -29,8 +29,10 @@ import AppClient from 'ledger-bitcoin';
 
 import { getPsbtTxInputs } from '@leather.io/bitcoin';
 
+import { UNLOCK_ID_KEY } from '@shared/storage/unlocked-key';
 import { openStoredWallet } from '@shared/storage/wallet-of-window';
 
+import { lockedText } from '@app/common/nothing-signed';
 import { useSignLedgerBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 import { keepUnlockId, unlockIdOf } from '@app/store/unlock-id';
 import type { CoinSpender } from '@background/cat21/outspend-read';
@@ -220,7 +222,7 @@ describe('the signer', () => {
   it('hands out no signature of a dialog that closes while the stored wallet is read', async () => {
     const tx = requestFor([inputOf(0, segwitScript)]);
     const reads = vi.spyOn(chrome.storage.local, 'get');
-    // The gate reads it once, the signer a second time.
+    // The gate reads it once, the signer before and after it signs.
     function isOpen() {
       return reads.mock.calls.length < 2;
     }
@@ -231,7 +233,7 @@ describe('the signer', () => {
         request: { kind: 'own-inputs' },
       })
     ).rejects.toThrow(RequestClosedError);
-    expect(reads).toHaveBeenCalledTimes(2);
+    expect(reads).toHaveBeenCalledTimes(3);
     reads.mockRestore();
   });
 
@@ -617,6 +619,30 @@ describe('the signer asks once more whether the coins are spent', () => {
     };
     expect(signatures(await signer().signPsbt({ ...args, approval }))).toEqual([1]);
   });
+
+  it.each([
+    ['software', 'was locked', {}],
+    ['software', 'was locked and unlocked again', { [UNLOCK_ID_KEY]: 'the next unlock' }],
+    ['ledger', 'was locked', {}],
+    ['ledger', 'was locked and unlocked again', { [UNLOCK_ID_KEY]: 'the next unlock' }],
+  ] as const)(
+    'and signs none with a %s wallet that %s before the answer came',
+    async (type, _label, session) => {
+      const args = request();
+      const answer = Promise.withResolvers<Map<string, null>>();
+      spenders.mockReturnValue(answer.promise);
+      const signing = signer(type).signPsbt(args);
+      await vi.waitFor(() => expect(spenders).toHaveBeenCalledTimes(1));
+      vi.stubGlobal('chrome', {
+        ...chrome,
+        storage: { ...chrome.storage, session: { get: () => Promise.resolve(session) } },
+      });
+      answer.resolve(new Map([[coinOf(args.tx), null]]));
+      await expect(signing).rejects.toThrow(lockedText);
+      expect(signatures(args.tx)).toEqual([0]);
+      expect(mocks.toDevice).not.toHaveBeenCalled();
+    }
+  );
 
   it('and does not reach the device without an answer', async () => {
     spenders.mockResolvedValue(new Map());

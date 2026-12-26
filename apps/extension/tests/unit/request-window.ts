@@ -1,3 +1,5 @@
+import { UNLOCK_ID_KEY } from '@shared/storage/unlocked-key';
+
 import { askLockWith } from '@background/messaging/undelivered-answers';
 
 /** One holder of a name after the other, as the lock manager of the browser gives it. */
@@ -21,6 +23,8 @@ function noReceiver() {
 
 /** The key the session has while the wallet is unlocked. */
 const sessionKey = 'the key of an unlocked wallet';
+/** The unlock the windows of `walletWrapper` are in. */
+export const thisUnlock = 'this unlock';
 
 /**
  * The browser around one request window, for specs that run its page and the
@@ -32,7 +36,10 @@ export function requestWindow(windowId = 11) {
     Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
   }
   endLocks();
-  const session = new Map<string, unknown>([['encryptionKey', sessionKey]]);
+  const session = new Map<string, unknown>([
+    ['encryptionKey', sessionKey],
+    [UNLOCK_ID_KEY, thisUnlock],
+  ]);
   askLockWith(() => Promise.resolve(session.has('encryptionKey')));
   const closeListeners: ((windowId: number) => void)[] = [];
   /** The open messages to the page that was left. */
@@ -79,9 +86,13 @@ export function requestWindow(windowId = 11) {
     /** What the site was told, in order. */
     answers,
     /** What the browser session holds, as stored, without the key of the unlocked wallet. */
-    stored: () => [...session.values()].filter(value => value !== sessionKey),
+    stored: () =>
+      [...session.values()].filter(value => value !== sessionKey && value !== thisUnlock),
     /** The session has the key no longer; what waits for a site is still there. */
-    lock: () => session.delete('encryptionKey'),
+    lock() {
+      session.delete('encryptionKey');
+      session.delete(UNLOCK_ID_KEY);
+    },
     /** The browser fails to say which tabs there are, from here on. */
     failTabs() {
       isNamingTabs = false;

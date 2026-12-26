@@ -3420,7 +3420,12 @@ describe('the coins of this wallet’s transactions have one keeper, the service
         [
           'signDescriptorPsbt',
           'broadcastSignedPsbtTx',
-          ['noteTransaction', 'approved.signedNotSent', 'broadcastSignedPsbtTx'],
+          [
+            'noteTransaction',
+            'assertSignedForOwnWallet',
+            'approved.signedNotSent',
+            'broadcastSignedPsbtTx',
+          ],
         ],
         // The notes and the answer are for a site that gets the transaction, and end there.
         [
@@ -3428,6 +3433,7 @@ describe('the coins of this wallet’s transactions have one keeper, the service
           'broadcastSignedPsbtTx',
           [
             'noteTransaction',
+            'assertSignedForOwnWallet',
             'approved.succeed',
             'approved.signedNotSent',
             'broadcastSignedPsbtTx',
@@ -5142,16 +5148,60 @@ describe('a window writes only the wallet it was opened with', () => {
 
   it('every signature asks for the own wallet', () => {
     expect(filesWith(/await assertSigningOwnWallet\(signedFor\)/u)).toEqual([
+      'app/common/assert-signing-own-wallet.ts',
       'app/features/psbt-signer/hooks/use-psbt-signing-gate.ts',
       'app/pages/cat21-confirm/use-cat21-rpc-deps.ts',
       'app/store/accounts/blockchain/bitcoin/bitcoin.hooks.ts',
     ]);
     // The check of a finished signature has sentences of its own.
-    expect(filesWith(/await assertSignedForOwnWallet\(signedFor\)/u)).toEqual([
+    expect(filesWith(/await assertSignedForOwnWallet\(signedFor, unlock\)/u)).toEqual([
+      'app/common/assert-signing-own-wallet.ts',
       'app/common/cat21-orderbook/use-cat21-session-signer.ts',
+      'app/pages/psbt-request/use-psbt-request.tsx',
       'app/pages/rpc-sign-bip322-message/use-sign-bip322-message.ts',
       'app/pages/rpc-sign-psbt/descriptor-psbt.hooks.ts',
+      'app/pages/rpc-sign-psbt/use-rpc-sign-psbt.tsx',
       'app/store/accounts/blockchain/bitcoin/bitcoin.hooks.ts',
+    ]);
+    // Each file that signs with a key of a window goes through the check before and after.
+    expect(filesWith(/\bsignWhileUnlocked\(signedFor, /u)).toEqual([
+      'app/common/authentication/use-finish-auth-request.ts',
+      'app/features/stacks-message-signer/use-sign-stacks-message.ts',
+      'app/store/transactions/transaction.hooks.ts',
+    ]);
+  });
+
+  it('a private key and a signer reach only the files that are known', () => {
+    // By what hands them out, so a new user of a key of a window needs a look here.
+    expect(filesWith(/\buseBitcoinSoftwareSignerLookup\b/u)).toEqual([
+      'app/store/accounts/blockchain/bitcoin/bitcoin-keychain.ts',
+      'app/store/accounts/blockchain/bitcoin/bitcoin.hooks.ts',
+    ]);
+    expect(filesWith(/\buseMessageSignerStacksSoftwareWallet\b/u)).toEqual([
+      'app/features/stacks-message-signer/stacks-message-signing.utils.ts',
+      'app/features/stacks-message-signer/use-sign-stacks-message.ts',
+    ]);
+    expect(filesWith(/\bmakeAuthResponse\b/u)).toEqual([
+      'app/common/authentication/use-finish-auth-request.ts',
+    ]);
+    expect(filesWith(/\b(?:stxPrivateKey|dataPrivateKey|appsKey)\b/u)).toEqual([
+      'app/features/stacks-message-signer/stacks-message-signing.utils.ts',
+      'app/store/accounts/blockchain/stacks/stacks-account.models.ts',
+      'app/store/accounts/blockchain/stacks/stacks-account.selectors.ts',
+      'app/store/transactions/transaction.hooks.ts',
+    ]);
+    expect(filesWith(/\bprivateKey\b/u)).toEqual([
+      'app/features/stacks-message-signer/stacks-message-signing.utils.ts',
+      'app/store/accounts/blockchain/bitcoin/bitcoin-keychain.ts',
+      'app/store/accounts/blockchain/stacks/stacks-account.selectors.ts',
+      'background/cat21/key-access.ts',
+      'shared/crypto/sign-message.ts',
+    ]);
+    expect(filesWith(/\bselectRootKeychains?\b/u)).toEqual([
+      'app/store/accounts/blockchain/bitcoin/bitcoin-keychain.ts',
+      'app/store/accounts/blockchain/stacks/stacks-account.selectors.ts',
+      'app/store/chains/stx-chain.actions.ts',
+      'app/store/in-memory-key/in-memory-key.selectors.ts',
     ]);
   });
 });

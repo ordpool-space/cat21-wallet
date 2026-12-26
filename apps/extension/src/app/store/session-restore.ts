@@ -17,7 +17,7 @@ import { store } from '@app/store';
 import { selectSoftwareKeys } from '@app/store/software-keys/software-key.selectors';
 
 import { inMemoryKeyActions } from './in-memory-key/in-memory-key.actions';
-import { keepUnlockId } from './unlock-id';
+import { isStillIn, keepUnlockId, unlockOfWindow } from './unlock-id';
 
 export async function initalizeWalletSession(encryptionKey: string) {
   /* HACK -- Cat21: the key, the entry that says it is there and the id of this unlock, in
@@ -73,6 +73,8 @@ export async function restoreWalletSession() {
   const keyResult = await getWalletSessionKey();
 
   if (!keyResult.success) return;
+  // HACK -- Cat21: see its use below.
+  const unlock = unlockOfWindow();
 
   /* HACK -- Cat21: see `whenStartEnded` */
   if (!(await whenStartEnded())) return;
@@ -86,6 +88,10 @@ export async function restoreWalletSession() {
         secretKey: await decrypt(softwareKey.encryptedSecretKey, keyResult.data),
       }))
     );
+
+    /* HACK -- Cat21: the wallet can be locked while this window reads and decrypts, and it
+       does not listen for that yet. Without an answer it asks for the password too. */
+    if (!(await isStillIn(unlock).catch(() => false))) return;
 
     store.dispatch(inMemoryKeyActions.setWalletKeys(decryptedKeys));
   } catch {

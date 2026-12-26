@@ -8,6 +8,8 @@ import { gaiaUrl } from '@leather.io/constants';
 import { finalizeAuthResponse } from '@shared/actions/finalize-auth-response';
 import { logger } from '@shared/logger';
 
+// HACK -- Cat21: see its use below.
+import { signWhileUnlocked } from '@app/common/assert-signing-own-wallet';
 import { useAuthRequestParams } from '@app/common/hooks/auth/use-auth-request-params';
 import { useOnboardingState } from '@app/common/hooks/auth/use-onboarding-state';
 import { useKeyActions } from '@app/common/hooks/use-key-actions';
@@ -15,6 +17,7 @@ import { useWalletType } from '@app/common/use-wallet-type';
 import { store } from '@app/store';
 import { selectStacksAccountById } from '@app/store/accounts/blockchain/stacks/stacks-account.selectors';
 import { useActiveWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
+import { useCurrentNetworkId } from '@app/store/networks/networks.selectors';
 import { selectCurrentAccount } from '@app/store/software-keys/software-key.selectors';
 
 import { useGetLegacyAuthBitcoinAddresses } from './use-legacy-auth-bitcoin-addresses';
@@ -29,6 +32,8 @@ export function useFinishAuthRequest() {
 
   const { documentId, origin, tabId } = useAuthRequestParams();
   const hasSecretKey = !!useActiveWalletSecretKey();
+  // HACK -- Cat21: for the check before the signature.
+  const networkId = String(useCurrentNetworkId());
 
   // TODO: It would be good to separate out finishing auth by the wallet vs an app
   // so that the additional data we provide apps can be removed from our onboarding.
@@ -54,17 +59,28 @@ export function useFinishAuthRequest() {
         if (!hasSecretKey) return;
 
         try {
+          /* HACK -- Cat21: a locked wallet signs nothing. Upstream:
           const authResponse = await makeAuthResponse({
-            gaiaHubUrl: gaiaUrl,
-            appDomain: appURL.origin,
-            transitPublicKey: decodedAuthRequest.public_keys[0],
-            scopes: decodedAuthRequest.scopes,
-            account: account,
-            additionalData: {
-              ...getLegacyAuthBitcoinData(accountIndex),
-              walletProvider: 'leather',
-            },
-          });
+          */
+          const signedFor = {
+            accountId: `${accountId.fingerprint}:${accountIndex}`,
+            isAccountNamedByRequest: true,
+            networkId,
+            isNetworkNamedBySite: true,
+          };
+          const authResponse = await signWhileUnlocked(signedFor, () =>
+            makeAuthResponse({
+              gaiaHubUrl: gaiaUrl,
+              appDomain: appURL.origin,
+              transitPublicKey: decodedAuthRequest.public_keys[0],
+              scopes: decodedAuthRequest.scopes,
+              account: account,
+              additionalData: {
+                ...getLegacyAuthBitcoinData(accountIndex),
+                walletProvider: 'leather',
+              },
+            })
+          );
 
           keyActions.switchAccount({ fingerprint: currentAccount.fingerprint, accountIndex });
 
@@ -89,6 +105,7 @@ export function useFinishAuthRequest() {
       tabId,
       walletType,
       hasSecretKey,
+      networkId,
       getLegacyAuthBitcoinData,
       keyActions,
       currentAccount.fingerprint,

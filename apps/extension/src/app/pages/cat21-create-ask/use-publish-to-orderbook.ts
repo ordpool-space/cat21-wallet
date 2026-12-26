@@ -40,7 +40,7 @@ export function usePublishToOrderbook(): UsePublishToOrderbookResult {
   const [state, setState] = useState<Cat21OrderbookPublishState>({ step: 'idle' });
   const runningRef = useRef(false);
 
-  const { ordinalsAddress, signBip322 } = useCat21SessionSigner();
+  const { ordinalsAddress, signBip322, assertMayPost } = useCat21SessionSigner();
   const network = useCurrentNetwork();
 
   function publish(args: PublishToOrderbookArgs) {
@@ -50,7 +50,7 @@ export function usePublishToOrderbook(): UsePublishToOrderbookResult {
     const publishAsk = askPublisher({
       ord: getCat21OrdApiClient(),
       signBip322,
-      assertMayPost: null,
+      assertMayPost,
       onStep: step => setState({ step }),
     });
 

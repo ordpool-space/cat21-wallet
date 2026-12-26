@@ -45,7 +45,7 @@ interface UseCat21AskResult {
 
 function useCat21Ask(): UseCat21AskResult {
   const [view, setView] = useState<Cat21AskView>({ step: 'idle' });
-  const { ordinalsAddress, signBip322 } = useCat21SessionSigner();
+  const { ordinalsAddress, signBip322, assertMayPost } = useCat21SessionSigner();
 
   const refresh = useCallback((catNumber: number | null) => {
     if (catNumber === null) {
@@ -78,10 +78,12 @@ function useCat21Ask(): UseCat21AskResult {
       void (async () => {
         try {
           let headers = await getOrCreateCat21Session({ address: ordinalsAddress, signBip322 });
+          await assertMayPost();
           let res = await unlistCat21({ catNumber, headers });
           if (!res.ok && res.error.code === 'session-rejected') {
             clearCat21Session(ordinalsAddress);
             headers = await getOrCreateCat21Session({ address: ordinalsAddress, signBip322 });
+            await assertMayPost();
             res = await unlistCat21({ catNumber, headers });
           }
           setView(res.ok ? { step: 'unlisted' } : { step: 'error', detail: res.error.code });
@@ -91,7 +93,7 @@ function useCat21Ask(): UseCat21AskResult {
       })();
       return { step: 'unlisting', catNumber };
     });
-  }, [ordinalsAddress, signBip322]);
+  }, [assertMayPost, ordinalsAddress, signBip322]);
 
   return { view, refresh, unlist };
 }

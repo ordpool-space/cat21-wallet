@@ -33,6 +33,8 @@ const mnemonic =
 interface Harness {
   releaseRehydration(): Promise<void>;
   sessionReads: number;
+  /** The id of the unlock the session has; null when it does not answer. */
+  unlockId: string | null;
   sessionAnswered: Promise<void>;
 }
 
@@ -46,6 +48,7 @@ function deferredChromeStorage(persistedRoot: unknown, sessionValue: unknown): H
       answer.resolve({ 'persist:root': persistedRoot });
     },
     sessionReads: 0,
+    unlockId: `${walletIdOf(persistedRoot)}:this unlock`,
     sessionAnswered: sessionAnswered.promise,
   };
   Object.assign(globalThis.chrome.storage.local, {
@@ -59,9 +62,10 @@ function deferredChromeStorage(persistedRoot: unknown, sessionValue: unknown): H
       get() {
         harness.sessionReads += 1;
         sessionAnswered.resolve();
+        if (harness.unlockId === null) return Promise.reject(new Error('IO error'));
         return Promise.resolve({
           encryptionKey: sessionValue,
-          walletUnlockId: `${walletIdOf(persistedRoot)}:this unlock`,
+          walletUnlockId: harness.unlockId,
         });
       },
     },
@@ -149,6 +153,21 @@ describe('restoreWalletSession', () => {
       isNetworkNamedBySite: false,
     });
     expect(unlockIdOf(bytesToHex(tx.unsignedTx))).toBe(`${walletIdOf(root)}:this unlock`);
+  });
+
+  it.each([
+    ['it was locked', ''],
+    ['it was locked and unlocked again', 'the next unlock'],
+    ['the session does not answer', null],
+  ])('takes no key when %s while it read', async (_, unlockId) => {
+    const harness = deferredChromeStorage(await persistedRootWithOneSoftwareKey(), sessionKey);
+    const { restoreWalletSession, store } = await loadSubject();
+    const restoring = restoreWalletSession();
+    await harness.sessionAnswered;
+    harness.unlockId = unlockId;
+    await harness.releaseRehydration();
+    await restoring;
+    expect(store.getState().inMemoryKeys.keys).toEqual({});
   });
 
   it('returns without waiting for rehydration when there is no session key', async () => {

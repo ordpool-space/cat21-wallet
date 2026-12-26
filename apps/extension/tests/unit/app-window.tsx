@@ -186,15 +186,17 @@ interface Served {
    * its time limit, so a message of another kind fails the test.
    */
   answers: Record<string, (message: unknown, reply: (answer: unknown) => void) => void>;
+  /** What the network has at an address; every other address stays without a network. */
+  network(url: string): object | null;
   /** Whether the windows of the test have `replaceFeeDialog`. */
   isRaising: boolean;
 }
 /** The service worker of a wallet that sent nothing in this browser session. */
-const nothingSent: Served['answers'] = {
+export const nothingSent: Served['answers'] = {
   'sent-bytes': (_, reply) => reply({ kind: 'sent-bytes', rawTx: null }),
 };
 /** What a test sets for its windows. */
-export const served: Served = { answers: nothingSent, isRaising: false };
+export const served: Served = { answers: nothingSent, network: () => null, isRaising: false };
 /** The kinds of messages over a port that nobody answers. */
 const unanswered: string[] = [];
 type OnMessage = (message: object, sender: object, answer: () => void) => void;
@@ -257,6 +259,7 @@ beforeEach(() => {
   messages.length = 0;
   answered.length = 0;
   served.answers = nothingSent;
+  served.network = () => null;
   unanswered.length = 0;
   served.isRaising = false;
   copied.length = 0;
@@ -386,9 +389,10 @@ async function startApp(address?: string) {
     },
   });
   function refuseFetch(input: unknown, init?: { body?: unknown }) {
-    return new Promise(() =>
-      refuse(input instanceof Request ? input.url : String(input), init?.body ?? '')
-    );
+    const url = input instanceof Request ? input.url : String(input);
+    const found = served.network(url);
+    if (found) return Promise.resolve(Response.json(found));
+    return new Promise(() => refuse(url, init?.body ?? ''));
   }
   vi.stubGlobal('fetch', refuseFetch);
   // The router makes a request of each address. Node takes no signal of jsdom.
@@ -444,6 +448,7 @@ async function startApp(address?: string) {
   vi.stubGlobal('chrome', {
     ...chrome,
     storage: browser.chromeStorage,
+    windows: { getCurrent: () => Promise.resolve({ id: 1 }) },
     tabs: {
       query,
       create: () => Promise.resolve({ id: 8 }),

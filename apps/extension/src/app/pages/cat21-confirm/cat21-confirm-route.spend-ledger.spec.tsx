@@ -51,6 +51,7 @@ import {
   otherOwnerText,
 } from '@app/common/nothing-signed';
 import { AccountGate } from '@app/routes/account-gate';
+import { keepUnlockId } from '@app/store/unlock-id';
 import { attachNativeHostToPopupRelay } from '@background/cat21/attach-native-host-to-popup-relay';
 import { stashCat21Request } from '@background/cat21/popup-bridge';
 
@@ -294,7 +295,11 @@ vi.mock('@app/common/cat21-orderbook/cat21-orderbook-client', async importOrigin
   publishCat21Ask: mocks.postAsk,
 }));
 vi.mock('@app/common/cat21-orderbook/use-cat21-session-signer', () => ({
-  useCat21SessionSigner: () => ({ ordinalsAddress: ORDINALS, signBip322: mocks.signSession }),
+  useCat21SessionSigner: () => ({
+    ordinalsAddress: ORDINALS,
+    signBip322: mocks.signSession,
+    assertMayPost: () => Promise.resolve(),
+  }),
 }));
 vi.mock('@app/query/common/market-data/market-data.hooks', async () => {
   const { useSyncExternalStore } = await import('react');
@@ -428,6 +433,8 @@ beforeEach(async () => {
     },
   });
   await openStoredWallet();
+  // The unlock the session names above.
+  keepUnlockId(`${walletIdOf(storedRoot())}:this unlock`);
 });
 
 afterEach(() => {
@@ -2966,6 +2973,9 @@ describe('an action an agent asks for and a person confirms', () => {
     vi.resetModules();
     const { openStoredWallet: openInWindow } = await import('@shared/storage/wallet-of-window');
     await openInWindow();
+    // Its keys come from the unlock the session names while it starts.
+    const { keepUnlockId: keepInWindow } = await import('@app/store/unlock-id');
+    keepInWindow(stored.get('walletUnlockId'));
     const { Cat21ConfirmDialogRoute: Page } = await import('./cat21-confirm-route');
     // How often the agent was told something when the person was back, counted before the
     // page they are back on shows.

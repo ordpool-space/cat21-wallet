@@ -79,7 +79,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
   mocks.isAccountNamedByRequest = false;
-  browser = browserStorage({ local: { [ROOT]: storedRoot() } });
+  browser = browserStorage({
+    local: { [ROOT]: storedRoot() },
+    session: { walletUnlockId: 'this unlock' },
+  });
   vi.stubGlobal('chrome', { ...chrome, storage: browser.chromeStorage });
   mocks.sign.mockImplementation(psbt => {
     const tx = btc.Transaction.fromPSBT(psbt, {
@@ -98,7 +101,9 @@ afterEach(() => {
 async function openRequest() {
   const { openStoredWallet } = await import('@shared/storage/wallet-of-window');
   const { useSignBip322Message } = await import('./use-sign-bip322-message');
+  const { keepUnlockId } = await import('@app/store/unlock-id');
   await openStoredWallet();
+  keepUnlockId('this unlock');
   const { result } = renderHook(() => useSignBip322Message());
   return {
     result,
@@ -160,6 +165,19 @@ it.each([
     'The wallet could not read its own state, so the website got no signature.',
   ],
   [
+    'the wallet was locked and unlocked again',
+    () => browser.session.put({ walletUnlockId: 'the next unlock' }),
+    'The wallet was locked or reloaded after this was signed, so the website got no signature. Start the request again from the site.',
+  ],
+  [
+    'nobody can say whether the wallet was locked',
+    () => {
+      browser.session.before.set('get', () => Promise.reject(new Error('IO error')));
+      return Promise.resolve();
+    },
+    'The wallet could not read its own state, so the website got no signature.',
+  ],
+  [
     'the wallet is on another account',
     () => browser.local.put({ [ROOT]: storedRoot({ accountIndex: 1 }) }),
     otherAccountText,
@@ -175,6 +193,7 @@ it.each([
     vi.spyOn(logger, level).mockImplementation(() => undefined)
   );
   const { approve } = await openRequest();
+  browser.stopTelling();
   await approve();
   const { signature } = Object(mocks.answer.mock.calls[0][1].result);
   expect(signature).toMatch(/^[A-Za-z0-9+/]{80,}=*$/u);

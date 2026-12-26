@@ -26,6 +26,7 @@ import type { SigningRequest } from '@app/features/psbt-signer/psbt-signing-plan
 import type { RequestApproval } from '@app/features/psbt-signer/psbt-signing.types';
 import { assertSignedAsShown } from '@app/features/psbt-signer/signed-as-shown';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
+import { unlockOfWindow } from '@app/store/unlock-id';
 
 import { useCurrentAccountId } from '../../store/accounts/account';
 import { useCurrentNativeSegwitAccount } from '../../store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
@@ -141,6 +142,7 @@ export function useSignDescriptorPsbt() {
             'Ledger cannot sign this descriptor: another signer is a raw public key. Ledger requires every key to be an extended public key (xpub). Sign this contract with a software wallet instead.'
           );
 
+        const unlock = unlockOfWindow();
         const wallet = await readOurAddresses();
         const { signingConfig: stillToSign, coins } = await passSigningGate({
           tx,
@@ -161,7 +163,7 @@ export function useSignDescriptorPsbt() {
         );
         const signed = await listenForBitcoinTxLedgerSigning(bytesToHex(tx.toPSBT()));
         // HACK -- Cat21: asked again, the device can take minutes.
-        await assertSignedForOwnWallet(signedFor);
+        await assertSignedForOwnWallet(signedFor, unlock);
         // An answer without our signature gets the sentence that says so.
         if (signed) assertUserSigned(signed);
         assertSignedAsShown(tx, signed, approval.shown, { coins, wallet, addressOf });

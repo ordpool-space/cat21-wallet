@@ -19,9 +19,11 @@ import { RouteUrls } from '@shared/route-urls';
 import { closeWindow } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
 
+import { assertSignedForOwnWallet } from '@app/common/assert-signing-own-wallet';
 import { formatCurrency } from '@app/common/currency-formatter';
 // HACK -- Cat21: the fiat half, empty when no price is known.
 import { formatFiat } from '@app/common/fiat-value';
+import { useSignedFor } from '@app/common/made-for';
 import { SignPsbtArgs } from '@app/common/psbt/requests';
 import { useRpcSignPsbtParams } from '@app/common/psbt/use-psbt-request-params';
 import { requestKeyOfPage } from '@app/common/request-key';
@@ -48,6 +50,7 @@ import {
   useCryptoCurrencyMarketDataMeanAverage,
 } from '@app/query/common/market-data/market-data.hooks';
 import { useSentFrom } from '@app/routes/hooks/use-send-result';
+import { unlockOfWindow } from '@app/store/unlock-id';
 
 import { useSignDescriptorPsbt } from './descriptor-psbt.hooks';
 
@@ -84,6 +87,8 @@ export function useRpcSignPsbt() {
   // HACK -- Cat21: for a transaction the site gets.
   const noteTransaction = useNoteTransaction();
   const keys = useOwnPublicKeys();
+  // HACK -- Cat21: for the last look before the site gets a signature.
+  const signedFor = useSignedFor();
   const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
   const calculateBitcoinFiatValue = useCalculateBitcoinFiatValue();
   // HACK -- Cat21: for the page of the result.
@@ -227,6 +232,8 @@ export function useRpcSignPsbt() {
       if (!isOpen()) return;
       // HACK -- Cat21: read now, since the window may be switched while it is sent.
       const of = sentFrom();
+      // HACK -- Cat21: a signature made in it goes to the site only while it lasts.
+      const unlock = unlockOfWindow();
       // Descriptor signing adds the current account's partial signature for the
       // input(s) the descriptor locks. With broadcast requested, we additionally
       // try to satisfy the whole policy from what the PSBT already carries (other
@@ -262,6 +269,7 @@ export function useRpcSignPsbt() {
           if (!broadcast || !rawTx) {
             const toNote = transactionToNote(signedTx, keys, () => rawTx);
             if (toNote) await noteTransaction(toNote, { mayShareUnclear: true });
+            await assertSignedForOwnWallet(signedFor, unlock);
           }
           isSigned = true;
 
@@ -354,6 +362,7 @@ export function useRpcSignPsbt() {
         // HACK -- Cat21: others may finish and send it, so its coins are noted first.
         const toNote = broadcast ? null : transactionToNote(signedTx, keys);
         if (toNote) await noteTransaction(toNote, { mayShareUnclear: true });
+        if (!broadcast) await assertSignedForOwnWallet(signedFor, unlock);
         isSigned = true;
         const psbt = signedTx.toPSBT();
 

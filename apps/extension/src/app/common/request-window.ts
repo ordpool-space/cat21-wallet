@@ -8,6 +8,11 @@ export function isRequestWindow() {
   return [requestKeyParam, 'cat21RequestId', 'tabId'].some(name => initialSearchParams.has(name));
 }
 
+/** Whether a site waits for what this window signs. */
+export function isWindowOfSite() {
+  return initialSearchParams.has('tabId');
+}
+
 /** What a person reads in this window when nothing was signed because of another account or network. */
 export function otherOwnerTextHere() {
   return isRequestWindow() ? otherOwnerInRequestText : otherOwnerText;

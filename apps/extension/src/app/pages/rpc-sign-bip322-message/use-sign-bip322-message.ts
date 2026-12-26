@@ -36,6 +36,7 @@ import {
   useCurrentTaprootAccount,
 } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
+import { unlockOfWindow } from '@app/store/unlock-id';
 
 function useRpcSignBitcoinMessage() {
   const defaultParams = useDefaultRequestParams();
@@ -109,6 +110,7 @@ function useSignBip322MessageFactory({ address, signPsbt }: SignBip322MessageFac
       await shortPauseBeforeToast();
       */
       let signature: string;
+      const unlock = unlockOfWindow();
       try {
         ({ signature } = await signBip322MessageSimple({
           message,
@@ -117,7 +119,7 @@ function useSignBip322MessageFactory({ address, signPsbt }: SignBip322MessageFac
           network: network.chain.bitcoin.mode,
         }));
         await shortPauseBeforeToast();
-        await assertSignedForOwnWallet(signedFor);
+        await assertSignedForOwnWallet(signedFor, unlock);
       } catch (error) {
         logger.error('The message was not signed', { error: String(error) });
         toast.error(signatureNotGiven(error) || String(error));

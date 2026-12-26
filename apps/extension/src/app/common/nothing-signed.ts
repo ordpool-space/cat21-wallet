@@ -9,6 +9,8 @@ export const otherOwnerText =
   'The wallet is on another account or network now, so nothing was signed this time. Start again.';
 export const otherOwnerInRequestText =
   'The wallet is on another account or network now, so nothing was signed this time. Close this window and start again.';
+/** Only where the lock came first: a signature that is dropped has `SendRefusedError('locked')`. */
+export const lockedText = 'The wallet was locked, so nothing was signed.';
 export const deviceRefusedText = 'The operation on device was rejected';
 export const signingCancelledText = 'User cancelled the signing operation';
 /** For every cause that has no sentence of its own. */
@@ -23,6 +25,7 @@ export const ownTexts = {
   'state-unreadable': stateUnreadableText,
   'other-owner': otherOwnerText,
   'other-owner-in-request': otherOwnerInRequestText,
+  locked: lockedText,
   'device-refused': deviceRefusedText,
   cancelled: signingCancelledText,
 };

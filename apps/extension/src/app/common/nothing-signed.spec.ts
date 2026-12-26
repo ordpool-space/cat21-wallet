@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 
-import { whyNotSigned } from './nothing-signed';
+import { stoppedSentenceIn, whyNotSigned } from './nothing-signed';
 
 const FALLBACK = 'The transaction could not be signed, so this try sent nothing.';
 
@@ -12,6 +12,7 @@ it.each([
     'The wallet could not read its own state, so nothing was signed. Try again.',
     'state-unreadable',
   ],
+  ['The wallet was locked, so nothing was signed.', 'locked'],
   ['The operation on device was rejected', 'device-refused'],
   ['User cancelled the signing operation', 'cancelled'],
 ])('keeps a known sentence: %s', (text, kind) => {
@@ -31,4 +32,12 @@ it.each([
   ['bc1qw508d6', 'string'],
 ])('says of any other cause only that this try sent nothing, and names its kind', (error, kind) => {
   expect(whyNotSigned(error)).toEqual({ text: FALLBACK, kind });
+});
+
+it('says that a lock stopped the signature only of an action without one', () => {
+  const text = 'locked: The wallet was locked, so nothing was signed.';
+  expect(stoppedSentenceIn(text, { isSigned: false })).toBe(
+    'The wallet was locked, so nothing was signed.'
+  );
+  expect(stoppedSentenceIn(text, { isSigned: true })).toBeNull();
 });

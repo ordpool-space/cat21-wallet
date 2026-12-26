@@ -19,7 +19,7 @@ beforeEach(async () => {
   const browser = requestWindow();
   vi.stubGlobal('chrome', browser.chrome);
   session = browser.chrome.storage.session;
-  await session.remove('encryptionKey');
+  await session.remove(['encryptionKey', 'walletUnlockId']);
 });
 afterEach(() => vi.unstubAllGlobals());
 

@@ -4,6 +4,7 @@ import { store } from '@app/store';
 import { inMemoryKeyActions } from '@app/store/in-memory-key/in-memory-key.actions';
 
 import { closeWithLocked, closeWithRemoved } from './close-with-wallet';
+import { endMissedLock, missedLockReason, subscribeToMissedLock } from './missed-lock';
 import { phraseOnScreen } from './phrase-on-screen';
 import { untilNoSendIsUnclear } from './sends-of-window';
 
@@ -19,6 +20,20 @@ export function subscribeToLock(listener: () => void) {
 export function forgetKeys() {
   for (const listener of [...listeners]) listener();
   store.dispatch(inMemoryKeyActions.lockWallet());
+}
+
+/**
+ * A window that finds out at a signature that it missed a lock forgets its keys, so the password
+ * is asked. The other windows hear of no lock: the wallet may be unlocked again there. A Secret
+ * Key that was never stored has no password, and stays.
+ */
+export function forgetKeysAfterMissedLock() {
+  subscribeToMissedLock(() => {
+    if (missedLockReason() === null) return;
+    if (phraseOnScreen() === 'unsaved') return endMissedLock();
+    for (const listener of [...listeners]) listener();
+    store.dispatch(inMemoryKeyActions.forgetWalletKeys());
+  });
 }
 
 /**

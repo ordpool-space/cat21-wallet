@@ -11,6 +11,7 @@ import { openStoredWallet } from '@shared/storage/wallet-of-window';
 
 import type { RequestApproval } from '@app/features/psbt-signer/psbt-signing.types';
 import { nothingShown, signedAsShownCopy } from '@app/features/psbt-signer/signed-as-shown';
+import { keepUnlockId } from '@app/store/unlock-id';
 
 import { useSignDescriptorPsbt } from './descriptor-psbt.hooks';
 
@@ -176,9 +177,11 @@ describe(useSignDescriptorPsbt.name, () => {
       local: {
         'persist:root': storedRoot({ fingerprint: 'deadbeef' }),
       },
+      session: { walletUnlockId: 'this unlock' },
     });
     vi.stubGlobal('chrome', { ...chrome, storage: chromeStorage });
     await openStoredWallet();
+    keepUnlockId('this unlock');
   });
 
   beforeEach(() => {
@@ -356,6 +359,19 @@ describe(useSignDescriptorPsbt.name, () => {
       read.mockImplementation(() => Promise.reject(new Error('IO error')));
       await expect(useSignDescriptorPsbt()(psbtHex, multiSigDescriptor, approval)).rejects.toThrow(
         'The wallet could not read its own state, so nothing was sent.'
+      );
+      read.mockRestore();
+    });
+
+    test('hands out no signature of the device when the wallet was locked meanwhile', async () => {
+      const psbtHex = buildDescriptorPsbtHex(multiSigDescriptor, [cosignerAddressIndexKey]);
+      mocks.listenForBitcoinTxLedgerSigning.mockResolvedValue(
+        buildDescriptorTx(multiSigDescriptor, [cosignerAddressIndexKey, accountAddressIndexKey])
+      );
+      const read = vi.spyOn(chrome.storage.session, 'get');
+      read.mockImplementation(() => Promise.resolve({ walletUnlockId: 'the next unlock' }));
+      await expect(useSignDescriptorPsbt()(psbtHex, multiSigDescriptor, approval)).rejects.toThrow(
+        'The wallet was locked or reloaded after this was signed, so nothing was sent. Start again.'
       );
       read.mockRestore();
     });

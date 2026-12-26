@@ -49,6 +49,8 @@ vi.mock('./bitcoin-keychain', () => ({
 vi.mock('./native-segwit-account.hooks', () => ({}));
 vi.mock('./taproot-account.hooks', () => ({}));
 
+let storedUnlockId: string;
+
 beforeEach(async () => {
   vi.stubGlobal('chrome', {
     storage: {
@@ -56,6 +58,7 @@ beforeEach(async () => {
       local: {
         get: () => Promise.resolve({ 'persist:root': storedRoot() }),
       },
+      session: { get: () => Promise.resolve({ walletUnlockId: storedUnlockId }) },
     },
   });
   await openStoredWallet();
@@ -72,7 +75,8 @@ it.each(['software', 'ledger'])(
     const witnessUtxo = { script: PAYMENT.script, amount: 10_000n };
     tx.addInput({ txid: 'aa'.repeat(32), index: type.length, witnessUtxo });
     tx.addOutput({ script: PAYMENT.script, amount: 9_000n });
-    keepUnlockId(`the unlock of ${type}`);
+    storedUnlockId = `the unlock of ${type}`;
+    keepUnlockId(storedUnlockId);
     const { result } = renderHook(() => useSignBitcoinTx());
     await result.current(tx.toPSBT(), []);
     keepUnlockId('a later unlock');

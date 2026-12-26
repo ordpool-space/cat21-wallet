@@ -30,6 +30,12 @@ function walletsIn(root: unknown): Record<string, unknown>[] {
   return Object.values(root.wallets.entities).filter(isRecord);
 }
 
+/** Wallets on a Ledger alone have no session key and are never locked. */
+export function isOnLedgerAlone(root: unknown): boolean {
+  const wallets = walletsIn(root);
+  return wallets.length > 0 && wallets.every(({ type }) => type === 'ledger');
+}
+
 /** Whether the wallet of an account (`<fingerprint>:<accountIndex>`) is stored. */
 export function hasWalletOf(root: unknown, accountId: string): boolean {
   const [fingerprint] = accountId.split(':');
@@ -89,7 +95,6 @@ export function isAccountInRoot(root: unknown, { accountId, networkId }: MadeFor
  * stored than the one it was signed for, it is locked or was in between, the account the
  * order was signed with is gone, or another account or network is set. A site's request may
  * name an account and a network of its own, which count instead of those that are set.
- * Wallets on a Ledger alone have no session key and are never locked.
  */
 export async function assertOrderInUse(
   order: SignedFor & Pick<SendOrder, 'unlockId' | 'walletId'>,
@@ -109,10 +114,8 @@ export async function assertOrderInUse(
   }
   if (walletId === null || walletId !== storedId) throw new SendRefusedError('wallet-changed');
   if (isRootUnreadable(root)) throw new SendRefusedError('storage-failed');
-  const wallets = walletsIn(root);
-  const isLedgerOnly = wallets.length > 0 && wallets.every(({ type }) => type === 'ledger');
   const isSameUnlock = current !== null && unlockId === current;
-  if (!isSameUnlock && !isLedgerOnly) throw new SendRefusedError('locked');
+  if (!isSameUnlock && !isOnLedgerAlone(root)) throw new SendRefusedError('locked');
   const mode = storedNetworkOf(root, networkId)?.chain.bitcoin.mode;
   if (!mode) throw new SendRefusedError('network-changed');
   if (!hasAccount(root, accountId, mode)) throw new SendRefusedError('account-changed');

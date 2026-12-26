@@ -342,10 +342,11 @@ export function useSignBitcoinTx() {
 
     // HACK -- Cat21: a window signs only for the wallet it was opened with, and only for
     // the account and the network that are set.
-    await assertSigningOwnWallet(signedFor);
+    const unlock = await assertSigningOwnWallet(signedFor);
     // HACK -- Cat21: what is signed here is sent only within this unlock, and for them.
     noteSigning(psbt, signedFor);
-    return whenWallet({
+    // HACK -- Cat21: see the check below. Upstream: return whenWallet({
+    const signed = await whenWallet({
       async ledger() {
         // Because Ledger signing is a multi-step process that takes place over
         // many routes, in order to achieve a consistent API between
@@ -356,17 +357,16 @@ export function useSignBitcoinTx() {
           getSigningConfig(inputsToSign),
           location
         );
-        /* HACK -- Cat21: asked again, the device can take minutes. Upstream:
         return listenForBitcoinTxLedgerSigning(bytesToHex(psbt));
-        */
-        const signed = await listenForBitcoinTxLedgerSigning(bytesToHex(psbt));
-        await assertSignedForOwnWallet(signedFor);
-        return signed;
       },
       software() {
         return signSoftwareTx(psbt, getSigningConfig(inputsToSign), allowedSighash);
       },
     })();
+    // HACK -- Cat21: asked again: a device can take minutes, and the wallet can be locked in
+    // the moment of the signature.
+    await assertSignedForOwnWallet(signedFor, unlock);
+    return signed;
   };
 }
 

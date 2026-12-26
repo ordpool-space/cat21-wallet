@@ -9,6 +9,9 @@ import { isUndefined, stxToMicroStx } from '@leather.io/utils';
 import { logger } from '@shared/logger';
 import { StacksTransactionFormValues } from '@shared/models/form.model';
 
+// HACK -- Cat21: see useSignStacksTransaction.
+import { signWhileUnlocked } from '@app/common/assert-signing-own-wallet';
+import { useSignedFor } from '@app/common/made-for';
 import { validateStacksAddress } from '@app/common/stacks-utils';
 import {
   GenerateUnsignedTransactionOptions,
@@ -126,6 +129,8 @@ export function useSignStacksTransaction() {
   const { whenWallet } = useWalletType();
   const ledgerNavigate = useLedgerNavigate();
   const signSoftwareTx = useSignTransactionSoftwareWallet();
+  // HACK -- Cat21: see its use below.
+  const signedFor = useSignedFor();
 
   return (tx: StacksTransactionWire) =>
     whenWallet({
@@ -135,7 +140,8 @@ export function useSignStacksTransaction() {
         return listenForStacksTxLedgerSigning(serializedTx);
       },
       software(tx: StacksTransactionWire) {
-        return signSoftwareTx(tx);
+        // HACK -- Cat21: a locked wallet signs nothing. Upstream: return signSoftwareTx(tx);
+        return signWhileUnlocked(signedFor, () => signSoftwareTx(tx));
       },
     })(tx);
 }

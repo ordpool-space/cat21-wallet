@@ -4,13 +4,18 @@ import * as btc from '@scure/btc-signer';
 import type { SignedFor } from '@shared/cat21/signed-for';
 import { UNLOCK_ID_KEY } from '@shared/storage/unlocked-key';
 
+/** An unlock of the wallet; its id is null once a lock ended it, and on a Ledger alone. */
+export interface Unlock {
+  id: string | null;
+}
+
 /**
  * The unlock this window's keys come from, and the one each signature of it was
  * made in. What was signed is sent only while the wallet is still in that unlock
  * (`assertOrderInUse`), also when the window missed that the wallet was locked, and
  * when it was unlocked again here with the signed transaction still on the screen.
  */
-let unlockId: string | null = null;
+let unlock: Unlock = { id: null };
 /** By the transaction without its signatures, which is the same before and after signing. */
 const unlockOfSigned = new Map<string, string | null>();
 /** The account and the network of each, which another one in the window does not change. */
@@ -27,7 +32,7 @@ function followUnlock(changes: Record<string, chrome.storage.StorageChange>, are
   const { oldValue, newValue } = changes[UNLOCK_ID_KEY];
   if (typeof oldValue !== 'string') return;
   const next = typeof newValue === 'string' ? newValue : null;
-  if (unlockId === oldValue) unlockId = next;
+  if (unlock.id === oldValue) unlock.id = next;
   for (const [tx, id] of unlockOfSigned) if (id === oldValue) unlockOfSigned.set(tx, next);
 }
 
@@ -37,7 +42,22 @@ export function keepUnlockId(id: unknown): void {
     chrome.storage.onChanged.addListener(followUnlock);
     isFollowing = true;
   }
-  unlockId = typeof id === 'string' ? id : null;
+  // An object of its own: what began in the unlock before does not pass for this one.
+  unlock = { id: typeof id === 'string' ? id : null };
+}
+
+/** The unlock this window's keys come from now, to ask about later with `isStillIn`. */
+export function unlockOfWindow() {
+  return unlock;
+}
+
+/**
+ * Whether the wallet is in that unlock now, by a read of its own: a window can miss that the
+ * wallet was locked, and that it was unlocked again. Rejects when the storage does not answer.
+ */
+export async function isStillIn({ id }: Unlock) {
+  const stored = await chrome.storage.session.get(UNLOCK_ID_KEY);
+  return id !== null && stored[UNLOCK_ID_KEY] === id;
 }
 
 /**
@@ -46,7 +66,7 @@ export function keepUnlockId(id: unknown): void {
  */
 export function noteSigning(psbt: Uint8Array, signedFor: SignedFor): void {
   const tx = bytesToHex(btc.Transaction.fromPSBT(psbt).unsignedTx);
-  unlockOfSigned.set(tx, unlockId);
+  unlockOfSigned.set(tx, unlock.id);
   signedForOf.set(tx, signedFor);
 }
 
