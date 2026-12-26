@@ -75,7 +75,7 @@ export function SetPasswordPage() {
   const [isReady] = useState(() => phraseToRestore() !== null || isBackedUp(secretKey));
 
   // HACK -- Cat21: a Secret Key that is not stored yet.
-  usePhraseOnScreen('unsaved', !!secretKey || phraseToRestore() !== null);
+  usePhraseOnScreen('unsaved', !!openedWith);
   // HACK -- Cat21: this window can't store it any more, and no other place has it.
   const wordsOnlyHere =
     failure !== null &&

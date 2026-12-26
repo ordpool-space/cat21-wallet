@@ -157,6 +157,25 @@ describe('a wallet that was not stored', () => {
     }
   );
 
+  it.each([
+    ['changed' as const, 'Show Secret Key'],
+    ['unreadable' as const, 'Show key'],
+  ])(
+    'the words count as unsaved while the page shows them, also when the window has none by then: %s',
+    async (refusal, show) => {
+      mocks.setPassword.mockImplementation(() => {
+        mocks.secretKey.current = '';
+        return Promise.reject(new StoredWalletError(refusal));
+      });
+      await setPassword();
+      fireEvent.click(await screen.findByRole('button', { name: show }));
+      expect(
+        screen.getAllByTestId(OnboardingSelectors.SecretKey).map(({ textContent }) => textContent)
+      ).toEqual(PHRASE.split(' '));
+      expect(phraseOnScreen()).toBe('unsaved');
+    }
+  );
+
   it('can be tried again when nothing was written', async () => {
     mocks.setPassword.mockRejectedValueOnce(new StoredWalletError('silent'));
     await setPassword();
