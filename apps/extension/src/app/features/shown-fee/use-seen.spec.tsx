@@ -184,7 +184,7 @@ describe('a footer over the lower edge of the window', () => {
       hook.result.current.setContent(document.createElement('div'));
       hook.result.current.setBar(inFooter);
     });
-    return { ...hook, end, setFooterHeight };
+    return { ...hook, end, footer, setFooterHeight };
   }
   beforeEach(() => openWindow({ isInView: false }));
   afterEach(() => vi.unstubAllGlobals());
@@ -206,6 +206,14 @@ describe('a footer over the lower edge of the window', () => {
     setFooterHeight(160);
     act(() => setContentHeight(end, 300));
     expect(leftOut()).toBe('0px 0px -160px 0px');
+  });
+
+  it('hides nothing while it stands after the lines', async () => {
+    const { footer } = withFooter();
+    footer.style.position = 'static';
+    await vi.waitFor(() => expect(leftOut()).toBe('0px 0px -0px 0px'));
+    footer.style.position = '';
+    await vi.waitFor(() => expect(leftOut()).toBe('0px 0px -129px 0px'));
   });
 
   it('makes nothing unseen by its own height, with its sentence and without', () => {

@@ -11,7 +11,8 @@ interface Seen {
   setContent(element: HTMLElement | null): void;
   /**
    * The ref of an element in a `footer` that is fixed over the lower edge of the window:
-   * what is behind that footer is not in the window.
+   * what is behind that footer is not in the window. One with the `position` "static" in its
+   * style is over nothing.
    */
   setBar(element: HTMLElement | null): void;
   isSeen: boolean;
@@ -53,7 +54,8 @@ export function useSeen(shown: string | null): Seen {
     const watched: string = shown;
     const bar = inBar?.closest('footer') ?? null;
     function covered(): number {
-      return bar ? Math.max(0, Math.ceil(window.innerHeight - bar.getBoundingClientRect().top)) : 0;
+      if (!bar || bar.style.position === 'static') return 0;
+      return Math.max(0, Math.ceil(window.innerHeight - bar.getBoundingClientRect().top));
     }
     function height(): number {
       return end && content ? topInLayout(end) - topInLayout(content) : 0;
@@ -84,15 +86,20 @@ export function useSeen(shown: string | null): Seen {
     let watching = watch(end, covered());
     const resized = [content, bar].flatMap(element => element ?? []);
     if (resized.length === 0) return () => watching.observer.disconnect();
-    const sizes = new ResizeObserver(() => {
+    const watchedEnd = end;
+    function watchAgain() {
       const coveredNow = covered();
       if (!hasGrown() && coveredNow === watching.coveredPixels) return;
       watching.observer.disconnect();
-      watching = watch(end, coveredNow);
-    });
+      watching = watch(watchedEnd, coveredNow);
+    }
+    const sizes = new ResizeObserver(watchAgain);
     resized.forEach(element => sizes.observe(element));
+    const places = new MutationObserver(watchAgain);
+    if (bar) places.observe(bar, { attributeFilter: ['style'] });
     return () => {
       sizes.disconnect();
+      places.disconnect();
       watching.observer.disconnect();
     };
   }, [content, end, inBar, shown]);

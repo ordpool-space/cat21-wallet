@@ -291,6 +291,8 @@ export function BtcSendFormConfirmation() {
                 */
                   disabled={isHeld || refusal !== null || change !== null || signedBefore.isReading}
                   {...pressProps(confirm)}
+                  // HACK -- Cat21: words that do not fit beside each other go on below, inside it.
+                  style={{ whiteSpace: 'normal', height: 'auto', minHeight: 48, paddingBlock: 8 }}
                   width="100%"
                 >
                   Confirm and send transaction
@@ -317,23 +319,28 @@ export function BtcSendFormConfirmation() {
             <Stack ref={setContent} position="relative" px="space.06" width="100%">
               <InfoCardRow
                 title="To"
-                value={<FormAddressDisplayer address={recipient} />}
+                // HACK -- Cat21: it takes the room beside the title, which stays whole.
+                // Upstream: value={<FormAddressDisplayer address={recipient} />}
+                value={<FormAddressDisplayer address={recipient} style={{ flex: '1 1 0' }} />}
                 data-testid={SendCryptoAssetSelectors.ConfirmationDetailsRecipient}
               />
               <InfoCardSeparator />
               {/* HACK -- Cat21: test ids of the total, the amount and the rate. */}
               <InfoCardRow
                 title="Total spend"
+                isValueBelowWhenWide
                 value={totalSpend}
                 data-testid={SendCryptoAssetSelectors.ConfirmationDetailsTotalSpend}
               />
               <InfoCardRow
                 title="Sending"
+                isValueBelowWhenWide
                 value={sendingValue}
                 data-testid={SendCryptoAssetSelectors.ConfirmationDetailsSending}
               />
               <InfoCardRow
                 title="Fee"
+                isValueBelowWhenWide
                 /* HACK -- Cat21: what the transaction pays. Upstream:
                 value={feeRowValue}
                 */
@@ -351,7 +358,13 @@ export function BtcSendFormConfirmation() {
               </styled.p>
               <DroppedChangeLine sats={droppedChange} />
               {reviewed.change ? <FeeChangedLine change={reviewed.change} /> : null}
-              {arrivesIn && <InfoCardRow title="Estimated confirmation time" value={arrivesIn} />}
+              {arrivesIn && (
+                <InfoCardRow
+                  title="Estimated confirmation time"
+                  value={arrivesIn}
+                  isValueBelowWhenWide
+                />
+              )}
               {/* HACK -- Cat21: the fee page keeps the recipient and the amount, reads
                   the coins anew and signs anew; another account gets a new send. */}
               {ofNoUse === null ? null : (
@@ -363,7 +376,7 @@ export function BtcSendFormConfirmation() {
                 data-testid={SendCryptoAssetSelectors.ConfirmationDetailsEnd}
               />
             </Stack>
-            <Box flexShrink={0} height="space.06" />
+            <Box flexShrink={0} pb="space.06" />
           </Card>
         </Page>
       </Content>

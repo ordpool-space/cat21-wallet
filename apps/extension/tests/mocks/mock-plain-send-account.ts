@@ -59,6 +59,19 @@ function coinAt(address: string, tag: string, value: number): PlainSendCoin {
   };
 }
 
+/** The wallet knows that it signed for `coins` before. */
+export function noteSignedBefore(page: Page, coins: PlainSendCoin[]) {
+  return page.evaluate(
+    async ({ outpoints, earlier }) => {
+      const note = { network: 'mainnet', notes: [], answer: null, freedFrom: [earlier] };
+      await chrome.storage.session.set({
+        'cat21:spent-coins': Object.fromEntries(outpoints.map(outpoint => [outpoint, note])),
+      });
+    },
+    { outpoints: coins.map(({ txid, vout }) => `${txid}:${vout}`), earlier: 'b2'.repeat(32) }
+  );
+}
+
 function isOrdOutputLookup(url: URL) {
   return /^ord\.(cat21|ordpool)\.space$/.test(url.hostname) && url.pathname.startsWith('/output/');
 }

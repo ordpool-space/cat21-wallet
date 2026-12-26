@@ -13,10 +13,24 @@ interface InfoCardRowProps {
   title?: string;
   value: ReactNode;
   titleAdditionalElement?: ReactNode;
+  /* HACK -- Cat21: a value that does not fit beside the title stands below it, at the right. */
+  isValueBelowWhenWide?: boolean;
 }
-export function InfoCardRow({ title, value, titleAdditionalElement, ...props }: InfoCardRowProps) {
+export function InfoCardRow({
+  title,
+  value,
+  titleAdditionalElement,
+  isValueBelowWhenWide = false,
+  ...props
+}: InfoCardRowProps) {
   return (
-    <HStack alignItems="start" fontSize="14px" justifyContent="space-between" {...props}>
+    <HStack
+      alignItems="start"
+      fontSize="14px"
+      justifyContent="space-between"
+      flexWrap={isValueBelowWhenWide ? 'wrap' : undefined}
+      {...props}
+    >
       <Flex alignItems="center" gap="space.01">
         <styled.span color="ink.text-subdued" mr="space.01" textStyle="body.02">
           {title}
@@ -27,6 +41,7 @@ export function InfoCardRow({ title, value, titleAdditionalElement, ...props }: 
         <styled.span
           color="ink.text-primary"
           textStyle="label.02"
+          ml={isValueBelowWhenWide ? 'auto' : undefined}
           fontVariant="tabular-nums"
           data-testid={SharedComponentsSelectors.InfoCardRowValue}
         >

@@ -1,15 +1,18 @@
 import { type BrowserContext, type Locator, type Page, expect } from '@playwright/test';
-import { closeOnceAnswered } from '@tests/fixtures/close-once-answered';
+import { closeOnceAnswered, passTime } from '@tests/fixtures/close-once-answered';
 import { requestReady } from '@tests/fixtures/request-ready';
+import { isTextInside } from '@tests/fixtures/text-inside';
 import {
   RECIPIENT,
   mockPlainSendAccount,
+  noteSignedBefore,
   openSendRequest,
   paymentCoin,
 } from '@tests/mocks/mock-plain-send-account';
 import type { SendPage } from '@tests/page-object-models/send.page';
 import { EndOfRequestSelectors } from '@tests/selectors/requests.selectors';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 
 import { test } from '../../fixtures/fixtures';
 import { takeUxPicture } from '../../fixtures/ux-picture';
@@ -47,6 +50,8 @@ interface Opened {
   /** The part that scrolls, when it is not the page itself. */
   region: Locator | null;
   seeToEnd?(): Promise<void>;
+  /** Opens the same page anew, unread and in a window of this size. */
+  openAgain?(size: typeof small): Promise<void>;
   close(): Promise<unknown>;
 }
 interface Fixtures {
@@ -57,10 +62,17 @@ interface Fixtures {
 }
 
 const CLEAN_SATS = 100_000;
+const cleanCoin = paymentCoin('a1', CLEAN_SATS);
 /** The review of this amount is as short as one gets. */
 const SHORT_REVIEW_SATS = 70_000;
 /** What it leaves after the fee of 425 sats is too small to come back: a line more. */
 const LONGER_REVIEW_SATS = CLEAN_SATS - 425 - 293;
+
+function setFontSize(page: Page, fontSize: string) {
+  return page.evaluate(size => {
+    document.documentElement.style.fontSize = size;
+  }, fontSize);
+}
 
 async function openReviewOf(
   amountSats: number,
@@ -73,8 +85,11 @@ async function openReviewOf(
   await sendPage.recipientInput.fill(RECIPIENT);
   await sendPage.amountInput.fill((amountSats / 1e8).toFixed(8));
   await sendPage.previewSendTxButton.click();
-  await sendPage.feesListItem.filter({ hasText: 'High' }).click();
-  await expect(sendPage.confirmationDetails).toBeVisible();
+  async function chooseFee() {
+    await sendPage.feesListItem.filter({ hasText: 'High' }).click();
+    await expect(sendPage.confirmationDetails).toBeVisible();
+  }
+  await chooseFee();
   const region = page.getByRole('region', { name: 'Transaction' });
   return {
     page,
@@ -83,6 +98,14 @@ async function openReviewOf(
     sentence: page.getByText('Scroll down to see the whole transaction.'),
     end: page.getByTestId(SendCryptoAssetSelectors.ConfirmationDetailsEnd),
     region,
+    async openAgain(size) {
+      await page.setViewportSize(small);
+      await setFontSize(page, '100%');
+      await page.goBack();
+      await expect(sendPage.confirmationDetails).toHaveCount(0);
+      await page.setViewportSize(size);
+      await chooseFee();
+    },
     close: () => Promise.resolve(),
   };
 }
@@ -94,6 +117,7 @@ function openReview(fixtures: Fixtures) {
 async function openTransfer({ context, page }: Fixtures): Promise<Opened> {
   const { popup, approve, close, seeToEnd } = await openSendRequest(context, page, 70_000);
   await expect(approve).toBeVisible(requestReady);
+  const save = popup.getByText('Save', { exact: true });
   return {
     page: popup,
     button: approve,
@@ -102,6 +126,17 @@ async function openTransfer({ context, page }: Fixtures): Promise<Opened> {
     end: popup.getByTestId(EndOfRequestSelectors.SendTransfer),
     region: null,
     seeToEnd,
+    // The way back from the page of the fees opens the request anew.
+    async openAgain(size) {
+      await popup.setViewportSize(requestWindow);
+      await setFontSize(popup, '100%');
+      await popup.getByRole('button').filter({ hasText: 'sats/vB' }).click();
+      await expect(save).toBeVisible();
+      await popup.setViewportSize(size);
+      await popup.evaluate(() => scrollTo(0, 0));
+      await save.click();
+      await expect(approve).toBeVisible(requestReady);
+    },
     close,
   };
 }
@@ -171,13 +206,33 @@ async function turnWheel(page: Page) {
   await nextFrames(page);
 }
 
-/** Turns the wheel over the page until its end moves no further. */
+/** How many pixels the part that scrolls to `end` still has below its window. */
+function pixelsBelow(end: Locator) {
+  return end.evaluate(mark => {
+    function isScrolled(part: Element) {
+      return (
+        part.scrollHeight > part.clientHeight + 1 &&
+        ['auto', 'scroll'].includes(getComputedStyle(part).overflowY)
+      );
+    }
+    let part = mark.parentElement;
+    while (part && !isScrolled(part)) part = part.parentElement;
+    const scrolled = part ?? document.scrollingElement ?? document.documentElement;
+    return scrolled.scrollHeight - scrolled.clientHeight - scrolled.scrollTop;
+  });
+}
+
+/** Turns the wheel over the page, turn by turn, until nothing is left below. */
 async function turnWheelToEnd({ page, end }: Opened) {
-  await expect(async () => {
-    const before = await topOf(end);
-    await turnWheel(page);
-    expect(await topOf(end)).toBe(before);
-  }).toPass({ timeout: 15_000 });
+  await expect
+    .poll(
+      async () => {
+        await turnWheel(page);
+        return await pixelsBelow(end);
+      },
+      { timeout: 15_000, intervals: [0] }
+    )
+    .toBeLessThanOrEqual(1);
 }
 
 /** The page opens above its end, so the wheel moves it before it can stand still. */
@@ -232,50 +287,83 @@ async function linesUnderBar({ bar, end }: Opened) {
 const keptOut = { tag: '@kept-out', coins: ['b2', 'c3', 'd4', 'e5'] };
 
 let sent: string[];
+/** What the account holds; a spec can change it while a window is open. */
+let coins: ReturnType<typeof paymentCoin>[];
 
 test.beforeEach(async ({ context, extensionId, onboardingPage, page }, { tags }) => {
-  sent = await mockPlainSendAccount(context, [
-    paymentCoin('a1', CLEAN_SATS),
+  coins = [
+    cleanCoin,
     ...(tags.includes(keptOut.tag) ? keptOut.coins : []).map(tag =>
       paymentCoin(tag, 200_000, true)
     ),
-  ]);
+  ];
+  sent = await mockPlainSendAccount(context, coins);
   await page.goto(`chrome-extension://${extensionId}/index.html`);
   await onboardingPage.signInWithTestAccount(extensionId);
 });
 
-for (const { name, shot, open, opens } of pages) {
-  for (const { name: view, fontSize, size } of viewsOf(opens)) {
-    test(
-      `${name} is read to its end with the wheel at ${view}`,
-      { tag: keptOut.tag },
-      async ({ context, page, sendPage, extensionId }) => {
-        const opened = await open({ context, page, sendPage, extensionId });
-        const { button, sentence, close } = opened;
-        await opened.page.setViewportSize(size);
-        await opened.page.addStyleTag({ content: `html { font-size: ${fontSize} }` });
-        await expect(sentence).toBeVisible(requestReady);
-        await expect(button).toBeDisabled();
-        if (view === 'a small window') await takeUxPicture(opened.page, `${shot}-to-read-390`);
+type View = ReturnType<typeof viewsOf>[number];
 
-        // In a window too low for it, the review scrolls together with its button.
-        const isButtonBesideLines =
-          shot === 'send-review' ? size.height > 400 : shot !== messageShot;
-        if (isButtonBesideLines) await expect(button).toBeInViewport({ ratio: 1 });
+/** The page is unread at this view, and the wheel takes a person to its end. */
+async function readWithWheel(opened: Opened, shot: string, { name, fontSize, size }: View) {
+  const { button, sentence } = opened;
+  await opened.page.setViewportSize(size);
+  await setFontSize(opened.page, fontSize);
+  await expect(sentence).toBeVisible(requestReady);
+  await expect(button).toBeDisabled();
+  if (name === 'a small window') await takeUxPicture(opened.page, `${shot}-to-read-390`);
 
-        await turnWheelFromStart(opened);
-        await expect(button).toBeEnabled();
-        await expect(sentence).toHaveCount(0);
-        await turnWheelToEnd(opened);
-        expect(await linesUnderBar(opened)).toEqual([]);
-        if (!isButtonBesideLines) await button.scrollIntoViewIfNeeded();
-        await expect(button).toBeInViewport({ ratio: 1 });
-        if (view === 'a small window') await takeUxPicture(opened.page, `${shot}-read-390`);
-        await close();
-      }
-    );
+  // In a window too low for it, the review scrolls together with its button.
+  const isButtonBesideLines = shot !== messageShot && size.height > 400;
+  if (isButtonBesideLines) await expect(button).toBeInViewport({ ratio: 1 });
+
+  await turnWheelFromStart(opened);
+  await expect(button).toBeEnabled();
+  await expect(sentence).toHaveCount(0);
+  await turnWheelToEnd(opened);
+  expect(await linesUnderBar(opened)).toEqual([]);
+  if (shot === 'send-review') {
+    // The last line is above the shade that lies over the lower edge of the lines (32 pixels).
+    const room = (await topOf(opened.bar)) - (await topOf(opened.end));
+    expect(room).toBeGreaterThanOrEqual(31);
   }
+  if (!isButtonBesideLines) await button.scrollIntoViewIfNeeded();
+  await expect(button).toBeInViewport({ ratio: 1 });
+  expect(await isTextInside(button)).toBe(true);
+  if (name === 'a small window') await takeUxPicture(opened.page, `${shot}-read-390`);
+}
 
+for (const { name, shot, open, opens } of pages.filter(page => page.shot !== messageShot)) {
+  test(
+    `${name} is read to its end with the wheel at every size`,
+    { tag: keptOut.tag },
+    async ({ context, page, sendPage, extensionId }) => {
+      const opened = await open({ context, page, sendPage, extensionId });
+      for (const [index, view] of viewsOf(opens).entries()) {
+        await test.step(view.name, async () => {
+          if (index > 0) await opened.openAgain?.(opens);
+          await readWithWheel(opened, shot, view);
+        });
+      }
+      await opened.close();
+    }
+  );
+}
+
+for (const view of viewsOf(requestWindow)) {
+  test(`a site's message request is read to its end with the wheel at ${view.name}`, async ({
+    context,
+    page,
+    sendPage,
+    extensionId,
+  }) => {
+    const opened = await openMessage({ context, page, sendPage, extensionId });
+    await readWithWheel(opened, messageShot, view);
+    await opened.close();
+  });
+}
+
+for (const { name, open } of pages) {
   test(
     `${name} is read to its end with the keyboard`,
     { tag: keptOut.tag },
@@ -324,7 +412,7 @@ for (const { name, shot, size, open } of thatFit) {
   }) => {
     const opened = await open({ context, page, sendPage, extensionId });
     const { button, sentence, close } = opened;
-    await opened.page.setViewportSize(size);
+    await opened.openAgain?.(size);
     await expect(button).toBeEnabled(requestReady);
     await expect(sentence).toHaveCount(0);
     await expect(button).toBeInViewport({ ratio: 1 });
@@ -373,20 +461,8 @@ test("a site's send request that fits only without the sentence stays free once 
   test.slow();
   const opened = await openTransfer({ context, page, sendPage, extensionId });
   const { page: popup, button, bar, sentence, end, close } = opened;
-  const feeRow = popup.getByRole('button').filter({ hasText: 'sats/vB' });
-  const save = popup.getByText('Save', { exact: true });
-
-  /** The page as it opens, in a window of this height. */
-  async function openAt(height: number) {
-    await expect(button).toBeEnabled(requestReady);
-    await feeRow.click();
-    await expect(save).toBeVisible();
-    await popup.setViewportSize({ width: requestWindow.width, height });
-    await save.click();
-    await expect(button).toBeVisible(requestReady);
-  }
-
-  await popup.setViewportSize(requestWindow);
+  await opened.openAgain?.(requestWindow);
+  await opened.seeToEnd?.();
   await expect(button).toBeEnabled(requestReady);
   await popup.evaluate(() => scrollTo(0, 0));
   const fitsFrom = Math.ceil(
@@ -394,7 +470,7 @@ test("a site's send request that fits only without the sentence stays free once 
   );
   // The sentence takes 20 pixels and 12 below it. The last height is in the middle.
   for (const more of [-6, -2, 2, 6, 10, 14, 18, 22, 26, 30, 34, 38, 16]) {
-    await openAt(fitsFrom + more);
+    await opened.openAgain?.({ width: requestWindow.width, height: fitsFrom + more });
     if (more < 0) {
       await expect(sentence).toBeInViewport({ ratio: 1 });
       await opened.seeToEnd?.();
@@ -410,3 +486,107 @@ test("a site's send request that fits only without the sentence stays free once 
   await expect.poll(() => sent.length).toBe(1);
   await close();
 });
+
+test("a site's send request asks for scrolling once its window gets too small for it", async ({
+  context,
+  page,
+  sendPage,
+  extensionId,
+}) => {
+  const opened = await openTransfer({ context, page, sendPage, extensionId });
+  const { page: popup, button, sentence, close } = opened;
+  await opened.openAgain?.({ width: 1280, height: 900 });
+  await expect(button).toBeEnabled(requestReady);
+  await expect(sentence).toHaveCount(0);
+
+  await popup.setViewportSize(small);
+  await expect(sentence).toBeInViewport({ ratio: 1 });
+  await expect(button).toBeDisabled();
+  await turnWheelFromStart(opened);
+  await expect(button).toBeEnabled();
+  await expect(sentence).toHaveCount(0);
+  await expect(button).toBeInViewport({ ratio: 1 });
+  await close();
+});
+
+/**
+ * A window too low for its lines and its buttons together: a person can read every
+ * line in it, and then reach the buttons, approve, and the request is sent.
+ */
+async function readApproveAndSend(opened: Opened, fontSize: string, shot: string) {
+  const { page: popup, button, sentence } = opened;
+  await popup.setViewportSize({ width: 195, height: 378 });
+  await setFontSize(popup, fontSize);
+  await expect(popup.getByTestId(SharedComponentsSelectors.SignedBefore)).toHaveCount(1);
+  await expect(sentence).toHaveCount(1, requestReady);
+  await expect(button).toBeDisabled();
+  await popup.evaluate(() => scrollTo(0, 0));
+
+  await turnWheelFromStart(opened);
+  await expect(button).toBeEnabled();
+  await expect(sentence).toHaveCount(0);
+  expect(await linesUnderBar(opened)).toEqual([]);
+
+  await button.scrollIntoViewIfNeeded();
+  await expect(button).toBeInViewport({ ratio: 1 });
+  const cancel = popup.getByRole('button', { name: 'Cancel' });
+  const [approveBox, cancelBox] = [await button.boundingBox(), await cancel.boundingBox()];
+  if (!approveBox || !cancelBox) throw new Error('A button has no place');
+  expect(approveBox.y + approveBox.height).toBeLessThan(cancelBox.y);
+  expect(cancelBox.x).toBeGreaterThanOrEqual(0);
+  expect(cancelBox.x + cancelBox.width).toBeLessThanOrEqual(195);
+  await takeUxPicture(popup, `send-request-${shot}-195`);
+
+  expect(sent).toEqual([]);
+  await button.click();
+  await expect.poll(() => sent.length).toBe(1);
+}
+
+for (const { name, shot, fontSize } of [
+  { name: 'the page at 200 %', shot: 'note-zoom', fontSize: '100%' },
+  { name: 'the page and its text at 200 %', shot: 'note-zoom-text', fontSize: '200%' },
+]) {
+  test(
+    `a site's send request with a note is read, approved and sent at ${name}`,
+    { tag: keptOut.tag },
+    async ({ context, page, sendPage, extensionId }) => {
+      await noteSignedBefore(page, [cleanCoin]);
+      const opened = await openTransfer({ context, page, sendPage, extensionId });
+      await readApproveAndSend(opened, fontSize, shot);
+      await opened.close();
+    }
+  );
+}
+
+test(
+  "a site's send request with a note and a changed fee is read, approved and sent at the page at 200 %",
+  { tag: keptOut.tag },
+  async ({ context, page, sendPage, extensionId }) => {
+    const signedBefore = [paymentCoin('f6', 60_000), paymentCoin('a7', 60_000)];
+    coins.push(...signedBefore);
+    await noteSignedBefore(page, signedBefore);
+    // The coin set is read again once it is older than ten seconds.
+    await context.clock.install();
+    const opened = await openTransfer({ context, page, sendPage, extensionId });
+    const { page: popup, button } = opened;
+
+    await popup.getByRole('button').filter({ hasText: 'sats/vB' }).click();
+    await expect(popup.getByText('Edit fee')).toBeVisible();
+    coins.splice(coins.indexOf(cleanCoin), 1);
+    const coinsRead = popup.waitForResponse(answer => /\/address\/.*\/utxo$/.test(answer.url()));
+    await passTime(popup, 11_000);
+    await popup.getByText('Save', { exact: true }).click();
+    await coinsRead;
+    // The balance beside the account is the one of the coins read last.
+    await expect(popup.getByText('0.00120000\u00a0BTC').first()).toBeVisible(requestReady);
+    await opened.seeToEnd?.();
+    await button.click();
+    await expect(popup.getByTestId('fee-changed')).toHaveCount(1);
+    // The window's entrance animations do not run on the clock the spec moves; this is their end.
+    await popup.addStyleTag({ content: '* { opacity: 1 !important }' });
+    await expect(popup.getByTestId(SendCryptoAssetSelectors.ChangedFee)).toHaveCount(1);
+
+    await readApproveAndSend(opened, '100%', 'note-changed-zoom');
+    await opened.close();
+  }
+);

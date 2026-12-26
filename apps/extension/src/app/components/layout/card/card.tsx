@@ -19,7 +19,8 @@ interface CardProps {
   /**
    * HACK -- Cat21: the footer is in the flow, and the card ends with the window below a
    * `PageHeader`: a taller footer leaves the content less height to scroll in, but
-   * `leastContentHeight`. In a window too low for both the card scrolls as a whole.
+   * `leastContentHeight`. In a window too low for both the card scrolls as a whole. It is never
+   * wider than the window: a word that is longer than a line, as in large text, breaks.
    */
   isInWindow?: boolean;
 }
@@ -51,7 +52,15 @@ export function Card({
       rounded="lg"
       // HACK -- Cat21: upstream: overflow="hidden"
       overflow={isInWindow ? 'auto' : 'hidden'}
-      style={isInWindow ? { maxHeight: `calc(100vh - ${pageHeaderHeight})` } : undefined}
+      style={
+        isInWindow
+          ? {
+              maxHeight: `calc(100vh - ${pageHeaderHeight})`,
+              maxWidth: '100vw',
+              overflowWrap: 'anywhere',
+            }
+          : undefined
+      }
       {...props}
     >
       {header}
