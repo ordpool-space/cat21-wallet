@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+// HACK -- Cat21: Navigate, see `isReady`.
+import { Navigate, useNavigate } from 'react-router';
 
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
 import { Form, Formik } from 'formik';
@@ -18,6 +19,8 @@ import { StoredWalletError } from '@shared/storage/wallet-of-window';
 import { analytics } from '@shared/utils/analytics';
 
 import { useFinishAuthRequest } from '@app/common/authentication/use-finish-auth-request';
+// HACK -- Cat21: see `isReady`.
+import { isBackedUp } from '@app/common/backed-up-key';
 import { useOnboardingState } from '@app/common/hooks/auth/use-onboarding-state';
 import { useKeyActions } from '@app/common/hooks/use-key-actions';
 // HACK -- Cat21: see `failure`.
@@ -66,6 +69,10 @@ export function SetPasswordPage() {
   // HACK -- Cat21: from the first try that did not store the Secret Key until one did.
   const [isKeyNeeded, setIsKeyNeeded] = useState(false);
   const secretKey = useActiveWalletSecretKey();
+  /* HACK -- Cat21: the page stores the words it opened with. It opens for words the backup
+     button was pressed for, or that a person entered. */
+  const [openedWith] = useState(() => phraseToRestore()?.secretKey ?? secretKey);
+  const [isReady] = useState(() => phraseToRestore() !== null || isBackedUp(secretKey));
 
   // HACK -- Cat21: a Secret Key that is not stored yet.
   usePhraseOnScreen('unsaved', !!secretKey || phraseToRestore() !== null);
@@ -100,10 +107,10 @@ export function SetPasswordPage() {
   const save = useCallback(
     (password: string) =>
       setPassword(password, {
-        secretKey: phraseToRestore()?.secretKey ?? secretKey ?? '',
+        secretKey: phraseToRestore()?.secretKey ?? openedWith ?? '',
         isShown: () => isShown.current,
       }),
-    [setPassword, secretKey]
+    [setPassword, openedWith]
   );
   const goOn = useCallback(async () => {
     if (decodedAuthRequest) {
@@ -182,6 +189,9 @@ export function SetPasswordPage() {
         }, 60) as unknown as yup.TestFunction<any, any>,
       }),
   });
+  // HACK -- Cat21: see `isReady`.
+  if (!isReady) return <Navigate to={RouteUrls.BackUpSecretKey} replace />;
+
   return (
     <>
       <Header px="space.04">

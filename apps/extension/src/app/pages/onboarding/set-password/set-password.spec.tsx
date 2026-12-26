@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RouteUrls } from '@shared/route-urls';
 import { StoredWalletError } from '@shared/storage/wallet-of-window';
 
+import { keepBackedUp } from '@app/common/backed-up-key';
 import { phraseOnScreen } from '@app/common/phrase-on-screen';
 import {
   forgetPhraseToRestore,
@@ -54,6 +55,7 @@ vi.mock('@app/store/in-memory-key/in-memory-key.selectors', () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.secretKey.current = PHRASE;
+  keepBackedUp(PHRASE);
 });
 afterEach(() => {
   cleanup();

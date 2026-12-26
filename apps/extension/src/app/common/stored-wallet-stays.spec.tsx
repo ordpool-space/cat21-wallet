@@ -181,6 +181,7 @@ function Ways({ notice }: { notice: ReactNode }) {
     <>
       <button onClick={() => void navigate(RouteUrls.ViewSecretKey)}>view the words</button>
       <button onClick={() => void navigate(RouteUrls.ForgotPassword)}>forgot</button>
+      <button onClick={() => void navigate(RouteUrls.SetPassword)}>the password page</button>
       <button onClick={() => setIsNoticeShown(true)}>the notice</button>
       {isNoticeShown && notice}
     </>
@@ -734,11 +735,84 @@ function walletsIn(write: Record<string, unknown> | undefined) {
   return parsed.success ? parsed.data.softwareKeys.ids.length : 0;
 }
 
-describe('the backup button is ready once the Secret Key was shown', () => {
-  it.todo('and the page for the password follows it: a second new wallet');
-  it.todo('and the page for the password follows it: a page loaded again');
-  it.todo('and the page for the password follows it: a page opened by its address');
-  it.todo('and the page for the password keeps to the words it opened with');
+describe('the backup button is ready once the Secret Key was shown', { timeout: 60_000 }, () => {
+  function backupButton() {
+    return view.getByTestId<HTMLButtonElement>(OnboardingSelectors.BackUpSecretKeyBtn);
+  }
+
+  it('and the page for the password follows it: a second new wallet', async () => {
+    await openWindow(RouteUrls.Onboarding);
+    const begunFirst = await toWords();
+    goBack();
+    fireEvent.click(await view.findByTestId(OnboardingSelectors.SignUpBtn));
+    await waitFor(() => expect(where()).toBe('words page'));
+    expect(backupButton().disabled).toBe(true);
+    fireEvent.click(backupButton());
+    expect(where()).toBe('words page');
+    const words = wordsShown();
+    expect(words).not.toBe(begunFirst);
+    answerAtOnce();
+    await setPassword(first);
+    await arrivesAt('wallet');
+    expect(await opens(first)).toBe(words);
+  });
+
+  it.each([RouteUrls.BackUpSecretKey, RouteUrls.SetPassword])(
+    'and the page for the password follows it: a page loaded again at %s',
+    async path => {
+      await openWindow(RouteUrls.Onboarding);
+      const begunFirst = await toWords();
+      fireEvent.click(backupButton());
+      await waitFor(() => expect(where()).toBe('set password page'));
+      await openWindow(path);
+      await arrivesAt('start page');
+      fireEvent.click(view.getByTestId(OnboardingSelectors.SignUpBtn));
+      await waitFor(() => expect(where()).toBe('words page'));
+      expect(backupButton().disabled).toBe(true);
+      const words = wordsShown();
+      expect(words).not.toBe(begunFirst);
+      expect(backupButton().disabled).toBe(false);
+      expect(walletsStored()).toBe(0);
+    }
+  );
+
+  it('and the page for the password follows it: a page opened by its address', async () => {
+    await openWindow(RouteUrls.Onboarding);
+    await toWords();
+    fireEvent.click(backupButton());
+    await waitFor(() => expect(where()).toBe('set password page'));
+    goBack();
+    await waitFor(() => expect(where()).toBe('words page'));
+    goBack();
+    fireEvent.click(await view.findByTestId(OnboardingSelectors.SignUpBtn));
+    await waitFor(() => expect(where()).toBe('words page'));
+    fireEvent.click(view.getByText('the password page'));
+    await ended();
+    expect(where()).toBe('words page');
+    expect(backupButton().disabled).toBe(true);
+    const words = wordsShown();
+    answerAtOnce();
+    await setPassword(first);
+    await arrivesAt('wallet');
+    expect(await opens(first)).toBe(words);
+  });
+
+  it('and the page for the password keeps to the words it opened with', async () => {
+    const { store } = await openWindow(RouteUrls.Onboarding);
+    await toWords();
+    fireEvent.click(backupButton());
+    await waitFor(() => expect(where()).toBe('set password page'));
+    const { inMemoryKeyActions } = await import('@app/store/in-memory-key/in-memory-key.actions');
+    act(() => {
+      store.dispatch(inMemoryKeyActions.forgetWalletKeys());
+      store.dispatch(inMemoryKeyActions.generateWalletKey(otherWords));
+    });
+    answerAtOnce();
+    await submit(first);
+    await view.findByRole('alert');
+    await ended();
+    expect(walletsStored()).toBe(0);
+  });
 });
 
 describe('a stored wallet stays', { timeout: 60_000 }, () => {

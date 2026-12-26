@@ -411,6 +411,7 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
     const { router } = await openApp('/index.html#/');
     await act(() => router.navigate(RouteUrls.Onboarding));
     fireEvent.click(await screen.findByTestId(OnboardingSelectors.SignUpBtn));
+    fireEvent.click(await screen.findByTestId(SettingsSelectors.ShowSecretKeyBtn));
     fireEvent.click(await screen.findByTestId(OnboardingSelectors.BackUpSecretKeyBtn));
     answerAtOnce();
     fireEvent.change(await screen.findByTestId(OnboardingSelectors.NewPasswordInput), {
@@ -594,6 +595,7 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
       if (how === 'made new') {
         await act(() => router.navigate(RouteUrls.Onboarding));
         fireEvent.click(await screen.findByTestId(OnboardingSelectors.SignUpBtn));
+        fireEvent.click(await screen.findByTestId(SettingsSelectors.ShowSecretKeyBtn));
         fireEvent.click(await screen.findByTestId(OnboardingSelectors.BackUpSecretKeyBtn));
       } else {
         await act(() => router.navigate(RouteUrls.SignIn));

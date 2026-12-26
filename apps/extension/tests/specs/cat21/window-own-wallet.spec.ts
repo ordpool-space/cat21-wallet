@@ -222,6 +222,7 @@ test.describe('a window that was opened before there was a wallet', () => {
     await expect(welcome.page.getByTestId(OnboardingSelectors.SignUpBtn)).toBeVisible();
     const password = await openWindow(context, extensionId, '?deaf');
     await password.page.getByTestId(OnboardingSelectors.SignUpBtn).click();
+    await password.page.getByTestId(SettingsSelectors.ShowSecretKeyBtn).click();
     await password.page.getByTestId(OnboardingSelectors.BackUpSecretKeyBtn).click();
     const input = password.page.getByTestId(OnboardingSelectors.NewPasswordInput);
     await input.fill(TEST_PASSWORD);

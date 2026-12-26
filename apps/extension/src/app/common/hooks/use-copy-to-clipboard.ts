@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 
 interface UiClipboard {
   value: string;
-  onCopy(): void;
+  /** HACK -- Cat21: says whether the browser copied. */
+  onCopy(): boolean;
   hasCopied: boolean;
 }
 
@@ -18,12 +19,14 @@ function copyToClipboard(value: string) {
   const selected = curSelection && curSelection.rangeCount > 0 ? curSelection.getRangeAt(0) : false;
   el.select();
 
-  document.execCommand('copy');
+  // HACK -- Cat21: see `onCopy`. Upstream: document.execCommand('copy');
+  const isCopied = document.execCommand('copy');
   document.body.removeChild(el);
   if (selected) {
     document.getSelection()?.removeAllRanges();
     document.getSelection()?.addRange(selected);
   }
+  return isCopied;
 }
 
 export function useClipboard(value: string): UiClipboard {
@@ -31,9 +34,11 @@ export function useClipboard(value: string): UiClipboard {
   const timers = useRef<number[]>([]);
 
   function onCopy() {
-    copyToClipboard(value);
+    // HACK -- Cat21: see `onCopy`. Upstream: copyToClipboard(value);
+    if (!copyToClipboard(value)) return false;
     setHasCopied(true);
     timers.current.push(window.setTimeout(() => setHasCopied(false), 1250));
+    return true;
   }
 
   useEffect(() => () => timers.current.forEach(timer => clearTimeout(timer)), []);
