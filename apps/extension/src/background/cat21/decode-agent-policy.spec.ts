@@ -171,9 +171,12 @@ describe('storedAgentAccount: a policy that may be there but cannot be read', ()
       { ...ACTIVE, networks: ownNetwork('http://localhost:2') },
       { ...ACTIVE, networks: ownNetwork('http://localhost:1') },
     ],
-    ['no account', { ...ACTIVE, active: {} }],
+    ['no account', { ...ACTIVE, active: { account: null } }],
     ['no wallet', undefined],
-  ])('%s by the time the policy is read again: refused', async (_, now, before = ACTIVE) => {
+    ['an unreadable state', { ...ACTIVE, active: 'corrupt' }, ACTIVE, 'storage-failed'],
+    ['a state without the active account', { ...ACTIVE, active: {} }, ACTIVE, 'storage-failed'],
+  ])('%s by the time the policy is read again: refused', async (...row) => {
+    const [, now, before = ACTIVE, reason = 'account-changed'] = row;
     let root: unknown = before;
     const stored = await storedAgentAccount(
       root,
@@ -182,7 +185,7 @@ describe('storedAgentAccount: a policy that may be there but cannot be read', ()
     );
     expect(await stored?.readPolicy()).toEqual(POLICY);
     root = now;
-    await expect(stored?.readPolicy()).rejects.toMatchObject({ reason: 'account-changed' });
+    await expect(stored?.readPolicy()).rejects.toMatchObject({ reason });
     root = structuredClone(before);
     expect(await stored?.readPolicy()).toEqual(POLICY);
   });

@@ -1162,6 +1162,20 @@ describe('the account and the network an agent call started with', () => {
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
   });
 
+  it('a stored state that became unreadable meanwhile is not told as another account', async () => {
+    const { result, broadcast, ledger } = await mintWhile(root => ({ ...root, active: 'corrupt' }));
+    expect(result).toEqual({
+      ok: false,
+      value: {
+        reason: 'broadcast-failed',
+        detail:
+          'sign-failed: storage-failed: The wallet could not read its own state, so nothing was signed. Try again.',
+      },
+    });
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+
   it.each([
     ['account', { accountIndex: 1 }],
     ['network', { networkId: 'testnet4' }],

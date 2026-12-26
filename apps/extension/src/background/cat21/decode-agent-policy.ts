@@ -13,6 +13,7 @@ import { logger } from '@shared/logger';
 
 import { type ExpectedAccount, SignerError } from './background-signer';
 import { decodeWalletProbeState } from './decode-wallet-probe-state';
+import { isRootUnreadable } from './stored-root';
 
 interface StoredAccount {
   expected: ExpectedAccount;
@@ -36,8 +37,9 @@ export function storedAccount(root: unknown): StoredAccount | null {
  * absent, and a throw when it cannot be read, so a damaged policy never reads as
  * "no policy, no caps". Each of those reads also finds the wallet on the same
  * account and network as the first one, or fails with `account-changed`: what was
- * checked for one is neither booked nor signed on another. Null without an active
- * account or a known network.
+ * checked for one is neither booked nor signed on another. A state that cannot be
+ * understood by then says nothing about the account: `storage-failed`. Null without an
+ * active account or a known network.
  */
 export async function storedAgentAccount(
   root: unknown,
@@ -71,8 +73,10 @@ export async function storedAgentAccount(
     policy: typeof limits === 'object' ? limits : null,
     policyDamaged: limits === 'unreadable',
     readPolicy: async () => {
+      const now = await readRoot();
+      if (isRootUnreadable(now)) throw new SignerError('storage-failed');
       // With the whole configuration: two test networks have the same mode.
-      if (JSON.stringify(storedAccount(await readRoot())) !== JSON.stringify(account)) {
+      if (JSON.stringify(storedAccount(now)) !== JSON.stringify(account)) {
         throw new SignerError('account-changed');
       }
       const fresh = await limitsNow();

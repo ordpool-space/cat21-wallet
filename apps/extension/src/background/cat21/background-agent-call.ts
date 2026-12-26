@@ -192,6 +192,9 @@ async function signing<T>(sign: () => Promise<T>): Promise<T> {
     if (err instanceof SignerError && err.reason === 'account-changed') {
       throw new Error(ACCOUNT_CHANGED);
     }
+    if (err instanceof SignerError && err.reason === 'storage-failed') {
+      throw new Error(STATE_NOT_READ);
+    }
     if (err instanceof SignerError && err.reason === 'record-damaged') {
       throw new Error(agentLockedDetail(err.opensAt));
     }
