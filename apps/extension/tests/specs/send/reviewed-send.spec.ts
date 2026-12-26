@@ -1,4 +1,5 @@
 import { type Locator, expect } from '@playwright/test';
+import { waitForOpenRequests } from '@tests/fixtures/close-once-answered';
 import { isTextInside } from '@tests/fixtures/text-inside';
 import { TEST_PASSWORD } from '@tests/mocks/constants';
 import {
@@ -42,6 +43,7 @@ test.beforeEach(async ({ page }) => {
 
 /** Fills in the send in the popup page, up to its review. */
 async function reviewSend(sendPage: SendPage, extensionId: string) {
+  await waitForOpenRequests(sendPage.page, []);
   await sendPage.page.goto(`chrome-extension://${extensionId}/popup.html#/send/btc`);
   await sendPage.waitForSendPageReady();
   await expect(sendPage.previewSendTxButton).toHaveText('Continue', { timeout: 15_000 });

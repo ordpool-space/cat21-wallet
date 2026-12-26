@@ -1,5 +1,9 @@
 import { type BrowserContext, type Locator, type Page, expect } from '@playwright/test';
-import { closeOnceAnswered, passTime } from '@tests/fixtures/close-once-answered';
+import {
+  closeOnceAnswered,
+  passTime,
+  waitForOpenRequests,
+} from '@tests/fixtures/close-once-answered';
 import { requestReady } from '@tests/fixtures/request-ready';
 import { isTextInside } from '@tests/fixtures/text-inside';
 import {
@@ -300,6 +304,8 @@ test.beforeEach(async ({ context, extensionId, onboardingPage, page }, { tags })
   sent = await mockPlainSendAccount(context, coins);
   await page.goto(`chrome-extension://${extensionId}/index.html`);
   await onboardingPage.signInWithTestAccount(extensionId);
+  // Every case leaves this page.
+  await waitForOpenRequests(page, []);
 });
 
 type View = ReturnType<typeof viewsOf>[number];

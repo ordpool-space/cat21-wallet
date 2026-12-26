@@ -16,6 +16,7 @@ test.describe('Message signing', () =>
       followRequests(context);
       await globalPage.setupAndUseApiCalls(extensionId);
       await onboardingPage.signInWithTestAccount(extensionId);
+      await waitForOpenRequests(page, []);
       await page.goto('localhost:3000', { waitUntil: 'networkidle' });
     });
 

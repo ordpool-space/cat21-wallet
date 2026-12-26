@@ -1,7 +1,7 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { type Page, expect } from '@playwright/test';
 import * as btc from '@scure/btc-signer';
-import { closeOnceAnswered } from '@tests/fixtures/close-once-answered';
+import { closeOnceAnswered, waitForOpenRequests } from '@tests/fixtures/close-once-answered';
 import { readToEnd } from '@tests/fixtures/confirm-signature';
 import { requestReady } from '@tests/fixtures/request-ready';
 import {
@@ -57,6 +57,7 @@ for (const { name, areRatesKnown, warning } of [
     }
     await page.goto(`chrome-extension://${extensionId}/index.html`);
     await onboardingPage.signInWithTestAccount(extensionId);
+    await waitForOpenRequests(page, []);
     await page.goto('localhost:3000', { waitUntil: 'networkidle' });
 
     const tx = new btc.Transaction();
@@ -171,6 +172,7 @@ for (const {
     await context.route('**/v1/fees/precise', route => route.fulfill({ status: 503, body: '' }));
     await page.goto(`chrome-extension://${extensionId}/index.html`);
     await onboardingPage.signInWithTestAccount(extensionId);
+    await waitForOpenRequests(page, []);
     await page.goto('localhost:3000', { waitUntil: 'networkidle' });
 
     const tx = new btc.Transaction();
