@@ -10,6 +10,9 @@ import { ToastsProvider } from './toasts-provider';
 import { useKeptMessages } from './use-kept-messages';
 import { useToast } from './use-toast';
 
+// A window reads the browser session as it starts, and the one of the setup has none.
+vi.hoisted(() => Object.assign(chrome.storage, { session: { get: () => Promise.resolve({}) } }));
+
 const wallet = vi.hoisted(() => ({
   account: { fingerprint: 'aa', accountIndex: 0 },
   network: 'mainnet',
