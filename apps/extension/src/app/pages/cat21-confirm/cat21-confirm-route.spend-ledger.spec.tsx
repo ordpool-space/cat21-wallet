@@ -2847,3 +2847,17 @@ describe('an action by hand that the limits refuse', () => {
     expect(screen.queryByTestId('cat21-confirmation-open-limits')).toBeNull();
   });
 });
+
+describe('an action an agent asks for and a person confirms', () => {
+  describe.each(['a mint', 'a transfer', 'a bid', 'a bid to accept', 'an ask'])(
+    '%s, in a window of its own',
+    () => {
+      it.todo('after success: it closes, and more clicks sign, book and send nothing');
+      it.todo('after "Cancel": it closes, and nothing is signed, booked or sent');
+      it.todo('after a refusal the agent heard: it says why until its button closes it');
+      it.todo('cancelled while another window still checks: that one signs and books nothing');
+    }
+  );
+  it.todo('locked while it signs: after the password it is approved once more, and one leaves');
+  it.todo('a tab with the request, and no page behind it, is not closed');
+});
