@@ -1173,7 +1173,14 @@ describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
       filesNaming(
         /AGENT_LIMITS_KEY|AGENT_MODE_OFF_KEY|agentModeOffKey|cat21:agent-|cat21-agent-mode-off/u
       )
-    ).toEqual([reading, store, keys, 'shared/storage/goes-with-wallet.ts']);
+    ).toEqual([
+      reading,
+      store,
+      // Tells an agent call that limits changed.
+      'background/cat21/wallet-change-mark.ts',
+      keys,
+      'shared/storage/goes-with-wallet.ts',
+    ]);
     expect(filesNaming(/\bnoAgentLimits\b/u)).toEqual([
       store,
       keys,
@@ -4265,8 +4272,8 @@ describe('no request reaches Leather’s API: coins and history come address by 
 
   it('the worker hears of a change of the wallet and asks the network about a coin', () => {
     const worker = liveCode(read(join(EXTENSION_ROOT, 'src/background/background.ts')));
-    expect(worker).toContain(
-      'const walletChangeMark = createWalletChangeMark({ onChanged: chrome.storage.onChanged });'
+    expect(worker).toMatch(
+      /const walletChangeMark = createWalletChangeMark\(\{\s*onChanged: chrome\.storage\.onChanged,\s*limitsChanges: \(\) => agentLimits\.changeCount\(\),\s*\}\);/u
     );
     expect(worker.match(/\bchangeMark: walletChangeMark,/gu)).toHaveLength(1);
     // Each coin at the built-in server of its own network.

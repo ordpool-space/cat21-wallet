@@ -685,6 +685,9 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
   }
 
   return {
+    /** Another number after every change this service worker knows of, stored or not. */
+    changeCount: () => changes,
+
     /** The limits of every account as they count now. Fails when storage does not answer. */
     read: readAll,
 

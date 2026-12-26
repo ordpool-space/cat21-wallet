@@ -2,6 +2,7 @@ import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { pubECDSA } from '@scure/btc-signer/utils';
 import { decryptMnemonic } from '@stacks/encryption';
+import { browserStorage } from '@tests/unit/browser-storage';
 import {
   BIP84_FIRST_ADDRESS,
   BIP84_SECOND_ADDRESS,
@@ -13,6 +14,7 @@ import {
   unreadableRoots,
 } from '@tests/unit/key-access-fixtures';
 import { limitsInStorage } from '@tests/unit/limits-in-storage';
+import { limitsOf } from '@tests/unit/limits-port';
 import {
   type AgentActionKind,
   type AgentPolicy,
@@ -52,6 +54,7 @@ import { createNoteTransaction, createSendTransaction } from './send-transaction
 import { NewLedgerNotStoredError, RecordDamagedError, createSpendLedger } from './spend-ledger';
 import { RELEASE_MS, SECOND_LOOK_MS, createSpentCoins } from './spent-coins';
 import type { Cat21Intent } from './types';
+import { createWalletChangeMark } from './wallet-change-mark';
 
 // The decryption key access runs, observed: the same function, a spy around it.
 vi.mock('@stacks/encryption', async importOriginal => {
@@ -2391,6 +2394,121 @@ describe('the limits are read once more right before what the agent signed leave
       value: { reason: 'broadcast-failed', detail: `ask-publish-failed: ${told}` },
     });
     expect(all.publishAsk).not.toHaveBeenCalled();
+  });
+
+  /**
+   * An account whose limits stand in the storage. `duringTheLook` runs once, after the last
+   * look has read the limits and before it knows the wallet.
+   */
+  async function withStoredLimits() {
+    const all = await account();
+    const browser = browserStorage({
+      local: {
+        [AGENT_LIMITS_KEY]: { accounts: { [ACCOUNT_ID]: POLICY }, toCheck: [], of: 'first' },
+        [AGENT_LIMITS_MOVED_KEY]: 'first',
+      },
+    });
+    const here = limitsOf(browser);
+    const mark = createWalletChangeMark({
+      onChanged: browser.chromeStorage.onChanged,
+      limitsChanges: () => here.changeCount(),
+    });
+    let change: (() => Promise<unknown>) | null = null;
+    let limitsAnswered: Promise<void> | null = null;
+    const { signerFor, readUnlockId } = all.wires;
+    all.wires.readLimits = id => here.readFor(id);
+    all.wires.changeMark = mark;
+    all.wires.signerFor = (...args) => {
+      const signer = signerFor(...args);
+      return {
+        ...signer,
+        confirmPolicy() {
+          limitsAnswered = signer.confirmPolicy();
+          return limitsAnswered;
+        },
+      };
+    };
+    all.wires.readUnlockId = async () => {
+      if (limitsAnswered && change) {
+        const now = change;
+        change = null;
+        await limitsAnswered;
+        await now();
+      }
+      return readUnlockId();
+    };
+    return {
+      ...all,
+      browser,
+      here,
+      duringTheLook(next: () => Promise<unknown>) {
+        limitsAnswered = null;
+        change = next;
+      },
+    };
+  }
+  type StoredLimits = Awaited<ReturnType<typeof withStoredLimits>>;
+
+  const offs: [string, (all: StoredLimits) => Promise<unknown>][] = [
+    ['in this service worker', ({ here }) => here.turnOff(ACCOUNT_ID)],
+    ['from another window', ({ browser }) => limitsOf(browser).turnOff(ACCOUNT_ID)],
+    [
+      'here, before the browser tells of it',
+      ({ browser, here }) => {
+        browser.stopTelling();
+        return here.turnOff(ACCOUNT_ID);
+      },
+    ],
+  ];
+
+  it.each(offs)(
+    'agent mode is turned off %s after the look read the limits: nothing leaves',
+    async (_label, turnOff) => {
+      const sending = await withStoredLimits();
+      sending.duringTheLook(() => turnOff(sending));
+      expect(await runAutonomousCat21Call(mint, sending.wires)).toMatchObject({
+        ok: false,
+        value: { detail: LIMITS_CHANGED },
+      });
+      expect(sending.broadcast).not.toHaveBeenCalled();
+
+      const bidding = await withStoredLimits();
+      bidding.duringTheLook(() => turnOff(bidding));
+      expect(await runAutonomousCat21Call(bid, bidding.wires)).toMatchObject({
+        ok: false,
+        value: { detail: `bid-post-failed: ${LIMITS_CHANGED}` },
+      });
+      expect(bidding.postBid).not.toHaveBeenCalled();
+
+      const retrying = await withStoredLimits();
+      retrying.postBid.mockRejectedValueOnce(new Error('network-error'));
+      await runAutonomousCat21Call(bid, retrying.wires);
+      expect(retrying.postBid).toHaveBeenCalledTimes(1);
+      retrying.duringTheLook(() => turnOff(retrying));
+      expect(await runAutonomousCat21Call(bid, retrying.wires)).toMatchObject({
+        ok: false,
+        value: { detail: `bid-post-failed: ${LIMITS_CHANGED}` },
+      });
+      expect(retrying.postBid).toHaveBeenCalledTimes(1);
+
+      const asking = await withStoredLimits();
+      asking.duringTheLook(() => turnOff(asking));
+      expect(await runAutonomousCat21Call(ask, asking.wires)).toMatchObject({
+        ok: false,
+        value: { detail: `ask-publish-failed: ${LIMITS_CHANGED}` },
+      });
+      expect(asking.publishAsk).not.toHaveBeenCalled();
+    }
+  );
+
+  it('limits that stay as they are let a send, a bid and an ask out', async () => {
+    const all = await withStoredLimits();
+    all.duringTheLook(() => Promise.resolve());
+    expect(await runAutonomousCat21Call(mint, all.wires)).toMatchObject({ ok: true });
+    const bidding = await withStoredLimits();
+    expect(await runAutonomousCat21Call(bid, bidding.wires)).toMatchObject({ ok: true });
+    const asking = await withStoredLimits();
+    expect(await runAutonomousCat21Call(ask, asking.wires)).toMatchObject({ ok: true });
   });
 
   it.each([

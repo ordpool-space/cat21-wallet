@@ -13,6 +13,8 @@ export const AGENT_LIMITS_KEY = 'cat21:agent-limits';
  */
 export const AGENT_LIMITS_MOVED_KEY = 'cat21:agent-limits-moved';
 
+const AGENT_MODE_OFF_PREFIX = 'cat21:agent-mode-off:';
+
 /**
  * Says for one account that agent mode is off, beside its limits and whatever they
  * say. A key of its own per account, so it is written without reading anything first
@@ -20,7 +22,16 @@ export const AGENT_LIMITS_MOVED_KEY = 'cat21:agent-limits-moved';
  * person saved were read back.
  */
 export function agentModeOffKey(accountId: string): string {
-  return `cat21:agent-mode-off:${accountId}`;
+  return `${AGENT_MODE_OFF_PREFIX}${accountId}`;
+}
+
+/** Whether a key of the local storage says something about the limits of an account. */
+export function isAgentLimitsKey(name: string): boolean {
+  return (
+    name === AGENT_LIMITS_KEY ||
+    name === AGENT_LIMITS_MOVED_KEY ||
+    name.startsWith(AGENT_MODE_OFF_PREFIX)
+  );
 }
 
 /**

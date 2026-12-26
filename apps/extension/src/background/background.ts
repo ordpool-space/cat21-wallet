@@ -217,7 +217,10 @@ cat21ProbeStateCache.bootstrap().catch(e => {
 // native host keeps this worker alive while an agent is connected.
 const agentKeptBids = createKeptBids<AgentKeptBid>();
 // HACK -- Cat21: tells an agent call whether the stored wallet changed while it was read.
-const walletChangeMark = createWalletChangeMark({ onChanged: chrome.storage.onChanged });
+const walletChangeMark = createWalletChangeMark({
+  onChanged: chrome.storage.onChanged,
+  limitsChanges: () => agentLimits.changeCount(),
+});
 // HACK -- Cat21: an agent call's coin checks end with a lock or a change of account.
 const agentCheckSignals = createAgentCheckSignals({
   onChanged: chrome.storage.onChanged,
