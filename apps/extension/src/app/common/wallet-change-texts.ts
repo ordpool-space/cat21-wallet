@@ -35,7 +35,7 @@ export const unreadableWithWordsText =
 /** On the welcome page of a window that holds no Secret Key. */
 export const unreadableWithoutWordsText =
   'The wallet could not read what is stored in this browser, so nothing was changed. Try again. If this message stays, close the browser completely and open it again. Do not remove the extension: that would delete a wallet stored here.';
-const storageUnreadableText =
+export const storageUnreadableText =
   'The wallet could not read what is stored in this browser, so nothing was changed. Restart the browser and try again.';
 /** In place of every page, while what is stored was not read. */
 export const stateUnreadableText =
@@ -57,6 +57,10 @@ const removalUnknownText =
 
 /** When no key could be derived from the password, so nothing is known about it. */
 export const passwordNotCheckedText = 'The wallet could not check your password. Try again.';
+
+/** When the password opened the Secret Key, and a step after it failed. */
+export const notFinishedOpeningText =
+  'The wallet could not finish this step. This is not about your password. Do not remove or reset the wallet. Try again.';
 
 /** After a wrong password, where two wallets are stored under one salt. */
 export const twoWalletsText =

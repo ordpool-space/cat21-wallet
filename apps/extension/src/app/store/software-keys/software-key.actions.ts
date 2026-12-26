@@ -24,6 +24,8 @@ import { resetWallet } from '@leather.io/state';
 import { fingerprintMigration, userAddsWallet, userRemovesWallet } from '@leather.io/state/wallet';
 
 import { decryptMnemonic, encryptMnemonic } from '@shared/crypto/mnemonic-encryption';
+// HACK -- Cat21: see unlockWalletAction.
+import { SecretKeyNotOpenedError } from '@shared/crypto/secret-key-not-opened';
 import { logger } from '@shared/logger';
 // HACK -- Cat21: see setWalletEncryptionPassword.
 import { removeAppendedLists } from '@shared/storage/appended-lists';
@@ -323,6 +325,8 @@ function unlockWalletAction(password: string): AppThunk {
     const state = getState();
     const salt = selectWalletSalt(state);
     const softwareKeys = selectSoftwareKeys(state);
+    // HACK -- Cat21: with nothing to open, no password is checked.
+    if (softwareKeys.length === 0) throw new SecretKeyNotOpenedError('no-stored-key');
 
     const decryptedResults = await Promise.all(
       softwareKeys.map(key =>

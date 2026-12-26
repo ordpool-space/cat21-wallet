@@ -512,9 +512,9 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     await openWindow(RouteUrls.Onboarding);
     const words = await toWords();
     await setPassword(first);
-    const derivation = await derivationAt(0);
+    await derivationAt(0);
     goBack();
-    derivation.end();
+    answerAtOnce();
     await isRefused();
     await ended();
     expect(walletsStored()).toBe(0);
@@ -525,13 +525,13 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     const { store } = await openWindow(RouteUrls.Onboarding);
     await toWords();
     await setPassword(first);
-    const derivation = await derivationAt(0);
+    await derivationAt(0);
     const { inMemoryKeyActions } = await import('@app/store/in-memory-key/in-memory-key.actions');
     act(() => {
       store.dispatch(inMemoryKeyActions.forgetWalletKeys());
       store.dispatch(inMemoryKeyActions.generateWalletKey(otherWords));
     });
-    derivation.end();
+    answerAtOnce();
     await view.findByRole('alert');
     await ended();
     expect(walletsStored()).toBe(0);
@@ -546,6 +546,8 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     await setPassword(last);
     await derivationAt(1);
     (await derivationAt(0)).end();
+    // The key that opens the first one again, before it would be stored.
+    (await derivationAt(2)).end();
     // The other try still waits for its derivation.
     await isRefused();
     expect(walletsStored()).toBe(0);
@@ -585,9 +587,9 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     const ofOne = await derivationAt(0);
     const two = { ...(await openWindow(RouteUrls.Onboarding)), words: await toWords() };
     await setPassword(second);
-    const ofTwo = await derivationAt(0);
+    await derivationAt(0);
     ofOne.end();
-    ofTwo.end();
+    answerAtOnce();
     await waitFor(() => {
       const ends = [one, two].map(({ view: page }) => [
         page.queryAllByText('the wallet').length,
@@ -695,9 +697,10 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     const words = await toWords();
     browser.local.before.set('set', () => Promise.reject(new Error(`no room for ${words}`)));
     await setPassword(first);
-    const derivation = await derivationAt(0);
     const key = 'ab'.repeat(48);
-    derivation.end(key);
+    // The one it is encrypted with, and the one that opens it again.
+    (await derivationAt(0)).end(key);
+    (await derivationAt(1)).end(key);
     await view.findByRole('alert');
     await ended();
     expect(view.getByRole('alert').textContent).toContain('The wallet could not be saved.');
@@ -791,7 +794,7 @@ describe('a stored wallet stays', { timeout: 60_000 }, () => {
       await paste(otherWords);
       goOn();
       await submit(second);
-      const derivation = await derivationAt(0);
+      await derivationAt(0);
       if (what === 'its page was left') {
         goBack();
       } else {
@@ -802,7 +805,7 @@ describe('a stored wallet stays', { timeout: 60_000 }, () => {
         expect(phrase?.secretKey).toBe(otherWords);
         if (phrase) keepPhraseToRestore({ ...phrase, secretKey: lastWords });
       }
-      derivation.end();
+      answerAtOnce();
       await waitFor(() => expect(logged.join('\n')).toContain('The wallet was not saved'));
       await ended();
       expect(JSON.stringify(stored())).toBe(before);
@@ -1068,11 +1071,11 @@ describe('a lock or a removal in another tab', { timeout: 60_000 }, () => {
     fireEvent.click(await view.findByTestId(OnboardingSelectors.SignInLink));
     await paste(otherWords);
     await submit(first);
-    const derivation = await derivationAt(0);
+    await derivationAt(0);
     expect(sent).toContain('inMemoryKey/generateWalletKey');
     expect(sent).not.toContain(resetWallet.type);
     expect(walletsStored()).toBe(0);
-    derivation.end();
+    answerAtOnce();
     await arrivesAt('wallet');
     expect(walletsStored()).toBe(1);
     expect(sent).toContain(resetWallet.type);
@@ -1381,7 +1384,37 @@ describe('two windows of a wallet of an earlier version', { timeout: 60_000 }, (
 });
 
 describe('an unlock while a write of the storage does not end', { timeout: 60_000 }, () => {
-  it.todo('calls a wrong password invalid, whatever the storage does');
+  it.each(['local', 'session'] as const)(
+    'calls a wrong password invalid, whatever the storage does: %s',
+    async area => {
+      await twoTabsAndAWallet();
+      await endTabs();
+      browser = browserStorage({ local: browser.local.all() });
+      listeners = [];
+      const other = await openWindow(RouteUrls.Home);
+      await openWindow(RouteUrls.ViewSecretKey);
+      const write = Promise.withResolvers<void>();
+      const isWriting = vi.fn(() => write.promise);
+      browser[area].before.set('set', isWriting);
+      if (area === 'local') {
+        act(() => void other.store.dispatch({ type: 'settings/toggleNotificationsEnabled' }));
+        await waitFor(() => expect(isWriting).toHaveBeenCalledTimes(1));
+      }
+      answerAtOnce();
+      fireEvent.change(view.getByTestId(SettingsSelectors.EnterPasswordInput), {
+        target: { value: second },
+      });
+      const button = view.getByTestId<HTMLButtonElement>(SettingsSelectors.UnlockWalletBtn);
+      fireEvent.click(button);
+      await view.findByText('The password you entered is invalid');
+      expect(view.getByTestId('tab').textContent).not.toContain('This is not about your password');
+      expect(button.disabled).toBe(true);
+      expect(isWriting).toHaveBeenCalledTimes(area === 'local' ? 1 : 0);
+      browser[area].before.clear();
+      write.resolve();
+      await ended();
+    }
+  );
 
   it.each([
     { whose: 'of another window', area: 'local', isKeyThere: false },
@@ -1420,7 +1453,9 @@ describe('an unlock while a write of the storage does not end', { timeout: 60_00
       fireEvent.click(button);
       expect([button.disabled, button.getAttribute('aria-busy')]).toEqual([true, 'true']);
       await view.findByText('Verifying password…');
-      await view.findByText('The wallet could not check your password. Try again.');
+      await view.findByText(
+        'The wallet could not finish this step. This is not about your password. Do not remove or reset the wallet. Try again.'
+      );
       expect(view.getByTestId('tab').textContent).not.toContain('invalid');
       expect(button.disabled).toBe(false);
       expect(isWriting).toHaveBeenCalledTimes(1);
@@ -1468,7 +1503,7 @@ async function storeSecondEntry() {
       ids: [...softwareKeys.ids, 'b2c3d4e5'],
       entities: {
         ...softwareKeys.entities,
-        b2c3d4e5: { type: 'software', id: 'b2c3d4e5', encryptedSecretKey: 'ab'.repeat(40) },
+        b2c3d4e5: { type: 'software', id: 'b2c3d4e5', encryptedSecretKey: 'ab'.repeat(80) },
       },
     },
   };

@@ -6,17 +6,18 @@ import { Box, Stack, styled } from 'leather-styles/jsx';
 
 import { Button, Input, Link } from '@leather.io/ui';
 
-// HACK -- Cat21: see notOpenedText.
+// HACK -- Cat21: see logNotOpened.
 import { SecretKeyNotOpenedError } from '@shared/crypto/secret-key-not-opened';
+import { logger } from '@shared/logger';
 import { RouteUrls } from '@shared/route-urls';
-import { StoredWalletError } from '@shared/storage/wallet-of-window';
 import { analytics } from '@shared/utils/analytics';
 
 import { asTyped } from '@app/common/as-typed';
 import { useKeyActions } from '@app/common/hooks/use-key-actions';
 import { buildEnterKeyEvent } from '@app/common/hooks/use-modifier-key';
 import { WaitingMessages, useWaitingMessage } from '@app/common/hooks/use-waiting-message';
-import { passwordNotCheckedText, twoWalletsText } from '@app/common/wallet-change-texts';
+// HACK -- Cat21: see submit.
+import { canBeSentAgain, notOpenedText } from '@app/common/not-opened-text';
 import { Card, Page } from '@app/components/layout';
 import { WalletName } from '@app/components/wallet-name';
 // HACK -- Cat21: see submit.
@@ -33,15 +34,15 @@ const waitingMessages: WaitingMessages = {
 const caption =
   'Your password is used to secure your Secret Key and is only used locally on your device.';
 
-/* HACK -- Cat21: a password no key could be derived from was not checked. One whose key could
-   not be stored in time is not wrong either. With two wallets under one salt a right password
-   may fail to open one. */
-function notOpenedText(error: unknown, hasTwoWallets: boolean) {
-  if (error instanceof StoredWalletError) return passwordNotCheckedText;
-  const reason = error instanceof SecretKeyNotOpenedError ? error.reason : null;
-  if (reason === 'not-checked') return passwordNotCheckedText;
-  if (reason === 'not-opened' && hasTwoWallets) return twoWalletsText;
-  return 'The password you entered is invalid';
+/* HACK -- Cat21: a wrong password is no error. Of any other reason only the kind is logged:
+   the text of an error can name what it failed on. */
+function logNotOpened(error: unknown) {
+  const reason = error instanceof SecretKeyNotOpenedError ? error.reason : 'unknown';
+  if (reason === 'not-opened') return;
+  logger.error('The wallet was not unlocked', {
+    reason,
+    error: error instanceof Error ? error.name : typeof error,
+  });
 }
 
 interface RequestPasswordProps {
@@ -72,6 +73,7 @@ export function RequestPassword({ onSuccess, showForgotPassword = false }: Reque
       /* HACK -- Cat21: see notOpenedText. Upstream:
       setError('The password you entered is invalid');
       */
+      logNotOpened(error);
       setError(notOpenedText(error, hasTwoWallets));
     }
     stopWaitingMessage();
@@ -98,9 +100,9 @@ export function RequestPassword({ onSuccess, showForgotPassword = false }: Reque
         footer={
           <Button
             data-testid={SettingsSelectors.UnlockWalletBtn}
-            // HACK -- Cat21: a password that was not checked can be sent again as it is. Upstream:
+            // HACK -- Cat21: see canBeSentAgain. Upstream:
             // disabled={isRunning || !!error}
-            disabled={isRunning || (!!error && error !== passwordNotCheckedText)}
+            disabled={isRunning || (!!error && !canBeSentAgain(error))}
             aria-busy={isRunning}
             onClick={submit}
             variant="solid"
