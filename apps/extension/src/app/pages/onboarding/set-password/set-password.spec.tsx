@@ -26,6 +26,8 @@ import { SetPasswordPage } from './set-password';
 
 const PHRASE =
   'abandon ability able about above absent absorb abstract absurd abuse access accident';
+const OTHER_PHRASE =
+  'gravity machine north sort system female filter attitude volume fold club stay';
 
 const mocks = vi.hoisted(() => ({
   setPassword: vi.fn<(password: string) => Promise<void>>(),
@@ -134,6 +136,24 @@ describe('a wallet that was not stored', () => {
       expect(continueButton().disabled).toBe(true);
       expect(mocks.navigate).not.toHaveBeenCalled();
       expect(phraseOnScreen()).toBe('unsaved');
+    }
+  );
+
+  it.each([
+    ['changed' as const, 'Show Secret Key'],
+    ['unreadable' as const, 'Show key'],
+  ])(
+    'shows the words the page opened with, also when the window has others by then: %s',
+    async (refusal, show) => {
+      mocks.setPassword.mockImplementation(() => {
+        mocks.secretKey.current = OTHER_PHRASE;
+        return Promise.reject(new StoredWalletError(refusal));
+      });
+      await setPassword();
+      fireEvent.click(await screen.findByRole('button', { name: show }));
+      expect(
+        screen.getAllByTestId(OnboardingSelectors.SecretKey).map(({ textContent }) => textContent)
+      ).toEqual(PHRASE.split(' '));
     }
   );
 

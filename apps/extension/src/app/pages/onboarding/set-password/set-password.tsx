@@ -69,8 +69,8 @@ export function SetPasswordPage() {
   // HACK -- Cat21: from the first try that did not store the Secret Key until one did.
   const [isKeyNeeded, setIsKeyNeeded] = useState(false);
   const secretKey = useActiveWalletSecretKey();
-  /* HACK -- Cat21: the page stores the words it opened with. It opens for words the backup
-     button was pressed for, or that a person entered. */
+  /* HACK -- Cat21: the page stores and shows the words it opened with. It opens for words the
+     backup button was pressed for, or that a person entered. */
   const [openedWith] = useState(() => phraseToRestore()?.secretKey ?? secretKey);
   const [isReady] = useState(() => phraseToRestore() !== null || isBackedUp(secretKey));
 
@@ -81,7 +81,7 @@ export function SetPasswordPage() {
     failure !== null &&
     failure.error instanceof StoredWalletError &&
     failure.error.refusal === 'changed'
-      ? (phraseToRestore()?.secretKey ?? secretKey)
+      ? openedWith
       : null;
   const isOnlyHere = !!wordsOnlyHere;
   usePhraseOnScreen('told', isOnlyHere);
@@ -242,8 +242,8 @@ export function SetPasswordPage() {
                       </ErrorLabel>
                     )}
                     {wordsOnlyHere && <UnstoredSecretKey secretKey={wordsOnlyHere} />}
-                    {!isOnlyHere && isKeyNeeded && secretKey && phraseToRestore() === null && (
-                      <UnsavedSecretKey secretKey={secretKey} />
+                    {!isOnlyHere && isKeyNeeded && openedWith && phraseToRestore() === null && (
+                      <UnsavedSecretKey secretKey={openedWith} />
                     )}
                     <Button
                       data-testid={OnboardingSelectors.SetPasswordBtn}
