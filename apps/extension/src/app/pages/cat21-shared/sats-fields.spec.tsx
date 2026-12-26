@@ -35,7 +35,9 @@ vi.mock('@app/store/agent-policy/use-agent-limits', () => ({
   }),
   useAgentModeOffTaken: () => undefined,
 }));
-vi.mock('@app/features/toasts/use-toast', () => ({ useToast: () => ({ error: () => undefined }) }));
+vi.mock('@app/features/toasts/use-toast', () => ({
+  useToast: () => ({ error: () => undefined, keep: () => undefined }),
+}));
 vi.mock('@app/common/hooks/account/use-account-names', () => ({
   useCurrentAccountDisplayName: () => ({ data: 'Account 1' }),
 }));

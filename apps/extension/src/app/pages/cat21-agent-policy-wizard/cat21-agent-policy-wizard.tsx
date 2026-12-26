@@ -168,7 +168,9 @@ function AgentPolicyPage(props: AgentPolicyFormProps) {
     setNotSaved(null);
     const { outcome } = await turnAgentModeOff(props.accountKey);
     if (!isShown()) {
-      if (outcome !== 'stored') toast.error(NOT_SAVED[outcome]);
+      if (outcome !== 'stored') {
+        toast.keep({ message: NOT_SAVED[outcome], txids: [], limitsOf: props.accountKey });
+      }
       return;
     }
     if (outcome === 'stored') {
@@ -327,7 +329,8 @@ function AgentPolicyForm({
           return;
         }
         if (!isShown()) {
-          toast.error(NOT_SAVED[saved.outcome]);
+          // The page that could say it is gone, so it stays until the person closes it.
+          toast.keep({ message: NOT_SAVED[saved.outcome], txids: [], limitsOf: accountKey });
           return;
         }
         if (saved.outcome === 'changed') {

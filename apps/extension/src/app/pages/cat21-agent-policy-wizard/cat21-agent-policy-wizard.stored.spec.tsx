@@ -31,6 +31,7 @@ import { clearChromeStorage } from '@shared/storage/goes-with-wallet';
 import { persistConfig } from '@shared/storage/redux-persist';
 import { walletIdOf } from '@shared/storage/wallet-of-window';
 
+import { KeptToast } from '@app/features/toasts/kept-toast';
 import { ToastsProvider } from '@app/features/toasts/toasts-provider';
 import { ToastContext } from '@app/features/toasts/use-toast';
 import { persistor, store } from '@app/store';
@@ -61,7 +62,12 @@ const { local, session } = worker;
 vi.mock('@app/common/hooks/account/use-account-names', () => ({
   useCurrentAccountDisplayName: () => ({ data: 'Account 1' }),
 }));
-const toastError = vi.fn();
+const toastKeep = vi.fn();
+/** The door is open: the store of this spec holds no Secret Key. */
+vi.mock('@app/routes/hooks/use-wallet-door', async original => ({
+  ...(await original<object>()),
+  useWalletDoor: () => 'open',
+}));
 
 const account = { fingerprint: 'a1b2c3d4', accountIndex: 0 };
 const KEY = 'a1b2c3d4:0';
@@ -187,14 +193,14 @@ function openPage() {
       <QueryClientProvider client={new QueryClient()}>
         <ToastContext.Provider
           value={{
-            error: toastError,
+            error: vi.fn(),
             info: vi.fn(),
             success: vi.fn(),
-            promise: (promise: Promise<unknown>) => promise,
-            keep: vi.fn(),
+            kept: [],
+            keep: toastKeep,
             endKept: vi.fn(),
             closeKept: vi.fn(),
-            kept: [],
+            promise: (promise: Promise<unknown>) => promise,
           }}
         >
           <Cat21AgentPolicyWizard />
@@ -209,7 +215,7 @@ async function open() {
   await screen.findByTestId('cat21-agent-policy-form');
 }
 /** Opens the page as the wallet shows it: its own messages above, and a way to another page. */
-async function openInTheWallet() {
+async function openInTheWallet(until = 'cat21-agent-policy-form') {
   // jsdom draws nothing, and the messages wait for the next frame.
   // `window` is an object of its own here, so `vi.stubGlobal` does not reach it.
   Object.assign(window, {
@@ -220,6 +226,7 @@ async function openInTheWallet() {
     <Provider store={store}>
       <QueryClientProvider client={new QueryClient()}>
         <ToastsProvider>
+          <KeptToast />
           <MemoryRouter initialEntries={['/before', '/limits']} initialIndex={1}>
             <Link to="/another">Another page</Link>
             <Routes>
@@ -231,10 +238,14 @@ async function openInTheWallet() {
       </QueryClientProvider>
     </Provider>
   );
-  await screen.findByTestId('cat21-agent-policy-form');
+  await screen.findByTestId(until);
 }
 function startWith(limits: unknown) {
   worker.storeLimits(limits === undefined ? {} : { [KEY]: limits });
+}
+/** What is kept until the person closes it, for the account of this page. */
+function stays(message: string) {
+  return { message, txids: [], limitsOf: KEY };
 }
 function notSaved() {
   return screen.queryByTestId('cat21-agent-policy-not-saved')?.textContent;
@@ -299,7 +310,7 @@ beforeAll(async () => {
   await persistor.flush();
 });
 beforeEach(() => {
-  toastError.mockReset();
+  toastKeep.mockReset();
   for (const area of [local, session]) {
     area.writes = [];
     area.isFull = false;
@@ -645,7 +656,7 @@ describe('limits that are not stored', () => {
     );
     expect(wentOnTo()).toBeNull();
     expect(await screen.findByTestId('cat21-agent-policy-form')).toBeTruthy();
-    expect(toastError).not.toHaveBeenCalled();
+    expect(toastKeep).not.toHaveBeenCalled();
     act(() => void store.dispatch(userSwitchesAccount(account)));
   });
 
@@ -677,6 +688,30 @@ describe('limits that are not stored', () => {
     expect(await screen.findByText(OLD_APPLY)).toBeTruthy();
     expect(wentOnTo()?.pathname).toBe('/another');
     expect(await forAnAgent()).toEqual(old);
+    // Longer than the two seconds of any other message.
+    await act(() => new Promise(resolve => setTimeout(resolve, 2_200)));
+    expect(screen.getByTestId('kept-toast').textContent).toBe(`${OLD_APPLY}Close`);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText(OLD_APPLY)).toBeNull();
+  });
+
+  it('agent mode not surely off after the person has gone to another page: that page shows it', async () => {
+    startWith(old);
+    readFails();
+    await openInTheWallet('cat21-agent-policy-turn-off');
+    local.read = null;
+    const held: (() => void)[] = [];
+    session.writes.push(write => void held.push(() => write.fail()));
+    writesFail();
+    await click('cat21-agent-policy-turn-off');
+    await waitFor(() => expect(held).toHaveLength(1));
+    fireEvent.click(screen.getByText('Another page'));
+    act(() => held[0]());
+    expect(await screen.findByText(MAY_NOT_LAST)).toBeTruthy();
+    await act(() => new Promise(resolve => setTimeout(resolve, 2_200)));
+    expect(screen.getByTestId('kept-toast').textContent).toBe(`${MAY_NOT_LAST}Close`);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText(MAY_NOT_LAST)).toBeNull();
   });
 
   it('a person who has left the page is told on the page they are on', async () => {
@@ -688,8 +723,8 @@ describe('limits that are not stored', () => {
     fireEvent.click(screen.getByText('Cancel'));
     expect(wentOnTo()?.pathname).toBe('/before');
     await write.fail();
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith(OLD_APPLY));
-    expect(toastError).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(toastKeep).toHaveBeenCalledWith(stays(OLD_APPLY)));
+    expect(toastKeep).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1232,7 +1267,7 @@ describe('agent mode turned off while the limits cannot be read', () => {
     await waitFor(() => expect(held).toHaveLength(1));
     cleanup();
     held[0]();
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith(MODE_NOT_CHECKED));
+    await waitFor(() => expect(toastKeep).toHaveBeenCalledWith(stays(MODE_NOT_CHECKED)));
   });
 });
 

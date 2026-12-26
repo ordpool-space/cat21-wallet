@@ -20,7 +20,9 @@ function isHash(value: unknown): value is string {
   return typeof value === 'string' && /^[0-9a-f]{64}$/u.test(value);
 }
 
-function toStore({ message, txids, sentFrom }: KeptMessage) {
+function toStore(kept: KeptMessage) {
+  if ('limitsOf' in kept) return [];
+  const { message, txids, sentFrom } = kept;
   const result = results.find(name => resultText[name] === message);
   return result ? [{ result, txids, sentFrom }] : [];
 }

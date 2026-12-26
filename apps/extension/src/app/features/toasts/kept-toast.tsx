@@ -6,18 +6,20 @@ import { Box, Flex, Stack, styled } from 'leather-styles/jsx';
 import { CloseIcon, IconButton, InfoCircleIcon } from '@leather.io/ui';
 
 import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
+import { LIMITS_OF_ANOTHER_ACCOUNT } from '@shared/cat21/stored-agent-policy';
 import { logger } from '@shared/logger';
 import { lookAtStoredWallet } from '@shared/storage/wallet-of-window';
 
 import { useWalletDoor } from '@app/routes/hooks/use-wallet-door';
 import { shownWallet } from '@app/routes/page-after-unlock';
+import { useCurrentAgentPolicyAccountKey } from '@app/store/agent-policy/agent-policy.hooks';
 
-import { useToast } from './use-toast';
+import { type KeptMessage, useToast } from './use-toast';
 
 /**
  * HACK -- Cat21: what stays until the person closes it. It stands above the page and
  * moves it down, so it covers no button. Each line is about one transaction, or about a line
- * of them that take each other's place, and names the last of it.
+ * of them that take each other's place, and names the last of it, or about the spending limits.
  *
  * It stays over a lock and over a change of the account or the network, and then says that it
  * is about another one. It is shown while the wallet is open: nobody has read it anywhere else.
@@ -27,6 +29,7 @@ import { useToast } from './use-toast';
 export function KeptToast() {
   const { kept, closeKept } = useToast();
   const shown = useSelector(shownWallet);
+  const accountKey = useCurrentAgentPolicyAccountKey();
   const door = useWalletDoor();
   const messages = door === 'open' ? kept : [];
 
@@ -42,6 +45,14 @@ export function KeptToast() {
         })
     );
   }, [door, kept, closeKept]);
+
+  /** What to add while what the message is about belongs elsewhere. */
+  function additionTo(message: KeptMessage) {
+    if ('limitsOf' in message) {
+      return message.limitsOf === accountKey ? null : LIMITS_OF_ANOTHER_ACCOUNT;
+    }
+    return message.sentFrom === shown ? null : outcomeUnknownText.elsewhere;
+  }
 
   return (
     <div role="status">
@@ -61,13 +72,13 @@ export function KeptToast() {
             <InfoCircleIcon color="ink.background-primary" />
           </Box>
           <Stack flexGrow={1} gap="space.02">
-            {messages.map(({ message, txids, sentFrom }, index) => (
-              <Stack key={txids.at(-1) ?? index} gap="space.01" textStyle="label.02">
-                <span>{message}</span>
-                {txids.length > 0 && (
-                  <styled.span overflowWrap="anywhere">{txids.at(-1)}</styled.span>
+            {messages.map((kept, index) => (
+              <Stack key={kept.txids.at(-1) ?? index} gap="space.01" textStyle="label.02">
+                <span>{kept.message}</span>
+                {kept.txids.length > 0 && (
+                  <styled.span overflowWrap="anywhere">{kept.txids.at(-1)}</styled.span>
                 )}
-                {sentFrom !== shown && <span>{outcomeUnknownText.elsewhere}</span>}
+                {additionTo(kept) && <span>{additionTo(kept)}</span>}
               </Stack>
             ))}
           </Stack>

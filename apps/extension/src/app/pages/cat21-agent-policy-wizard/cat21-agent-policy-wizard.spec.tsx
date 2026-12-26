@@ -31,7 +31,7 @@ vi.mock('@app/common/hooks/account/use-account-names', () => ({
     data: `Account ${useCurrentAccountId().accountIndex + 1}`,
   }),
 }));
-vi.mock('@app/features/toasts/use-toast', () => ({ useToast: () => ({ error: vi.fn() }) }));
+vi.mock('@app/features/toasts/use-toast', () => ({ useToast: () => ({ keep: vi.fn() }) }));
 
 const worker = createLimitsWorker();
 vi.stubGlobal('chrome', { storage: worker.storage, runtime: { connect: worker.connect } });
