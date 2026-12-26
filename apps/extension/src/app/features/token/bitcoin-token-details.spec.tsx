@@ -84,7 +84,10 @@ vi.mock('./bitcoin-token-details.layout', () => ({
   ),
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 function renderPage(account: AccountAddresses = { id: { fingerprint: 'f', accountIndex: 0 } }) {
   render(
@@ -179,6 +182,5 @@ describe('BitcoinTokenDetails: the copy of an address', () => {
     await waitFor(() => expect(told).toHaveLength(2));
     expect(told[1]).toBe('success: Address copied to clipboard');
     expect(writeText.mock.calls).toEqual([[address], [address]]);
-    vi.unstubAllGlobals();
   });
 });
