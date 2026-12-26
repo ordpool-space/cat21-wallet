@@ -7,7 +7,8 @@
  * together. Inside it only the browser's storage is called: no message, no network and
  * no other lock, and nobody who holds another lock asks for this one. A call of the
  * storage that never answers keeps the lock, because a write that lands after a release
- * would no longer be one step with its comparison.
+ * would no longer be one step with its comparison. The clean-up at the start of a window
+ * asks the session only with a time limit (`readSession`): a read writes nothing later.
  */
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
@@ -304,20 +305,31 @@ export function removeStoredWallet(which: string | null | typeof DAMAGED, remova
   });
 }
 
+/** What is in the session. It fails when the session does not answer in time. */
+async function readSession(): Promise<Record<string, unknown>> {
+  const timeUp = Promise.withResolvers<never>();
+  const timer = setTimeout(() => timeUp.reject(new StoredWalletError('silent')), READ_LIMIT_MS);
+  try {
+    return await Promise.race([chrome.storage.session.get(null), timeUp.promise]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * When a window starts: removes the entries another wallet left empty in the local storage
  * (`replaceStoredWallet`), and those `leftIn` finds in the session for the stored one.
  */
-export function removeLeft(
+export async function removeLeft(
   leftIn: (session: Record<string, unknown>, walletId: string | null) => string[]
 ): Promise<void> {
-  return inTurnWithin(CHANGE_LIMIT_MS, async begin => {
+  // A session that does not answer takes no turn from the other windows. What it holds is
+  // read again in the turn, together with the wallet it is compared with.
+  await readSession();
+  await inTurnWithin(CHANGE_LIMIT_MS, async begin => {
     const { id } = await readStored();
     if (id === undefined) return;
-    const [local, session] = await Promise.all([
-      chrome.storage.local.get(null),
-      chrome.storage.session.get(null),
-    ]);
+    const [local, session] = await Promise.all([chrome.storage.local.get(null), readSession()]);
     const empty = Object.keys(local).filter(name => local[name] === null);
     const left = leftIn(session, id);
     begin();

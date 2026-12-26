@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { clearChromeStorage, readUnlock, removeLeftOver } from './goes-with-wallet';
 import { SPEND_LEDGER_KEY } from './spend-ledger-key';
-import { walletIdOf } from './wallet-of-window';
+import { READ_LIMIT_MS, walletIdOf, whileWalletIs } from './wallet-of-window';
 
 const root = storedRoot();
 const WALLET_ID = walletIdOf(root);
@@ -41,6 +41,7 @@ function stubLocalStorage(initial: Record<string, unknown>) {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -131,6 +132,30 @@ describe('the session', () => {
     expect(browser.session.all()).toEqual({ ...own, ...now });
   });
 
-  it.todo('never answers: another window still gets its turn');
-  it.todo('answers once and never again: another window still gets its turn');
+  it.each([
+    ['never answers', 0, 0],
+    ['answers once and never again', 1, READ_LIMIT_MS],
+  ])('%s: another window still gets its turn', async (_label, answers, waitMs) => {
+    const session = { ...unlock, 'form-state-1': { walletId: OTHER_ID } };
+    const browser = start(root, session);
+    let asked = 0;
+    browser.session.before.set('get', () => {
+      asked += 1;
+      return asked > answers ? new Promise<void>(() => undefined) : undefined;
+    });
+    vi.useFakeTimers();
+    const removal = removeLeftOver();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked).toBe(answers + 1);
+    let turns = 0;
+    const turn = whileWalletIs(WALLET_ID, () => Promise.resolve((turns += 1)));
+    turn.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(waitMs);
+    expect(turns).toBe(1);
+    await turn;
+    // It ends on its own, and what nobody could look at stays.
+    await vi.advanceTimersByTimeAsync(READ_LIMIT_MS);
+    await removal;
+    expect(browser.session.all()).toEqual(session);
+  });
 });
