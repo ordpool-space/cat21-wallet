@@ -17,6 +17,7 @@ interface TabStore {
 function tabAtWork({ name, storage }: TabParts, tooLate: string[]) {
   let own: TabStore | null = null;
   let isOver = false;
+  let hasState = true;
   let steps = 0;
   /** Each write of its state it asked for, in order, and how it ended. */
   const writes: ('open' | 'stored' | 'refused')[] = [];
@@ -61,18 +62,25 @@ function tabAtWork({ name, storage }: TabParts, tooLate: string[]) {
         return answer;
       };
     },
+    /** For a tab that could not read what is stored: it has no state, so it has none to write. */
+    hasNoState() {
+      hasState = false;
+    },
     /** What it has not finished. A step that waits for a derivation is one too. */
     left() {
       return [
         ...(steps > 0 ? [`${name}: a step`] : []),
         ...(writes.includes('open') ? [`${name}: a write`] : []),
-        ...(hasWrittenItsState() ? [] : [`${name}: its state is not written`]),
+        ...(!hasState || hasWrittenItsState() ? [] : [`${name}: its state is not written`]),
       ];
     },
     /** As the browser ends a tab: whatever it still does from here on is too late. */
     end() {
       own?.persistor.pause();
       isOver = true;
+    },
+    leave() {
+      own?.persistor.pause();
     },
   };
 }
@@ -93,6 +101,11 @@ export function tabsAtWork() {
     left: () => open.flatMap(tab => tab.left()),
     end() {
       open.forEach(tab => tab.end());
+      open = [];
+    },
+    /** For tabs that did not end their work: their case has failed, and no later one is told. */
+    leave() {
+      open.forEach(tab => tab.leave());
       open = [];
     },
   };

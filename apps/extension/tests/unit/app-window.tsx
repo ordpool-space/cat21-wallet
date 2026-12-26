@@ -262,11 +262,15 @@ beforeEach(() => {
 });
 afterEach(async () => {
   observer.disconnect();
-  await closeApp();
-  restoreFeeDialog();
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
+  try {
+    await closeApp();
+  } finally {
+    restoreFeeDialog();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
+  // Longer than `closeApp` waits, so the next case never begins beside it.
+}, 2 * limit.timeout);
 afterAll(() => {
   expect(windows.tooLate).toEqual([]);
 });
@@ -314,15 +318,22 @@ function noteListeners() {
   }
 }
 
-/** The window goes, once it has ended its work. What it does after that fails the spec. */
+/**
+ * The window goes, once it has ended its work. What it does after that fails the spec. One that
+ * does not end its work fails its own case and goes too, so the next case begins without it.
+ */
 export async function closeApp() {
-  act(() => opened.roots.splice(0).forEach(root => root.unmount()));
-  document.getElementById('app')?.remove();
-  await waitFor(() => expect(windows.left()).toEqual([]));
-  windows.end();
-  expect(windows.tooLate).toEqual([]);
-  // A closed window hears nothing any more, and nothing of it stays in the memory.
-  listened.splice(0).forEach(end => end());
+  try {
+    act(() => opened.roots.splice(0).forEach(root => root.unmount()));
+    document.getElementById('app')?.remove();
+    await waitFor(() => expect(windows.left()).toEqual([]));
+    windows.end();
+    expect(windows.tooLate).toEqual([]);
+  } finally {
+    windows.leave();
+    // A closed window hears nothing any more, and nothing of it stays in the memory.
+    listened.splice(0).forEach(end => end());
+  }
 }
 
 const quietMs = 1000;
@@ -339,11 +350,7 @@ export async function quiet() {
   } while (asked.length > before);
 }
 
-/**
- * A window of the app at this address, with the wallet and the session the storage has. Without
- * an address it is the same entry of the history loaded once more.
- */
-export async function openApp(address?: string) {
+async function startApp(address?: string) {
   if (address !== undefined) window.history.replaceState(null, '', address);
   if (served.isRaising) replaceFeeDialog();
   await loadPasswordWorker();
@@ -466,6 +473,15 @@ export async function openApp(address?: string) {
   const { queryClient } = await import('@app/common/persistence');
   queries = queryClient;
   await import('@app/index');
+  return { store, work };
+}
+
+/**
+ * A window of the app at this address, with the wallet and the session the storage has. Without
+ * an address it is the same entry of the history loaded once more.
+ */
+export async function openApp(address?: string) {
+  const { store } = await startApp(address);
   await vi.waitFor(() => expect(opened.router).not.toBeNull(), limit);
   await ended();
   const router = routerOfWindow();
@@ -474,6 +490,19 @@ export async function openApp(address?: string) {
   return { router, store };
 }
 export type OpenApp = Awaited<ReturnType<typeof openApp>>;
+
+/** The page in place of the app, word for word. */
+const unreadable =
+  'The wallet could not read what is stored in this browser, so it stopped and deleted nothing. Reload to try again. If this message stays, close the browser completely and open it again. Do not remove the extension: that would delete a wallet stored here.';
+/** The same for a window that cannot read what is stored: it says so, and shows no app. */
+export async function openWithoutState() {
+  const { store, work } = await startApp();
+  await screen.findByText(unreadable);
+  work.hasNoState();
+  await ended();
+  expect(opened.router).toBeNull();
+  return { store, writes: work.writes };
+}
 
 function pathsOf(routes: RouteObject[], parent = ''): string[] {
   return routes.flatMap(({ path, children = [] }) => {

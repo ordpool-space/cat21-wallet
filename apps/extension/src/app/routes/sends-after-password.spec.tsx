@@ -24,6 +24,7 @@ import {
   loseKey,
   noteWhatIsLeft,
   openApp,
+  openWithoutState,
   password,
   quiet,
   restoreOther,
@@ -429,10 +430,11 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
       await closeApp();
 
       vi.spyOn(browser.local.api, 'get').mockImplementationOnce(read);
-      const { store } = await openApp();
+      const { store, writes } = await openWithoutState();
       expect(Object.keys(Object(store.getState()).softwareKeys.entities)).toEqual([]);
       expect(message()).toBe('');
       await quiet();
+      expect(writes).toEqual([]);
       await closeApp();
 
       await openApp();
