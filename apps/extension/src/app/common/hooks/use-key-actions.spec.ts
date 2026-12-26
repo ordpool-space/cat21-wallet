@@ -158,3 +158,5 @@ test.each([resetWallet.type, 'local storage', 'analytics', 'queries'])(
     await vi.waitFor(() => expect(browser.stored()).toEqual([]));
   }
 );
+
+test.todo('an unlock checks the password, also when the next address scan cannot be prepared');

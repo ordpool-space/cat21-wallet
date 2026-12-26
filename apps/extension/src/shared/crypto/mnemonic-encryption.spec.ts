@@ -33,3 +33,8 @@ describe('why a password gave no Secret Key', () => {
     );
   });
 });
+
+describe('the words of a new wallet', () => {
+  it.todo('are stored in whatever letters they were entered');
+  it.todo('are not stored when others come back');
+});

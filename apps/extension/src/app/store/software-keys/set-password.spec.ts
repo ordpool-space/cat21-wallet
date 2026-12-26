@@ -107,4 +107,6 @@ describe('the stored wallet after its password was set', { timeout: 30_000 }, ()
     answerAtOnce();
     expect(await page.open('the first password')).toMatchObject({ secretKey });
   });
+
+  it.todo('is the one of the plain words when these were entered with other letters');
 });
