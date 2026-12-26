@@ -3429,11 +3429,13 @@ describe('the coins of this wallet’s transactions have one keeper, the service
       'background/cat21/own-sends.ts',
       'shared/storage/own-sends-keys.ts',
     ]);
-    // The signed transaction: one module writes and reads it, the end of the unlock removes it.
+    // The signed transaction: one module writes and reads it; it goes with the unlock and
+    // with the wallet.
     expect(naming(/cat21:send-again/u)).toEqual(['shared/storage/own-sends-keys.ts']);
     expect(naming(/\bSEND_AGAIN_KEY\b/u)).toEqual([
       'app/store/session-restore.ts',
       'background/cat21/own-sends.ts',
+      'shared/storage/goes-with-wallet.ts',
       'shared/storage/own-sends-keys.ts',
     ]);
     expect(naming(/\bcreateOwnSends\(\{/u)).toEqual(['background/background.ts']);

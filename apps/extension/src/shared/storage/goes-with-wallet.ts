@@ -1,6 +1,7 @@
 import { logger } from '@shared/logger';
 
 import { AGENT_MODE_OFF_KEY, noAgentLimits } from './agent-limits-keys';
+import { SEND_AGAIN_KEY } from './own-sends-keys';
 import { SENT_TRANSACTIONS_KEY } from './sent-transactions-key';
 import { SPEND_LEDGER_DAMAGED_KEY, SPEND_LEDGER_KEY } from './spend-ledger-key';
 import { UNLOCKED_KEY, UNLOCK_ID_KEY, isUnlockOf } from './unlocked-key';
@@ -11,7 +12,9 @@ import { type DAMAGED, removeLeft, removeStoredWallet, storedWalletId } from './
  * that is shown, one entry each, and the transactions the wallet sent, all in one.
  */
 const sessionPrefixes = ['form-state-', 'cat21-request-', SENT_TRANSACTIONS_KEY];
-const sessionKeys = ['encryptionKey', UNLOCKED_KEY, UNLOCK_ID_KEY];
+const unlockKeys = ['encryptionKey', UNLOCKED_KEY, UNLOCK_ID_KEY];
+// The signed transaction that may be sent again belongs to the unlock.
+const sessionKeys = [...unlockKeys, SEND_AGAIN_KEY];
 
 function isWithPrefix(name: string) {
   return sessionPrefixes.some(prefix => name.startsWith(prefix));
@@ -48,7 +51,7 @@ export const goesWithWallet = {
  * locked: also when they are of another wallet, or when nobody can say which one is stored.
  */
 export async function readUnlock(): Promise<Record<string, unknown>> {
-  const entries = await chrome.storage.session.get(sessionKeys);
+  const entries = await chrome.storage.session.get(unlockKeys);
   if (entries.encryptionKey === undefined) return {};
   // The id comes last: when the entries are of that wallet, it is the one that is stored now.
   const walletId = await storedWalletId().catch(() => null);

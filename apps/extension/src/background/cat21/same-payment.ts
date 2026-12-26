@@ -1,7 +1,7 @@
 import type { Payout } from '@shared/cat21/spent-outpoints';
 
 /** What a transaction does: its lock time, the coins it spends and what it pays, both in order. */
-export interface PaymentParts {
+interface PaymentParts {
   lockTime: number;
   outpoints: string[];
   payouts: Payout[];

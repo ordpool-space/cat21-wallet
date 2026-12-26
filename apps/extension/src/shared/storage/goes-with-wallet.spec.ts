@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY, agentModeOffKey } from './agent-limits-keys';
 import { clearChromeStorage, readUnlock, removeLeftOver } from './goes-with-wallet';
+import { SEND_AGAIN_KEY } from './own-sends-keys';
 import { SENT_TRANSACTIONS_KEY } from './sent-transactions-key';
 import { SPEND_LEDGER_DAMAGED_KEY, SPEND_LEDGER_KEY } from './spend-ledger-key';
 import { READ_LIMIT_MS, walletIdOf, whileWalletIs } from './wallet-of-window';
@@ -175,6 +176,31 @@ describe('the session', () => {
     const browser = start(root, { ...unlock, ...notes, ...sent });
     await clearChromeStorage(WALLET_ID);
     expect(browser.session.all()).toEqual(notes);
+  });
+
+  const again = { [SEND_AGAIN_KEY]: { txid: 'a txid', order: 'a signed transaction' } };
+  it('the signed transaction to send again goes in one step with the wallet', async () => {
+    const browser = start(root, { ...unlock, ...again });
+    await clearChromeStorage(WALLET_ID);
+    expect(browser.session.all()).toEqual({});
+  });
+
+  it('it goes with a session nobody can list', async () => {
+    const browser = start(root, { ...unlock, ...again });
+    browser.session.before.set('get', () => Promise.reject(new Error('IO error')));
+    await clearChromeStorage(WALLET_ID);
+    browser.session.before.delete('get');
+    expect(browser.session.all()).toEqual({});
+  });
+
+  it.each([
+    ['stays while the wallet is in its unlock', WALLET_ID, true],
+    ['goes at the start of a window when the unlock is of another wallet', OTHER_ID, false],
+  ])('the signed transaction to send again %s', async (_label, walletId, isKept) => {
+    const session = { ...unlock, walletUnlockId: `${walletId}:this unlock`, ...again };
+    const browser = start(root, session);
+    await removeLeftOver();
+    expect(browser.session.all()).toEqual(isKept ? session : {});
   });
 
   it.each([

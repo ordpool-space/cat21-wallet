@@ -398,12 +398,16 @@ export async function askTriesTo(connect: Connect, wallet: ShownWallet, script: 
 /**
  * What became of the transactions `txids`, of any account; one that is not in the answer is
  * not decided or has no record. Rejects when that cannot be known.
+ * @knipignore -- pinned by send-port.spec.ts
  */
 export async function askOutcomes(connect: Connect, txids: string[]): Promise<SendOutcome[]> {
   return (await askAboutSends<'outcomes'>(connect, { kind: 'outcomes', txids })).outcomes;
 }
 
-/** Whether `txid`, or a send to `script`, may have been sent; rejects when that cannot be known. */
+/**
+ * Whether `txid`, or a send to `script`, may have been sent; rejects when that cannot be known.
+ * @knipignore -- pinned by send-port.spec.ts
+ */
 export async function askTrace(
   connect: Connect,
   wallet: ShownWallet,
