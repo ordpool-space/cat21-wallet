@@ -53,6 +53,7 @@ async function openRequest(context: BrowserContext, page: Page, amountSats: numb
   const request = await openSendRequest(context, page, amountSats);
   await request.popup.setViewportSize({ width: 390, height: 640 });
   await expect(request.approve).toBeVisible(requestReady);
+  await request.seeToEnd();
   return request;
 }
 
@@ -75,7 +76,7 @@ test('a custom rate up to 50 times the high rate is taken, above it the editor s
   const sent = await mockPlainSendAccount(context, coins);
   await page.goto(`chrome-extension://${extensionId}/index.html`);
   await onboardingPage.signInWithTestAccount(extensionId);
-  const { popup, approve, answer, close } = await openRequest(context, page, 20_000);
+  const { popup, approve, answer, close, seeToEnd } = await openRequest(context, page, 20_000);
 
   await feeRow(popup).click();
   await popup.getByText('Custom', { exact: true }).click();
@@ -90,6 +91,7 @@ test('a custom rate up to 50 times the high rate is taken, above it the editor s
   await expect(popup.getByText('Fee is too high')).toHaveCount(0);
   await popup.getByText('Save', { exact: true }).click();
   await expect(approve).toBeVisible();
+  await seeToEnd();
   const { fee } = await readSendRequest(popup);
   expect(sent).toEqual([]);
   await approve.click();
@@ -108,7 +110,7 @@ test('a double click on "Save" in the fee editor approves nothing', async ({
   const sent = await mockPlainSendAccount(context, [paymentCoin('a1', 100_000)]);
   await page.goto(`chrome-extension://${extensionId}/index.html`);
   await onboardingPage.signInWithTestAccount(extensionId);
-  const { popup, approve, answer, close } = await openRequest(context, page, 20_000);
+  const { popup, approve, answer, close, seeToEnd } = await openRequest(context, page, 20_000);
 
   for (const option of ['Standard', 'Fast']) {
     await feeRow(popup).click();
@@ -125,6 +127,7 @@ test('a double click on "Save" in the fee editor approves nothing', async ({
     await popup.mouse.down({ clickCount: 2 });
     await popup.mouse.up({ clickCount: 2 });
     await expect(feeRow(popup)).toContainText(option);
+    await seeToEnd();
     await expect(approve).toBeEnabled();
     expect(sent).toEqual([]);
     const isUnderPointer = await approve.evaluate(
@@ -179,6 +182,7 @@ async function openRequestWithSpentCoin({
   await popup.getByText('Save', { exact: true }).click();
   await coinsRead;
   await expect(popup.getByText(shownBtc(60_000).replace(' ', '\u00a0')).first()).toBeVisible();
+  await request.seeToEnd();
   return { ...request, sent, small, all, firstFee };
 }
 
@@ -301,7 +305,7 @@ test('coins that changed while the window was open show their fee before anythin
   extensionId,
   onboardingPage,
 }) => {
-  const { popup, approve, answer, close, sent, small, all, firstFee } =
+  const { popup, approve, answer, close, sent, small, all, firstFee, seeToEnd } =
     await openRequestWithSpentCoin({ context, page, extensionId, onboardingPage });
 
   await approve.click();
@@ -310,6 +314,7 @@ test('coins that changed while the window was open show their fee before anythin
   expect(sent).toEqual([]);
   await expectInView(changedFee(popup), popup.getByRole('alert'), approve);
   await capture(popup, 'site-request-coins-changed');
+  await seeToEnd();
 
   const { fee } = await readSendRequest(popup);
   expect(await readChangedFee(popup)).toEqual({ fee, chosenRate: 'Chosen rate: 1.81 sat/vB' });
@@ -327,7 +332,7 @@ test('coins and rates that both changed show their fee beside the button', async
   extensionId,
   onboardingPage,
 }) => {
-  const { popup, approve, answer, close, sent, all } = await openRequestWithSpentCoin({
+  const { popup, approve, answer, close, sent, all, seeToEnd } = await openRequestWithSpentCoin({
     context,
     page,
     extensionId,
@@ -346,6 +351,7 @@ test('coins and rates that both changed show their fee beside the button', async
   await expect(popup.getByRole('alert')).toHaveText(bothLine);
   await expectInView(changedFee(popup), popup.getByRole('alert'), approve);
   await capture(popup, 'site-request-both-changed');
+  await seeToEnd();
   expect(sent).toEqual([]);
 
   const { fee } = await readSendRequest(popup);
@@ -364,14 +370,15 @@ for (const { name, press } of singlePresses) {
     extensionId,
     onboardingPage,
   }) => {
-    const { popup, approve, answer, close, sent } = await openRequestWithSpentCoin({
+    const { popup, approve, answer, close, sent, seeToEnd } = await openRequestWithSpentCoin({
       context,
       page,
       extensionId,
       onboardingPage,
     });
-    await press({ button: approve, changedLine: coinsLine });
+    await press({ button: approve, changedLine: coinsLine, seeToEnd });
     await expect(popup.getByRole('alert')).toHaveText(coinsLine);
+    await seeToEnd();
     await expect(approve).toBeEnabled();
     expect(sent).toEqual([]);
 
@@ -435,7 +442,7 @@ test('a coin that arrives while the window is open pays only after its own scan'
   await context.clock.install();
   await page.goto(`chrome-extension://${extensionId}/index.html`);
   await onboardingPage.signInWithTestAccount(extensionId);
-  const { popup, approve, answer, close } = await openRequest(context, page, 45_000);
+  const { popup, approve, answer, close, seeToEnd } = await openRequest(context, page, 45_000);
 
   await feeRow(popup).click();
   await expect(popup.getByText('Edit fee')).toBeVisible();
@@ -446,12 +453,14 @@ test('a coin that arrives while the window is open pays only after its own scan'
   await expect(approve).toBeVisible();
 
   // The window holds the transaction over the coin before, until the approval calculates it again.
+  await seeToEnd();
   await approve.click();
   await expect(popup.getByRole('alert')).toHaveText(coinsLine);
   expect(sent).toEqual([]);
 
   // The inscription coin is the largest one, so a selection over every coin takes it.
   const { fee } = await readSendRequest(popup);
+  await seeToEnd();
   await approve.click();
   await expect.poll(() => sent.length).toBe(1);
   expect(readTransaction(sent[0]).inputs).toEqual([`${clean.txid}:${clean.vout}`]);

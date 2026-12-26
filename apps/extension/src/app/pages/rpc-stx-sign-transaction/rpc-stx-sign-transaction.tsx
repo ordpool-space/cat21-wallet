@@ -38,6 +38,7 @@ import { ContractDeployDetailsLayout } from '@app/features/rpc-stacks-transactio
 import { PostConditionsDetailsLayout } from '@app/features/rpc-stacks-transaction-request/stacks/post-conditions/post-conditions-details.layout';
 import { useStacksRpcTransactionRequestContext } from '@app/features/rpc-stacks-transaction-request/stacks/stacks-rpc-transaction-request.context';
 import { TransactionActionsWithSpend } from '@app/features/rpc-stacks-transaction-request/transaction-actions/transaction-actions-with-spend';
+import { textOfShown } from '@app/features/shown-fee/text-of-shown';
 import { useSignStacksTransaction } from '@app/store/transactions/transaction.hooks';
 
 import {
@@ -133,6 +134,8 @@ export function RpcStxSignTransaction() {
           isSponsored={unsignedTxForBroadcast.auth.authType === AuthType.Sponsored}
           // TODO: Calculate amount if more than fees
           txAmount={createMoney(0, 'STX')}
+          // HACK -- Cat21: see `ApproveButton`.
+          shown={textOfShown([nonce])}
           onApprove={onApproveTransaction}
         />
       }

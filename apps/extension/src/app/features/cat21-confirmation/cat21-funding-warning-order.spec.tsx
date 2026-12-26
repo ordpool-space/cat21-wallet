@@ -3,13 +3,19 @@ import { cleanup, screen } from '@testing-library/react';
 import { renderFundingDialog } from '@tests/unit/cat21-funding-dialog';
 import { isBefore } from '@tests/unit/document-order';
 import { type UtxoAssetDetail, defaultCoinLink, parseCatId } from 'ordpool-sdk/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type {
   FundingCandidate,
   FundingPreviewState,
   FundingViewContext,
 } from './cat21-funding-notice.model';
+
+// The second a button waits is of no matter here.
+vi.mock(
+  '@app/features/shown-fee/use-deliberate-press',
+  () => import('@tests/unit/approve-without-hold')
+);
 
 /**
  * The funding warnings of a cat21 confirm dialog are read before Approve: the

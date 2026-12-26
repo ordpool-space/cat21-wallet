@@ -72,6 +72,12 @@ import {
 import { useCat21FundingPreview } from './use-cat21-funding-preview';
 import { useHeldForShortfall } from './use-held-for-shortfall';
 
+// The second a button waits is of no matter here.
+vi.mock(
+  '@app/features/shown-fee/use-deliberate-press',
+  () => import('@tests/unit/approve-without-hold')
+);
+
 /**
  * The manual pre-approve funding preview (mint, transfer, buy): the pure
  * `simulateFundingPreview` decision and the `useCat21FundingPreview` hook that

@@ -27,7 +27,9 @@ import { useBtcSendTransaction } from './use-btc-send-transaction';
  */
 export function useConfirmReviewedSend(
   reviewed: ConfirmationRouteBtcArgs,
-  send: () => Promise<void>
+  send: () => Promise<void>,
+  /** Whether all of the page was in the window (`useSeen`). */
+  isSeen: boolean
 ) {
   const { values, isSendingMax, feeRate, choice, calculatedAt } = reviewed;
   const { spendable: utxos, status } = usePlainSendCoins();
@@ -84,7 +86,7 @@ export function useConfirmReviewedSend(
     confirm: () => run(confirm),
     /** The fee page for the same recipient and amount, in place of this one. */
     startAgain: toFeePage,
-    // The page opens under the pointer that chose the fee.
-    ...useDeliberatePress(reviewed.tx),
+    // The page opens under the pointer that chose the fee. Its second starts once all of it was seen.
+    ...useDeliberatePress(isSeen ? reviewed.tx : null),
   };
 }

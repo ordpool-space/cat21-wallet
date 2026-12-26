@@ -42,7 +42,7 @@ const nativeBtcStrategy: ProtocolStrategy = {
     const feeRate = await resolveFeeRate(
       customFee,
       feeTier,
-      accountRequest,
+      // HACK -- Cat21: the rates need no account. Upstream: accountRequest,
       bitcoinTransactionFeesService,
       signal
     );
@@ -120,7 +120,7 @@ export function getProtocolStrategy(protocol: SupportedProtocol): ProtocolStrate
 async function resolveFeeRate(
   customFee: number | null,
   feeTier: TransactionFeeTier,
-  accountRequest: SwapDependencies['accountRequest'],
+  // HACK -- Cat21: Upstream: accountRequest: SwapDependencies['accountRequest'],
   bitcoinTransactionFeesService: SwapDependencies['services']['bitcoinTransactionFeesService'],
   signal: AbortSignal
 ): Promise<number> {
@@ -128,6 +128,8 @@ async function resolveFeeRate(
     return customFee;
   }
 
+  /* HACK -- Cat21: the rates alone. There is no transaction yet to ask the fees of, and
+     one that sends everything takes no amount of zero. Upstream:
   // TODO: This does redundant coin selection just to get fee rates.
   // Consider adding a dedicated fetchFeeRates() method to the service.
   const transactionFees = await bitcoinTransactionFeesService.getBitcoinTransactionFees(
@@ -139,4 +141,7 @@ async function resolveFeeRate(
 
   const feeQuote = transactionFees.options[feeTier];
   return feeQuote.rate;
+  */
+  const rates = await bitcoinTransactionFeesService.getBitcoinFeeRates(signal);
+  return rates[feeTier].rate;
 }

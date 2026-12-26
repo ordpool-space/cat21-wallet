@@ -5,6 +5,8 @@ interface Press {
   button: Locator;
   /** What the screen says about the new fee. */
   changedLine: string;
+  /** Scrolls to the end of what the button approves, which it waits for. */
+  seeToEnd(): Promise<void>;
 }
 
 /**
@@ -39,12 +41,13 @@ export const singlePresses = [
   },
   {
     name: 'a held Enter key',
-    async press({ button, changedLine }: Press) {
+    async press({ button, changedLine, seeToEnd }: Press) {
       const { keyboard } = button.page();
       await expect(button).toBeEnabled();
       await button.focus();
       await keyboard.down('Enter');
       await expect(button.page().getByRole('alert')).toHaveText(changedLine);
+      await seeToEnd();
       await expect(button).toBeEnabled();
       await button.focus();
       // Further events of one press: the key repeats while it is down.

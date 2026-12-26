@@ -190,6 +190,31 @@ describe('the signer', () => {
     expect(signatures(tx)).toEqual([0]);
   });
 
+  it('says that nothing can be cancelled once the coins are read, and only then', async () => {
+    const tx = requestFor([inputOf(0, segwitScript)]);
+    const args = { tx, request: { kind: 'own-inputs' as const } };
+    const approval = approve(shownOf(tx), 0);
+    const serve = globalThis.fetch;
+    const read = vi.fn(serve);
+    vi.stubGlobal('fetch', read);
+    const over = vi.fn(() => expect(read).toHaveBeenCalledTimes(1));
+    const ended = new AbortController();
+    const wait = { signal: ended.signal, over };
+    const signed = await signer().signPsbt({ ...args, approval: { ...approval, wait } });
+    expect(signatures(signed)).toEqual([1]);
+    expect(over).toHaveBeenCalledTimes(1);
+
+    ended.abort();
+    await expect(signer().signPsbt({ ...args, approval: { ...approval, wait } })).rejects.toThrow(
+      coinOnNetworkCopy.readFailedAfterConfirm
+    );
+    await expect(
+      signer().signPsbt({ ...args, approval: { ...approval, wait, isOpen: () => false } })
+    ).rejects.toThrow(RequestClosedError);
+    expect(over).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it('throws for a sighash type the request does not allow, and signs it when allowed', async () => {
     const sighashType = btc.SigHash.SINGLE_ANYONECANPAY;
     const tx = requestFor([inputOf(0, segwitScript, { sighashType })]);

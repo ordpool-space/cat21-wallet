@@ -88,7 +88,7 @@ const reviewed: ConfirmationRouteBtcArgs = {
 const send = vi.fn(() => Promise.resolve());
 
 async function confirmAt(ms: number, page: Partial<ConfirmationRouteBtcArgs> = {}) {
-  const { result } = renderHook(() => useConfirmReviewedSend({ ...reviewed, ...page }, send));
+  const { result } = renderHook(() => useConfirmReviewedSend({ ...reviewed, ...page }, send, true));
   vi.setSystemTime(START + ms);
   await act(() => result.current.confirm());
 }
@@ -177,7 +177,7 @@ describe('confirming a reviewed send', () => {
   });
 
   it('starts again on the fee page, in place of this one, with the same send', () => {
-    const { result } = renderHook(() => useConfirmReviewedSend(reviewed, send));
+    const { result } = renderHook(() => useConfirmReviewedSend(reviewed, send, true));
     act(() => result.current.startAgain());
     expect(outcome()).toEqual(onFeePage);
     expect(mocks.toFeePage).toHaveBeenCalledWith(
@@ -192,7 +192,7 @@ describe('confirming a reviewed send', () => {
     vi.useRealTimers();
     vi.useFakeTimers();
     const { result, rerender } = renderHook(
-      ({ tx }) => useConfirmReviewedSend({ ...reviewed, tx }, send),
+      ({ tx }) => useConfirmReviewedSend({ ...reviewed, tx }, send, true),
       { initialProps: { tx: 'one' } }
     );
     expect(result.current.isHeld).toBe(true);
@@ -200,5 +200,24 @@ describe('confirming a reviewed send', () => {
     expect(result.current.isHeld).toBe(false);
     rerender({ tx: 'two' });
     expect(result.current.isHeld).toBe(true);
+  });
+
+  it('begins that second when all of the page was seen, and again after it was not', () => {
+    vi.useRealTimers();
+    vi.useFakeTimers();
+    const { result, rerender } = renderHook(
+      ({ isSeen }) => useConfirmReviewedSend(reviewed, send, isSeen),
+      { initialProps: { isSeen: false } }
+    );
+    for (const _ of ['first', 'again']) {
+      act(() => void vi.advanceTimersByTime(5_000));
+      expect(result.current.isHeld).toBe(true);
+      rerender({ isSeen: true });
+      act(() => void vi.advanceTimersByTime(999));
+      expect(result.current.isHeld).toBe(true);
+      act(() => void vi.advanceTimersByTime(1));
+      expect(result.current.isHeld).toBe(false);
+      rerender({ isSeen: false });
+    }
   });
 });

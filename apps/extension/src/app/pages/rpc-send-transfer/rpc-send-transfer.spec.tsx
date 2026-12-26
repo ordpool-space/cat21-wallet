@@ -4,12 +4,17 @@ import '@tests/unit/jsdom-bytes';
 import type { ReactNode } from 'react';
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { EndOfRequestSelectors } from '@tests/selectors/requests.selectors';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createMoney } from '@leather.io/utils';
 
-import { coin, paymentAddress } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
+import {
+  assetDetails,
+  coin,
+  paymentAddress,
+} from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 
 import { RpcSendTransfer } from './rpc-send-transfer';
 
@@ -22,7 +27,15 @@ import { RpcSendTransfer } from './rpc-send-transfer';
 const unchecked = [{ coin: { txid: 'cc', vout: 0 }, cause: 'cat21-ord answered HTTP 503' }];
 
 vi.mock('@app/features/plain-send-coins/use-plain-send-coins', () => ({
-  usePlainSendCoins: () => ({ unchecked, ...mocks.coins }),
+  usePlainSendCoins: () => ({
+    status: 'ready',
+    contentCheck: 'checked',
+    spendable: [],
+    keptOut: { assets: [], unknown: [], scanning: [] },
+    held: null,
+    unchecked,
+    ...mocks.coins,
+  }),
 }));
 vi.mock('@app/features/plain-send-coins/plain-send-coins-notice', () => ({
   PlainSendCoinsNotice: () => null,
@@ -67,11 +80,17 @@ const mocks = vi.hoisted(() => {
     isNotCovered: false,
     buildFailure: null,
     buildAgain: vi.fn(),
+    setEnd: vi.fn(),
+    setContent: vi.fn(),
+    setBar: vi.fn(),
+    isToScroll: false,
+    endId: 'end',
   };
   const coins = {};
   const recipients = new Array<unknown>();
   return {
     endReason: vi.fn((): string | null => null),
+    given: vi.fn((_args: { keptOut: string }) => ({})),
     unchanged,
     shown: unchanged,
     coins,
@@ -79,7 +98,8 @@ const mocks = vi.hoisted(() => {
   };
 });
 vi.mock('./use-rpc-send-transfer-actions', () => ({
-  useRpcSendTransferActions: () => ({
+  useRpcSendTransferActions: (args: { keptOut: string }) => ({
+    ...mocks.given(args),
     approverActions: [],
     endReason: mocks.endReason(),
     isBroadcasting: false,
@@ -111,10 +131,10 @@ vi.mock('@app/components/rpc-transaction-request/transaction-wrapper', () => ({
 vi.mock('@leather.io/ui', async importOriginal => {
   const ui = await importOriginal<object>();
   function Approver({ children }: { children: ReactNode }) {
-    return <div>{children}</div>;
+    return <div data-testid="approver">{children}</div>;
   }
   function ApproverActions({ children }: { children: ReactNode }) {
-    return <div>{children}</div>;
+    return <footer>{children}</footer>;
   }
   return { ...ui, Approver: Object.assign(Approver, { Actions: ApproverActions }) };
 });
@@ -259,5 +279,68 @@ describe('RpcSendTransfer: what is said beside "Approve"', () => {
     mocks.shown = { ...mocks.shown, change: 'rates' };
     render(<RpcSendTransfer />);
     expect(screen.getByRole('alert').textContent).toBe(feeLine);
+  });
+});
+
+describe('RpcSendTransfer: the end of the page', () => {
+  const sentence = 'Scroll down to see the whole request.';
+
+  it.each([true, false])('says that it has to be seen only while it has to (%s)', isToScroll => {
+    mocks.shown = { ...mocks.shown, isToScroll };
+    render(<RpcSendTransfer />);
+    expect(screen.queryByText(sentence)?.id ?? null).toBe(isToScroll ? 'end' : null);
+  });
+
+  it('is below every line, and neither it nor the watched lines are in the footer', () => {
+    const [setEnd, setContent, setBar] = [vi.fn(), vi.fn(), vi.fn()];
+    mocks.shown = { ...mocks.shown, setEnd, setContent, setBar };
+    render(<RpcSendTransfer />);
+    const end = screen.getByTestId(EndOfRequestSelectors.SendTransfer);
+    const [lines, below, footer] = screen.getByTestId('approver').children;
+    expect(setEnd.mock.calls).toEqual([[end]]);
+    expect(setContent.mock.calls).toEqual([[lines]]);
+    expect(lines.contains(screen.getByRole('heading', { name: 'Send bitcoin' }))).toBe(true);
+    // The lines move while the page opens, and their end does not.
+    expect(below.classList.contains('skip-animation')).toBe(true);
+    expect(below.firstElementChild).toBe(end);
+    expect(setBar).toHaveBeenCalledTimes(1);
+    expect(footer.tagName).toBe('FOOTER');
+    expect(footer.contains(setBar.mock.calls[0][0])).toBe(true);
+  });
+
+  const kept = {
+    assets: [{ coin: coin('3', paymentAddress, 1_000), assets: assetDetails.inscription }],
+    unknown: [],
+    scanning: [],
+  };
+  it.each([
+    ['the fee', '32px', {}, {}],
+    ['the change in the fee', '24px', { droppedChange: 7 }, {}],
+    ['a coin that is kept out', '24px', {}, { keptOut: kept }],
+    ['coins in use', '24px', {}, { spendable: [], held: 'sent', heldCoins: [] }],
+    ['coins that are not checked', '24px', {}, { contentCheck: 'not-checkable' }],
+  ])('is above the empty room below the last line: %s', (_, bottom, shown, coins) => {
+    mocks.shown = { ...mocks.shown, ...shown };
+    mocks.coins = coins;
+    render(<RpcSendTransfer />);
+    expect(screen.getByTestId(EndOfRequestSelectors.SendTransfer).style.bottom).toBe(bottom);
+  });
+
+  it('is told what is said of the coins that are kept out', () => {
+    function keptOut() {
+      mocks.given.mockClear();
+      render(<RpcSendTransfer />);
+      return mocks.given.mock.calls[0][0].keptOut;
+    }
+    const asset = coin('3', paymentAddress, 1_000);
+    const before = keptOut();
+    mocks.coins = {
+      keptOut: {
+        assets: [{ coin: asset, assets: assetDetails.inscription }],
+        unknown: [],
+        scanning: [],
+      },
+    };
+    expect(keptOut()).not.toBe(before);
   });
 });

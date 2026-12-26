@@ -15,6 +15,8 @@ import type { OwnedUtxo } from '@leather.io/models';
 import { heldCoinsText } from '@shared/cat21/spent-coin-refusals';
 import type { HeldAs } from '@shared/cat21/spent-outpoints';
 
+import { textOfShown } from '@app/features/shown-fee/text-of-shown';
+
 import { notEnoughText } from './not-enough-text';
 import type {
   CoinScan,
@@ -218,6 +220,15 @@ export function keptOutView(coins: PlainSendCoins, linkFor: CoinLinkFor): KeptOu
   const notCheckable = coins.contentCheck === 'not-checkable';
   if (views.length === 0 && !notCheckable) return null;
   return { coins: views, unknownCount, notCheckable };
+}
+
+/** Everything the kept-out line says, as one text for `useSeen`. A link is not part of it. */
+export function keptOutText(coins: CoinsAndUse): string {
+  return textOfShown([
+    heldCoinsLine(coins),
+    keptOutView(coins, () => null),
+    coins.unchecked.map(({ cause }) => cause),
+  ]);
 }
 
 /** What one signed signPsbt input carries, from its scan. */

@@ -13,10 +13,24 @@ interface InfoCardRowProps {
   title?: string;
   value: ReactNode;
   titleAdditionalElement?: ReactNode;
+  /* HACK -- Cat21: a value that does not fit beside the title stands below it, at the right. */
+  isValueBelowWhenWide?: boolean;
 }
-export function InfoCardRow({ title, value, titleAdditionalElement, ...props }: InfoCardRowProps) {
+export function InfoCardRow({
+  title,
+  value,
+  titleAdditionalElement,
+  isValueBelowWhenWide = false,
+  ...props
+}: InfoCardRowProps) {
   return (
-    <HStack alignItems="start" fontSize="14px" justifyContent="space-between" {...props}>
+    <HStack
+      alignItems="start"
+      fontSize="14px"
+      justifyContent="space-between"
+      flexWrap={isValueBelowWhenWide ? 'wrap' : undefined}
+      {...props}
+    >
       <Flex alignItems="center" gap="space.01">
         <styled.span color="ink.text-subdued" mr="space.01" textStyle="body.02">
           {title}
@@ -27,6 +41,7 @@ export function InfoCardRow({ title, value, titleAdditionalElement, ...props }: 
         <styled.span
           color="ink.text-primary"
           textStyle="label.02"
+          ml={isValueBelowWhenWide ? 'auto' : undefined}
           fontVariant="tabular-nums"
           data-testid={SharedComponentsSelectors.InfoCardRowValue}
         >
@@ -50,6 +65,9 @@ interface InfoCardAssetValueProps extends BoxProps {
   fiatSymbol?: string;
   symbol?: string;
   icon?: ReactNode;
+  /* HACK -- Cat21: the line of the fiat value keeps its height without one, so that a price
+     that arrives moves nothing below it. */
+  isFiatLineKept?: boolean;
 }
 export function InfoCardAssetValue({
   value,
@@ -57,6 +75,7 @@ export function InfoCardAssetValue({
   fiatSymbol,
   symbol,
   icon,
+  isFiatLineKept = false,
   ...props
 }: InfoCardAssetValueProps) {
   const displayValue = isString(value)
@@ -78,6 +97,12 @@ export function InfoCardAssetValue({
             {displayValue}
           </styled.h1>
           {fiatValue && <styled.span textStyle="label.01">{fiatDisplayValue}</styled.span>}
+          {/* HACK -- Cat21: see `isFiatLineKept`. */}
+          {!fiatValue && isFiatLineKept ? (
+            <styled.span textStyle="label.01" aria-hidden>
+              {'\u00A0'}
+            </styled.span>
+          ) : null}
         </Flex>
       </Stack>
     </Box>

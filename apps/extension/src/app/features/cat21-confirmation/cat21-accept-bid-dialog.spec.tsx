@@ -7,7 +7,7 @@ import {
   normalizeInscriptionId,
   parseCatId,
 } from 'ordpool-sdk/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Cat21CatUnitNotice } from './cat21-cat-unit-notice';
 import {
@@ -22,6 +22,12 @@ import {
 } from './cat21-cat-unit.model';
 import { makeCat21ConfirmationCopy } from './cat21-confirmation-copy';
 import { Cat21ConfirmationDialog } from './cat21-confirmation-dialog';
+
+// The second a button waits is of no matter here.
+vi.mock(
+  '@app/features/shown-fee/use-deliberate-press',
+  () => import('@tests/unit/approve-without-hold')
+);
 
 /**
  * The accept-bid confirm dialog: what sits on the seller's cat coin
@@ -82,13 +88,14 @@ function renderDialog(state: CatUnitState) {
   const view = describeCatUnit(state, (kind, ref) => defaultCoinLink(kind, ref));
   render(
     <Cat21ConfirmationDialog
+      shown=""
       onOpenLimits={null}
       copy={{
         ...acceptCopy,
         approveButtonLabel:
           refusedAcceptLabel(acceptIntent, state) ?? acceptCopy.approveButtonLabel,
       }}
-      fundingNotice={view ? <Cat21CatUnitNotice view={view} /> : null}
+      fundingNotice={view ? <Cat21CatUnitNotice view={view} onTryAgain={null} /> : null}
       approveDisabled={
         catUnitHoldsApprove(state) || consentHoldsApprove(state, { status: 'unknown' }, [])
       }

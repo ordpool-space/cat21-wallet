@@ -1,5 +1,5 @@
-// HACK -- Cat21: with `useEffect` for the log.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+// HACK -- Cat21: with `useEffect` for the log and `useId` for the sentence beside "Approve".
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import * as btc from '@scure/btc-signer';
@@ -34,7 +34,8 @@ import { RequestEndedError } from '@app/features/psbt-signer/request-ended-error
 // HACK -- Cat21: the transaction on the screen is the one "Approve" signs.
 import { rateOfChoice } from '@app/features/shown-fee/fee-choice';
 import { approvalStep, buildTransaction } from '@app/features/shown-fee/shown-transaction';
-import { useDeliberatePress } from '@app/features/shown-fee/use-deliberate-press';
+import { textOfShown } from '@app/features/shown-fee/text-of-shown';
+import { useSeen } from '@app/features/shown-fee/use-seen';
 import {
   isCurrent,
   useCurrentFeeRates,
@@ -66,7 +67,15 @@ const headingsAt: Partial<Record<Progress, { title: string; body: string }>> = {
   signed: { title: 'Nothing was sent', body: '' },
 };
 
+interface ShownBeside {
+  /** What the page says of the coins it keeps out (`keptOutText`). */
+  keptOut: string;
+}
+
+/* HACK -- Cat21: with what the page shows besides the transaction. Upstream:
 export function useRpcSendTransferActions() {
+*/
+export function useRpcSendTransferActions({ keptOut }: ShownBeside) {
   /* HACK -- Cat21: with what a new calculation needs. Upstream:
   const { availableBalance, selectedFee } = useFeeEditorContext();
   */
@@ -134,13 +143,30 @@ export function useRpcSendTransferActions() {
       ? shown.transaction.tx.inputs.map(({ txid, vout }) => `${txid}:${vout}`)
       : []
   );
-  // The window opens, and comes back from the fee editor, where another button may have been.
-  const { isHeld, pressProps } = useDeliberatePress(
-    shown.transaction.kind === 'built' ? shown.transaction.tx.hex : ''
-  );
   // A valid fee needs no present rates.
   const isShownFeeValid = useIsCurrent(shown.calculatedAt);
   const isWaitingForRates = currentRates == null && !isShownFeeValid;
+
+  /* The end of the page has to be in the window once for this transaction and these
+     kept-out coins. While something else keeps "Approve" off, that is what the page says. */
+  const {
+    setEnd,
+    setContent,
+    setBar,
+    isSeen,
+    isToScroll: isEndBelow,
+  } = useSeen(
+    shown.transaction.kind === 'built' && !signedBefore.isReading
+      ? textOfShown([shown.transaction.tx.hex, signedBefore.isSigned, keptOut])
+      : null
+  );
+  const isHeldBack =
+    isReadingEnd ||
+    endReason !== null ||
+    isWaitingForRates ||
+    isBuildFailed ||
+    signedBefore.isReading;
+  const endId = useId();
 
   function firstShown(): ShownSend {
     const rates = peek();
@@ -158,6 +184,15 @@ export function useRpcSendTransferActions() {
   }
 
   const isInsufficientBalance = availableBalance.amount.isLessThan(amount.amount);
+  // HACK -- Cat21: "Approve" is there and waits for nothing but the end of the page.
+  const isToScroll =
+    isEndBelow &&
+    !isHeldBack &&
+    !isLoadingBalance &&
+    !isInsufficientBalance &&
+    !isWithoutTransaction &&
+    !isBroadcasting &&
+    !isSubmitted;
 
   const approverActions = useMemo(() => {
     // HACK -- Cat21: what the site hears besides the txid, also when the window closes.
@@ -334,17 +369,15 @@ export function useRpcSendTransferActions() {
       isBroadcasting,
       isSubmitted,
       // HACK -- Cat21: a request that ended is not approved again, none while it
-      // waits for fee rates, for its transaction or for what is known of its coins, and
-      // nothing in its first second on the screen.
-      isApproveOff:
-        isReadingEnd ||
-        endReason !== null ||
-        isWaitingForRates ||
-        isBuildFailed ||
-        isHeld ||
-        signedBefore.isReading,
+      // waits for fee rates, for its transaction, for what is known of its coins or until
+      // the end of the page was in the window.
+      isApproveOff: isHeldBack || !isSeen,
+      approveDescribedBy: isToScroll ? endId : undefined,
       // HACK -- Cat21: a press meant for what was there before does not approve.
-      approveProps: pressProps(onApprove),
+      shown: textOfShown([
+        shown.transaction.kind === 'built' ? shown.transaction.tx.hex : null,
+        signedBefore.isSigned,
+      ]),
       onCancel,
       onApprove,
     });
@@ -352,10 +385,11 @@ export function useRpcSendTransferActions() {
     isLoadingBalance,
     isInsufficientBalance,
     isWithoutTransaction,
-    isWaitingForRates,
-    isBuildFailed,
-    isHeld,
-    signedBefore.isReading,
+    isHeldBack,
+    isSeen,
+    isToScroll,
+    endId,
+    signedBefore.isSigned,
     isBroadcasting,
     isSubmitted,
     navigate,
@@ -365,7 +399,6 @@ export function useRpcSendTransferActions() {
     coins,
     fees.standard,
     onSetSelectedFee,
-    pressProps,
     readNow,
     amount,
     documentId,
@@ -380,8 +413,6 @@ export function useRpcSendTransferActions() {
     isOpen,
     close,
     bitcoinUrl,
-    isReadingEnd,
-    endReason,
     readEndAgain,
   ]);
 
@@ -403,5 +434,11 @@ export function useRpcSendTransferActions() {
     buildFailure: isWaitingForRates ? null : buildFailure,
     buildAgain,
     isSignedBefore: signedBefore.isSigned,
+    // HACK -- Cat21: for the end of the page (`useSeen`) and the sentence about it.
+    setEnd,
+    setContent,
+    setBar,
+    isToScroll,
+    endId,
   };
 }

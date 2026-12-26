@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { skipToken, useQuery } from '@tanstack/react-query';
 
 import { useLeatherNetwork } from '@app/query/leather-query-provider';
 
@@ -17,14 +17,17 @@ export const replacementDescendantsKey = 'cat21-replacement-descendants';
  */
 export function useReplacementDescendants(
   txid: string,
-  /** The number of outputs of the transaction being replaced. */
-  outputCount: number
+  /** The number of outputs of the transaction being replaced; null until it is read. */
+  outputCount: number | null
 ): ReplacementDescendantsState {
   const network = useLeatherNetwork();
   const bitcoinUrl = network.chain.bitcoin.bitcoinUrl;
   const query = useQuery({
     queryKey: [replacementDescendantsKey, bitcoinUrl, txid, outputCount],
-    queryFn: () => readUnconfirmedDescendants(txid, outputCount, esploraDescendantPort(bitcoinUrl)),
+    queryFn:
+      outputCount === null
+        ? skipToken
+        : () => readUnconfirmedDescendants(txid, outputCount, esploraDescendantPort(bitcoinUrl)),
     gcTime: 0,
     refetchOnWindowFocus: false,
   });

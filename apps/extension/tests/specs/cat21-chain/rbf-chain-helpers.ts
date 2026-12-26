@@ -1,14 +1,7 @@
 import { type Page, expect } from '@playwright/test';
-import { HDKey } from '@scure/bip32';
-import { mnemonicToSeedSync } from '@scure/bip39';
 import * as btc from '@scure/btc-signer';
 import { pubECDSA } from '@scure/btc-signer/utils';
-import { decryptMnemonic } from '@stacks/encryption';
-import {
-  getTestSoftwareAccountDefaultWalletState,
-  testAccountSessionKey,
-  testFingerprint,
-} from '@tests/page-object-models/onboarding.page';
+import { testAccountKey } from '@tests/mocks/signed-btc-tx';
 
 import { fundCleanCoin, postRawTx, waitOrdStockIndexed } from './regtest-harness';
 
@@ -28,15 +21,8 @@ interface Coin {
 }
 
 /** The test account's payment key (0/0); regtest keys sit on mainnet's coin type. */
-export async function paymentKey(): Promise<Uint8Array> {
-  const { encryptedSecretKey } =
-    getTestSoftwareAccountDefaultWalletState().softwareKeys.entities[testFingerprint];
-  const mnemonic = await decryptMnemonic(encryptedSecretKey, testAccountSessionKey);
-  const { privateKey } = HDKey.fromMasterSeed(mnemonicToSeedSync(mnemonic)).derive(
-    "m/84'/0'/0'/0/0"
-  );
-  if (!privateKey) throw new Error('the test account has no payment key');
-  return privateKey;
+export function paymentKey(): Promise<Uint8Array> {
+  return testAccountKey("m/84'/0'/0'/0/0");
 }
 
 /** Signs a transaction over coins of the payment address and leaves it unconfirmed. */

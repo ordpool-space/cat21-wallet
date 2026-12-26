@@ -106,7 +106,7 @@ test('the send form after a read of the coins that failed', async ({ page, exten
 });
 
 test("a site's send request after a read of the coins that failed", async ({ context, page }) => {
-  const { popup, approve, close } = await openSendRequest(context, page, 70_000);
+  const { popup, approve, close, seeToEnd } = await openSendRequest(context, page, 70_000);
   await expect(popup.getByText('Available balance insufficient')).toBeVisible(requestReady);
 
   network.coinReadsFail = true;
@@ -118,6 +118,8 @@ test("a site's send request after a read of the coins that failed", async ({ con
 
   coins.push(paymentCoin('aa', 100_000));
   network.coinReadsFail = false;
+  await expect(approve).toBeVisible(BY_ITSELF);
+  await seeToEnd();
   await expect(approve).toBeEnabled(BY_ITSELF);
   await close();
 });
@@ -129,7 +131,7 @@ test("a site's send request with a new coin the index does not know yet", async 
   const small = paymentCoin('a1', 5_000);
   const fresh = paymentCoin('aa', 100_000);
   coins.push(small);
-  const { popup, approve, close } = await openSendRequest(context, page, 70_000);
+  const { popup, approve, close, seeToEnd } = await openSendRequest(context, page, 70_000);
   await expect(popup.getByText('Available balance insufficient')).toBeVisible(requestReady);
 
   network.unknownCoin = outpointOf(fresh);
@@ -140,6 +142,8 @@ test("a site's send request with a new coin the index does not know yet", async 
   await capture(popup, 'site-request-coin-unchecked');
 
   network.unknownCoin = null;
+  await expect(approve).toBeVisible(BY_ITSELF);
+  await seeToEnd();
   await expect(approve).toBeEnabled(BY_ITSELF);
   // The coin whose answer is in is not asked about again.
   expect(network.contentReads.filter(read => read === outpointOf(small))).toHaveLength(1);

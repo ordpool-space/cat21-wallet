@@ -15,7 +15,8 @@ import type {
   ShownRequest,
   WalletAddresses,
 } from '@app/features/psbt-signer/psbt-signing.types';
-import { signedAmounts } from '@app/features/psbt-signer/signed-amounts';
+import { signedAmounts, unsignedPositions } from '@app/features/psbt-signer/signed-amounts';
+import { unknownFeeOf } from '@app/features/psbt-signer/unknown-fee';
 import { assetsCarried, whatCanChange } from '@app/features/psbt-signer/what-can-change';
 
 import { listTransaction } from './esplora-tx-fetch';
@@ -32,6 +33,8 @@ interface ShownRequestArgs {
   request?: SigningRequest;
   allowed?: number[];
   contentOf?(outpoint: string): SignedInputContent;
+  /** Whether the dialog knew every coin; otherwise the fee is not checked. */
+  isFeeKnown?: boolean;
 }
 
 /**
@@ -45,6 +48,7 @@ export function shownRequest({
   request = { kind: 'own-inputs' },
   allowed,
   contentOf = () => ({ state: 'plain' }),
+  isFeeKnown = true,
 }: ShownRequestArgs) {
   const inputs = getPsbtTxInputs(tx);
   const plan = planPsbtSigning(inputs, tx.outputsLength, keys, request, allowed);
@@ -62,6 +66,19 @@ export function shownRequest({
   function carriedBy(outpoint: string) {
     return assetsCarried(contentOf(outpoint));
   }
+  const unknownFee = isFeeKnown
+    ? null
+    : unknownFeeOf({
+        psbtHex: '',
+        plan,
+        networkInputs: plan.coins.map(({ outpoint }, index) => ({
+          index,
+          outpoint,
+          coin: 'unknown',
+        })),
+        outputAmounts: outputs.map(({ amount }) => amount),
+        unsigned: unsignedPositions({ plan, inputs, wallet, addressOf: addressOnMainnet }),
+      });
   const shown: ShownRequest = {
     inputs: plan.targets,
     contents: plan.coins.map(({ outpoint }, position) => ({
@@ -78,7 +95,13 @@ export function shownRequest({
       carriedBy,
     }),
     change,
-    ticked: change.assets.map(({ token }) => token),
+    unknownFee,
+    highFee: null,
+    fastestRate: null,
+    ticked: [
+      ...change.assets.map(({ token }) => token),
+      ...(unknownFee?.token ? [unknownFee.token] : []),
+    ],
   };
   return { plan, shown };
 }

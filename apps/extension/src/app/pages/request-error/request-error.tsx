@@ -15,14 +15,22 @@ function useRequestErrorState() {
 
   // HACK -- Cat21: a transaction that may be out is no error, and no fault of the app.
   const isOutcomeUnknown = get(location.state, 'isOutcomeUnknown') === true;
+  // HACK -- Cat21: an end the site has no part in (`failedToSign`) asks for no report.
+  const isToReport = get(location.state, 'isToReport') !== false;
 
-  return { message, title, isOutcomeUnknown };
+  return { isOutcomeUnknown, isToReport, message, title };
 }
 
 export function RequestError() {
-  const { message, title, isOutcomeUnknown } = useRequestErrorState();
+  const { isOutcomeUnknown, isToReport, message, title } = useRequestErrorState();
 
   if (isOutcomeUnknown) return <GenericError body={message} imageAlt="" title={title} />;
 
-  return <GenericError body={message} helpTextList={helpTextList} title={title} />;
+  return (
+    <GenericError
+      body={message}
+      helpTextList={isToReport ? helpTextList : undefined}
+      title={title}
+    />
+  );
 }

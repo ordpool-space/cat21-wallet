@@ -34,7 +34,7 @@ test.describe('Transaction signing', () => {
       await accountsPage.getByTestId('switch-account-item-0').click({ force: true });
       await accountsPage.getByTestId('switch-account-item-1').click({ force: true });
       await delayAnimationDuration();
-      await accountsPage.getByRole('button').getByText('Confirm').click({ force: true });
+      await accountsPage.getByTestId('get-addresses-approve-button').click();
       await delayAnimationDuration();
       await testAppPage.page.bringToFront();
       await testAppPage.page.click('text=Debugger', {
@@ -58,7 +58,7 @@ test.describe('Transaction signing', () => {
       await testAppPage.page.getByTestId(OnboardingSelectors.SignUpBtn).click();
       const accountsPage = await newPagePromise;
       await delayAnimationDuration();
-      await accountsPage.getByRole('button').getByText('Confirm').click({ force: true });
+      await accountsPage.getByTestId('get-addresses-approve-button').click();
       await delayAnimationDuration();
       await testAppPage.page.bringToFront();
       await testAppPage.page.click('text=Debugger', {

@@ -7,8 +7,10 @@ import * as btc from '@scure/btc-signer';
 import { bytesToHex } from '@stacks/common';
 // HACK -- Cat21: the testnet's bitcoin API runs on this machine.
 import { clickThatClosesPopup } from '@tests/click-that-closes-popup';
-import { confirmSignature } from '@tests/fixtures/confirm-signature';
+import { answerTestnetFeeRates } from '@tests/fixtures/answer-in-page';
+import { confirmSignature, confirmVeryHighFee } from '@tests/fixtures/confirm-signature';
 import { LOOPBACK_TESTNET, startLoopbackTestnet } from '@tests/fixtures/loopback-testnet';
+import { requestReady } from '@tests/fixtures/request-ready';
 import { TEST_ACCOUNT_SECRET_KEY } from '@tests/page-object-models/onboarding.page';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { esploraTransaction, sentTransaction } from '@tests/unit/esplora-tx-fetch';
@@ -155,13 +157,30 @@ test.describe('Sign PSBT', () => {
   }
 
   function clickActionButton(context: BrowserContext) {
+    /* HACK -- Cat21: `ratesRead` waits until the window has read the fee rates. Upstream:
     return async (buttonToPress: 'Cancel' | 'Confirm') => {
+    */
+    return async (
+      buttonToPress: 'Cancel' | 'Confirm' | 'Confirm very high fee',
+      ratesRead?: () => Promise<void>
+    ) => {
       const popup = await context.waitForEvent('page');
+      await ratesRead?.();
       await popup.waitForTimeout(1000);
       // HACK -- Cat21: Confirm is free once the end of the request was in view.
       if (buttonToPress === 'Confirm') return confirmSignature(popup);
+      // HACK -- Cat21: the two inputs of `createTestPsbt` pay almost all they hold as the fee.
+      if (buttonToPress === 'Confirm very high fee') {
+        await test
+          .expect(popup.getByTestId(SendCryptoAssetSelectors.PsbtHighFee))
+          .toHaveText(
+            /^The fee is very high: 0\.15859292\sBTC.*, about 29,748 times what a fast confirmation costs right now\.$/u,
+            requestReady
+          );
+        return confirmVeryHighFee(popup);
+      }
       const btn = popup.locator(`text="${buttonToPress}"`);
-      // HACK -- Cat21: Cancel closes the window. Upstream: await btn.click();
+      // HACK -- Cat21: "Cancel" closes the window. Upstream: await btn.click();
       await clickThatClosesPopup(popup, btn);
     };
   }
@@ -252,6 +271,8 @@ test.describe('Sign PSBT', () => {
     page,
     context,
   }) => {
+    // HACK -- Cat21: a fee as high as this one is compared with the present rates.
+    const ratesRead = await answerTestnetFeeRates(context);
     const psbt = createTestPsbt();
     const reqPromise = interceptBroadcastRequest(context, route =>
       route.fulfill({
@@ -264,7 +285,7 @@ test.describe('Sign PSBT', () => {
         hex: bytesToHex(psbt.toPSBT()),
         broadcast: true,
       }),
-      clickActionButton(context)('Confirm'),
+      clickActionButton(context)('Confirm very high fee', ratesRead),
     ]);
 
     const txid = txidOf(await reqPromise, psbt);
@@ -277,6 +298,8 @@ test.describe('Sign PSBT', () => {
   });
 
   test('that only requested inputs are signed', async ({ page, context }) => {
+    // HACK -- Cat21: a fee as high as this one is compared with the present rates.
+    const ratesRead = await answerTestnetFeeRates(context);
     const psbt = createTestPsbt();
     const [result] = await Promise.all([
       initiatePsbtSigning(page)({
@@ -285,7 +308,7 @@ test.describe('Sign PSBT', () => {
         signAtIndex: 0,
         broadcast: false,
       }),
-      clickActionButton(context)('Confirm'),
+      clickActionButton(context)('Confirm very high fee', ratesRead),
     ]);
 
     delete result.id;
@@ -296,6 +319,8 @@ test.describe('Sign PSBT', () => {
   });
 
   test('that the request can be signed and broadcast', async ({ page, context }) => {
+    // HACK -- Cat21: a fee as high as this one is compared with the present rates.
+    const ratesRead = await answerTestnetFeeRates(context);
     const psbt = createTestPsbt();
     const requestPromise = interceptBroadcastRequest(context, route =>
       route.fulfill({
@@ -309,7 +334,7 @@ test.describe('Sign PSBT', () => {
         hex: bytesToHex(psbt.toPSBT()),
         broadcast: true,
       }),
-      clickActionButton(context)('Confirm'),
+      clickActionButton(context)('Confirm very high fee', ratesRead),
     ]);
 
     const txid = txidOf(await requestPromise, psbt);
@@ -337,6 +362,8 @@ test.describe('Sign PSBT', () => {
   });
 
   test('that the request to sign can be canceled', async ({ page, context }) => {
+    // HACK -- Cat21: a fee as high as this one is compared with the present rates.
+    const ratesRead = await answerTestnetFeeRates(context);
     const psbt = createTestPsbt();
     const [result] = await Promise.all([
       initiatePsbtSigning(page)({
@@ -344,7 +371,7 @@ test.describe('Sign PSBT', () => {
         hex: bytesToHex(psbt.toPSBT()),
         broadcast: false,
       }),
-      clickActionButton(context)('Cancel'),
+      clickActionButton(context)('Cancel', ratesRead),
     ]);
 
     delete result.id;
@@ -380,6 +407,8 @@ test.describe('Sign PSBT', () => {
   });
 
   test('that failed broadcasts return an error to the app', async ({ page, context }) => {
+    // HACK -- Cat21: a fee as high as this one is compared with the present rates.
+    const ratesRead = await answerTestnetFeeRates(context);
     const psbt = createTestPsbt();
     const requestPromise = interceptBroadcastRequest(context, route =>
       route.fulfill(refusedByNode)
@@ -391,7 +420,7 @@ test.describe('Sign PSBT', () => {
         hex: bytesToHex(psbt.toPSBT()),
         broadcast: true,
       }),
-      clickActionButton(context)('Confirm'),
+      clickActionButton(context)('Confirm very high fee', ratesRead),
     ]);
 
     await requestPromise;
@@ -412,6 +441,8 @@ test.describe('Sign PSBT', () => {
 
   // HACK -- Cat21: the server's answer does not say whether the network has it.
   test('that an unknown outcome is told as unknown', async ({ page, context }) => {
+    // A fee as high as this one is compared with the present rates.
+    const ratesRead = await answerTestnetFeeRates(context);
     const psbt = createTestPsbt();
     const requestPromise = interceptBroadcastRequest(context, route =>
       route.fulfill({ status: 502, body: 'an error, it failed' })
@@ -424,7 +455,8 @@ test.describe('Sign PSBT', () => {
     });
     const popup = await popupOpened;
     await popup.setViewportSize({ width: 390, height: 600 });
-    await confirmSignature(popup);
+    await ratesRead();
+    await confirmVeryHighFee(popup);
 
     const request = await requestPromise;
     const result = await answer;

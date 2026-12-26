@@ -47,11 +47,19 @@ const coins = [cleanCoin, inscriptionCoin];
 // Signing in, the coin scan and the review each take a while on a busy machine.
 test.setTimeout(90_000);
 
-async function capture(target: Page, name: string, button: Locator, line: Locator) {
+async function capture(
+  target: Page,
+  name: string,
+  button: Locator,
+  line: Locator,
+  seeToEnd?: () => Promise<void>
+) {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   await target.setViewportSize({ width: 390, height: 640 });
   // The parts of a request's window fade in; this is their end.
   await target.addStyleTag({ content: '* { opacity: 1 !important }' });
+  // The lines are longer at this width, so their end is seen at it.
+  await seeToEnd?.();
   await line.evaluate(element => element.scrollIntoView({ block: 'center' }));
   await button.click({ trial: true });
   await target.screenshot({ path: path.join(OUT_DIR, `${name}.png`), animations: 'disabled' });
@@ -122,6 +130,7 @@ for (const { name, shot, amountSats, changeOutputs } of casesAt(FEE_AT_RATE.high
     await highOption.click();
     const details = sendPage.confirmationDetails;
     await expect(details).toBeVisible();
+    await sendPage.seeToEndOfReview();
     await capture(
       page,
       `review-send-${shot}`,
@@ -161,14 +170,19 @@ for (const { name, shot, amountSats, changeOutputs } of casesAt(FEE_AT_RATE.stan
     await page.goto(`chrome-extension://${extensionId}/index.html`);
     await onboardingPage.signInWithTestAccount(extensionId);
 
-    const { popup, approve, answer, close } = await openSendRequest(context, page, amountSats);
+    const { popup, approve, answer, close, seeToEnd } = await openSendRequest(
+      context,
+      page,
+      amountSats
+    );
     await expect(approve).toBeVisible(requestReady);
     await expect(
       popup.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutAsset).first()
     ).toBeVisible();
     const feeRow = popup.getByRole('button').filter({ hasText: 'sats/vB' });
-    await capture(popup, `site-request-${shot}`, approve, feeRow);
+    await capture(popup, `site-request-${shot}`, approve, feeRow, seeToEnd);
     const request = await readSendRequest(popup);
+    await seeToEnd();
     await approve.click();
     await expect.poll(() => sent.length).toBe(1);
 

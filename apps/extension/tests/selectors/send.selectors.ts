@@ -28,6 +28,10 @@ export enum SendCryptoAssetSelectors {
   PsbtCoinNotFound = 'psbt-coin-not-found',
   PsbtReadAgain = 'psbt-read-again',
   PsbtFeeUnknown = 'psbt-fee-unknown',
+  PsbtFeeNamed = 'psbt-fee-named',
+  PsbtFeeKnownNow = 'psbt-fee-known-now',
+  PsbtFeeCanChange = 'psbt-fee-can-change',
+  PsbtHighFee = 'psbt-high-fee',
   PsbtRefusal = 'psbt-refusal',
   PsbtNetwork = 'psbt-network',
   // HACK -- Cat21: what a signature gives, brings back and leaves open.
@@ -52,6 +56,7 @@ export enum SendCryptoAssetSelectors {
   ConfirmationDetailsTotalSpend = 'confirmation-details-total-spend',
   ConfirmationDetailsSending = 'confirmation-details-sending',
   ConfirmationDetailsChosenRate = 'confirmation-details-chosen-rate',
+  ConfirmationDetailsEnd = 'confirmation-details-end',
   DroppedChange = 'dropped-change',
   SendRequestAmount = 'send-request-amount',
   ChangedFee = 'changed-fee',

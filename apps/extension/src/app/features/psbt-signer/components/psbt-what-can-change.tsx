@@ -18,10 +18,12 @@ interface PsbtWhatCanChangeProps {
   change: WhatCanChange;
   given: readonly AssetConsent[];
   onChange(consents: AssetConsent[]): void;
+  /** Confirm was pressed, so the boxes take no click. */
+  isOff: boolean;
 }
 
 /** What others can change after signing, and one checkbox per coin whose assets can go elsewhere. */
-export function PsbtWhatCanChange({ change, given, onChange }: PsbtWhatCanChangeProps) {
+export function PsbtWhatCanChange({ change, given, onChange, isOff }: PsbtWhatCanChangeProps) {
   if (change.open === null && change.assets.length === 0) return null;
   return (
     <Callout variant="warning">
@@ -35,7 +37,12 @@ export function PsbtWhatCanChange({ change, given, onChange }: PsbtWhatCanChange
           return (
             <Stack key={asset.token} gap="space.02">
               <styled.span overflowWrap="anywhere">{text}</styled.span>
-              <Cat21AssetConsent request={request} consents={given} onChange={onChange} />
+              <Cat21AssetConsent
+                request={request}
+                consents={given}
+                onChange={onChange}
+                isOff={isOff}
+              />
             </Stack>
           );
         })}

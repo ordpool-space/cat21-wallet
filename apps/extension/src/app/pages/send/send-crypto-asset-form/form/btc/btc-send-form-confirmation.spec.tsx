@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
+import { openWindow } from '@tests/unit/scrolled-window';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type MarketData, createMarketData, createMarketPair } from '@leather.io/models';
@@ -79,9 +80,13 @@ vi.mock('@app/components/address-displayer/form-address-displayer', () => ({
 }));
 
 beforeEach(() => {
+  openWindow();
   touched.mockReset().mockResolvedValue({ held: new Map(), freed: new Set() });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 /** The page has read what was signed with its coins before. */
 function coinsRead() {

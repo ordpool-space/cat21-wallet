@@ -14,7 +14,7 @@ import { createMoney, isError, sumMoney } from '@leather.io/utils';
 /* HACK -- Cat21: `requestAnswers` answers only the requesting document. Upstream a6460b4d answers
  * with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
 import { requestErrorState } from '@shared/cat21/outcome-unknown';
-import { refusalForSite, signingFailure } from '@shared/cat21/send-refusals';
+import { refusalForSite } from '@shared/cat21/send-refusals';
 import { RouteUrls } from '@shared/route-urls';
 import { closeWindow } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
@@ -26,6 +26,7 @@ import { SignPsbtArgs } from '@app/common/psbt/requests';
 import { useRpcSignPsbtParams } from '@app/common/psbt/use-psbt-request-params';
 import { requestKeyOfPage } from '@app/common/request-key';
 import { finalizeOpenInputs } from '@app/features/psbt-signer/existing-signature';
+import { failedToSign } from '@app/features/psbt-signer/failed-to-sign';
 import { useDescriptorPsbtDetails } from '@app/features/psbt-signer/hooks/use-descriptor-psbt-details';
 import { useOpenRequest } from '@app/features/psbt-signer/hooks/use-open-request';
 import { useOwnPublicKeys } from '@app/features/psbt-signer/hooks/use-own-public-keys';
@@ -191,7 +192,13 @@ export function useRpcSignPsbt() {
     requestEnd,
     // HACK -- Cat21: also takes the coins the dialog named. Upstream:
     // async onSignPsbt({ addressNativeSegwitTotal, addressTaprootTotal, fee }: SignPsbtArgs) {
-    async onSignPsbt({ amountSent, approvedCoins = [], fee, shown = nothingShown }: SignPsbtArgs) {
+    async onSignPsbt({
+      amountSent,
+      approvedCoins = [],
+      fee,
+      shown = nothingShown,
+      wait,
+    }: SignPsbtArgs) {
       // HACK -- Cat21: the person cancelled already.
       if (!isOpen()) return;
       // Descriptor signing adds the current account's partial signature for the
@@ -211,6 +218,7 @@ export function useRpcSignPsbt() {
             coins: approvedCoins,
             shown,
             isOpen,
+            wait,
           });
           const signedPsbtHex = bytesToHex(signedTx.toPSBT());
           // HACK -- Cat21: worked out here, since a transaction the policy does not complete
@@ -285,11 +293,9 @@ export function useRpcSignPsbt() {
           );
           */
           if (!isSigned) await answers.refuse();
-          return navigate(RouteUrls.RequestError, {
-            replace: true,
-            // HACK -- Cat21: a refusal says that nothing was signed. Upstream: isError(e) ? e.message : ''
-            state: { message: signingFailure(e), title: 'Failed to sign' },
-          });
+          // HACK -- Cat21: also says when the site has nothing to mend. Upstream:
+          // state: { message: isError(e) ? e.message : '', title: 'Failed to sign' },
+          return navigate(RouteUrls.RequestError, { replace: true, state: failedToSign(e) });
         }
       }
 
@@ -306,7 +312,7 @@ export function useRpcSignPsbt() {
           tx,
           // HACK -- Cat21: the signer works out the inputs to sign. Upstream:
           // signingConfig: getDefaultSigningConfig(hexToBytes(psbtHex), signAtIndex),
-          approval: { coins: approvedCoins, shown, isOpen },
+          approval: { coins: approvedCoins, shown, isOpen, wait },
           request: signingRequestOf(signAtIndex),
         });
 
@@ -371,11 +377,9 @@ export function useRpcSignPsbt() {
         if (e instanceof RequestEndedError) return requestEnd.readAgain();
         // HACK -- Cat21: the site hears of a refusal at once.
         if (!isSigned) await answers.refuse();
-        return navigate(RouteUrls.RequestError, {
-          replace: true,
-          // HACK -- Cat21: a refusal says that nothing was signed. Upstream: isError(e) ? e.message : ''
-          state: { message: signingFailure(e), title: 'Failed to sign' },
-        });
+        // HACK -- Cat21: also says when the site has nothing to mend. Upstream:
+        // state: { message: isError(e) ? e.message : '', title: 'Failed to sign' },
+        return navigate(RouteUrls.RequestError, { replace: true, state: failedToSign(e) });
       }
     },
     // HACK -- Cat21: the dialog refuses the request, or no longer does.

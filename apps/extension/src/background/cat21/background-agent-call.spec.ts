@@ -181,6 +181,7 @@ async function harness(
   const sendTransaction = createSendTransaction({
     ...sendDeps,
     post: async (_bitcoinUrl, rawTx) => new Response((await broadcast(rawTx)).txid),
+    keepSent: () => Promise.resolve(),
   });
   const wires: AgentCallWires = {
     isUnlocked: () => keyAccess.isUnlocked(),

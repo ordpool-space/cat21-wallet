@@ -1,11 +1,19 @@
 import { BrowserContext, Page } from '@playwright/test';
+// HACK -- Cat21: both buttons close the window (see clickThatClosesPopup).
 import { clickThatClosesPopup } from '@tests/click-that-closes-popup';
+import { followRequests, waitForOpenRequests } from '@tests/fixtures/close-once-answered';
+// HACK -- Cat21: "Sign" waits for the end of what is signed.
+import { seeToEnd } from '@tests/fixtures/see-to-end';
+import { EndOfRequestSelectors } from '@tests/selectors/requests.selectors';
 
 import { test } from '../../fixtures/fixtures';
 
 test.describe('Message signing', () =>
   test.describe('BIP-322 message signing', () => {
-    test.beforeEach(async ({ extensionId, globalPage, onboardingPage, page }) => {
+    test.beforeEach(async ({ context, extensionId, globalPage, onboardingPage, page }) => {
+      // HACK -- Cat21: the sign-in, and a window whose requests have their answers.
+      test.slow();
+      followRequests(context);
       await globalPage.setupAndUseApiCalls(extensionId);
       await onboardingPage.signInWithTestAccount(extensionId);
       await page.goto('localhost:3000', { waitUntil: 'networkidle' });
@@ -15,9 +23,13 @@ test.describe('Message signing', () =>
       return async (buttonToPress: 'Cancel' | 'Sign') => {
         const popup = await context.waitForEvent('page');
         const btn = popup.locator(`text="${buttonToPress}"`);
-        // HACK -- Cat21: Cancel closes the window. Upstream: await btn.click();
-        if (buttonToPress === 'Cancel') await clickThatClosesPopup(popup, btn);
-        else await btn.click();
+        /* HACK -- Cat21: the window closes in the click, which can end before the click has
+           its own answer, and with no request under way. Upstream:
+        await btn.click(); */
+        await btn.waitFor();
+        if (buttonToPress === 'Sign') await seeToEnd(popup, EndOfRequestSelectors.SignMessage);
+        await waitForOpenRequests(popup, []);
+        await clickThatClosesPopup(popup, btn);
       };
     }
 

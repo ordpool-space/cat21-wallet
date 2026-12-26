@@ -197,6 +197,9 @@ test('a reviewed send older than ten minutes is shown at the present rates first
     page.getByRole('alert'),
     sendPage.infoCardButton
   );
+  await sendPage.seeToEndOfReview();
+  await expect(sendPage.infoCardButton).toBeEnabled();
+  await expect(sendPage.infoCardButton).toBeInViewport({ ratio: 1 });
   await capture(page, 'review-send-rates-changed');
 
   const { fee } = await readReview(page);
@@ -221,14 +224,20 @@ for (const { name, press } of singlePresses) {
     await onboardingPage.signInWithTestAccount(extensionId);
     await openFeePage(homePage, sendPage);
     await sendPage.feesListItem.filter({ hasText: 'High' }).click();
+    await sendPage.seeToEndOfReview();
     await expect(sendPage.infoCardButton).toBeEnabled();
     rates.answer = higherRates;
     const answered = page.waitForResponse('**/v1/fees/precise');
     await passTime(page, '10:01');
     await answered;
 
-    await press({ button: sendPage.infoCardButton, changedLine: ratesChangedLine });
+    await press({
+      button: sendPage.infoCardButton,
+      changedLine: ratesChangedLine,
+      seeToEnd: () => sendPage.seeToEndOfReview(),
+    });
     await expect(page.getByRole('alert')).toHaveText(ratesChangedLine);
+    await sendPage.seeToEndOfReview();
     await expect(sendPage.infoCardButton).toBeEnabled();
     expect(sent).toEqual([]);
 
@@ -249,7 +258,7 @@ test("a site's send request waits for the rates, and again when they become too 
   await context.clock.install();
   await page.goto(`chrome-extension://${extensionId}/index.html`);
   await onboardingPage.signInWithTestAccount(extensionId);
-  const { popup, approve, answer, close } = await openSendRequest(context, page, 20_000);
+  const { popup, approve, answer, close, seeToEnd } = await openSendRequest(context, page, 20_000);
   await popup.setViewportSize({ width: 390, height: 640 });
   await expect(popup.getByText(optionsLine)).toBeVisible({ timeout: 20_000 });
   await expect(approve).toHaveCount(0);
@@ -261,6 +270,7 @@ test("a site's send request waits for the rates, and again when they become too 
   await expect(popup.getByText(optionsLine)).toHaveCount(0);
   const feeRow = popup.getByRole('button').filter({ hasText: 'sats/vB' });
   const shownFee = await textOf(feeRow);
+  await seeToEnd();
   await expect(approve).toBeEnabled();
   // The shown fee is valid for ten minutes, also when the rates are too old before that.
   rates.isDown = true;
@@ -278,6 +288,7 @@ test("a site's send request waits for the rates, and again when they become too 
   rates.isDown = false;
   rates.answer = higherRates;
   await passTime(popup, 16_000);
+  await seeToEnd();
   await expect(approve).toBeEnabled();
   expect(await textOf(feeRow)).toBe(shownFee);
   await approve.click();
@@ -290,6 +301,7 @@ test("a site's send request waits for the rates, and again when they become too 
     approve
   );
   await capture(popup, 'site-request-rates-changed');
+  await seeToEnd();
 
   const { fee } = await readSendRequest(popup);
   expect(await readChangedFee(popup)).toEqual({ fee, chosenRate: 'Chosen rate: 12 sat/vB' });
