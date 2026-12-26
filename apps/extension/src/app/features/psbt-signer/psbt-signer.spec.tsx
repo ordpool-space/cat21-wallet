@@ -2090,6 +2090,8 @@ describe('a very high fee', () => {
     expect(signatures(await signedPsbt())).toEqual([1]);
   });
 
+  // A coin the network contradicts has no value from it (`inputsOnNetwork` is null), so no fee is
+  // worked out for it, refused or not. For one it does not know, the refusal alone prevents that.
   it.each<[string, Input[], Input, string]>([
     ['contradicts', [ordinalsInput], differing(ordinalsInput, { amount: 65_000n }), differently],
     ['does not know', [], rich, notProven],
