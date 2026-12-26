@@ -301,14 +301,22 @@ export function endUnsentCat21Request(
   });
 }
 
+/** A result without the wallet's code for a refusal, which picks a sentence in a window. */
+function withoutRefusalCode(result: Cat21RpcResult): Cat21RpcResult {
+  if (result.ok) return result;
+  const { sendRefusal: _ofTheWindow, ...value } = result.value;
+  return { ok: false, value };
+}
+
 /**
  * The result of a window as its agent gets it. A bid nobody knows the outcome of is no failure,
  * and the signed bid goes with the window.
  */
 export function agentAnswerOf(result: Cat21RpcResult): Cat21RpcResult {
-  if (result.ok || !result.value.detail?.includes(BID_IS_KEPT)) return result;
-  const detail = result.value.detail.replace(BID_IS_KEPT, BID_MAY_BE_POSTED);
-  return { ok: false, value: { ...result.value, reason: 'result-unknown', detail } };
+  const answer = withoutRefusalCode(result);
+  if (answer.ok || !answer.value.detail?.includes(BID_IS_KEPT)) return answer;
+  const detail = answer.value.detail.replace(BID_IS_KEPT, BID_MAY_BE_POSTED);
+  return { ok: false, value: { ...answer.value, reason: 'result-unknown', detail } };
 }
 
 /** What an agent hears when nobody knows whether what it asked for left the wallet. */

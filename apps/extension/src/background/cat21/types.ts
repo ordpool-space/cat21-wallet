@@ -36,6 +36,8 @@ import type {
   Cat21TransferIntent as SdkCat21TransferIntent,
 } from 'ordpool-sdk/core';
 
+import type { SendRefusal } from '@shared/cat21/send-refusals';
+
 /* ------------------------------- Intents ------------------------------- */
 
 /** Optional transport-routing hint the wallet's mode-resolver reads. */
@@ -305,6 +307,11 @@ export interface Cat21RpcDenied {
    * the person's sentence in `detail` says.
    */
   broadcastNotSent?: Cat21BroadcastNotSent;
+  /**
+   * Set on a `broadcast-failed` denial when the wallet itself did not send: its own code,
+   * which no text of a server can carry.
+   */
+  sendRefusal?: SendRefusal;
 }
 
 export type Cat21RpcResult =

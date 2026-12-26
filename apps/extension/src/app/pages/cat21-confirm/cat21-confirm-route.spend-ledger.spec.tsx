@@ -110,7 +110,7 @@ interface RouteMocks {
   /** How many ports the page opened to the service worker. */
   connects: number;
   sign: ReturnType<typeof vi.fn>;
-  /** Hands a signed transaction to the service worker. */
+  /** Hands a signed transaction to the service worker, which sends it. */
   send: ReturnType<typeof vi.fn>;
   /** Posts a bid to the orderbook. */
   postBid: ReturnType<typeof vi.fn>;
@@ -2560,7 +2560,7 @@ describe('a tick before the coins are read again', () => {
 });
 
 describe('a bid by hand, which the seller finishes and sends', () => {
-  const CAT_ID = parseCatId('cc'.repeat(32));
+  const CAT = parseCatId(CAT_ID);
   const coin = { txid: 'aa'.repeat(32), index: 1 };
   function signedBid() {
     const key = new Uint8Array(32).fill(3);
@@ -2584,15 +2584,15 @@ describe('a bid by hand, which the seller finishes and sends', () => {
     const { result, rerender } = renderHook(
       () =>
         useCat21RpcDeps(
-          CAT_ID,
+          CAT,
           {
             get current(): DeclaredCat21Intent {
               return {
                 kind: 'place_bid',
                 intent: {
-                  catId: CAT_ID,
+                  catId: CAT,
                   catNumber: 7,
-                  expectedCatIds: [CAT_ID],
+                  expectedCatIds: [CAT],
                   expectedInscriptionIds: [],
                   bidSats: shown.bidSats,
                   sellerPaymentAddress: RECIPIENT,
@@ -2612,7 +2612,7 @@ describe('a bid by hand, which the seller finishes and sends', () => {
         ),
       }
     );
-    await waitFor(() => expect(result.current.resolveCatUtxo(CAT_ID)).toBeDefined(), {
+    await waitFor(() => expect(result.current.resolveCatUtxo(CAT)).toBeDefined(), {
       timeout: 4_000,
     });
     return {
@@ -2769,9 +2769,9 @@ describe('a bid by hand, which the seller finishes and sends', () => {
     const open = await dialog();
     function limits() {
       return open.deps.evaluateAgentPolicy({
-        catId: CAT_ID,
+        catId: CAT,
         catNumber: 7,
-        expectedCatIds: [CAT_ID],
+        expectedCatIds: [CAT],
         expectedInscriptionIds: [],
         bidSats: open.shown.bidSats,
         sellerPaymentAddress: RECIPIENT,
@@ -3811,6 +3811,28 @@ describe('an action an agent asks for and a person confirms', () => {
     );
     expect(mocks.sign).not.toHaveBeenCalled();
     expect(mocks.send).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('a mint by hand the wallet does not send: its reason stands beside the notice of an earlier try', async () => {
+    mocks.triesTo.mockResolvedValue(['ef'.repeat(32)]);
+    const open = await openWindow({
+      pathname: RouteUrls.Cat21MintConfirm,
+      state: { intent: { recipient: RECIPIENT, feeRate: 2, mode: 'manual' }, madeFor: MADE_FOR },
+    });
+    // The class of the modules this window runs with.
+    const { SendRefusedError: Refused } = await import('@shared/cat21/send-refusals');
+    const refusal = new Refused('coin-maybe-spent');
+    async function approveAfterTick() {
+      const box = await open.page.findByTestId('earlier-try-checkbox', undefined, SETTLED);
+      fireEvent.click(box);
+      fireEvent.click(await open.approvable());
+    }
+    mocks.send.mockRejectedValueOnce(refusal);
+    await approveAfterTick();
+    expect(await open.error()).toBe(refusal.message);
+    expect(open.page.getByTestId('earlier-try').textContent).toContain(
+      'An earlier transaction to this address may have been sent.'
+    );
   }, 30_000);
 
   it('a mint of an agent the wallet does not send: it hears the reason as before', async () => {

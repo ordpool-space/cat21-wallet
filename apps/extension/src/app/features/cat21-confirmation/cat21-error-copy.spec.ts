@@ -628,3 +628,10 @@ describe('a sentence in a window that takes no approval any more', () => {
     expect(withoutAnotherClick(sentence)).toBe(sentence);
   });
 });
+
+it.each(SEND_REFUSALS)('says a refusal of the wallet in its own words: %s', sendRefusal => {
+  const { message } = new SendRefusedError(sendRefusal);
+  const denial = { reason: 'broadcast-failed', detail: 'any text' };
+  expect(clickRefusalView({ ...denial, sendRefusal }).error).toBe(message);
+  expect(clickRefusalView({ ...denial, detail: message }).error).toBe(message);
+});

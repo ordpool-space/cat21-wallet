@@ -10,6 +10,7 @@ import {
 import { bidPostSentence } from '@shared/cat21/bid-refusals';
 import { agentWindowLockedSentence } from '@shared/cat21/damaged-spend-record';
 import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
+import { type SendRefusal, SendRefusedError } from '@shared/cat21/send-refusals';
 import {
   ACTION_NOT_ALLOWED_SENTENCE,
   limitsRefusalSentence,
@@ -384,7 +385,8 @@ export function shownConsentRefusal(
  * for a confirmation whose request has changed (`asset-consent-stale`)
  * included: it stands above the list of what goes along (`consentRefusal`),
  * with the tokens of the requests it is about, and the dialog reads that list
- * again. Every other refusal is humanized into the error under the list
+ * again. What the wallet itself did not send is told in its own words, by its
+ * code. Every other refusal is humanized into the error under the list
  * (`error`).
  */
 export function clickRefusalView(denial: {
@@ -392,6 +394,7 @@ export function clickRefusalView(denial: {
   detail?: string;
   funding?: { cause?: ExpertRequiredCause };
   consentFacts?: { userMessage: string; requests: readonly { token: string }[] };
+  sendRefusal?: SendRefusal;
 }): { error: string | null; consentRefusal: ConsentRefusal | null } {
   if (denial.consentFacts) {
     return {
@@ -401,6 +404,9 @@ export function clickRefusalView(denial: {
         tokens: denial.consentFacts.requests.map(request => request.token),
       },
     };
+  }
+  if (denial.sendRefusal) {
+    return { error: new SendRefusedError(denial.sendRefusal).message, consentRefusal: null };
   }
   return {
     error: humanizeCat21Error(denial.reason, denial.detail, denial.funding?.cause),

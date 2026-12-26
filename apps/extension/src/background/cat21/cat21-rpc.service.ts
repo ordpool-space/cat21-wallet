@@ -60,6 +60,7 @@ import {
   validateCat21Operation,
 } from 'ordpool-sdk/core';
 
+import { type SendRefusal, SendRefusedError } from '@shared/cat21/send-refusals';
 import { limitsRefusalSentence, withLimitsSentence } from '@shared/cat21/stored-agent-policy';
 
 import { accountOwnAddresses } from './account-own-addresses';
@@ -438,7 +439,7 @@ export class Cat21RpcService {
             ? await this.deps.signWithConfirmation(psbt, intent, inputIndexes)
             : await this.deps.signSilently(psbt, inputIndexes, purpose);
         } catch (err) {
-          throw new SignError(errorDetail(err));
+          throw new SignError(errorDetail(err), sendRefusalOf(err));
         }
       },
     };
@@ -457,7 +458,7 @@ export class Cat21RpcService {
           return await this.deps.broadcast(signedTxHex);
         } catch (err) {
           if (err instanceof BroadcastOutcomeUnknownError) throw err;
-          throw new BroadcastError(errorDetail(err), notSentFacts(err));
+          throw new BroadcastError(errorDetail(err), notSentFacts(err), sendRefusalOf(err));
         }
       },
     };
@@ -1366,7 +1367,7 @@ export class Cat21RpcService {
           ? await this.deps.signWithConfirmation(args.psbt, args.intent, args.inputIndexes)
           : await this.deps.signSilently(args.psbt, args.inputIndexes, args.purpose);
     } catch (err) {
-      return denied('broadcast-failed', `sign-failed: ${errorDetail(err)}`);
+      return deniedBroadcast(`sign-failed: ${errorDetail(err)}`, null, sendRefusalOf(err));
     }
 
     // The checks ord's accept runs after signing: the settle spends the
@@ -1387,7 +1388,7 @@ export class Cat21RpcService {
         // The transaction may have gone out; the signer booked it before signing.
         return denied('result-unknown', errorDetail(err));
       }
-      return deniedBroadcast(errorDetail(err), notSentFacts(err));
+      return deniedBroadcast(errorDetail(err), notSentFacts(err), sendRefusalOf(err));
     }
 
     return { ok: true, value: { kind: 'broadcast', txid: result.txid, channel: result.channel } };
@@ -1698,7 +1699,14 @@ function errorDetail(err: unknown): string {
  * class so `mapCoreError` routes it to `broadcast-failed`, never to a
  * funding/selection reason.
  */
-class SignError extends Error {}
+class SignError extends Error {
+  constructor(
+    message: string,
+    readonly refusal: SendRefusal | null = null
+  ) {
+    super(message);
+  }
+}
 /**
  * Broadcast-port failure (the bitcoin API rejected the tx). `notSent` is
  * set when the API was busy and the node never received it (the SDK's
@@ -1707,7 +1715,8 @@ class SignError extends Error {}
 class BroadcastError extends Error {
   constructor(
     message: string,
-    readonly notSent: Cat21BroadcastNotSent | null
+    readonly notSent: Cat21BroadcastNotSent | null,
+    readonly refusal: SendRefusal | null
   ) {
     super(message);
   }
@@ -1718,14 +1727,27 @@ function notSentFacts(err: unknown): Cat21BroadcastNotSent | null {
   return err instanceof BroadcastNotSentError ? { retryAfterSeconds: err.retryAfterSeconds } : null;
 }
 
-/** `broadcast-failed`, with the not-sent facts when the busy API took nothing. */
-function deniedBroadcast(detail: string, notSent: Cat21BroadcastNotSent | null): Cat21RpcResult {
+/** The wallet's own code when it refused to send, or null for any other failure. */
+function sendRefusalOf(err: unknown): SendRefusal | null {
+  return err instanceof SendRefusedError ? err.reason : null;
+}
+
+/**
+ * `broadcast-failed`, with the not-sent facts when the busy API took nothing and
+ * the wallet's code when it did not send.
+ */
+function deniedBroadcast(
+  detail: string,
+  notSent: Cat21BroadcastNotSent | null,
+  sendRefusal: SendRefusal | null
+): Cat21RpcResult {
   return {
     ok: false,
     value: {
       reason: 'broadcast-failed',
       detail,
       ...(notSent ? { broadcastNotSent: notSent } : {}),
+      ...(sendRefusal ? { sendRefusal } : {}),
     },
   };
 }
@@ -1757,11 +1779,12 @@ function mapCoreError(err: unknown): Cat21RpcResult {
   // stopped before signing, with the SDK's sentence, and for a refusal a
   // confirmation lifts the request the dialog shows.
   if (err instanceof InscribeInputError) return deniedInscribeInput(err);
-  if (err instanceof SignError) return denied('broadcast-failed', `sign-failed: ${err.message}`);
+  if (err instanceof SignError)
+    return deniedBroadcast(`sign-failed: ${err.message}`, null, err.refusal);
   // A broadcast the node may have taken is not a failure an agent may repeat.
   if (err instanceof BroadcastOutcomeUnknownError)
     return denied('result-unknown', errorDetail(err));
-  if (err instanceof BroadcastError) return deniedBroadcast(err.message, err.notSent);
+  if (err instanceof BroadcastError) return deniedBroadcast(err.message, err.notSent, err.refusal);
   // A pinned preview coin the plan dropped (gone, or no longer covers at this
   // rate): the execute path stopped BEFORE signing rather than substitute a coin
   // the user never confirmed. Its own reason with the structured facts (dropped
