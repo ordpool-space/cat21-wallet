@@ -1,5 +1,6 @@
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
+import { browserStorage } from '@tests/unit/browser-storage';
 import {
   BIP84_FIRST_ADDRESS,
   BIP84_SECOND_ADDRESS,
@@ -18,12 +19,20 @@ import { deriveTaprootAccount } from '@leather.io/bitcoin';
 import { deriveRootKeychainFromMnemonicSync } from '@leather.io/crypto';
 
 import { type Cat21SpendRequest, isCat21SpendRequest } from '@shared/cat21-spend-messages';
+import type { AccountLimits } from '@shared/cat21/agent-limits';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
+import { AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY } from '@shared/storage/agent-limits-keys';
 import { SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
 
-import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './background-signer';
+import { createAgentLimits } from './agent-limits';
+import {
+  type ExpectedAccount,
+  SignerError,
+  createBackgroundSigner,
+  keyAccessOn,
+} from './background-signer';
 import { answerCat21SpendPort, answerCat21SpendRequest } from './manual-spend-booking';
-import { createOneAtATime } from './one-at-a-time';
+import { type OneAtATime, createOneAtATime } from './one-at-a-time';
 import { SpendLedgerError, createSpendLedger } from './spend-ledger';
 
 const ACCOUNT_ID = `${FINGERPRINT}:0`;
@@ -62,6 +71,9 @@ async function harness(
     isFull?: boolean;
     /** How the kept request came in; null when there is none. */
     transportOf?(requestId: string): Promise<'mcp-nmh' | 'popup' | null>;
+    /** The turn the ledger shares with the limits, and those limits. */
+    oneAtATime?: OneAtATime;
+    readLimits?(accountId: string): Promise<AccountLimits>;
   } = {}
 ) {
   const root = await storedRoot({ walletType: opts.walletType });
@@ -84,12 +96,12 @@ async function harness(
       },
     },
     now: () => clock.now,
-    oneAtATime: createOneAtATime(),
+    oneAtATime: opts.oneAtATime ?? createOneAtATime(),
   });
   const wires = {
     isOwnPage: (sender: unknown) => sender === OWN_PAGE,
     readRoot: vi.fn(() => Promise.resolve(root)),
-    readLimits: limitsInStorage(() => ({ [ACCOUNT_ID]: opts.policy })),
+    readLimits: opts.readLimits ?? limitsInStorage(() => ({ [ACCOUNT_ID]: opts.policy })),
     signerFor: (
       expected: ExpectedAccount,
       readPolicy: () => Promise<AgentPolicy | undefined>,
@@ -414,6 +426,77 @@ describe('a manual spend while the ledger is damaged', () => {
     });
     expect(await answerCat21SpendRequest(request, OWN_PAGE, wires)).toEqual(GOES_ON);
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(20_000);
+  });
+});
+
+describe('a spend that waits behind a save of tighter limits meets the tighter ones', () => {
+  const LIMITS = { ...POLICY, enabled: true };
+  const TIGHTER = { ...LIMITS, maxSpendPerActionSats: 10_000 };
+
+  /** Limits and ledger in one turn, as in the service worker. */
+  async function saving() {
+    const { local, session, chromeStorage } = browserStorage({
+      local: {
+        [AGENT_LIMITS_KEY]: { accounts: { [ACCOUNT_ID]: LIMITS }, toCheck: [], of: 'first' },
+        [AGENT_LIMITS_MOVED_KEY]: 'first',
+      },
+    });
+    const oneAtATime = createOneAtATime();
+    const limits = createAgentLimits({
+      local: chromeStorage.local,
+      session: chromeStorage.session,
+      oneAtATime,
+      accountsWithSpend: () => Promise.resolve([]),
+    });
+    const { wires, ledger } = await harness({
+      oneAtATime,
+      readLimits: accountId => limits.readFor(accountId),
+    });
+    expect(await limits.readFor(ACCOUNT_ID)).toEqual(LIMITS);
+    const isWriting = Promise.withResolvers<void>();
+    const isStored = Promise.withResolvers<void>();
+    local.before.set('set', () => {
+      isWriting.resolve();
+      return isStored.promise;
+    });
+    const saved = limits.save(ACCOUNT_ID, TIGHTER, LIMITS);
+    await isWriting.promise;
+    // Until the write lands the limits before it count.
+    expect(await limits.readFor(ACCOUNT_ID)).toEqual(LIMITS);
+    expect(session.writes).toEqual([]);
+    return { wires, ledger, saved, limits, store: () => isStored.resolve() };
+  }
+
+  it('by hand', async () => {
+    const { wires, ledger, saved, store } = await saving();
+    const bookings = vi.spyOn(ledger, 'bookIfAllowed');
+    const booking = answerCat21SpendRequest({ ...BOOK, psbtHex: manualSendHex() }, OWN_PAGE, wires);
+    await vi.waitFor(() => expect(bookings).toHaveBeenCalledTimes(1));
+    store();
+    expect(await saved).toEqual({ outcome: 'stored' });
+    expect(await booking).toEqual({ ok: false, reason: 'spend-above-action-cap' });
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+
+  it('by an agent, whose call began with the limits before', async () => {
+    const { wires, ledger, saved, limits, store } = await saving();
+    const bookings = vi.spyOn(ledger, 'bookIfAllowed');
+    const signer = wires.signerFor(
+      { accountId: ACCOUNT_ID, network: 'mainnet' },
+      async () => {
+        const now = await limits.readFor(ACCOUNT_ID);
+        return typeof now === 'string' ? undefined : now;
+      },
+      LIMITS
+    );
+    const signing = signer
+      .signSilently(hex.decode(manualSendHex()), 'all', { kind: 'no-cat' })
+      .catch((error: unknown) => error);
+    await vi.waitFor(() => expect(bookings).toHaveBeenCalledTimes(1));
+    store();
+    expect(await saved).toEqual({ outcome: 'stored' });
+    expect(await signing).toEqual(new SignerError('policy-changed'));
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
   });
 });
 
