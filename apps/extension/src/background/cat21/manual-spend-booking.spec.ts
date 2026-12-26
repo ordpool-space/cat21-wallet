@@ -1,5 +1,6 @@
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
+import { browserStorage } from '@tests/unit/browser-storage';
 import {
   BIP84_FIRST_ADDRESS,
   BIP84_SECOND_ADDRESS,
@@ -10,6 +11,7 @@ import {
   storedRoot,
   unreadableRoots,
 } from '@tests/unit/key-access-fixtures';
+import { limitsInStorage } from '@tests/unit/limits-in-storage';
 import type { AgentPolicy } from 'ordpool-sdk/core';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -17,11 +19,21 @@ import { deriveTaprootAccount } from '@leather.io/bitcoin';
 import { deriveRootKeychainFromMnemonicSync } from '@leather.io/crypto';
 
 import { type Cat21SpendRequest, isCat21SpendRequest } from '@shared/cat21-spend-messages';
+import type { AccountLimits } from '@shared/cat21/agent-limits';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
+import { AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY } from '@shared/storage/agent-limits-keys';
+import { SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
 
-import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './background-signer';
+import { createAgentLimits } from './agent-limits';
+import {
+  type ExpectedAccount,
+  SignerError,
+  createBackgroundSigner,
+  keyAccessOn,
+} from './background-signer';
 import { answerCat21SpendPort, answerCat21SpendRequest } from './manual-spend-booking';
-import { createSpendLedger } from './spend-ledger';
+import { type OneAtATime, createOneAtATime } from './one-at-a-time';
+import { SpendLedgerError, createSpendLedger } from './spend-ledger';
 
 const ACCOUNT_ID = `${FINGERPRINT}:0`;
 const OWN_PAGE = { id: 'own', url: 'chrome-extension://own/popup.html' };
@@ -50,29 +62,46 @@ function manualSendHex(): string {
   return hex.encode(tx.toPSBT());
 }
 
-async function harness(opts: { policy?: unknown; walletType?: 'software' | 'ledger' } = {}) {
-  const root = {
-    ...(await storedRoot({ walletType: opts.walletType })),
-    agentPolicy: {
-      policies: opts.policy === undefined ? {} : { [ACCOUNT_ID]: opts.policy },
-      spentToday: {},
-    },
-  };
+async function harness(
+  opts: {
+    policy?: unknown;
+    walletType?: 'software' | 'ledger';
+    storedLedger?: unknown;
+    /** Storage takes no write. */
+    isFull?: boolean;
+    /** How the kept request came in; null when there is none. */
+    transportOf?(requestId: string): Promise<'mcp-nmh' | 'popup' | null>;
+    /** The turn the ledger shares with the limits, and those limits. */
+    oneAtATime?: OneAtATime;
+    readLimits?(accountId: string): Promise<AccountLimits>;
+  } = {}
+) {
+  const root = await storedRoot({ walletType: opts.walletType });
   const keyAccess = keyAccessOn(areas(root));
-  const store = new Map<string, unknown>();
+  const clock = { now: new Date('2026-12-13T12:00:00Z') };
+  const failing = { writes: 0, reads: 0 };
+  const store = new Map<string, unknown>(
+    opts.storedLedger === undefined ? [] : [[SPEND_LEDGER_KEY, opts.storedLedger]]
+  );
   const ledger = createSpendLedger({
     local: {
-      get: (key: string) => Promise.resolve(store.has(key) ? { [key]: store.get(key) } : {}),
+      get: (key: string) =>
+        failing.reads-- > 0
+          ? Promise.reject(new Error('no answer'))
+          : Promise.resolve(store.has(key) ? { [key]: store.get(key) } : {}),
       set: (items: Record<string, unknown>) => {
+        if (opts.isFull || failing.writes-- > 0) return Promise.reject(new Error('full'));
         for (const [k, v] of Object.entries(items)) store.set(k, structuredClone(v));
         return Promise.resolve();
       },
     },
-    now: () => new Date('2026-12-13T12:00:00Z'),
+    now: () => clock.now,
+    oneAtATime: opts.oneAtATime ?? createOneAtATime(),
   });
   const wires = {
     isOwnPage: (sender: unknown) => sender === OWN_PAGE,
     readRoot: vi.fn(() => Promise.resolve(root)),
+    readLimits: opts.readLimits ?? limitsInStorage(() => ({ [ACCOUNT_ID]: opts.policy })),
     signerFor: (
       expected: ExpectedAccount,
       readPolicy: () => Promise<AgentPolicy | undefined>,
@@ -86,9 +115,10 @@ async function harness(opts: { policy?: unknown; walletType?: 'software' | 'ledg
         checkedPolicy,
         now: () => Date.parse('2026-12-13T12:00:00Z'),
       }),
+    transportOf: vi.fn(opts.transportOf ?? (() => Promise.resolve(null))),
     spentToday: (id: string) => ledger.spentToday(id),
   };
-  return { wires, ledger };
+  return { wires, ledger, clock, store, failing };
 }
 
 /** The compressed public key of m/86'/0'/0'/0/0 of the fixture seed, hex. */
@@ -109,9 +139,12 @@ const BOOK: Extract<Cat21SpendRequest, { kind: 'book-manual' }> = {
   source: 'cat21-spend',
   kind: 'book-manual',
   accountId: ACCOUNT_ID,
+  networkId: 'mainnet',
   psbtHex: '',
   inputIndexes: 'all',
   account: POPUP_ACCOUNT,
+  requestId: null,
+  isTicked: false,
 };
 
 describe("the popup's spend questions to the service worker", () => {
@@ -144,8 +177,17 @@ describe("the popup's spend questions to the service worker", () => {
     });
     expect(
       await answerCat21SpendRequest({ ...BOOK, psbtHex: manualSendHex() }, OWN_PAGE, wires)
-    ).toEqual({ ok: false, reason: 'over-limit' });
+    ).toEqual({ ok: false, reason: 'spend-above-action-cap' });
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+
+  it('a booking over what is left of the day says so', async () => {
+    const { wires, ledger } = await harness({ policy: { ...POLICY, dailyCapSats: 26_999 } });
+    await ledger.book(ACCOUNT_ID, 7_000);
+    expect(
+      await answerCat21SpendRequest({ ...BOOK, psbtHex: manualSendHex() }, OWN_PAGE, wires)
+    ).toEqual({ ok: false, reason: 'spend-above-daily-cap' });
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(7_000);
   });
 
   it('answers no other sender: no state read, nothing booked', async () => {
@@ -169,6 +211,30 @@ describe("the popup's spend questions to the service worker", () => {
     ).toEqual({ ok: false, reason: 'account-changed' });
   });
 
+  it.each([
+    ['another account', { accountId: `${FINGERPRINT}:1` }],
+    ['another network', { networkId: 'testnet4' }],
+  ])('the window shows %s than the wallet: nothing booked, no ask', async (_, shown) => {
+    const { wires, ledger } = await harness({ policy: POLICY });
+    const refused = { ok: false, reason: 'account-changed' };
+    expect(
+      await answerCat21SpendRequest(
+        { ...BOOK, ...shown, psbtHex: manualSendHex() },
+        OWN_PAGE,
+        wires
+      )
+    ).toEqual(refused);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+    const inUse: Cat21SpendRequest = {
+      source: 'cat21-spend',
+      kind: 'in-use',
+      accountId: ACCOUNT_ID,
+      networkId: 'mainnet',
+    };
+    expect(await answerCat21SpendRequest({ ...inUse, ...shown }, OWN_PAGE, wires)).toEqual(refused);
+    expect(await answerCat21SpendRequest(inUse, OWN_PAGE, wires)).toEqual({ ok: true, sats: 0 });
+  });
+
   it('books for a Ledger account too, nothing decrypted', async () => {
     const { wires, ledger } = await harness({ policy: POLICY, walletType: 'ledger' });
     expect(
@@ -185,6 +251,31 @@ describe("the popup's spend questions to the service worker", () => {
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
   });
 
+  it('a damaged ledger is told apart from storage that does not answer', async () => {
+    const today: Cat21SpendRequest = {
+      source: 'cat21-spend',
+      kind: 'spent-today',
+      accountId: ACCOUNT_ID,
+    };
+    const booking = { ...BOOK, psbtHex: manualSendHex() };
+    const { wires } = await harness({ policy: POLICY, storedLedger: 'corrupt' });
+    for (const request of [today, booking]) {
+      expect(await answerCat21SpendRequest(request, OWN_PAGE, wires)).toEqual({
+        ok: false,
+        reason: 'record-damaged',
+        opensAt: Date.parse('2026-12-15T00:00:00Z'),
+      });
+    }
+    const failing = {
+      ...wires,
+      spentToday: () => Promise.reject(new SpendLedgerError('read-failed')),
+    };
+    expect(await answerCat21SpendRequest(today, OWN_PAGE, failing)).toEqual({
+      ok: false,
+      reason: 'spend-ledger-failed',
+    });
+  });
+
   it('refuses bytes that are no hex', async () => {
     const { wires } = await harness();
     expect(await answerCat21SpendRequest({ ...BOOK, psbtHex: 'zz' }, OWN_PAGE, wires)).toEqual({
@@ -194,12 +285,233 @@ describe("the popup's spend questions to the service worker", () => {
   });
 });
 
+describe('a manual spend while the ledger is damaged', () => {
+  const OPENS = Date.parse('2026-12-15T00:00:00Z');
+  const NEEDS_TICK = { ok: false, reason: 'record-damaged', opensAt: OPENS };
+  const AGENT_LOCKED = { ok: false, reason: 'agent-locked', opensAt: OPENS };
+  const GOES_ON = { ok: true, sats: 20_000 };
+  function booking(over: Partial<typeof BOOK> = {}) {
+    return { ...BOOK, psbtHex: manualSendHex(), ...over };
+  }
+
+  it.each([
+    ['with limits, without the tick', POLICY, false, NEEDS_TICK],
+    ['with limits and the tick', POLICY, true, GOES_ON],
+    ['without limits', undefined, false, GOES_ON],
+  ])('a person %s', async (_, policy, isTicked, reply) => {
+    const { wires, store } = await harness({ policy, storedLedger: 'corrupt' });
+    expect(await answerCat21SpendRequest(booking({ isTicked }), OWN_PAGE, wires)).toEqual(reply);
+    expect(wires.transportOf).not.toHaveBeenCalled();
+    expect(store.get(SPEND_LEDGER_KEY)).toBe('corrupt');
+  });
+
+  it.each([
+    ['by an agent', () => Promise.resolve('mcp-nmh' as const), AGENT_LOCKED],
+    ['answered or expired meanwhile', () => Promise.resolve(null), AGENT_LOCKED],
+    ['that cannot be read', () => Promise.reject(new Error('no answer')), AGENT_LOCKED],
+    ['by a person', () => Promise.resolve('popup' as const), GOES_ON],
+  ])('a kept request %s, ticked, with and without limits', async (_, transportOf, reply) => {
+    for (const policy of [POLICY, undefined]) {
+      const { wires } = await harness({ policy, storedLedger: 'corrupt', transportOf });
+      const request = booking({ requestId: 'kept', isTicked: true });
+      expect(await answerCat21SpendRequest(request, OWN_PAGE, wires)).toEqual(reply);
+      expect(wires.transportOf).toHaveBeenCalledWith('kept');
+    }
+  });
+
+  it('the kept request is read in the step that would book', async () => {
+    let kept: 'popup' | null = 'popup';
+    const { wires, ledger } = await harness({
+      policy: POLICY,
+      storedLedger: 'corrupt',
+      transportOf: () => Promise.resolve(kept),
+    });
+    // Another question stands before it in the ledger's order.
+    const before = ledger.spentToday(ACCOUNT_ID).catch(() => {
+      kept = null;
+    });
+    const reply = answerCat21SpendRequest(
+      booking({ requestId: 'kept', isTicked: true }),
+      OWN_PAGE,
+      wires
+    );
+    await before;
+    expect(await reply).toEqual(AGENT_LOCKED);
+  });
+
+  it('the limit per action still refuses, ticked too', async () => {
+    const { wires } = await harness({
+      policy: { ...POLICY, maxSpendPerActionSats: 19_999 },
+      storedLedger: 'corrupt',
+    });
+    expect(await answerCat21SpendRequest(booking({ isTicked: true }), OWN_PAGE, wires)).toEqual({
+      ok: false,
+      reason: 'spend-above-action-cap',
+    });
+  });
+
+  it('the tick changes nothing while the ledger is sound', async () => {
+    const { wires, ledger } = await harness({ policy: POLICY });
+    await ledger.book(ACCOUNT_ID, 80_001);
+    expect(await answerCat21SpendRequest(booking({ isTicked: true }), OWN_PAGE, wires)).toEqual({
+      ok: false,
+      reason: 'spend-above-daily-cap',
+    });
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(80_001);
+  });
+
+  it('without a stored mark an agent is locked and the person goes on', async () => {
+    const { wires } = await harness({
+      policy: POLICY,
+      storedLedger: 'corrupt',
+      isFull: true,
+      transportOf: () => Promise.resolve('mcp-nmh'),
+    });
+    const byAgent = booking({ requestId: 'kept', isTicked: true });
+    expect(await answerCat21SpendRequest(byAgent, OWN_PAGE, wires)).toEqual({
+      ...AGENT_LOCKED,
+      opensAt: { atLeast: OPENS },
+    });
+    expect(await answerCat21SpendRequest(booking({ isTicked: true }), OWN_PAGE, wires)).toEqual(
+      GOES_ON
+    );
+  });
+
+  it('what a person spent in the last moment of the lock lies on the day before the new ledger', async () => {
+    const { wires, ledger, clock, store } = await harness({
+      policy: POLICY,
+      storedLedger: 'corrupt',
+    });
+    await answerCat21SpendRequest(booking(), OWN_PAGE, wires);
+    clock.now = new Date(OPENS - 1);
+    expect(await answerCat21SpendRequest(booking({ isTicked: true }), OWN_PAGE, wires)).toEqual(
+      GOES_ON
+    );
+    clock.now = new Date(OPENS);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+    expect(store.get(SPEND_LEDGER_KEY)).toEqual({ carriedOver: true, accounts: {} });
+    expect(await answerCat21SpendRequest(booking(), OWN_PAGE, wires)).toEqual(GOES_ON);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(20_000);
+  });
+
+  it.each([
+    ['with limits and the tick', POLICY],
+    ['without limits', undefined],
+  ])('a person %s, while storage does not answer: refused, nothing booked', async (_, policy) => {
+    const { wires, store, failing } = await harness({ policy, storedLedger: 'corrupt' });
+    failing.reads = 1;
+    expect(await answerCat21SpendRequest(booking({ isTicked: true }), OWN_PAGE, wires)).toEqual({
+      ok: false,
+      reason: 'read-failed',
+    });
+    expect([...store]).toEqual([[SPEND_LEDGER_KEY, 'corrupt']]);
+  });
+
+  it.each([
+    ['a person with the tick', null],
+    ['an agent', 'kept'],
+  ])('%s, while the new ledger is not stored: refused, then booked', async (_, requestId) => {
+    const { wires, ledger, clock, failing } = await harness({
+      policy: POLICY,
+      storedLedger: 'corrupt',
+      transportOf: () => Promise.resolve('mcp-nmh'),
+    });
+    await answerCat21SpendRequest(booking(), OWN_PAGE, wires);
+    clock.now = new Date(OPENS);
+    failing.writes = 1;
+    const request = booking({ requestId, isTicked: requestId === null });
+    expect(await answerCat21SpendRequest(request, OWN_PAGE, wires)).toEqual({
+      ok: false,
+      reason: 'persist-failed',
+    });
+    expect(await answerCat21SpendRequest(request, OWN_PAGE, wires)).toEqual(GOES_ON);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(20_000);
+  });
+});
+
+describe('a spend that waits behind a save of tighter limits meets the tighter ones', () => {
+  const LIMITS = { ...POLICY, enabled: true };
+  const TIGHTER = { ...LIMITS, maxSpendPerActionSats: 10_000 };
+
+  /** Limits and ledger in one turn, as in the service worker. */
+  async function saving() {
+    const { local, session, chromeStorage } = browserStorage({
+      local: {
+        [AGENT_LIMITS_KEY]: { accounts: { [ACCOUNT_ID]: LIMITS }, toCheck: [], of: 'first' },
+        [AGENT_LIMITS_MOVED_KEY]: 'first',
+      },
+    });
+    const oneAtATime = createOneAtATime();
+    const limits = createAgentLimits({
+      local: chromeStorage.local,
+      session: chromeStorage.session,
+      oneAtATime,
+      accountsWithSpend: () => Promise.resolve([]),
+    });
+    const { wires, ledger } = await harness({
+      oneAtATime,
+      readLimits: accountId => limits.readFor(accountId),
+    });
+    expect(await limits.readFor(ACCOUNT_ID)).toEqual(LIMITS);
+    const isWriting = Promise.withResolvers<void>();
+    const isStored = Promise.withResolvers<void>();
+    local.before.set('set', () => {
+      isWriting.resolve();
+      return isStored.promise;
+    });
+    const saved = limits.save(ACCOUNT_ID, TIGHTER, LIMITS);
+    await isWriting.promise;
+    // Until the write lands the limits before it count.
+    expect(await limits.readFor(ACCOUNT_ID)).toEqual(LIMITS);
+    expect(session.writes).toEqual([]);
+    return { wires, ledger, saved, limits, store: () => isStored.resolve() };
+  }
+
+  it('by hand', async () => {
+    const { wires, ledger, saved, store } = await saving();
+    const bookings = vi.spyOn(ledger, 'bookIfAllowed');
+    const booking = answerCat21SpendRequest({ ...BOOK, psbtHex: manualSendHex() }, OWN_PAGE, wires);
+    await vi.waitFor(() => expect(bookings).toHaveBeenCalledTimes(1));
+    store();
+    expect(await saved).toEqual({ outcome: 'stored' });
+    expect(await booking).toEqual({ ok: false, reason: 'spend-above-action-cap' });
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+
+  it('by an agent, whose call began with the limits before', async () => {
+    const { wires, ledger, saved, limits, store } = await saving();
+    const bookings = vi.spyOn(ledger, 'bookIfAllowed');
+    const signer = wires.signerFor(
+      { accountId: ACCOUNT_ID, network: 'mainnet' },
+      async () => {
+        const now = await limits.readFor(ACCOUNT_ID);
+        return typeof now === 'string' ? undefined : now;
+      },
+      LIMITS
+    );
+    const signing = signer
+      .signSilently(hex.decode(manualSendHex()), 'all', { kind: 'no-cat' })
+      .catch((error: unknown) => error);
+    await vi.waitFor(() => expect(bookings).toHaveBeenCalledTimes(1));
+    store();
+    expect(await saved).toEqual({ outcome: 'stored' });
+    expect(await signing).toEqual(new SignerError('policy-changed'));
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+});
+
 describe('isCat21SpendRequest', () => {
-  it('recognises the two questions and nothing else', () => {
+  it('recognises the three questions and nothing else', () => {
     expect(isCat21SpendRequest({ ...BOOK, psbtHex: '00' })).toBe(true);
     expect(
       isCat21SpendRequest({ source: 'cat21-spend', kind: 'spent-today', accountId: ACCOUNT_ID })
     ).toBe(true);
+    const inUse = { source: 'cat21-spend', kind: 'in-use', accountId: ACCOUNT_ID };
+    expect(isCat21SpendRequest({ ...inUse, networkId: 'mainnet' })).toBe(true);
+    expect(isCat21SpendRequest(inUse)).toBe(false);
+    expect(isCat21SpendRequest({ ...BOOK, psbtHex: '00', networkId: undefined })).toBe(false);
+    expect(isCat21SpendRequest({ ...BOOK, requestId: undefined })).toBe(false);
+    expect(isCat21SpendRequest({ ...BOOK, isTicked: undefined })).toBe(false);
     expect(isCat21SpendRequest({ ...BOOK, kind: 'book-anything' })).toBe(false);
     expect(isCat21SpendRequest({ ...BOOK, inputIndexes: ['0'] })).toBe(false);
     expect(isCat21SpendRequest({ source: 'cat21-result-bus' })).toBe(false);

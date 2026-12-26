@@ -55,7 +55,6 @@ const sampleEncoded = JSON.stringify({
   network: 'testnet',
   accountId: 'fp:1',
   activeAccountAddress: 'tb1qbbb',
-  agentModeEnabled: true,
 });
 
 function passthroughDecode(raw: unknown) {
@@ -66,7 +65,6 @@ function passthroughDecode(raw: unknown) {
       networkConfiguration: defaultCurrentNetwork,
       accountId: '',
       activeAccountAddress: undefined,
-      agentModeEnabled: false,
     };
   }
   return JSON.parse(raw) as {
@@ -75,7 +73,6 @@ function passthroughDecode(raw: unknown) {
     networkConfiguration: typeof defaultCurrentNetwork;
     accountId: string;
     activeAccountAddress: string | undefined;
-    agentModeEnabled: boolean;
   };
 }
 
@@ -92,7 +89,6 @@ describe('makeBackgroundProbeStateCache', () => {
       networkConfiguration: defaultCurrentNetwork,
       accountId: '',
       activeAccountAddress: undefined,
-      agentModeEnabled: false,
     });
   });
 
@@ -107,7 +103,6 @@ describe('makeBackgroundProbeStateCache', () => {
       network: 'testnet',
       accountId: 'fp:1',
       activeAccountAddress: 'tb1qbbb',
-      agentModeEnabled: true,
     });
   });
 
@@ -126,7 +121,6 @@ describe('makeBackgroundProbeStateCache', () => {
       expect(cache.read()).toMatchObject({
         bitcoinNetwork: null,
         accountId: '',
-        agentModeEnabled: false,
       });
     }
   });
@@ -143,14 +137,12 @@ describe('makeBackgroundProbeStateCache', () => {
       network: 'mainnet',
       accountId: 'fp:2',
       activeAccountAddress: 'bc1qccc',
-      agentModeEnabled: false,
     });
     onChanged.fire({ 'persist:root': { newValue: newEncoded } }, 'local');
     expect(cache.read()).toEqual({
       network: 'mainnet',
       accountId: 'fp:2',
       activeAccountAddress: 'bc1qccc',
-      agentModeEnabled: false,
     });
   });
 

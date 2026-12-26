@@ -5,6 +5,7 @@ import {
   storedRoot,
   unreadableRoots,
 } from '@tests/unit/key-access-fixtures';
+import { limitsInStorage } from '@tests/unit/limits-in-storage';
 import {
   type AgentPolicy,
   OrdHttpStatusError,
@@ -110,10 +111,7 @@ async function wires(
   } = {}
 ) {
   const policy = opts.policy === undefined ? POLICY : opts.policy;
-  const root = opts.root ?? {
-    ...(await storedRoot()),
-    agentPolicy: { policies: policy ? { [ACCOUNT_ID]: policy } : {}, spentToday: {} },
-  };
+  const root = opts.root ?? (await storedRoot());
   const readAccount = vi.fn((_expected: ExpectedAccount) => Promise.resolve(ACCOUNT));
   const coins: { choice: TestCoin[]; outbound: TestCoin[] } = {
     choice: [
@@ -191,6 +189,7 @@ async function wires(
   const probes = makeReadOnlyProbeWires({
     isUnlocked: () => Promise.resolve(opts.unlocked ?? true),
     readRoot: opts.readRoot ?? (() => Promise.resolve(root)),
+    readLimits: limitsInStorage(() => (policy ? { [ACCOUNT_ID]: policy } : {})),
     readAccount,
     spentToday: opts.spentToday ?? (() => Promise.resolve(120_000)),
     accountCoins,
@@ -278,6 +277,7 @@ describe('every call reads the stored state again: nothing is captured', () => {
     const probes = makeReadOnlyProbeWires({
       isUnlocked: () => Promise.resolve(true),
       readRoot: () => Promise.resolve(root),
+      readLimits: limitsInStorage(() => ({})),
       readAccount,
       spentToday: () => Promise.resolve(0),
       accountCoins: () => Promise.resolve({ choice: [], outbound: [] }),
@@ -306,14 +306,12 @@ describe('every call reads the stored state again: nothing is captured', () => {
 
   it('an agent-mode toggle is visible on the next call without rebuilding the wires', async () => {
     const base = await storedRoot();
-    // Each read returns the stored state as it is then, a new object, as storage does.
-    let root: unknown = {
-      ...base,
-      agentPolicy: { policies: { [ACCOUNT_ID]: POLICY }, spentToday: {} },
-    };
+    // Each read returns the stored limits as they are then, a new object, as storage does.
+    let policy = POLICY;
     const probes = makeReadOnlyProbeWires({
       isUnlocked: () => Promise.resolve(false),
-      readRoot: () => Promise.resolve(root),
+      readRoot: () => Promise.resolve(base),
+      readLimits: limitsInStorage(() => ({ [ACCOUNT_ID]: policy })),
       readAccount: () => Promise.reject(new Error('not called')),
       spentToday: () => Promise.resolve(0),
       accountCoins: () => Promise.reject(new Error('not called')),
@@ -332,10 +330,7 @@ describe('every call reads the stored state again: nothing is captured', () => {
       },
     });
     expect((await probes.readWalletStatus()).agentMode).toBe('active');
-    root = {
-      ...base,
-      agentPolicy: { policies: { [ACCOUNT_ID]: { ...POLICY, enabled: false } }, spentToday: {} },
-    };
+    policy = { ...POLICY, enabled: false };
     expect((await probes.readWalletStatus()).agentMode).toBe('off');
   });
 });
@@ -861,10 +856,8 @@ describe('orderbook_asks: open asks, checked fields only', () => {
   it("on testnet4, the orderbook's testnet3 rows pass: it files every test network as testnet3", async () => {
     const testPayTo = 'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx';
     const { probes, orderbook } = await wires({
-      root: {
-        ...(await storedRoot({ networkId: 'testnet4' })),
-        agentPolicy: { policies: {}, spentToday: {} },
-      },
+      policy: null,
+      root: await storedRoot({ networkId: 'testnet4' }),
     });
     orderbook.asksPage.mockResolvedValueOnce({
       total: 2,
@@ -882,10 +875,8 @@ describe('orderbook_asks: open asks, checked fields only', () => {
   it('on regtest, a bcrt address on a regtest ask passes and a mainnet one is left out', async () => {
     const regtestPayTo = 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080';
     const { probes, orderbook } = await wires({
-      root: {
-        ...(await storedRoot({ networkId: 'regtest' })),
-        agentPolicy: { policies: {}, spentToday: {} },
-      },
+      policy: null,
+      root: await storedRoot({ networkId: 'regtest' }),
     });
     orderbook.asksPage.mockResolvedValueOnce({
       total: 2,

@@ -89,6 +89,7 @@ test.describe('CAT-21 dirty-coin funding safety (Path 3 autonomous, regtest)', (
     await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-agent-policy`);
     await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'visible' });
     await page.getByTestId('cat21-agent-policy-save').click();
+    await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'detached' });
 
     const requestId = 'e2e-dirty-coin-funding';
     await stashCat21Request(page, requestId, {

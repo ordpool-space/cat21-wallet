@@ -10,6 +10,7 @@ import { analytics } from '@shared/utils/analytics';
 
 import { useOnMount } from '@app/common/hooks/use-on-mount';
 import { ButtonRow } from '@app/components/layout';
+import { ApproveButton } from '@app/features/shown-fee/approve-button';
 
 interface TaprootUtxoWarningResponse {
   userAcceptedRisk: boolean;
@@ -43,9 +44,15 @@ export const TaprootUtxoWarningDialog = createCallable<WarningProps, TaprootUtxo
             >
               Cancel
             </Button>
-            <Button onClick={() => call.end({ userAcceptedRisk: true })} type="submit" flexGrow={1}>
+            {/* HACK -- Cat21: takes a deliberate press only. Upstream: a Button with onClick. */}
+            <ApproveButton
+              shown={reason}
+              onApprove={() => call.end({ userAcceptedRisk: true })}
+              type="submit"
+              flexGrow={1}
+            >
               I understand, continue
-            </Button>
+            </ApproveButton>
           </ButtonRow>
         }
       >

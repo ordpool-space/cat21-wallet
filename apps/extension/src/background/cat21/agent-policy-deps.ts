@@ -7,13 +7,8 @@ import {
   evaluateAgentPolicyCaps as sdkEvaluateAgentPolicyCaps,
 } from 'ordpool-sdk/core';
 
+import { type AccountLimits, isAgentModeOn } from '@shared/cat21/agent-limits';
 import { LIMITS_UNREADABLE, readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
-
-import type { RootState } from '@app/store';
-import {
-  selectAgentPolicyForAccount,
-  selectIsAgentModeEnabledForAccount,
-} from '@app/store/agent-policy/agent-policy.selectors';
 
 import type {
   Cat21AcceptBidIntent,
@@ -26,10 +21,10 @@ import type {
 } from './types';
 
 /**
- * The slice of `Cat21RpcDeps` owned by the agent-policy Redux slice. Produces
+ * The slice of `Cat21RpcDeps` owned by the spending limits. Produces
  * the two deps that hang off the per-account policy:
  *
- *   - `agentMode.enabled`:     read from `selectIsAgentModeEnabledForAccount`
+ *   - `agentMode.enabled`:     read by `isAgentModeOn`
  *   - `evaluateAgentPolicy()`: translates a `Cat21Intent` into the
  *                               SDK's `AgentActionContext` and enforces the
  *                               per-account CAPS (via the SDK's
@@ -45,19 +40,17 @@ import type {
  * Wiring this together with the keychain / sign / broadcast deps is the
  * dispatcher-construction caller's job. This module just makes the
  * agent-policy half trivial to plug in and impossible to get out of sync with
- * the slice.
+ * the limits.
  */
 
 // HACK -- Cat21: removed `export` (consumed by the next dispatcher-wiring slice). HARD RULE #5: restore on wire-up.
 interface AgentPolicyDepsArgs {
   /**
-   * Pure-function snapshot reader. The dispatcher is called outside the
-   * React tree, so it can't `useSelector`. Instead it takes a function
-   * that returns the current store state, typically `() => store.getState()`.
+   * The limits of the account the dispatcher is acting on behalf of, as they
+   * were last read. While they have not been read, `'unreadable'`: nothing is
+   * signed then.
    */
-  getState(): RootState;
-  /** The accountId the dispatcher is acting on behalf of. */
-  accountId: string;
+  limits(): AccountLimits;
   /**
    * The account's spend booked today in the spend ledger (the background's
    * `SpendLedger.spentToday`, read when the action starts).
@@ -100,7 +93,7 @@ interface AgentPolicyDeps {
  * intent kind drops in here with both the detection branch AND the
  * SDK kind mapping in one place.
  */
-function detectIntentKind(intent: Cat21Intent): AgentActionKind {
+export function detectIntentKind(intent: Cat21Intent): AgentActionKind {
   // `bidSats` is unique to buy, so it is checked before `catId` (buy carries it too).
   if ('bidSats' in intent) return 'cat21_place_bid';
   if ('priceSats' in intent) return 'cat21_create_ask';
@@ -291,9 +284,9 @@ export function evaluateCat21Caps(
 }
 
 /**
- * Build the two agent-policy deps that read the slice. The
- * factory is "live": each call to `evaluateAgentPolicy` reads the
- * latest store state, so a policy change in the settings UI is picked
+ * Build the two agent-policy deps that read the limits. The
+ * factory is "live": each call to `evaluateAgentPolicy` asks for the
+ * latest limits, so a policy change in the settings UI is picked
  * up by the next action without dispatcher reconstruction.
  *
  * If the account has no policy stored (the first-run wizard hasn't
@@ -304,20 +297,20 @@ export function evaluateCat21Caps(
  * request proceeds to the human-confirm dialog.
  */
 export function makeAgentPolicyDeps(args: AgentPolicyDepsArgs): AgentPolicyDeps {
-  const { getState, accountId, spentToday, getOwnAddresses } = args;
+  const { limits, spentToday, getOwnAddresses } = args;
 
   return {
     agentMode: {
       get enabled(): boolean {
-        return selectIsAgentModeEnabledForAccount(getState(), accountId);
+        return isAgentModeOn(limits());
       },
     },
     evaluateAgentPolicy(
       intent: Cat21Intent,
       resolved?: Cat21ResolvedActionFacts
     ): { allowed: true } | { allowed: false; reason: string; detail?: string } {
-      const stored = selectAgentPolicyForAccount(getState(), accountId);
-      const policy = stored === undefined ? undefined : readStoredAgentPolicy(stored);
+      const stored = limits();
+      const policy = stored === 'none' ? undefined : readStoredAgentPolicy(stored);
       // An entry that is there but cannot be read hides caps: nothing is signed.
       if (policy === null) return { allowed: false, reason: LIMITS_UNREADABLE };
       return evaluateCat21Caps(

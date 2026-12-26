@@ -1,8 +1,11 @@
+import { type OpensAt, isOpensAt } from './cat21/damaged-spend-record';
+
 /**
- * The popup's two questions to the service worker's spend ledger, the one
+ * The popup's three questions to the service worker's spend ledger, the one
  * counter of the daily limits for manual and autonomous actions (HARD RULE
  * #12): the account's spend booked today, and booking what a manual signature
- * is about to spend, before the popup signs. They go over their own port
+ * is about to spend, before the popup signs; and whether the wallet is still on the
+ * account and network a window shows, before it publishes an ask. They go over their own port
  * (`CAT21_SPEND_PORT`), one question per connection the popup opens, so only
  * the service worker answers: every open extension page answers a broadcast runtime
  * message. The service worker answers only its own extension pages
@@ -11,18 +14,31 @@
 export const CAT21_SPEND_PORT = 'cat21-spend';
 export type Cat21SpendRequest =
   | { source: 'cat21-spend'; kind: 'spent-today'; accountId: string }
+  | { source: 'cat21-spend'; kind: 'in-use'; accountId: string; networkId: string }
   | {
       source: 'cat21-spend';
       kind: 'book-manual';
       accountId: string;
+      /** The id of the network configuration the window shows. */
+      networkId: string;
       /** The PSBT the popup is about to sign, hex. */
       psbtHex: string;
       inputIndexes: 'all' | number[];
       /** The popup's account, as it derives it for its own signature. */
       account: { paymentAddress: string; ordinalsAddress: string; ordinalsPublicKey: string };
+      /**
+       * The kept request the window was opened for, null for one the person opened in the
+       * wallet. The service worker reads from it who asked.
+       */
+      requestId: string | null;
+      /** The person ticked that the daily limit is not checked, while the ledger is damaged. */
+      isTicked: boolean;
     };
 
-export type Cat21SpendReply = { ok: true; sats: number } | { ok: false; reason: string };
+export type Cat21SpendReply =
+  | { ok: true; sats: number }
+  /** `opensAt`: for a damaged ledger, when a new one begins. */
+  | { ok: false; reason: string; opensAt?: OpensAt };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -32,10 +48,14 @@ export function isCat21SpendRequest(message: unknown): message is Cat21SpendRequ
   if (!isRecord(message) || message.source !== 'cat21-spend') return false;
   if (typeof message.accountId !== 'string') return false;
   if (message.kind === 'spent-today') return true;
+  if (typeof message.networkId !== 'string') return false;
+  if (message.kind === 'in-use') return true;
   const account = message.account;
   return (
     message.kind === 'book-manual' &&
     typeof message.psbtHex === 'string' &&
+    (message.requestId === null || typeof message.requestId === 'string') &&
+    typeof message.isTicked === 'boolean' &&
     isRecord(account) &&
     typeof account.paymentAddress === 'string' &&
     typeof account.ordinalsAddress === 'string' &&
@@ -48,7 +68,10 @@ export function isCat21SpendRequest(message: unknown): message is Cat21SpendRequ
 
 function isCat21SpendReply(value: unknown): value is Cat21SpendReply {
   if (!isRecord(value)) return false;
-  return value.ok === true ? typeof value.sats === 'number' : typeof value.reason === 'string';
+  if (value.ok === true) return typeof value.sats === 'number';
+  return (
+    typeof value.reason === 'string' && (value.opensAt === undefined || isOpensAt(value.opensAt))
+  );
 }
 
 /**
@@ -63,6 +86,12 @@ export async function askCat21Spend(
   return isCat21SpendReply(reply) ? reply : { ok: false, reason: 'no-answer' };
 }
 
+/** The end of a lock in the text of a refusal, read again by the window's error copy. */
+function opensText(opensAt: OpensAt | undefined): string {
+  if (typeof opensAt === 'number') return `, opens at ${opensAt}`;
+  return opensAt ? `, opens at least at ${opensAt.atLeast}` : '';
+}
+
 /**
  * Books a manual signature's spend through the service worker before the popup
  * signs; a refusal or a missing or malformed answer throws, so the signature
@@ -73,7 +102,17 @@ export async function bookOrRefuse(
   request: Extract<Cat21SpendRequest, { kind: 'book-manual' }>
 ): Promise<void> {
   const reply = await askCat21Spend(sendMessage, request);
-  if (!reply.ok) throw new Error(`spend-refused: ${reply.reason}`);
+  if (reply.ok) return;
+  throw new Error(`spend-refused: ${reply.reason}${opensText(reply.opensAt)}`);
+}
+
+/** Throws unless the wallet is still on the account and network of `request`. */
+export async function askIfInUse(
+  sendMessage: (message: Cat21SpendRequest) => Promise<unknown>,
+  request: Extract<Cat21SpendRequest, { kind: 'in-use' }>
+): Promise<void> {
+  const reply = await askCat21Spend(sendMessage, request);
+  if (!reply.ok) throw new Error(`wallet-not-in-use: ${reply.reason}`);
 }
 
 /** The parts of a `chrome.runtime.Port` one question needs. */

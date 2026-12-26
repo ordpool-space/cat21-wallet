@@ -16,11 +16,16 @@ export interface InputForm {
   coversAmount: boolean;
 }
 
-function isSame(a: Uint8Array | undefined, b: Uint8Array): boolean {
+export function isSame(a: Uint8Array | undefined, b: Uint8Array): boolean {
   return a !== undefined && bytesToHex(a) === bytesToHex(b);
 }
-function hash160(bytes: Uint8Array) {
+export function hash160(bytes: Uint8Array) {
   return ripemd160(sha256(bytes));
+}
+
+/** Whether this is the script a P2WSH output commits to. */
+function isScriptOf(hash: Uint8Array, script: Uint8Array | undefined): boolean {
+  return script !== undefined && isSame(sha256(script), hash);
 }
 
 /** Whether a script names one of these as an item of its own. */
@@ -47,7 +52,7 @@ function merkleRootOf([{ merklePath }, leaf]: TapLeaf): Uint8Array {
  * leaf to the root, and the root with the internal key to the output key (BIP
  * 341, "Script validation rules").
  */
-function isLeafOf(outputKey: Uint8Array, leaf: TapLeaf) {
+export function isLeafOf(outputKey: Uint8Array, leaf: TapLeaf) {
   const [{ version, internalKey }, script] = leaf;
   const leafVersion = script[script.length - 1];
   const [tweaked, parity] = btc.utils.taprootTweakPubkey(internalKey, merkleRootOf(leaf));
@@ -165,6 +170,31 @@ export function inputFormOf(
   } catch {
     // Final scripts that cannot be read show nothing.
     return null;
+  }
+}
+
+/**
+ * Whether a coin is spent through a script the input does not show, so that
+ * nobody can say whose keys are in it. A taproot coin says so by its merkle root.
+ */
+export function hidesItsScript(input: TransactionInput): boolean {
+  const { index = 0, nonWitnessUtxo, witnessUtxo } = input;
+  const coin = nonWitnessUtxo?.outputs[index] ?? witnessUtxo;
+  if (!coin) return true;
+  try {
+    const output = btc.OutScript.decode(coin.script);
+    const isFinal = !!input.finalScriptWitness?.length || !!input.finalScriptSig?.length;
+    const shown = isFinal ? { ...input, ...finalScriptsOf(input, output.type) } : input;
+    if (output.type === 'tr') return !!shown.tapMerkleRoot?.length && !shown.tapLeafScript?.length;
+    if (output.type === 'wsh') return !isScriptOf(output.hash, shown.witnessScript);
+    if (output.type !== 'sh') return false;
+    const { redeemScript, witnessScript } = shown;
+    if (!redeemScript || !isSame(output.hash, hash160(redeemScript))) return true;
+    const wrapped = btc.OutScript.decode(redeemScript);
+    return wrapped.type === 'wsh' && !isScriptOf(wrapped.hash, witnessScript);
+  } catch {
+    // What cannot be read shows nothing.
+    return true;
   }
 }
 

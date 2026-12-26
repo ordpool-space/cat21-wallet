@@ -17,8 +17,9 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
+import { AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY } from '@shared/storage/agent-limits-keys';
 import { goesWithWallet } from '@shared/storage/goes-with-wallet';
-import { SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
+import { SPEND_LEDGER_DAMAGED_KEY, SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
 
 const REPO_ROOT = join(fileURLToPath(import.meta.url), '../../../../..');
 const EXTENSION_ROOT = join(REPO_ROOT, 'apps/extension');
@@ -264,9 +265,9 @@ describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
     // with a locktime-21 fixture (cat21-rbf-replacement.spec.ts); this pins that
     // the hook calls them with the original's values.
     expect(src).toMatch(
-      /const newTx = createLocktimePreservingReplacement\(payload\.tx\.locktime\);/
+      /const newTx = createLocktimePreservingReplacement\(payload\.original\.locktime\);/
     );
-    expect(src).toMatch(/assertReplacementKeepsLocktime\(newTx, payload\.tx\.locktime\);/);
+    expect(src).toMatch(/assertReplacementKeepsLocktime\(newTx, payload\.original\.locktime\);/);
     expect(src).not.toMatch(/new btc\.Transaction\(/);
   });
 
@@ -282,9 +283,9 @@ describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
       )
     );
     expect(hook).toMatch(
-      /const descendants = useReplacementDescendants\(btcTx\.txid, btcTx\.vout\.length\);/
+      /const descendants = useReplacementDescendants\(\s*txid,\s*originalRead\.status === 'read' \? originalRead\.original\.outputs\.length : null\s*\);/
     );
-    expect(hook).toMatch(/^\s*descendantFeeSats,$/m);
+    expect(hook).toMatch(/minimumReplacementFeeRate\(\{ \.\.\.feeRules, descendantFeeSats \}\)/);
     expect(hook).toMatch(/evictedFeeSats: number = descendantFeeSats/);
     expect(hook).toMatch(/descendantFeeSats: evictedFeeSats,/);
     expect(hook).toMatch(/if \(descendants\.status !== 'known'\) \{/);
@@ -305,13 +306,15 @@ describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
     const dir = 'src/app/features/dialogs/transaction-action-dialog';
     const hook = liveCode(read(join(EXTENSION_ROOT, dir, 'hooks/use-btc-increase-fee.ts')));
     expect(hook).toMatch(
-      /const checked = await bumpCheck\.check\(\);\s*if \(!isOpen\.current\) return;\s*if \(checked\.status === 'refused'\) throw new Error\(checked\.message\);\s*const now = latestQuoteFee\.current\(readFeeRate\(\) \?\? '', checked\.descendantFeeSats\);\s*if \(now\.feeSats !== shown\.feeSats\) \{[^}]*\{[^}]*\}\);\s*return;\s*\}\s*const \{ tx, signingConfig \} = generateUnsignedTx\(\{[^}]*inputs: checked\.inputs,/u
+      /const checked = await bumpCheck\.check\(\);\s*if \(!isOpen\.current\) return;\s*if \(checked\.status === 'refused'\) throw new Error\(checked\.message\);\s*const now = latestQuoteFee\.current\(readFeeRate\(\) \?\? '', checked\.evicted\.feeSats\);\s*const evictsMore = evictsUnnamed\(checked\.evicted, descendants\);\s*if \(evictsMore \|\| now\.feeSats !== shown\.feeSats\) \{[^}]*\{[^}]*\}\);\s*return;\s*\}\s*const \{ tx, signingConfig \} = generateUnsignedTx\(\{[^}]*inputs: checked\.inputs,/u
     );
     expect(hook).toMatch(/payload\.inputs\.forEach\(input => \{/u);
     expect(hook).not.toMatch(/zeroIndexDerivationPath|p2wpkh/u);
     const dialog = liveCode(read(join(EXTENSION_ROOT, dir, 'increase-btc-fee-dialog.tsx')));
     expect(dialog).toMatch(/bumpCheck\.status === 'allowed'/u);
-    expect(dialog).toMatch(/isDisabled=\{isBroadcasting \|\| isSubmitting \|\| !offersBump\}/u);
+    expect(dialog).toMatch(
+      /isDisabled=\{isBroadcasting \|\| isSubmitting \|\| !offersBump \|\| !isSeen\}/u
+    );
   });
 
   it('a fee bump keeps a transaction a later one depends on, read anew on every check', () => {
@@ -321,9 +324,27 @@ describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
     const dir = 'src/app/features/dialogs/transaction-action-dialog/hooks';
     const check = liveCode(read(join(EXTENSION_ROOT, dir, 'use-bump-check.ts')));
     expect(check).toMatch(
-      /readDescendants: \(\) =>\s*readEvictableDescendants\(\s*tx\.txid,\s*tx\.vout\.length,\s*esploraDescendantPort\(bitcoinUrl\),\s*readOwnAddresses\s*\)/u
+      /readDescendants: \(\{ txid: replaced, outputs \}\) =>\s*readEvictableDescendants\(\s*replaced,\s*outputs\.length,\s*esploraDescendantPort\(bitcoinUrl\),\s*readOwnAddresses\s*\)/u
     );
     expect(check).not.toMatch(/useReplacementDescendants/u);
+  });
+
+  it('a fee bump takes the original from its bytes, never from the list of transactions', () => {
+    // What counts as the original is unit-tested (read-original.spec.ts,
+    // original-transaction.spec.ts); this pins that nothing else is read.
+    const dir = 'src/app/features/dialogs/transaction-action-dialog/hooks';
+    const hook = liveCode(read(join(EXTENSION_ROOT, dir, 'use-btc-increase-fee.ts')));
+    expect(hook).toContain('export function useBtcIncreaseFee(txid: string) {');
+    expect(hook).toContain('const originalRead = useOriginalTransaction(txid);');
+    expect(hook).toContain('useBumpCheck(txid, originalRead, currentBitcoinAddress)');
+    expect(hook).not.toMatch(/\bbtcTx\b|\bBitcoinTx\b|\bvout\.|scriptpubkey/u);
+    const dialog = liveCode(read(join(EXTENSION_ROOT, dir, '../increase-btc-fee-dialog.tsx')));
+    expect(dialog).toContain("const txid = useLocationStateWithCache('txid');");
+    expect(dialog).toMatch(/<ReplacementOutputs\s*outputs=\{original\.outputs\}/u);
+    expect(dialog).not.toMatch(/\bbtcTx\b|BitcoinTransactionItem/u);
+    const check = liveCode(read(join(EXTENSION_ROOT, dir, 'use-bump-check.ts')));
+    expect(check).toContain('readParents: coins => readCoinsOnNetwork(coins, signingNetwork),');
+    expect(check).not.toMatch(/\bBitcoinTx\b/u);
   });
 
   it('the increase-fee hook gives every input the replacement sequence', () => {
@@ -1106,13 +1127,10 @@ describe('HARD RULE #5: comments in upstream files stay; HACK markers carve out 
 });
 
 describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
-  it('the agent-policy slice wires two reducers and the expected state shape', () => {
+  it('the agent-policy slice holds the expected state shape, and nothing changes it', () => {
     // Pins the iter 10a contract: changing the slice shape (adding a
-    // policy field, dropping a reducer, renaming a key) must visibly
-    // touch this spec. The wizard / settings UI reads through the
-    // slice; the dispatcher reads through the slice; downstream
-    // refactors that desync the slice from its readers are caught
-    // here before they hit users.
+    // policy field, renaming a key) must visibly touch this spec: the
+    // limits and the ledger read it once, when they move out of it.
     const src = read(
       join(REPO_ROOT, 'apps/extension/src/app/store/agent-policy/agent-policy.slice.ts')
     );
@@ -1121,62 +1139,168 @@ describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
     expect(src).toMatch(
       /spentToday:\s*Record<string,\s*\{\s*sats:\s*number;\s*dayKey:\s*string\s*\}>/
     );
-    // The two reducers the wizard and the settings UI rely on.
-    expect(src).toMatch(/setPolicyForAccount/);
-    expect(src).toMatch(/clearPolicyForAccount/);
+    expect(src).toMatch(/reducers:\s*\{\}/);
   });
 
   it('the slice is registered in the root reducer under `agentPolicy`', () => {
-    // The wallet's `RootState` shape carries `agentPolicy`. Without
-    // this wire-up, `selectAgentPolicyForAccount` reads `undefined`
-    // and the dispatcher refuses every autonomous call as
-    // 'agent-disabled', a silent failure mode that this spec catches.
+    // The wallet's `RootState` shape carries `agentPolicy`. The limits move from
+    // there into their own key once (`background/cat21/agent-limits.ts`); without
+    // this wire-up redux-persist would drop them before they have moved.
     const src = read(join(REPO_ROOT, 'apps/extension/src/app/store/index.ts'));
     expect(src).toMatch(/import\s+\{\s*agentPolicySlice\s*\}/);
     expect(src).toMatch(/agentPolicy:\s*ReturnType<typeof agentPolicySlice\.reducer>/);
     expect(src).toMatch(/agentPolicy:\s*agentPolicySlice\.reducer/);
   });
 
-  it('every page changes limits and agent mode through the save that ends once they are stored', () => {
+  it('a new part of the stored wallet state needs a decision where it is stored', () => {
+    const source = liveCode(read(join(EXTENSION_ROOT, 'src/shared/storage/redux-persist.ts')));
+    const list = /\bwhitelist: \[([^\]]*)\]/u.exec(source)?.[1] ?? '';
+    expect([...list.matchAll(/'([^']+)'/gu)].map(([, part]) => part).sort()).toEqual([
+      'active',
+      // The limits have an entry of their own (`agent-limits-keys.ts`).
+      'agentPolicy',
+      'analytics',
+      'appPermissions',
+      'chains',
+      'keychains',
+      'manageTokens',
+      'networks',
+      'settings',
+      'softwareKeys',
+      'wallets',
+    ]);
+  });
+
+  it('the limits have one place and one writer, the service worker', () => {
     const src = join(EXTENSION_ROOT, 'src');
-    function filesNaming(name: string) {
+    function filesNaming(pattern: RegExp) {
       return findFiles([src], ['.ts', '.tsx'])
         .filter(file => !/\.spec\.tsx?$/u.test(file))
-        .filter(file => new RegExp(`\\b${name}\\b`, 'u').test(liveCode(read(file))))
+        .filter(file => pattern.test(liveCode(read(file))))
         .map(file => file.slice(src.length + 1))
         .sort();
     }
     const slice = 'app/store/agent-policy/agent-policy.slice.ts';
     const hooks = 'app/store/agent-policy/agent-policy.hooks.ts';
-    const confirm = 'app/store/agent-policy/confirm-limits.ts';
-    const known = 'app/store/agent-policy/limits-not-stored.slice.ts';
-    expect(filesNaming('setPolicyForAccount')).toEqual([hooks, slice]);
-    expect(filesNaming('clearPolicyForAccount')).toEqual([hooks, slice]);
-    expect(filesNaming('takeOverStoredPolicy')).toEqual([slice, confirm]);
-    // What a read found lives in the page only, never in what redux-persist writes.
-    expect(filesNaming('limitsNotStoredSlice')).toEqual([known, 'app/store/index.ts']);
-    expect(filesNaming('agentModeTurnedOffSlice')).toEqual([known, 'app/store/index.ts']);
-    expect(filesNaming('agentModeTurnedOn')).toEqual([confirm, known]);
-    expect(filesNaming('limitsNotStored')).toEqual([
-      hooks,
-      'app/store/agent-policy/agent-policy.selectors.ts',
-      confirm,
-      known,
-      'app/store/index.ts',
+    const reading = 'app/store/agent-policy/use-agent-limits.ts';
+    const keys = 'shared/storage/agent-limits-keys.ts';
+    const messages = 'shared/cat21-limits-messages.ts';
+    const store = 'background/cat21/agent-limits.ts';
+    const background = 'background/background.ts';
+    // Who names the keys: the store writes them, a page only listens for a change,
+    // removing the wallet empties them. No content script does.
+    expect(
+      filesNaming(
+        /AGENT_LIMITS_KEY|AGENT_MODE_OFF_KEY|agentModeOffKey|cat21:agent-|cat21-agent-mode-off/u
+      )
+    ).toEqual([
+      reading,
+      store,
+      // Tells an agent call that limits changed.
+      'background/cat21/wallet-change-mark.ts',
+      keys,
+      'shared/storage/goes-with-wallet.ts',
     ]);
-    expect(liveCode(read(join(src, 'shared/storage/redux-persist.ts')))).not.toMatch(
-      /limitsNotStored|agentModeTurnedOff/u
+    expect(filesNaming(/\bnoAgentLimits\b/u)).toEqual([
+      store,
+      keys,
+      'shared/storage/goes-with-wallet.ts',
+    ]);
+    expect(liveCode(read(join(src, reading)))).not.toMatch(/storage\.(local|session)/u);
+    // One instance, so there is one order of saves.
+    expect(filesNaming(/\bcreateAgentLimits\(/u)).toEqual([background, store]);
+    const wiring = liveCode(read(join(src, background)));
+    expect(wiring.match(/\bcreateAgentLimits\(/gu)).toHaveLength(1);
+    expect(wiring).toMatch(/^const agentLimits = createAgentLimits\(/mu);
+    // Saves of limits and bookings of a spend share one order.
+    expect(wiring).toContain('const limitsAndSpendInTurn = createOneAtATime();');
+    expect(wiring).toMatch(
+      /= createSpendLedger\(\{[^}]*\boneAtATime: limitsAndSpendInTurn,\s*\}\)/u
     );
-    expect(filesNaming('useStoreAgentPolicyFor')).toEqual([hooks]);
-    expect(filesNaming('useSaveAgentPolicyFor')).toEqual([
+    expect(wiring).toMatch(/= createAgentLimits\(\{[^}]*\boneAtATime: limitsAndSpendInTurn,/u);
+    expect(wiring.match(/\blimitsAndSpendInTurn\b/gu)).toHaveLength(3);
+    // Every page saves through one hook, and reads through another.
+    expect(filesNaming(/\baskToSaveLimits\b/u)).toEqual([hooks, messages]);
+    expect(filesNaming(/\baskForLimits\b/u)).toEqual([
+      'app/pages/cat21-confirm/use-cat21-rpc-deps.ts',
+      reading,
+      messages,
+    ]);
+    expect(filesNaming(/\buseSaveAgentPolicyFor\b/u)).toEqual([
       'app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.tsx',
       hooks,
     ]);
-    const saving = liveCode(read(join(src, hooks)));
-    // The clearer waits for a page and is not exported.
-    expect(saving).not.toMatch(/export function useClearAgentPolicyForCurrentAccount/u);
-    expect(saving).toMatch(
-      /if \(!storePolicyFor\(accountKey, policy\)\) return 'another-account';\s+const turn = beginTurn\(accountKey\);\s+const isKeptOff[\s\S]{0,250}?\}\s+store\.dispatch\(limitsNotStored\([^;]+;\s+return confirmLimits\(/u
+    // Only what moves the limits out of the stored state, once, reads them there.
+    expect(filesNaming(/\bagentPolicy\b(?!\.(agentMode|evaluateAgentPolicy))/u)).toEqual([
+      'app/pages/cat21-confirm/use-cat21-rpc-deps.ts',
+      slice,
+      'app/store/index.ts',
+      store,
+      'background/cat21/spend-ledger.ts',
+      'shared/storage/redux-persist.ts',
+    ]);
+    // The first is a local name, no state.
+    expect(liveCode(read(join(src, 'app/pages/cat21-confirm/use-cat21-rpc-deps.ts')))).not.toMatch(
+      /getState|useSelector|useStore/u
+    );
+  });
+
+  it('agent mode is turned off in one way, which counts at once', () => {
+    const src = join(EXTENSION_ROOT, 'src');
+    const store = liveCode(read(join(src, 'background/cat21/agent-limits.ts')));
+    function count(pattern: RegExp) {
+      return [...store.matchAll(pattern)].length;
+    }
+    // Off is noted before anything is awaited, and in this one function.
+    expect(store).toMatch(
+      /async function turningOffAtOnce\([^{]*\): Promise<SavedLimits> \{\s*turningOff\.push\(accountId\);\s*changes \+= 1;\s*try \{\s*await writeOff\(accountId, true\)/u
+    );
+    expect(count(/turningOff\.push\(/gu)).toBe(1);
+    // One function writes the entry for off: at once, and again in its turn.
+    expect(count(/\[agentModeOffKey\(\w+\)\]:/gu)).toBe(1);
+    expect(count(/writeOff\(accountId, true\)/gu)).toBe(2);
+    // Whatever turns it off goes through it, limits saved as off included.
+    expect(store).toMatch(
+      /if \(isAgentModeOn\(limits\)\) \{\s*const markAtClick = [^;]*;\s*markAtClick\.catch\([^;]*;\s*return oneAtATime\(\(\) => saveOn\([^;]*;\s*\}\s*const off = \{ \.\.\.limits, enabled: false \};\s*return turningOffAtOnce\(/u
+    );
+    expect(store).toMatch(
+      /turnOff\(accountId: string\): Promise<SavedLimits> \{\s*return turningOffAtOnce\(/u
+    );
+    expect(count(/\bsaveOff\(/gu)).toBe(2);
+    expect(count(/\bconfirmOff\(/gu)).toBe(2);
+    // A page asks for it through one hook.
+    const asking = findFiles([src], ['.ts', '.tsx'])
+      .filter(file => !/\.spec\.tsx?$/u.test(file))
+      .filter(file => /\baskToTurnAgentModeOff\b/u.test(liveCode(read(file))))
+      .map(file => file.slice(src.length + 1))
+      .sort();
+    expect(asking).toEqual([
+      'app/store/agent-policy/agent-policy.hooks.ts',
+      'shared/cat21-limits-messages.ts',
+    ]);
+  });
+
+  it('a window puts an action to the stored limits before it signs or publishes', () => {
+    const deps = liveCode(
+      read(join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-cat21-rpc-deps.ts'))
+    );
+    expect(deps).toMatch(
+      /async function assertMayPublish\(\) \{\s*await agentPolicy\.assertStillAllowed\(\);\s*await askIfInUse\(/u
+    );
+    expect(deps).toMatch(/await assertMayPublish\(\);\s*await publishAskWithSession\(/u);
+    expect(deps).toMatch(/confirmAskPublication: assertMayPublish,/u);
+  });
+
+  it('only the service worker answers on the limits port, and only its own pages', () => {
+    const src = join(EXTENSION_ROOT, 'src');
+    expect(liveCode(read(join(src, 'background/background.ts')))).toMatch(
+      /if \(port\.name !== CAT21_LIMITS_PORT\) return;\s*answerCat21LimitsPort\(port, \{\s*isOwnPage: s => isOwnExtensionPageSender\(/u
+    );
+    expect(liveCode(read(join(src, 'background/cat21/answer-limits-port.ts')))).toMatch(
+      /if \(!wires\.isOwnPage\(sender\)\) return \{ refused: 'sender-refused' \};\s*const request/u
+    );
+    expect(liveCode(read(join(src, 'shared/analytics/session-duration-tracking.ts')))).toMatch(
+      /if \(port\.name === CAT21_LIMITS_PORT\) return;/u
     );
   });
 
@@ -1794,10 +1918,10 @@ describe('iter 13b: wizard form surfaces allowedOperations', () => {
 
   it('stored limits are read in one place by the popup and the background', () => {
     const readers = [
-      'src/background/cat21/decode-agent-policy.ts',
-      'src/background/cat21/decode-wallet-probe-state.ts',
+      'src/background/cat21/agent-limits.ts',
+      'src/shared/cat21/agent-limits.ts',
       'src/background/cat21/agent-policy-deps.ts',
-      'src/app/store/agent-policy/agent-policy.selectors.ts',
+      'src/app/pages/cat21-confirm/limits-gate.ts',
       'src/app/pages/cat21-confirm/use-cat21-rpc-deps.ts',
       'src/app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.helper.ts',
     ];
@@ -1934,10 +2058,10 @@ describe('audit H1: Path 3 autoconfirm gated on wallet-unlocked state', () => {
     );
   });
 
-  it('autoconfirm effect re-runs on unlock + session-key + funding-query + cat-query + spend-ledger state (no false-deny/false-reject latch)', () => {
+  it('autoconfirm effect re-runs on unlock + session-key + funding-query + cat-query + spend-ledger + limits state (no false-deny/false-reject latch)', () => {
     const src = read(join(REPO_ROOT, ROUTE));
     expect(src).toMatch(
-      /\}\s*,\s*\[\s*urlRequest\.status,\s*otherOwner,\s*isWalletUnlocked,\s*hasSessionKey,\s*intentNeedsFunding,\s*fundingQueryLoading,\s*fundingUtxos\.readFailed,\s*catIdHint,\s*catQueryLoading,\s*spentToday\.isFetchedAfterMount,\s*spentToday\.isFetching,\s*spentToday\.isError,?\s*\]\)/
+      /\}\s*,\s*\[\s*urlRequest\.status,\s*otherOwner,\s*isWalletUnlocked,\s*hasSessionKey,\s*intentNeedsFunding,\s*fundingQueryLoading,\s*fundingUtxos\.readFailed,\s*catIdHint,\s*catQueryLoading,\s*spentToday\.isFetchedAfterMount,\s*spentToday\.isFetching,\s*spentToday\.isError,\s*shownLimits\.state,?\s*\]\)/
     );
   });
 
@@ -2120,7 +2244,10 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toMatch(/approveDisabled=\{approveDisabled\}/);
     // The CTA gate is `isApproveBlocked(model)`, which holds the button while
     // loading (checking) and on any blocked status, not only insufficient.
-    expect(src).toMatch(/approveDisabled\s*=\s*isApproveBlocked\(fundingModel\)/);
+    // Before it, the limits have to be read.
+    expect(src).toMatch(
+      /approveDisabled\s*=\s*shownLimits\.state !== 'read' \|\|\s*isApproveBlocked\(fundingModel\)/
+    );
     // The notice shown is the gate's own model, also beside a click's error;
     // the error steps back when the box says the same.
     expect(src).toMatch(/<Cat21FundingNotice\s+model=\{fundingModel\}/);
@@ -2160,12 +2287,14 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toMatch(
       /const amountShown = isAmountShown\(declared, \{\s*costLine: costLineModel,\s*proceeds: proceedsModel/
     );
-    expect(src).toContain('approveHeldReason={otherOwnerReason ?? amountMissing}');
+    expect(src).toMatch(
+      /approveHeldReason=\{\s*otherOwnerReason \?\?\s*\(agentLock\s*\? agentWindowLockedSentence\(agentLock\.opensAt\)\s*: \(amountMissing \?\? limitsMissing\)\)/
+    );
     // A policy refusal holds Approve too (HARD RULE #12), so does an answer
     // that leaves open whether the transaction went out, and so does a cat
     // UTXO still being read or refused, and what was signed with the coins before.
     expect(src).toMatch(
-      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*!amountShown \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*signedBefore\.isReading \|\|\s*isMovedByMessage \|\|\s*consentRequestOpen \|\|\s*otherOwner !== null;/
+      /const approveDisabled =\s*shownLimits\.state !== 'read' \|\|\s*isApproveBlocked\(fundingModel\) \|\|\s*!amountShown \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*signedBefore\.isReading \|\|\s*consentRequestOpen \|\|\s*otherOwner !== null \|\|\s*agentLock !== null \|\|\s*\(isTickNeeded && !isDayTicked\);/
     );
     expect(src).toMatch(
       /const consentRequestOpen =\s*consentHoldsApprove\(catUnit, consentOutlook, assetConsents\) \|\| landingRequestOpen;/
@@ -2295,7 +2424,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // that the autoconfirm effect consults it before it confirms.
     const src = read(join(REPO_ROOT, ROUTE));
     expect(src).toMatch(
-      /\n\s+if \(!mayAutoConfirm\(urlRequest\)\) return;[\s\S]{0,4000}confirm\(declaredRequest\);/
+      /\n\s+if \(!mayAutoConfirm\(urlRequest\)\) return;[\s\S]{0,4500}confirm\(declaredRequest\);/
     );
     expect(src.match(/confirm\(declaredRequest\);/g)).toHaveLength(1);
   });
@@ -2308,7 +2437,11 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toContain('const spentToday = useCat21SpentToday();');
     // A read made for this dialog: a cached or stored figure does not count.
     expect(src).toMatch(
-      /if \(!spentToday\.isFetchedAfterMount \|\| spentToday\.isFetching\) return;\s*if \(spentToday\.isError\) \{[\s\S]{0,300}detail: `spend-ledger-not-read: \$\{spentToday\.error\.message\}`[\s\S]{0,120}return;\s*\}\s*autoConfirmedRef\.current = true;\s*confirm\(declaredRequest\);/
+      /if \(!spentToday\.isFetchedAfterMount \|\| spentToday\.isFetching\) return;\s*if \(spentToday\.isError\) \{[\s\S]{0,300}detail: `spend-ledger-not-read: \$\{spentToday\.error\.message\}`[\s\S]{0,120}return;\s*\}\s*(?:\/\/[^\n]*\s*)*if \(typeof spentToday\.data === 'object'\) \{[\s\S]{0,200}agentLockedDetail\(spentToday\.data\.opensAt\)[\s\S]{0,60}return;\s*\}\s*(?:\/\/[^\n]*\s*)*if \(shownLimits\.state === 'checking'\) return;/
+    );
+    // Then for the limits themselves; a failed read is answered, never confirmed.
+    expect(src).toMatch(
+      /if \(shownLimits\.state === 'checking'\) return;\s*if \(shownLimits\.state === 'not-read'\) \{[\s\S]{0,300}return;\s*\}\s*autoConfirmedRef\.current = true;\s*confirm\(declaredRequest\);/
     );
     const deps = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-cat21-rpc-deps.ts'));
     expect(deps).toContain('const spentTodayQuery = useCat21SpentToday();');
@@ -2375,10 +2508,10 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(rbf).toMatch(/feeSats: shown\.feeSats,/);
     expect(rbf).toMatch(/newTx\.fee !== BigInt\(payload\.feeSats\)/);
     expect(rbf).toMatch(/return quoteReplacementFee\(feeRate, \{/);
-    expect(rbf).toMatch(/replacementVsize: feeVsize,/);
+    expect(rbf).toMatch(/replacementVsize: replacementVsize\(weight, inputs\.length\),/);
     // The original's real size, and the single change output the increase comes from.
-    expect(rbf).toMatch(/const feeVsize = replacementVsize\(btcTx\.weight, btcTx\.vin\.length\)/);
-    expect(rbf).toMatch(/change: replacementChange,/);
+    expect(rbf).toMatch(/const \{ inputs, outputs, weight \} = original;/);
+    expect(rbf).toMatch(/change:\s*changeOutputs\.length === 1\s*\?/);
   });
 
   it('every fee-rate field takes a fractional rate (no browser step of 1)', () => {
@@ -2438,7 +2571,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
       'const landingRequestOpen = mintLandingHoldsApprove(mintLanding, assetConsents);'
     );
     expect(src).toContain(
-      'submitError={landingRequestOpen && !outcomeUnknown ? null : shownError}'
+      'submitError={(landingRequestOpen || agentLock) && !outcomeUnknown ? null : shownError}'
     );
     expect(src).toMatch(/const isReasonSaid =[^;]*\|\| consentRequestOpen;/);
   });
@@ -2475,6 +2608,11 @@ describe('audit H4: cat21-ord query cache keys are NOT persisted to disk', () =>
     expect(src).toMatch(
       /CAT21_PRIVACY_LEAK_KEY_PREFIXES[\s\S]{0,1000}'cat21-replacement-descendants'/
     );
+  });
+
+  it('CAT21_PRIVACY_LEAK_KEY_PREFIXES lists cat21-agent-limits (its accounts name the wallet)', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/app/common/persistence.ts'));
+    expect(src).toMatch(/CAT21_PRIVACY_LEAK_KEY_PREFIXES[\s\S]{0,1700}'cat21-agent-limits'/);
   });
 
   it('CAT21_PRIVACY_LEAK_KEY_PREFIXES lists cat21-spent-today (a stored figure would stand in for today’s)', () => {
@@ -2635,10 +2773,14 @@ describe('iter 16: SDK validateCat21Operation is the single gate (no consumer-si
     expect(src).toMatch(/allowedOperations:\s*accountCtx\.allowedOperations/);
   });
 
-  it('use-cat21-rpc-deps reads allowedOperations from selectAgentPolicyForAccount and strips the cat21_ prefix', () => {
+  it('use-cat21-rpc-deps reads allowedOperations from the limits the service worker read and strips the cat21_ prefix', () => {
     const src = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-cat21-rpc-deps.ts'));
-    expect(src).toMatch(/selectAgentPolicyForAccount/);
-    expect(src).toMatch(/stripCat21Prefix\(/);
+    expect(src).toMatch(
+      /limitsRef\.current = shownLimits\.state === 'read' \? shownLimits\.limits : 'unreadable';/
+    );
+    expect(src).toMatch(
+      /const policy = readStoredAgentPolicy\(limitsRef\.current\);[\s\S]{0,400}allowedOperations: stripCat21Prefix\(policy\?\.allowedOperations\)/
+    );
     // The prefix-strip implementation lives in the sibling helper (unit-tested
     // in cat21-rpc-deps.helper.spec.ts); the hook imports and calls it.
     const helper = read(
@@ -3202,6 +3344,18 @@ describe('the coins of this wallet’s transactions have one keeper, the service
     ]);
   });
 
+  it('what it sent is kept beside them, in one queue with the notes, and goes with its wallet', () => {
+    const main = code.find(({ file }) => file === 'background/background.ts')?.text ?? '';
+    expect(main).toMatch(
+      /const sentTransactions = createSentTransactions\(\{\s*area: chrome\.storage\.session,\s*inTurn: sessionRecordsInTurn,\s*readWalletId: storedWalletId,/u
+    );
+    expect(goesWithWallet.isOfSession('cat21:sent-transactions')).toBe(true);
+    expect(goesWithWallet.isOfSession('cat21:spent-coins')).toBe(false);
+    expect(main).toContain('sent: sentTransactions,');
+    const naming = code.filter(({ text }) => text.includes('cat21:sent-transactions'));
+    expect(naming.map(({ file }) => file)).toEqual(['shared/storage/sent-transactions-key.ts']);
+  });
+
   it('only that module names their storage entry', () => {
     const naming = code.filter(({ text }) => text.includes('cat21:spent-coins'));
     expect(naming.map(({ file }) => file)).toEqual(['background/cat21/spent-coins.ts']);
@@ -3341,8 +3495,8 @@ describe('the coins of this wallet’s transactions have one keeper, the service
     expect(main).toMatch(
       /const sendDeps = \{\s*coins: spentCoins,[\s\S]{0,400}?assertOrderInUse\(/u
     );
-    expect(main).toContain(
-      'const sendTransaction = createSendTransaction({ ...sendDeps, post: postTransaction });'
+    expect(main).toMatch(
+      /const sendTransaction = createSendTransaction\(\{\s*\.\.\.sendDeps,\s*post: postTransaction,\s*keepSent: \(attempt, rawTx\) => sentTransactions\.keep\(attempt, rawTx\),\s*\}\);/u
     );
     expect(main).toContain('const noteTransaction = createNoteTransaction(sendDeps);');
   });
@@ -3427,7 +3581,7 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
     expect(signatures.length).toBeGreaterThan(0);
     expect(bookings.length).toBe(signatures.length);
     expect(hook).toMatch(
-      /async function bookBeforeSigning\([^)]*\) \{\s*await assertSigningOwnWallet\(signedFor\);\s*await bookOrRefuse\(/u
+      /async function bookBeforeSigning\([^)]*\) \{\s*await assertSigningOwnWallet\(signedFor\);\s*await agentPolicy\.assertStillAllowed\(\);\s*await bookOrRefuse\(/u
     );
     // Each popup signer compares the transaction with what the window shows and
     // books it, before anything is signed.
@@ -3635,10 +3789,19 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
     expect(text.match(/\bsendOverPort\(/gu)).toHaveLength(1);
   });
 
+  it('who asked for a manual spend is read from the kept request, in the service worker', () => {
+    const background = liveCode(read(join(SRC, 'background/background.ts')));
+    expect(background).toMatch(
+      /transportOf: async requestId =>\s*\(await fetchCat21Request\(chrome\.storage\.session, requestId\)\)\?\.transport \?\? null,/u
+    );
+    const messages = liveCode(read(join(SRC, 'shared/cat21-spend-messages.ts')));
+    expect(messages).not.toMatch(/transport|agent/iu);
+  });
+
   it('outside the ledger, only sign-out names its key, and it never writes it', () => {
     const naming = files
       .filter(f => !rel(f).startsWith('background/cat21/spend-ledger'))
-      .filter(f => /\bSPEND_LEDGER_KEY\b|cat21:spend-ledger/u.test(liveCode(read(f))))
+      .filter(f => /\bSPEND_LEDGER_(?:DAMAGED_)?KEY\b|cat21:spend-ledger/u.test(liveCode(read(f))))
       .map(rel)
       .filter(f => f !== 'shared/storage/spend-ledger-key.ts');
     expect(naming).toEqual(['shared/storage/goes-with-wallet.ts']);
@@ -4141,8 +4304,8 @@ describe('no request reaches Leather’s API: coins and history come address by 
 
   it('the worker hears of a change of the wallet and asks the network about a coin', () => {
     const worker = liveCode(read(join(EXTENSION_ROOT, 'src/background/background.ts')));
-    expect(worker).toContain(
-      'const walletChangeMark = createWalletChangeMark({ onChanged: chrome.storage.onChanged });'
+    expect(worker).toMatch(
+      /const walletChangeMark = createWalletChangeMark\(\{\s*onChanged: chrome\.storage\.onChanged,\s*limitsChanges: \(\) => agentLimits\.changeCount\(\),\s*\}\);/u
     );
     expect(worker.match(/\bchangeMark: walletChangeMark,/gu)).toHaveLength(1);
     // Each coin at the built-in server of its own network.
@@ -4398,6 +4561,7 @@ describe('a stored wallet stays until the person removes it or another one is st
   it('every place that names the stored state is known, and only the owner writes it', () => {
     expect(filesWith(/['"`]persist:root['"`]/u)).toEqual([
       'background/background.ts',
+      'background/cat21/agent-limits.ts',
       'background/cat21/background-probe-state.ts',
       'background/cat21/key-access.ts',
       'background/cat21/spend-ledger.ts',
@@ -4496,6 +4660,8 @@ describe('a stored wallet stays until the person removes it or another one is st
       'app/routes/hooks/use-on-tab-closed.ts': ['InternalMethods.OriginatingTabClosed'],
       // Closes the window with the locked wallet, when it is the stored one.
       'app/routes/hooks/use-on-wallet-lock.ts': ['inMemoryKeyActions.lockWallet.type'],
+      // Reads the limits again after a change, and says on their page that agent mode is off.
+      'app/store/agent-policy/use-agent-limits.ts': [],
       // Follows the id of the unlock, which no page shows.
       'app/store/unlock-id.ts': [],
       // Says that the wallet of the window is not the stored one any more; it stays open.
@@ -4523,9 +4689,10 @@ describe('a stored wallet stays until the person removes it or another one is st
         ])
       )
     ).toEqual(windowMessages);
-    // Each file has the listener of its one message, and none beside it.
+    // Each file has the listener of its one message, and none beside it. The limits have two.
     for (const { file, code } of found) {
-      expect(code.match(/\.addListener\(/gu), file).toHaveLength(1);
+      const listeners = file === 'app/store/agent-policy/use-agent-limits.ts' ? 2 : 1;
+      expect(code.match(/\.addListener\(/gu), file).toHaveLength(listeners);
     }
     const container = liveCode(read(join(SRC, 'app/features/container/container.tsx')));
     expect(container).toContain('useOnChangeAccount(followAccountSwitch);');
@@ -4654,8 +4821,8 @@ describe('a window writes only the wallet it was opened with', () => {
   const LOCAL_ACCESSES = {
     // REACT_QUERY_OFFLINE_CACHE: emptied.
     'app/common/persistence.ts': 3,
-    // cat21:spend-ledger: kept. persist:root: replaced, read three times.
-    'background/background.ts': 4,
+    // cat21:spend-ledger: kept. The limits begin anew. persist:root: replaced, read three times.
+    'background/background.ts': 6,
     // addressMonitorStore: emptied.
     'background/monitors/address-monitor.ts': 2,
     // cat21LeatherNoticeHidden: emptied.
@@ -4667,8 +4834,8 @@ describe('a window writes only the wallet it was opened with', () => {
     // persist:root: replaced, read here.
     'shared/storage/get-root-state.ts': 1,
     'shared/storage/migrations/migrate-0-1.ts': 1,
-    // persist:root: replaced.
-    [owner]: 10,
+    // persist:root: replaced. The limits begin anew.
+    [owner]: 11,
   };
 
   it('one file has the lock of the stored wallet', () => {
@@ -4701,7 +4868,8 @@ describe('a window writes only the wallet it was opened with', () => {
         .filter(([, count]) => count > 0)
     );
     expect(accesses).toEqual(LOCAL_ACCESSES);
-    expect(goesWithWallet.keep).toEqual([SPEND_LEDGER_KEY]);
+    expect(goesWithWallet.keep).toEqual([SPEND_LEDGER_KEY, SPEND_LEDGER_DAMAGED_KEY]);
+    expect(Object.keys(goesWithWallet.fresh())).toEqual([AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY]);
   });
 
   it('no step inside the lock sends a message or asks for another lock', () => {
@@ -4745,10 +4913,8 @@ describe('a window writes only the wallet it was opened with', () => {
       'background/cat21/stored-root.ts',
     ]);
     expect(filesWith(/new StateUnreadableError\(/u)).toEqual(['background/cat21/stored-root.ts']);
-    // The site's: the permission read before a window opens. The page of the limits tells a
-    // read that failed as one, and nothing was signed or sent there.
+    // The site's: the permission read before a window opens.
     expect(filesWith(/\bgetRootState\(/u)).toEqual([
-      'app/store/agent-policy/confirm-limits.ts',
       'background/messaging/rpc-methods/open.ts',
       'shared/permissions/permission.helpers.ts',
       'shared/storage/get-root-state.ts',

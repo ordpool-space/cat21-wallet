@@ -3,6 +3,7 @@ import { encryptMnemonic } from '@stacks/encryption';
 import { TEST_PASSWORD } from '@tests/mocks/constants';
 import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
+import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 
 import type { SupportedBlockchains } from '@leather.io/models';
 import { createCounter, delay } from '@leather.io/utils';
@@ -329,6 +330,7 @@ export class OnboardingPage {
     await this.page.evaluate(() => window.debug.keepNotificationsOff());
     await this.page.getByTestId(OnboardingSelectors.SignUpBtn).click();
     await this.page.waitForURL('**' + RouteUrls.BackUpSecretKey);
+    await this.page.getByTestId(SettingsSelectors.ShowSecretKeyBtn).click();
     await this.page.getByTestId(OnboardingSelectors.BackUpSecretKeyBtn).click();
     await this.setPassword();
   }

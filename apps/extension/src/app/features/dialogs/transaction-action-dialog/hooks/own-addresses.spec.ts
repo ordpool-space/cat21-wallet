@@ -5,6 +5,8 @@ import { Network, createInscribeTransactions } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
 import { checkBump } from './cat21-bump-guard';
+import { readOriginal } from './original-transaction';
+import { signedTransaction } from './original-transaction.fixtures';
 import { deriveOwnAddresses } from './own-addresses';
 
 /** The mnemonic of the test vectors in BIP84 and BIP86. */
@@ -81,23 +83,22 @@ describe('deriveOwnAddresses', () => {
     expect(commitAddress).toMatch(/^bc1p/);
     expect(own.has(commitAddress)).toBe(false);
 
-    function output(address: string) {
-      return {
-        scriptpubkey: '',
-        scriptpubkey_asm: '',
-        scriptpubkey_type: '',
-        scriptpubkey_address: address,
-        value: 1_000,
-      };
-    }
+    const { rawTx } = signedTransaction({
+      inputs: [{ txid: 'a1'.repeat(32), vout: 0, value: 3_000 }],
+      outputs: [
+        { address: commitAddress, value: 1_000 },
+        { address: paymentAddress, value: 1_000 },
+      ],
+    });
     await expect(
       checkBump({
-        tx: { locktime: 0, vin: [], vout: [output(commitAddress), output(paymentAddress)] },
+        read: { status: 'read', original: readOriginal(rawTx, btc.NETWORK), source: 'kept' },
         paymentAddress,
         readOwnAddresses: () => Promise.resolve(own),
         network: btc.NETWORK,
         readDescendants: () => Promise.resolve({ status: 'known', descendants: [], feeSats: 0 }),
         readCoins: () => Promise.resolve([]),
+        readParents: () => Promise.reject(new Error('not reached')),
         payerOf() {
           throw new Error('not reached');
         },

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 // HACK -- Cat21: how the page was reached. Upstream:
 // import { useLocation, useNavigate } from 'react-router';
 import { NavigationType, useLocation, useNavigate, useNavigationType } from 'react-router';
@@ -7,9 +7,9 @@ import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
-// HACK -- Cat21: `styled` for the chosen rate. Upstream:
+// HACK -- Cat21: `styled` for the chosen rate, `Box` for the room below the end. Upstream:
 // import { Stack } from 'leather-styles/jsx';
-import { Stack, styled } from 'leather-styles/jsx';
+import { Box, Stack, styled } from 'leather-styles/jsx';
 
 import { decodeBitcoinTx } from '@leather.io/bitcoin';
 import type { CryptoCurrency } from '@leather.io/models';
@@ -52,8 +52,11 @@ import { NotSignedNotice } from '@app/components/not-signed-notice';
 // HACK -- Cat21: a coin of this send was signed for before.
 import { SignedBeforeNote } from '@app/components/signed-before-note';
 import { PageHeader } from '@app/features/container/headers/page.header';
-// HACK -- Cat21: why the send has to be confirmed again.
+// HACK -- Cat21: why the send has to be confirmed again, and whether all of the page was seen.
+import { EndOfShown, WaitsForEnd, scrollToSee } from '@app/features/shown-fee/end-of-shown';
 import { FeeChangedLine } from '@app/features/shown-fee/fee-changed-line';
+import { textOfShown } from '@app/features/shown-fee/text-of-shown';
+import { useSeen } from '@app/features/shown-fee/use-seen';
 import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
 import { useSignedBefore } from '@app/query/bitcoin/utxos/use-signed-before';
 import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
@@ -97,22 +100,11 @@ export function BtcSendFormConfirmation() {
   const { tx, fee, time: arrivesIn, feeRate, droppedChange, choice } = reviewed;
   const { recipient } = reviewed.values;
   const feeRowValue = formFeeRowValue(feeRate, 'typed' in choice);
-  // HACK -- Cat21: confirms the send, or shows it calculated anew when its fee is too old.
-  const { change, confirm, isHeld, pressProps, startAgain, notSigned, closeNotSigned } =
-    useConfirmReviewedSend(reviewed, initiateTransaction);
   // HACK -- Cat21: why the transaction on this page is of no use any more.
   const [refusal, setRefusal] = useState<string | null>(null);
   const [isSent, setIsSent] = useState(false);
   // HACK -- Cat21: a page that was opened before, by "Back" or a reload, may have sent it.
   const isFirstVisit = useNavigationType() !== NavigationType.Pop;
-
-  /** HACK -- Cat21: why there is no way on with this transaction; null also while it is sent. */
-  function whyOfNoUse(): string | null {
-    if (refusal !== null) return refusal;
-    if (change === null || isBroadcasting || isSent) return null;
-    return isFirstVisit ? new SendRefusedError(change).message : otherOwnerText;
-  }
-  const ofNoUse = whyOfNoUse();
 
   const transaction = useMemo(() => btc.Transaction.fromRaw(hexToBytes(tx)), [tx]);
 
@@ -126,6 +118,40 @@ export function BtcSendFormConfirmation() {
   const signedBefore = useSignedBefore(
     decodedTx.inputs.map(({ txid, index }) => `${bytesToHex(txid)}:${index}`)
   );
+
+  /* HACK -- Cat21: the send is confirmed once the end of the page was in the window. The
+     fiat value changes by itself and is not part of what has to be seen again. */
+  const {
+    setEnd,
+    setContent,
+    isSeen,
+    isToScroll: isEndBelow,
+  } = useSeen(
+    signedBefore.isReading
+      ? null
+      : textOfShown([
+          tx,
+          recipient,
+          fee,
+          feeRate,
+          droppedChange,
+          reviewed.change,
+          signedBefore.isSigned,
+        ])
+  );
+  const endId = useId();
+  // HACK -- Cat21: confirms the send, or shows it calculated anew when its fee is too old.
+  const { change, confirm, isHeld, pressProps, startAgain, notSigned, closeNotSigned } =
+    useConfirmReviewedSend(reviewed, initiateTransaction, isSeen);
+
+  /** HACK -- Cat21: why there is no way on with this transaction; null also while it is sent. */
+  function whyOfNoUse(): string | null {
+    if (refusal !== null) return refusal;
+    if (change === null || isBroadcasting || isSent) return null;
+    return isFirstVisit ? new SendRefusedError(change).message : otherOwnerText;
+  }
+  const ofNoUse = whyOfNoUse();
+  const isToScroll = isEndBelow && ofNoUse === null;
 
   const nav = useSendFormNavigate();
   // HACK -- Cat21: also tells a result that comes when this page is gone.
@@ -240,22 +266,33 @@ export function BtcSendFormConfirmation() {
           <Card
             contentStyle={{
               p: 'space.00',
+              // HACK -- Cat21: the arrow keys scroll it too, so all of it can be seen without a mouse.
+              role: 'region',
+              'aria-label': 'Transaction',
+              tabIndex: 0,
             }}
+            // HACK -- Cat21: no line of the review is behind the button, whatever its size, and
+            // the button is in the window.
+            isInWindow
             dataTestId={SendCryptoAssetSelectors.ConfirmationDetails}
             footer={
               // HACK -- Cat21: the notes stand with the button, seen without scrolling.
               <Stack gap="space.03" width="100%">
                 <NotSignedNotice text={notSigned} onClose={closeNotSigned} />
                 <SignedBeforeNote isSigned={signedBefore.isSigned} />
+                <WaitsForEnd id={endId} text={isToScroll ? scrollToSee.transaction : null} />
                 <Button
                   data-testid={SharedComponentsSelectors.InfoCardButton}
                   aria-busy={isBroadcasting}
+                  aria-describedby={isToScroll ? endId : undefined}
                   /* HACK -- Cat21: a press meant for the page before, or for another
                    fee, does not send. Upstream:
                 onClick={initiateTransaction}
                 */
                   disabled={isHeld || refusal !== null || change !== null || signedBefore.isReading}
                   {...pressProps(confirm)}
+                  // HACK -- Cat21: words that do not fit beside each other go on below, inside it.
+                  style={{ whiteSpace: 'normal', height: 'auto', minHeight: 48, paddingBlock: 8 }}
                   width="100%"
                 >
                   Confirm and send transaction
@@ -264,6 +301,8 @@ export function BtcSendFormConfirmation() {
             }
           >
             <InfoCardAssetValue
+              // HACK -- Cat21: a price that arrives moves no line.
+              isFiatLineKept
               data-testid={SendCryptoAssetSelectors.ConfirmationDetailsAssetValue}
               fiatSymbol={txFiatValueSymbol}
               fiatValue={txFiatValue}
@@ -274,26 +313,34 @@ export function BtcSendFormConfirmation() {
               value={transferAmount}
             />
 
-            <Stack pb="space.06" px="space.06" width="100%">
+            {/* HACK -- Cat21: with the end of what has to be seen, which is its last line and not
+                the room below it, and its height for lines that come later. Upstream:
+            <Stack pb="space.06" px="space.06" width="100%"> */}
+            <Stack ref={setContent} position="relative" px="space.06" width="100%">
               <InfoCardRow
                 title="To"
-                value={<FormAddressDisplayer address={recipient} />}
+                // HACK -- Cat21: it takes the room beside the title, which stays whole.
+                // Upstream: value={<FormAddressDisplayer address={recipient} />}
+                value={<FormAddressDisplayer address={recipient} style={{ flex: '1 1 0' }} />}
                 data-testid={SendCryptoAssetSelectors.ConfirmationDetailsRecipient}
               />
               <InfoCardSeparator />
               {/* HACK -- Cat21: test ids of the total, the amount and the rate. */}
               <InfoCardRow
                 title="Total spend"
+                isValueBelowWhenWide
                 value={totalSpend}
                 data-testid={SendCryptoAssetSelectors.ConfirmationDetailsTotalSpend}
               />
               <InfoCardRow
                 title="Sending"
+                isValueBelowWhenWide
                 value={sendingValue}
                 data-testid={SendCryptoAssetSelectors.ConfirmationDetailsSending}
               />
               <InfoCardRow
                 title="Fee"
+                isValueBelowWhenWide
                 /* HACK -- Cat21: what the transaction pays. Upstream:
                 value={feeRowValue}
                 */
@@ -311,13 +358,25 @@ export function BtcSendFormConfirmation() {
               </styled.p>
               <DroppedChangeLine sats={droppedChange} />
               {reviewed.change ? <FeeChangedLine change={reviewed.change} /> : null}
-              {arrivesIn && <InfoCardRow title="Estimated confirmation time" value={arrivesIn} />}
+              {arrivesIn && (
+                <InfoCardRow
+                  title="Estimated confirmation time"
+                  value={arrivesIn}
+                  isValueBelowWhenWide
+                />
+              )}
               {/* HACK -- Cat21: the fee page keeps the recipient and the amount, reads
                   the coins anew and signs anew; another account gets a new send. */}
               {ofNoUse === null ? null : (
                 <StartAgainNotice text={ofNoUse} onStartAgain={startAgain} />
               )}
+              <EndOfShown
+                end={setEnd}
+                bottom={0}
+                data-testid={SendCryptoAssetSelectors.ConfirmationDetailsEnd}
+              />
             </Stack>
+            <Box flexShrink={0} pb="space.06" />
           </Card>
         </Page>
       </Content>

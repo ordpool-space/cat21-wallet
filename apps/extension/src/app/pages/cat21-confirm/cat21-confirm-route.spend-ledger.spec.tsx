@@ -16,13 +16,25 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
+import { hold } from '@tests/unit/approve-without-hold';
 import { ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import { storedRoot } from '@tests/unit/stored-root';
 import { BroadcastOutcomeUnknownError, parseCatId } from 'ordpool-sdk/core';
 import { REHYDRATE } from 'redux-persist';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { createMarketData, createMarketPair } from '@leather.io/models';
+import { createMoney } from '@leather.io/utils';
+
+import { CAT21_LIMITS_PORT } from '@shared/cat21-limits-messages';
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
+import {
+  DAY_NOT_CHECKED_NOTICE,
+  DAY_NOT_CHECKED_TICK,
+  type OpensAt,
+  agentLockedDetail,
+  agentWindowLockedSentence,
+} from '@shared/cat21/damaged-spend-record';
 import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 import type { HeldAs } from '@shared/cat21/spent-outpoints';
@@ -39,6 +51,12 @@ import { Cat21ConfirmDialogRoute } from './cat21-confirm-route';
 import type { DeclaredCat21Intent } from './declared-cat21-intent';
 import { assertSignedAsShown } from './signed-as-shown';
 import { useCat21RpcDeps } from './use-cat21-rpc-deps';
+
+// The second a button waits is of no matter here.
+vi.mock(
+  '@app/features/shown-fee/use-deliberate-press',
+  () => import('@tests/unit/approve-without-hold')
+);
 
 /**
  * The real confirm route on a Path-3 request (an agent's AUTONOMOUS mint
@@ -88,6 +106,10 @@ interface RouteMocks {
   signSession: ReturnType<typeof vi.fn>;
   sendMessage: ReturnType<typeof vi.fn>;
   policy: Record<string, unknown>;
+  /** What the service worker answers a read of the limits, or nothing while it reads. */
+  limits(): Promise<unknown>;
+  /** The page's listeners on a change of the storage. */
+  changed: Set<(changes: Record<string, unknown>, area: string) => void>;
   /** The stashed request: the agent's autonomous mint, or a manual one. */
   request: {
     mode: 'autonomous' | 'manual';
@@ -117,6 +139,9 @@ interface RouteMocks {
   clickRead(): Promise<void>;
   /** The coins a transaction the network no longer knows was signed for. */
   freedCoins(): Promise<Set<string>>;
+  /** A bitcoin in US dollars, and who hears of another price. */
+  dollars: number | null;
+  onPrice: (() => void)[];
 }
 
 // The store reads the wallet of this window as soon as it is loaded.
@@ -137,6 +162,8 @@ const mocks = vi.hoisted(
     signSession: vi.fn(),
     sendMessage: vi.fn(() => Promise.resolve()),
     policy: {},
+    limits: () => Promise.resolve(null),
+    changed: new Set(),
     request: { mode: 'autonomous', transport: 'mcp-nmh' },
     fetchCat21: () => Promise.reject(new Error('no cat to read')),
     fundingRead: () => Promise.resolve(),
@@ -149,6 +176,8 @@ const mocks = vi.hoisted(
     isUnlocked: true,
     clickRead: () => Promise.resolve(),
     freedCoins: () => Promise.resolve(new Set()),
+    dollars: null,
+    onPrice: [],
   })
 );
 
@@ -168,9 +197,7 @@ vi.mock('@app/features/cat21-confirmation/cat21-cost-line.model', async importOr
 });
 vi.mock('react-redux', async importOriginal => ({
   ...(await importOriginal<object>()),
-  useStore: () => ({
-    getState: () => ({ agentPolicy: { policies: mocks.policy }, limitsNotStored: {} }),
-  }),
+  useStore: () => ({ getState: () => ({}) }),
 }));
 vi.mock('@app/store/accounts/account', () => ({
   useCurrentAccountId: () => ({
@@ -255,9 +282,21 @@ vi.mock('@app/common/cat21-orderbook/cat21-orderbook-client', async importOrigin
 vi.mock('@app/common/cat21-orderbook/use-cat21-session-signer', () => ({
   useCat21SessionSigner: () => ({ ordinalsAddress: ORDINALS, signBip322: mocks.signSession }),
 }));
-vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
-  useCryptoCurrencyMarketDataMeanAverage: () => undefined,
-}));
+vi.mock('@app/query/common/market-data/market-data.hooks', async () => {
+  const { useSyncExternalStore } = await import('react');
+  function subscribe(listener: () => void) {
+    mocks.onPrice.push(listener);
+    return () => void mocks.onPrice.splice(mocks.onPrice.indexOf(listener), 1);
+  }
+  return {
+    useCryptoCurrencyMarketDataMeanAverage() {
+      const dollars = useSyncExternalStore(subscribe, () => mocks.dollars);
+      return dollars === null
+        ? undefined
+        : createMarketData(createMarketPair('BTC', 'USD'), createMoney(dollars * 100, 'USD'));
+    },
+  };
+});
 vi.mock('@app/features/cat21-confirmation/cat21-funding-notice', async importOriginal => ({
   ...(await importOriginal<object>()),
   useRuneEtchingTxids: () => ({}),
@@ -277,6 +316,8 @@ beforeEach(async () => {
   mocks.ledger = null;
   mocks.connects = 0;
   mocks.request = { mode: 'autonomous', transport: 'mcp-nmh' };
+  mocks.limits = () => Promise.resolve({ accounts: mocks.policy, others: 'none', toCheck: [] });
+  mocks.changed.clear();
   mocks.fundingRead = () => Promise.resolve();
   mocks.coins = [];
   mocks.inUse = null;
@@ -286,13 +327,20 @@ beforeEach(async () => {
   mocks.stored = { accountIndex: 0, networkId: 'mainnet' };
   mocks.isUnlocked = true;
   mocks.clickRead = () => Promise.resolve();
+  mocks.dollars = null;
+  hold.isReal = false;
   mocks.sign.mockReset();
   mocks.send.mockReset().mockRejectedValue(new Error('no case expects a send'));
   mocks.freedCoins = () => Promise.resolve(new Set());
   mocks.sendMessage.mockClear();
   vi.stubGlobal('chrome', {
     storage: {
-      onChanged: { addListener: () => undefined },
+      onChanged: {
+        addListener: (tell: (changes: Record<string, unknown>, area: string) => void) =>
+          void mocks.changed.add(tell),
+        removeListener: (tell: (changes: Record<string, unknown>, area: string) => void) =>
+          void mocks.changed.delete(tell),
+      },
       // The wallet the window was opened with, on the account and the network that are set.
       local: {
         get: () =>
@@ -331,11 +379,15 @@ beforeEach(async () => {
       // The service worker's side of the ledger's port: it keeps the page's
       // question and answers when the test says so.
       connect: ({ name }: { name: string }) => {
-        mocks.connects += 1;
         const listeners: ((message: unknown) => void)[] = [];
         const closeListeners: (() => void)[] = [];
+        if (name === CAT21_SPEND_PORT) mocks.connects += 1;
         return {
           postMessage(message: unknown) {
+            if (name === CAT21_LIMITS_PORT) {
+              void mocks.limits().then(answer => listeners.forEach(listener => listener(answer)));
+              return;
+            }
             mocks.ledger = {
               name,
               request: message,
@@ -490,6 +542,25 @@ describe('the Path-3 autoconfirm and today’s booked spend', () => {
     expect(mocks.sign).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['the day it opens', Date.now() + 86_400_000],
+    ['the earliest it can open', { atLeast: Date.now() + 86_400_000 }],
+    ['no day', null],
+  ])('answers a damaged ledger as the daily limit used up, with %s', async (_label, opensAt) => {
+    policy();
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: false, reason: 'record-damaged', opensAt });
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toMatchObject({
+      result: {
+        ok: false,
+        value: { reason: 'policy-denied', detail: agentLockedDetail(opensAt) },
+      },
+    });
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
   it('answers with the caps’ refusal once the booked spend is in and leaves too little', async () => {
     // 900 of a 1 000-sat daily cap are booked; the mint's 546-sat postage
     // does not fit, so the caps refuse it, not a missing figure.
@@ -590,22 +661,185 @@ describe('the Path-3 autoconfirm and today’s booked spend', () => {
   });
 });
 
+describe('the spending limits, read for this dialog', () => {
+  const HELD = 'cat21-confirmation-held';
+  const COIN = { txid: 'aa'.repeat(32), vout: 0, value: 100_000, address: PAYMENT };
+
+  function noAnswer() {
+    return new Promise<never>(() => undefined);
+  }
+  function refused() {
+    return Promise.resolve({ refused: 'limits-failed' });
+  }
+
+  it('the autoconfirm waits for them, and goes by what is read', async () => {
+    policy({ maxSpendPerActionSats: 200 });
+    let answer: ((limits: unknown) => void) | undefined;
+    mocks.limits = () => new Promise(resolve => void (answer = resolve));
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await everythingButTheLedgerIn();
+    expect(answers()).toEqual([]);
+    await act(async () => {
+      answer?.({ accounts: mocks.policy, others: 'none', toCheck: [] });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toMatchObject({
+      result: { ok: false, value: { reason: 'policy-denied' } },
+    });
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['are off', () => policy({ enabled: false })],
+    ['are missing', () => void (mocks.policy = {})],
+  ])('an agent is refused while they %s', async (_, set) => {
+    set();
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toMatchObject({
+      result: { ok: false, value: { reason: 'agent-disabled' } },
+    });
+  });
+
+  it('an agent is told once that they could not be read', async () => {
+    policy();
+    mocks.limits = refused;
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toMatchObject({
+      result: {
+        ok: false,
+        value: {
+          reason: 'agent-disabled',
+          detail:
+            'policy-unreadable. Your spending limits could not be read, so nothing was signed. Open the limit settings and save them again.',
+        },
+      },
+    });
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  describe('a mint the person makes', () => {
+    function approve() {
+      return screen.getByTestId('cat21-confirmation-approve');
+    }
+    async function openMint() {
+      const output = {
+        indexed: true,
+        sat_ranges: [[1953000000001000, 1953000000001000 + COIN.value]] satisfies [
+          number,
+          number,
+        ][],
+        address: PAYMENT,
+      };
+      vi.stubGlobal(
+        'fetch',
+        ordOutputFetch({
+          [`${COIN.txid}:${COIN.vout}`]: {
+            ord: { ...output, inscriptions: [], runes: {} },
+            cat21Ord: { ...output, cats: [], runes: null },
+          },
+        })
+      );
+      mocks.request = { mode: 'manual', transport: 'popup' };
+      mocks.coins = [COIN];
+      renderRoute();
+      await ledgerAsked();
+      await answerLedger({ ok: true, sats: 0 });
+    }
+
+    it('Approve waits while they are read, and the window says so', async () => {
+      policy();
+      mocks.limits = noAnswer;
+      await openMint();
+      await waitFor(
+        () => expect(screen.getByTestId(HELD).textContent).toBe('Checking your spending limits…'),
+        { timeout: 4_000 }
+      );
+      expect(approve().hasAttribute('disabled')).toBe(true);
+      expect(screen.queryByTestId('cat21-confirmation-try-again')).toBeNull();
+    });
+
+    it('limits that could not be read hold Approve until "Try again" has read them', async () => {
+      policy();
+      const read = mocks.limits;
+      mocks.limits = refused;
+      await openMint();
+      await waitFor(
+        () =>
+          expect(screen.getByTestId(HELD).textContent).toBe(
+            'Your spending limits could not be read. Try again.'
+          ),
+        { timeout: 4_000 }
+      );
+      expect(approve().hasAttribute('disabled')).toBe(true);
+      mocks.limits = read;
+      fireEvent.click(screen.getByTestId('cat21-confirmation-try-again'));
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), {
+        timeout: 4_000,
+      });
+      expect(screen.queryByTestId(HELD)).toBeNull();
+    });
+
+    it('limits changed while the window is open are the ones that count', async () => {
+      policy();
+      await openMint();
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), {
+        timeout: 4_000,
+      });
+      policy({ maxSpendPerActionSats: 200 });
+      const read = vi.fn(mocks.limits);
+      mocks.limits = read;
+      await act(async () => {
+        mocks.changed.forEach(tell => tell({ 'cat21:agent-limits': {} }, 'local'));
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+      expect(read).toHaveBeenCalled();
+      fireEvent.click(approve());
+      await waitFor(
+        () =>
+          expect(screen.getByTestId('cat21-confirmation-error').textContent).toMatch(/per-action/u),
+        { timeout: 4_000 }
+      );
+      expect(mocks.sign).not.toHaveBeenCalled();
+    });
+  });
+});
+
 describe('a manual mint in a wallet without the funds', () => {
   const NO_FUNDS = 'cat21-funding-notice-insufficient';
   const LIMIT = 'cat21-funding-notice-limit';
 
   const COIN = { txid: 'aa'.repeat(32), vout: 0, value: 100_000, address: PAYMENT };
+  const SMALL_COIN = { ...COIN, txid: 'bb'.repeat(32), value: 1_500 };
+  const SAME_SIZED_COIN = { ...COIN, txid: 'cc'.repeat(32) };
+  /** All that a mint of COIN costs, so its rest goes to the fee and the amount stays. */
+  const WHOLE_COIN = { ...COIN, txid: 'dd'.repeat(32), value: 1_311 };
   const SIMULATED = { timeout: 4_000 };
 
+  function plainOutput(value: number) {
+    const output = { indexed: true, sat_ranges: ranges(value), address: PAYMENT };
+    return {
+      ord: { ...output, inscriptions: [], runes: {} },
+      cat21Ord: { ...output, cats: [], runes: null },
+    };
+  }
+
   beforeEach(() => {
-    const output = { indexed: true, sat_ranges: ranges(COIN.value), address: PAYMENT };
     vi.stubGlobal(
       'fetch',
       ordOutputFetch({
-        [`${COIN.txid}:${COIN.vout}`]: {
-          ord: { ...output, inscriptions: [], runes: {} },
-          cat21Ord: { ...output, cats: [], runes: null },
-        },
+        [`${COIN.txid}:0`]: plainOutput(COIN.value),
+        [`${SMALL_COIN.txid}:0`]: plainOutput(SMALL_COIN.value),
+        [`${SAME_SIZED_COIN.txid}:0`]: plainOutput(SAME_SIZED_COIN.value),
+        [`${WHOLE_COIN.txid}:0`]: plainOutput(WHOLE_COIN.value),
       })
     );
   });
@@ -681,6 +915,65 @@ describe('a manual mint in a wallet without the funds', () => {
     fireEvent.click(tryAgain);
     await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SIMULATED);
   }, 20_000);
+
+  it('takes the press one second after the screen is complete, whatever the price does', async () => {
+    hold.isReal = true;
+    policy();
+    mocks.request = { mode: 'manual', transport: 'popup' };
+    mocks.coins = [COIN];
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SIMULATED);
+    for (const dollars of [100_000, 200_000]) {
+      const before = document.body.textContent;
+      act(() => {
+        mocks.dollars = dollars;
+        mocks.onPrice.forEach(listener => listener());
+      });
+      expect(document.body.textContent).not.toBe(before);
+      expect(approve().hasAttribute('disabled')).toBe(false);
+    }
+    act(() => void window.dispatchEvent(new Event('focus')));
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SIMULATED);
+  }, 20_000);
+
+  /** The coin that pays, as the details of the cost name it. */
+  function payingCoin() {
+    if (!screen.queryByTestId('cat21-cost-details'))
+      fireEvent.click(screen.getByTestId('cat21-cost-details-toggle'));
+    return screen.getByTestId('cat21-cost-paid-from').title;
+  }
+
+  it.each([
+    ['another amount', SMALL_COIN, false],
+    ['another fee in the same amount', WHOLE_COIN, true],
+    ['another coin for the same amount', SAME_SIZED_COIN, true],
+  ])(
+    'begins the second again with %s, also on the way back',
+    async (_, coin, isLabelKept) => {
+      hold.isReal = true;
+      policy();
+      mocks.request = { mode: 'manual', transport: 'popup' };
+      mocks.coins = [COIN];
+      const client = renderRoute();
+      await ledgerAsked();
+      await answerLedger({ ok: true, sats: 0 });
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SIMULATED);
+      // The way back is to a coin that was read before.
+      for (const next of [coin, COIN]) {
+        const label = approve().textContent;
+        await setCoins(client, [next]);
+        await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(true), SIMULATED);
+        await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SIMULATED);
+        expect(payingCoin()).toBe(`${next.txid}:0`);
+        expect(hold.shown).toContain(next.txid);
+        expect(approve().textContent === label).toBe(isLabelKept);
+      }
+    },
+    20_000
+  );
 
   /** A click fails, then the coins go, so the box stands beside that click's refusal. */
   async function refuseThenLoseFunds(
@@ -790,6 +1083,10 @@ describe('a tick before the coins are read again', () => {
   let onCatCoin: string[] = [];
   /** The runes on it. */
   let runesOnCatCoin: string[] = [];
+  /** Whether the indexes answer for the cat's coin. */
+  let isCatCoinRead = true;
+  /** How often they were asked about it. */
+  let catCoinReads = 0;
 
   function box() {
     return screen.findByTestId('cat21-asset-consent-checkbox', undefined, SETTLED);
@@ -802,6 +1099,8 @@ describe('a tick before the coins are read again', () => {
     policy();
     onCatCoin = [INSCRIPTION];
     runesOnCatCoin = [];
+    isCatCoinRead = true;
+    catCoinReads = 0;
     mocks.fetchCat21 = key =>
       Promise.resolve({
         id: key,
@@ -811,6 +1110,10 @@ describe('a tick before the coins are read again', () => {
         value: 546,
       });
     vi.stubGlobal('fetch', (input: string) => {
+      if (decodeURIComponent(input).includes(`/output/${CAT_ID}:0`)) {
+        catCoinReads += 1;
+        if (!isCatCoinRead) return Promise.resolve(new Response('', { status: 503 }));
+      }
       const outputs = ordOutputFetch({
         [`${INSCRIBED.txid}:0`]: answersFor(INSCRIBED.value, PAYMENT, [INSCRIPTION], []),
         [`${CLEAN.txid}:0`]: answersFor(CLEAN.value, PAYMENT, [], []),
@@ -988,6 +1291,105 @@ describe('a tick before the coins are read again', () => {
     expect(mocks.sign).not.toHaveBeenCalled();
   }, 30_000);
 
+  const catCoinActions: [string, () => Partial<RouteMocks['request']>][] = [
+    ['a transfer', () => ({ catId: CAT_ID })],
+    ['a bid to accept', () => ({ bid: bidToAccept() })],
+  ];
+  describe.each(catCoinActions)('%s of a coin that could not be checked', (_name, request) => {
+    /** The window with the tick set. */
+    async function openTicked() {
+      policy({ dailyCapSats: 1_000_000 });
+      onCatCoin = [];
+      isCatCoinRead = false;
+      mocks.request = { mode: 'manual', transport: 'popup', ...request() };
+      mocks.coins = [CLEAN];
+      renderRoute();
+      await ledgerAsked();
+      await answerLedger({ ok: true, sats: 0 });
+      fireEvent.click(await box());
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+    }
+    function tryAgain() {
+      return screen.getByTestId('cat21-cat-unit-try-again');
+    }
+
+    it('is read at "Try again", and needs no tick once the coin is known', async () => {
+      await openTicked();
+      isCatCoinRead = true;
+      const reads = catCoinReads;
+      fireEvent.click(tryAgain());
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(true));
+      await screen.findByTestId('cat21-cat-unit-moves', undefined, SETTLED);
+      expect(catCoinReads).toBeGreaterThan(reads);
+      expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+      expect(screen.queryByTestId('cat21-cat-unit-try-again')).toBeNull();
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SETTLED);
+      expect(mocks.sign).not.toHaveBeenCalled();
+    }, 30_000);
+
+    it('takes the tick away at "Try again" that gets no answer', async () => {
+      await openTicked();
+      const reads = catCoinReads;
+      fireEvent.click(tryAgain());
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(true));
+      await waitFor(() => expect(catCoinReads).toBeGreaterThan(reads), SETTLED);
+      expect(await box()).toHaveProperty('checked', false);
+      expect(approve().hasAttribute('disabled')).toBe(true);
+      expect(tryAgain().textContent).toBe('Try again');
+      fireEvent.click(await box());
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+      expect(mocks.sign).not.toHaveBeenCalled();
+    }, 30_000);
+
+    it('is not read again while the approval runs', async () => {
+      await openTicked();
+      const read = Promise.withResolvers<void>();
+      mocks.clickRead = () => read.promise;
+      mocks.sign.mockReturnValue(new Promise(() => undefined));
+      fireEvent.click(approve());
+      await waitFor(() =>
+        expect(screen.getByTestId('cat21-confirmation-reject').hasAttribute('disabled')).toBe(true)
+      );
+      expect(screen.queryByTestId('cat21-cat-unit-try-again')).toBeNull();
+      read.resolve();
+    }, 30_000);
+  });
+
+  it('a transfer says that it checks the coins, and then shows the box by itself', async () => {
+    onCatCoin = [];
+    isCatCoinRead = false;
+    mocks.request = { mode: 'manual', transport: 'popup', catId: CAT_ID };
+    mocks.coins = [CLEAN];
+    const coinsRead = Promise.withResolvers<void>();
+    mocks.fundingRead = () => coinsRead.promise;
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await screen.findByTestId('cat21-cat-unit-try-again', undefined, SETTLED);
+    expect(screen.getByTestId('cat21-funding-notice-checking').textContent).toBe(
+      'Checking that this action won’t spend a coin carrying an asset…'
+    );
+    expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+    expect(approve().hasAttribute('disabled')).toBe(true);
+
+    coinsRead.resolve();
+    expect(await box()).toHaveProperty('checked', false);
+    expect(screen.queryByTestId('cat21-funding-notice-checking')).toBeNull();
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    fireEvent.click(await box());
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+  }, 30_000);
+
+  it('a coin that was checked has no "Try again" beside its tick', async () => {
+    mocks.request = { mode: 'manual', transport: 'popup', catId: CAT_ID };
+    mocks.coins = [CLEAN];
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    expect(await box()).toHaveProperty('checked', false);
+    expect(screen.queryByTestId('cat21-cat-unit-try-again')).toBeNull();
+  }, 30_000);
+
   /** A bid on the cat, as the buyer's window gets it. */
   function bidForTheCat() {
     return {
@@ -1004,6 +1406,123 @@ describe('a tick before the coins are read again', () => {
       },
     };
   }
+
+  /** An offer to sell the cat, as the seller's window gets it. */
+  function askForTheCat() {
+    return {
+      path: RouteUrls.Cat21CreateAskConfirm,
+      bid: {
+        mode: 'manual',
+        catId: CAT_ID,
+        priceSats: 100_000,
+        paymentAddress: PAYMENT,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
+      },
+    };
+  }
+
+  const onDamaged: [string, () => Partial<RouteMocks['request']>, boolean][] = [
+    ['a mint', () => ({}), true],
+    ['a transfer', () => ({ catId: CAT_ID }), true],
+    ['a bid', bidForTheCat, true],
+    ['a bid to accept', () => ({ bid: bidToAccept() }), true],
+    ['an ask', askForTheCat, false],
+  ];
+  describe.each(onDamaged)('%s while the spend ledger is damaged', (_, request, isHeld) => {
+    // So far ahead that the sentence names its year, whatever day the test runs on.
+    const OPENS_AT = Date.UTC(2099, 0, 3);
+    async function open(transport: 'mcp-nmh' | 'popup', opensAt: OpensAt = OPENS_AT) {
+      policy({ dailyCapSats: 1_000_000, allowedCounterparties: [] });
+      onCatCoin = [];
+      mocks.request = { mode: 'manual', transport, ...request() };
+      mocks.coins = [CLEAN];
+      renderRoute();
+      await ledgerAsked();
+      await answerLedger({ ok: false, reason: 'record-damaged', opensAt });
+      await screen.findByTestId('cat21-confirmation-approve', undefined, SETTLED);
+    }
+    function isApproveOn() {
+      return !approve().hasAttribute('disabled');
+    }
+
+    it('a person', async () => {
+      await open('popup');
+      if (isHeld) {
+        const tick = await screen.findByTestId('cat21-unchecked-day-checkbox', undefined, SETTLED);
+        expect(isApproveOn()).toBe(false);
+        fireEvent.click(tick);
+      }
+      await waitFor(() => expect(isApproveOn()).toBe(true), SETTLED);
+      expect(screen.queryByTestId('cat21-unchecked-day-notice') !== null).toBe(isHeld);
+    }, 30_000);
+
+    it.each([
+      [
+        'with the day it opens',
+        OPENS_AT,
+        "spend-above-daily-cap: The wallet's record of what was spent is damaged. Agent spending is locked until 3 January 2099, 00:00 (UTC).",
+      ],
+      [
+        'with the earliest it can',
+        { atLeast: OPENS_AT },
+        "spend-above-daily-cap: The wallet's record of what was spent is damaged. Agent spending is locked at least until 3 January 2099, 00:00 (UTC). Trying again before then does not help.",
+      ],
+      [
+        'with no day to name',
+        null,
+        "spend-above-daily-cap: The wallet's record of what was spent is damaged, and a new one could not be stored yet, so nothing was signed.",
+      ],
+    ])(
+      'an agent, %s: "Cancel" answers it with the lock',
+      async (_label, opensAt, detail) => {
+        await open('mcp-nmh', opensAt);
+        expect(screen.queryByTestId('cat21-unchecked-day-notice')).toBeNull();
+        if (!isHeld) {
+          await waitFor(() => expect(isApproveOn()).toBe(true), SETTLED);
+          return;
+        }
+        await screen.findByTestId(/^cat21-(cost|proceeds)-details-toggle$/u, undefined, SETTLED);
+        expect(screen.getByTestId('cat21-confirmation-held').textContent).toBe(
+          agentWindowLockedSentence(opensAt)
+        );
+        expect(isApproveOn()).toBe(false);
+        fireEvent.click(screen.getByTestId('cat21-confirmation-reject'));
+        expect(answers()).toEqual([
+          {
+            source: 'cat21-result-bus',
+            requestId: REQUEST_ID,
+            result: { ok: false, value: { reason: 'policy-denied', detail } },
+          },
+        ]);
+      },
+      30_000
+    );
+  });
+
+  it('the tick for a damaged ledger is for the account it was set in', async () => {
+    onTestFinished(() => void (mocks.accountIndex = 0));
+    policy({ dailyCapSats: 1_000_000 });
+    mocks.policy = { ...mocks.policy, 'f00dbabe:1': mocks.policy[ACCOUNT_KEY] };
+    onCatCoin = [];
+    mocks.request = { mode: 'manual', transport: 'popup' };
+    mocks.coins = [CLEAN];
+    const client = renderRoute();
+    await ledgerAsked();
+    const damaged = { ok: false, reason: 'record-damaged', opensAt: null };
+    await answerLedger(damaged);
+    fireEvent.click(await screen.findByTestId('cat21-unchecked-day-checkbox'));
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SETTLED);
+    mocks.accountIndex = 1;
+    void client.invalidateQueries({ queryKey: ['cat21-spent-today'] });
+    await waitFor(() => expect(mocks.ledger?.request).toMatchObject({ accountId: 'f00dbabe:1' }));
+    await answerLedger(damaged);
+    expect(await screen.findByTestId('cat21-unchecked-day-checkbox')).toHaveProperty(
+      'checked',
+      false
+    );
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  }, 30_000);
 
   /** Waits without the faked interval. */
   async function until(check: () => boolean) {
@@ -1146,6 +1665,7 @@ describe('a tick before the coins are read again', () => {
       else fireEvent.click(screen.getByTestId('cat21-confirmation-try-again'));
       await until(() => !approve().hasAttribute('disabled'));
       expect(approve().textContent).toMatch(/^List for 21\s000\ssat$/u);
+      expect(hold.shown).toMatch(/totalSats\W+21000\b/u);
       expect(shown('cat21-confirmation-held')).toBe(false);
       expectCancelWorks();
     },
@@ -1426,6 +1946,27 @@ describe('a tick before the coins are read again', () => {
       expect(await box()).toHaveProperty('checked', false);
       expect(approve().hasAttribute('disabled')).toBe(true);
     }, 30_000);
+
+    it.each(changes)(
+      'the tick for a day that cannot be checked counts for nothing after another %s, also back on the first one',
+      async (_what, switchTo) => {
+        const damaged = { ok: false, reason: 'record-damaged', opensAt: Date.UTC(2099, 0, 3) };
+        const show = openMade(mint);
+        await waitFor(() => expect(mocks.ledger).not.toBeNull());
+        await answerLedger(damaged);
+        fireEvent.click(await screen.findByLabelText(DAY_NOT_CHECKED_TICK));
+        await approvable();
+        switchTo();
+        show();
+        expect(held()).toBe(otherOwnerText);
+        backOnTheFirst();
+        show();
+        await answerLedger(damaged);
+        expect(await screen.findByLabelText(DAY_NOT_CHECKED_TICK)).toHaveProperty('checked', false);
+        expect(approve().hasAttribute('disabled')).toBe(true);
+      },
+      30_000
+    );
 
     it('a picked coin counts for nothing after another account, also back on the first one', async () => {
       mocks.coins = [CLEAN, INSCRIBED];
@@ -1726,7 +2267,8 @@ describe('a bid by hand, which the seller finishes and sends', () => {
               };
             },
           },
-          fee
+          fee,
+          { current: { requestId: 'bid', isTicked: false } }
         ),
       {
         wrapper: ({ children }) => (
@@ -1973,6 +2515,10 @@ it('a lock closes the dialog, and its signed bids go with it', () => {
 });
 
 describe('an action by hand that the limits refuse', () => {
+  const OPENS_AT = Date.now() + 86_400_000;
+  function dayBox() {
+    return screen.queryByTestId('cat21-unchecked-day-checkbox');
+  }
   const COIN = { txid: 'aa'.repeat(32), vout: 0, value: 100_000, address: PAYMENT };
 
   beforeEach(() => {
@@ -2074,6 +2620,178 @@ describe('an action by hand that the limits refuse', () => {
     }
   );
 
+  const NOT_CHECKED =
+    'The wallet could not check your spending limits, so nothing was signed this time. Try again in a moment.';
+  const OVER_THE_DAY =
+    'This is over your daily spending limit. Raise it in settings and start again, or try tomorrow. Nothing was signed this time.';
+  const DAMAGED =
+    "The wallet's record of what you spent today is damaged, so nothing was signed this time. Do not remove the extension: that would delete the wallet stored here.";
+  const LOCKED_TO = Date.parse('2026-12-14T00:00:00Z');
+  async function booking() {
+    await waitFor(() => expect(mocks.ledger?.request).toMatchObject({ kind: 'book-manual' }));
+  }
+
+  it.each<[string, string, string, OpensAt?]>([
+    ['storage does not answer', 'persist-failed', NOT_CHECKED],
+    ['the ledger cannot be read', 'read-failed', NOT_CHECKED],
+    ['the stored state cannot be read', 'storage-failed', NOT_CHECKED],
+    ['the ledger is damaged', 'record-damaged', DAMAGED],
+    ['an agent is locked out', 'agent-locked', agentWindowLockedSentence(null)],
+    ['locked out to a day', 'agent-locked', agentWindowLockedSentence(LOCKED_TO), LOCKED_TO],
+    [
+      'locked out at least to a day',
+      'agent-locked',
+      agentWindowLockedSentence({ atLeast: LOCKED_TO }),
+      { atLeast: LOCKED_TO },
+    ],
+    ['another account or network by then', 'account-changed', otherOwnerText],
+    ['the day is spent meanwhile', 'spend-above-daily-cap', OVER_THE_DAY],
+  ])('the booking is refused, %s: nothing is signed', async (_, reason, sentence, opensAt) => {
+    policy({ dailyCapSats: 1_000_000 });
+    renderByHand();
+    await approve();
+    await booking();
+    expect(mocks.ledger?.request).toMatchObject({
+      accountId: ACCOUNT_KEY,
+      networkId: 'mainnet',
+      requestId: null,
+      isTicked: false,
+    });
+    await answerLedger({ ok: false, reason, opensAt });
+    expect((await screen.findByTestId('cat21-confirmation-error')).textContent).toBe(sentence);
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  it('an earlier click has signed: the sentence speaks of this one', async () => {
+    policy({ dailyCapSats: 1_000_000 });
+    mocks.sign.mockResolvedValue({ hex: '00', weight: 400, inputsLength: 0 });
+    // The node refuses it, so it is known not to be sent and Approve stays free.
+    mocks.send.mockRejectedValue(
+      new Error('sendrawtransaction RPC error: {"code":-26,"message":"tx-size"}')
+    );
+    renderByHand();
+    await approve();
+    await booking();
+    await answerLedger({ ok: true, sats: 852 });
+    await screen.findByTestId('cat21-confirmation-error');
+    expect(mocks.sign).toHaveBeenCalledTimes(1);
+
+    const first = mocks.ledger;
+    const again = screen.getByTestId('cat21-confirmation-approve');
+    await waitFor(() => expect(again.hasAttribute('disabled')).toBe(false), { timeout: 4_000 });
+    fireEvent.click(again);
+    await waitFor(() => expect(mocks.ledger).not.toBe(first));
+    await booking();
+    await answerLedger({ ok: false, reason: 'persist-failed' });
+    await waitFor(() =>
+      expect(screen.getByTestId('cat21-confirmation-error').textContent).toBe(NOT_CHECKED)
+    );
+    expect(mocks.sign).toHaveBeenCalledTimes(1);
+  });
+
+  const answersAtTheEnd: [string, () => void, string][] = [
+    [
+      'the fee ceiling is lowered',
+      () => policy({ dailyCapSats: 1_000_000, maxFeeRateSatPerVbyte: 1 }),
+      'This fee is above your limit. Lower the fee, or raise the limit in settings, then start again. Nothing was signed this time.',
+    ],
+    [
+      'the limits are not answered',
+      () => {
+        mocks.limits = () => Promise.resolve(null);
+      },
+      'Your spending limits could not be read, so nothing was signed. Open the limit settings and save them again.',
+    ],
+  ];
+  it.each(answersAtTheEnd)(
+    'the last question before the signature, %s: not booked, not signed',
+    async (_, change, sentence) => {
+      policy({ dailyCapSats: 1_000_000 });
+      renderByHand();
+      await ledgerAsked();
+      await answerLedger({ ok: true, sats: 0 });
+      const button = await screen.findByTestId('cat21-confirmation-approve');
+      await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false), { timeout: 4_000 });
+      // The page has not heard of it.
+      change();
+      fireEvent.click(button);
+      expect((await screen.findByTestId('cat21-confirmation-error')).textContent).toBe(sentence);
+      expect(mocks.ledger?.request).toMatchObject({ kind: 'spent-today' });
+      expect(mocks.sign).not.toHaveBeenCalled();
+    }
+  );
+
+  it('a damaged ledger is said before the click, and the tick counts for one signature', async () => {
+    policy({ dailyCapSats: 1_000_000 });
+    renderByHand();
+    await ledgerAsked();
+    await answerLedger({ ok: false, reason: 'record-damaged', opensAt: OPENS_AT });
+    const notice = await screen.findByTestId('cat21-unchecked-day-notice');
+    expect(notice.textContent).toBe(`${DAY_NOT_CHECKED_NOTICE}${DAY_NOT_CHECKED_TICK}`);
+    const button = screen.getByTestId('cat21-confirmation-approve');
+    // The coins are read and the cost is known; only the tick is missing.
+    await screen.findByTestId('cat21-cost-details-toggle', undefined, { timeout: 4_000 });
+    expect(button.hasAttribute('disabled')).toBe(true);
+    expect(dayBox()).toHaveProperty('checked', false);
+    fireEvent.click(screen.getByLabelText(DAY_NOT_CHECKED_TICK));
+    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(button);
+    await booking();
+    expect(mocks.ledger?.request).toMatchObject({ requestId: null, isTicked: true });
+    await answerLedger({ ok: false, reason: 'persist-failed' });
+    expect((await screen.findByTestId('cat21-confirmation-error')).textContent).toBe(NOT_CHECKED);
+    expect(dayBox()).toHaveProperty('checked', false);
+    expect(button.hasAttribute('disabled')).toBe(true);
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  it('a damaged ledger found by the booking: nothing signed, then the notice and the tick', async () => {
+    policy({ dailyCapSats: 1_000_000 });
+    renderByHand();
+    await approve();
+    await booking();
+    const click = mocks.ledger;
+    await answerLedger({ ok: false, reason: 'record-damaged', opensAt: OPENS_AT });
+    expect((await screen.findByTestId('cat21-confirmation-error')).textContent).toBe(DAMAGED);
+    await waitFor(() => expect(mocks.ledger).not.toBe(click));
+    expect(mocks.ledger?.request).toMatchObject({ kind: 'spent-today' });
+    await answerLedger({ ok: false, reason: 'record-damaged', opensAt: OPENS_AT });
+    expect(await screen.findByTestId('cat21-unchecked-day-notice')).toBeTruthy();
+    const button = screen.getByTestId('cat21-confirmation-approve');
+    expect(button.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByLabelText(DAY_NOT_CHECKED_TICK));
+    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false), { timeout: 4_000 });
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  it('the limit per action still refuses while the ledger is damaged', async () => {
+    policy({ maxSpendPerActionSats: 100 });
+    renderByHand();
+    await ledgerAsked();
+    await answerLedger({ ok: false, reason: 'record-damaged', opensAt: OPENS_AT });
+    fireEvent.click(await screen.findByLabelText(DAY_NOT_CHECKED_TICK));
+    const button = screen.getByTestId('cat21-confirmation-approve');
+    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false), { timeout: 4_000 });
+    fireEvent.click(button);
+    expect((await screen.findByTestId('cat21-confirmation-error')).textContent).toBe(
+      'This is over your per-action spending limit. Raise it in settings, then start again.'
+    );
+    expect(mocks.ledger?.request).toMatchObject({ kind: 'spent-today' });
+  });
+
+  it('without limits a damaged ledger is not mentioned and holds nothing', async () => {
+    mocks.policy = {};
+    renderByHand();
+    await ledgerAsked();
+    await answerLedger({ ok: false, reason: 'record-damaged', opensAt: OPENS_AT });
+    const button = await screen.findByTestId('cat21-confirmation-approve');
+    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false), { timeout: 4_000 });
+    expect(dayBox()).toBeNull();
+    fireEvent.click(button);
+    await booking();
+    expect(mocks.ledger?.request).toMatchObject({ isTicked: false });
+  });
+
   it('what is signed is compared with the fee on the window', async () => {
     policy({ dailyCapSats: 1_000_000 });
     vi.mocked(assertSignedAsShown).mockClear();
@@ -2106,6 +2824,7 @@ describe('an action by hand that the limits refuse', () => {
     await ledgerAsked();
     await answerLedger({ ok: true, sats: 0 });
     await waitFor(() => expect(mocks.ledger?.request).toMatchObject({ kind: 'book-manual' }));
+    expect(mocks.ledger?.request).toMatchObject({ requestId: REQUEST_ID });
     expect(vi.mocked(assertSignedAsShown).mock.lastCall?.[2]).toMatchObject({
       fee: { kind: 'agent' },
     });

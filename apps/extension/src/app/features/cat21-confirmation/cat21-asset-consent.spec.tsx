@@ -30,6 +30,12 @@ import {
 } from './cat21-cat-unit.model';
 import type { FundingPreviewState } from './cat21-funding-notice.model';
 
+// The second a button waits is of no matter here.
+vi.mock(
+  '@app/features/shown-fee/use-deliberate-press',
+  () => import('@tests/unit/approve-without-hold')
+);
+
 /**
  * Confirming, by name, that assets leave with a transfer or an accepted bid
  * (the SDK's `AssetConsentRequest`): the manual confirm dialog shows the SDK's

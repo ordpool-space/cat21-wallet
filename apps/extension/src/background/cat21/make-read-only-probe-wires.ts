@@ -25,6 +25,7 @@ import { getBtcSignerLibNetworkConfigByMode } from '@leather.io/bitcoin';
 import { type BitcoinNetworkModes, bitcoinNetworkToNetworkMode } from '@leather.io/models';
 import type { Cat21OrdApiClient } from '@leather.io/services';
 
+import type { AccountLimits } from '@shared/cat21/agent-limits';
 import {
   fetchCatById,
   fetchCatByNumber,
@@ -121,6 +122,8 @@ interface MakeProbeWiresArgs {
   isUnlocked(): Promise<boolean>;
   /** The stored redux root (`persist:root`). */
   readRoot(): Promise<unknown>;
+  /** The limits of an account as they count now (`agent-limits.ts`). */
+  readLimits(accountId: string): Promise<AccountLimits>;
   /** The account's public values, pinned to `expected` (`readPublicAccount`). */
   readAccount(expected: ExpectedAccount): Promise<AccountPublic>;
   /** `SpendLedger.spentToday`. */
@@ -464,7 +467,11 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
     if (!(await args.isUnlocked())) {
       throw new Error('The wallet is locked: ask the person to unlock it.');
     }
-    const stored = storedAgentAccount(await readKnownRoot(args.readRoot), args.readRoot);
+    const stored = await storedAgentAccount(
+      await readKnownRoot(args.readRoot),
+      () => args.readRoot(),
+      id => args.readLimits(id)
+    );
     if (!stored) throw new Error('The wallet has no active account on a known network.');
     return { stored, account: await readAccountOnce(stored.expected) };
   }
@@ -475,7 +482,11 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
       const unlocked = await args.isUnlocked();
       const root = await readKnownRoot(args.readRoot);
       const network = decodeWalletProbeState(root).bitcoinNetwork;
-      const stored = storedAgentAccount(root, args.readRoot);
+      const stored = await storedAgentAccount(
+        root,
+        () => args.readRoot(),
+        id => args.readLimits(id)
+      );
       const policy = stored?.policy ?? null;
       const spent =
         policy && stored ? await orNull(() => args.spentToday(stored.expected.accountId)) : null;

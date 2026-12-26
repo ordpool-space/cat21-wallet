@@ -144,6 +144,7 @@ test.describe('a wallet that ends in another window', () => {
       extensionId,
       globalPage,
       onboardingPage,
+      page,
     }) => {
       test.setTimeout(180_000);
       followRequests(context);
@@ -158,6 +159,8 @@ test.describe('a wallet that ends in another window', () => {
 
       const newer = await openWindow(context, extensionId);
       await newer.home.waitForHomePageReady();
+      // Signing out can close the first window too.
+      await waitForOpenRequests(page, []);
       await newer.home.signOut();
       await newer.onboarding.signInExistingUser(secretKey);
       await expect.poll(async () => (await readStored(context)).id).not.toBe(before.id);
@@ -222,6 +225,7 @@ test.describe('a window that was opened before there was a wallet', () => {
     await expect(welcome.page.getByTestId(OnboardingSelectors.SignUpBtn)).toBeVisible();
     const password = await openWindow(context, extensionId, '?deaf');
     await password.page.getByTestId(OnboardingSelectors.SignUpBtn).click();
+    await password.page.getByTestId(SettingsSelectors.ShowSecretKeyBtn).click();
     await password.page.getByTestId(OnboardingSelectors.BackUpSecretKeyBtn).click();
     const input = password.page.getByTestId(OnboardingSelectors.NewPasswordInput);
     await input.fill(TEST_PASSWORD);

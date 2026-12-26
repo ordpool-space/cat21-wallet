@@ -10,7 +10,14 @@ import { getCat21OrdApiClient, getOrdpoolOrdBasePath } from '@leather.io/service
 import { Button } from '@leather.io/ui';
 
 import { catThumbnailSrc, fetchCatById } from '@shared/cat21/cat21-ord-cats';
+import { agentLockedDetail, agentWindowLockedSentence } from '@shared/cat21/damaged-spend-record';
 import { type OwnerChange, ownerChange } from '@shared/cat21/signed-for';
+import {
+  CHECKING_LIMITS,
+  LIMITS_NOT_READ,
+  LIMITS_UNREADABLE,
+  withLimitsSentence,
+} from '@shared/cat21/stored-agent-policy';
 import { RouteUrls } from '@shared/route-urls';
 import { readUnlock } from '@shared/storage/goes-with-wallet';
 
@@ -77,9 +84,12 @@ import {
   mintLandingOf,
 } from '@app/features/cat21-confirmation/cat21-mint-landing';
 import { Cat21ProceedsLine } from '@app/features/cat21-confirmation/cat21-proceeds-line';
-import { useIsMovedByMessage } from '@app/features/toasts/use-is-moved-by-message';
+import { Cat21UncheckedDayNotice } from '@app/features/cat21-confirmation/cat21-unchecked-day-notice';
+import { textOfShown } from '@app/features/shown-fee/text-of-shown';
 import { useSignedBefore } from '@app/query/bitcoin/utxos/use-signed-before';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
+import { useCurrentAgentPolicyAccountKey } from '@app/store/agent-policy/agent-policy.hooks';
+import { useAgentLimits } from '@app/store/agent-policy/use-agent-limits';
 import { useHasActiveInMemoryWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
 import { useCurrentNetworkState } from '@app/store/networks/networks.hooks';
 import { postCat21Result } from '@background/cat21/cat21-result-bus';
@@ -105,6 +115,12 @@ import { useCat21RpcDeps, useCat21SpentToday } from './use-cat21-rpc-deps';
 import { useFreshFundingUtxos } from './use-fresh-funding-utxos';
 import { useHeldForShortfall } from './use-held-for-shortfall';
 import { withShownCoinNames } from './with-shown-coin-names';
+
+/** Why Approve waits while the spending limits are not read. */
+const LIMITS_MISSING = {
+  checking: CHECKING_LIMITS,
+  'not-read': LIMITS_NOT_READ,
+};
 
 /**
  * Generic container for the five Cat21 confirmation popups
@@ -148,7 +164,6 @@ function Cat21ConfirmRoute() {
   const location = useLocation();
   const navigate = useNavigate();
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const isMovedByMessage = useIsMovedByMessage();
   const [error, setError] = useState<string | null>(null);
   // What `error` is about (`refusalCode`).
   const [errorCode, setErrorCode] = useState<string | null>(null);
@@ -249,7 +264,9 @@ function Cat21ConfirmRoute() {
   // What this window says about the fee, set when it is confirmed, with the coin
   // the fee was worked out for. Nothing is signed on the value it starts with.
   const shownFeeRef = useRef<ShownFee>({ kind: 'person', sats: null });
-  const deps = useCat21RpcDeps(catIdHint, shownRef, shownFeeRef);
+  const requestId = urlRequest.status === 'idle' ? null : urlRequest.requestId;
+  const bookingRef = useRef({ requestId, isTicked: false });
+  const deps = useCat21RpcDeps(catIdHint, shownRef, shownFeeRef, bookingRef);
   const orderbook = usePublishToOrderbook();
 
   // Path-3 funding gate. mint/transfer/buy read the native-segwit spendable set
@@ -266,6 +283,14 @@ function Cat21ConfirmRoute() {
   const fundingUtxos = useFreshFundingUtxos();
   // Today's booked spend, which the caps check reads; the autoconfirm waits for it.
   const spentToday = useCat21SpentToday();
+  const damagedRecord = typeof spentToday.data === 'object' ? spentToday.data : null;
+  // The tick for a damaged ledger counts for one signature of the account it was set for.
+  const accountKey = useCurrentAgentPolicyAccountKey();
+  const [tickedAccount, setTickedAccount] = useState<string | null>(null);
+  const isDayTicked = tickedAccount === accountKey;
+  // The account's limits, which the caps check reads; Approve and the autoconfirm
+  // wait for them.
+  const { shown: shownLimits, readAgain: readLimitsAgain } = useAgentLimits(accountKey);
   // What an inbound bid pays and the seller input it pays back, as
   // acceptBid validates it (null for every other action, or an offer it
   // would refuse).
@@ -440,6 +465,7 @@ function Cat21ConfirmRoute() {
     setPickerOpen(false);
     setAssetConsents([]);
     setConsentRefusal(null);
+    setTickedAccount(null);
   }
   function changeAssetConsents(next: AssetConsent[]) {
     setConsentRefusal(null);
@@ -534,6 +560,8 @@ function Cat21ConfirmRoute() {
   // published it (`publishAsk`) before the result arrives here.
   function confirm(action: DeclaredCat21Intent) {
     if (otherOwner) return;
+    bookingRef.current = { requestId, isTicked: isDayTicked };
+    setTickedAccount(null);
     setIsSubmitting(true);
     setError(null);
     setErrorTitle(null);
@@ -581,6 +609,8 @@ function Cat21ConfirmRoute() {
         return;
       }
       const { reason, detail } = result.value;
+      // Found only by the booking: the window reads it too, for its notice.
+      if (/record-damaged|agent-locked/u.test(detail ?? '')) void spentToday.refetch();
       // The user reads an actionable, second-person sentence, never the raw
       // `reason: detail` code (§7.4 / §7.6). "Add funds..." reads as a step,
       // not a crash, so the Approve button stays live for a retry. A funding
@@ -708,6 +738,25 @@ function Cat21ConfirmRoute() {
       });
       return;
     }
+    // A damaged ledger is one too: nothing an agent spends can be checked against the day.
+    if (typeof spentToday.data === 'object') {
+      autoConfirmedRef.current = true;
+      void finalisePath3(urlRequest.requestId, {
+        ok: false,
+        value: { reason: 'policy-denied', detail: agentLockedDetail(spentToday.data.opensAt) },
+      });
+      return;
+    }
+    // So do the limits themselves. A failed read is a terminal answer too.
+    if (shownLimits.state === 'checking') return;
+    if (shownLimits.state === 'not-read') {
+      autoConfirmedRef.current = true;
+      void finalisePath3(urlRequest.requestId, {
+        ok: false,
+        value: { reason: 'agent-disabled', detail: withLimitsSentence(LIMITS_UNREADABLE) },
+      });
+      return;
+    }
     autoConfirmedRef.current = true;
     confirm(declaredRequest);
     // `deps` and `confirm` close over many things that re-render-thrash
@@ -728,6 +777,7 @@ function Cat21ConfirmRoute() {
     spentToday.isFetchedAfterMount,
     spentToday.isFetching,
     spentToday.isError,
+    shownLimits.state,
   ]);
 
   if (urlRequest.status === 'loading') {
@@ -812,7 +862,7 @@ function Cat21ConfirmRoute() {
 
   // Said with the missing funds: a limit refuses the action after they arrive too.
   const limitRefusal =
-    ownDeclared && fundingModel.kind === 'insufficient'
+    ownDeclared && fundingModel.kind === 'insufficient' && shownLimits.state === 'read'
       ? new Cat21RpcService(deps).limitRefusal(ownDeclared, transport)
       : null;
   // What an accept of this bid is refused for, before any click.
@@ -904,6 +954,14 @@ function Cat21ConfirmRoute() {
     }
   }
   const catUnitView = describeCatUnit(catUnit, fundingViewContext.linkFor);
+  // A person can read content again that could not be checked, instead of
+  // confirming it. The tick goes with the reread.
+  const catUnitUnchecked =
+    catUnit.status === 'needs-consent' && catUnit.reason === 'content-unknown';
+  function readCatCoinAgain() {
+    setConsentRefusal(null);
+    readConsentRequestsAgain();
+  }
   const fundingBox =
     fundingModel.kind === 'none' && pickerModel == null && mintLanding == null ? undefined : (
       <>
@@ -968,6 +1026,7 @@ function Cat21ConfirmRoute() {
               />
             ) : undefined
           }
+          onTryAgain={catUnitUnchecked && !isSubmitting ? readCatCoinAgain : null}
         />
         {catUnitView.kind === 'refused' ? null : fundingBox}
       </>
@@ -1017,16 +1076,36 @@ function Cat21ConfirmRoute() {
           catReadFailed,
           bidRefusal: bidRefusal && humanizeCat21Error(bidRefusal.reason, bidRefusal.detail),
         });
+  // It also waits for the limits, and says so unless it says the amount already.
+  const limitsMissing =
+    shownLimits.state === 'read' || amountMissing !== null
+      ? null
+      : LIMITS_MISSING[shownLimits.state];
+  function readMissingAgain() {
+    if (amountMissing !== null) return catReadFailed ? rescanFundingCoins : null;
+    return limitsMissing !== null && shownLimits.state === 'not-read' ? readLimitsAgain : null;
+  }
+  // A damaged ledger: an agent's request waits for the day it ends, a person with limits
+  // goes on with a tick. An ask spends nothing and is not held.
+  const isDayUnknown = damagedRecord !== null && declared.kind !== 'create_ask';
+  const agentLock = isDayUnknown && transport === 'mcp-nmh' ? damagedRecord : null;
+  const isTickNeeded =
+    isDayUnknown &&
+    agentLock === null &&
+    shownLimits.state === 'read' &&
+    typeof shownLimits.limits === 'object';
   const approveDisabled =
+    shownLimits.state !== 'read' ||
     isApproveBlocked(fundingModel) ||
     !amountShown ||
     policyRefused ||
     outcomeUnknown ||
     catUnitHoldsApprove(catUnit) ||
     signedBefore.isReading ||
-    isMovedByMessage ||
     consentRequestOpen ||
-    otherOwner !== null;
+    otherOwner !== null ||
+    agentLock !== null ||
+    (isTickNeeded && !isDayTicked);
   // The button names the action and its amount once the amount is known; an
   // accept whose coin cannot be accepted says so instead.
   const approveLabel =
@@ -1041,20 +1120,46 @@ function Cat21ConfirmRoute() {
       costLine={renderCostLine()}
       fundingNotice={fundingNotice}
       approveDisabled={approveDisabled}
-      approveHeldReason={otherOwnerReason ?? amountMissing}
-      onTryAgain={amountMissing !== null && catReadFailed ? rescanFundingCoins : null}
+      uncheckedNotice={
+        isTickNeeded ? (
+          <Cat21UncheckedDayNotice
+            isTicked={isDayTicked}
+            onChange={isTicked => setTickedAccount(isTicked ? accountKey : null)}
+          />
+        ) : null
+      }
+      approveHeldReason={
+        otherOwnerReason ??
+        (agentLock
+          ? agentWindowLockedSentence(agentLock.opensAt)
+          : (amountMissing ?? limitsMissing))
+      }
+      onTryAgain={readMissingAgain()}
       isSubmitting={isSubmitting}
-      submitError={landingRequestOpen && !outcomeUnknown ? null : shownError}
+      submitError={(landingRequestOpen || agentLock) && !outcomeUnknown ? null : shownError}
       submitErrorTitle={errorTitle}
       onOpenLimits={opensLimits ? () => void navigate(RouteUrls.Cat21AgentPolicy) : null}
       // An intent over the agent bridge: the person did not click it themselves.
       requestedByAgent={transport === 'mcp-nmh'}
+      shown={textOfShown([
+        declared,
+        costLineModel,
+        proceedsModel,
+        catUnitView,
+        fundingModel,
+        mintLanding,
+        assetConsents,
+        refusalSentence,
+        signedBefore.isSigned,
+      ])}
       onApprove={() => confirm(declared)}
       onReject={() => {
         if (urlRequest.status === 'ready') {
           void finalisePath3(urlRequest.requestId, {
             ok: false,
-            value: { reason: 'transport-not-trusted-for-autonomous', detail: 'user-rejected' },
+            value: agentLock
+              ? { reason: 'policy-denied', detail: agentLockedDetail(agentLock.opensAt) }
+              : { reason: 'transport-not-trusted-for-autonomous', detail: 'user-rejected' },
           });
         }
         void navigate(-1);

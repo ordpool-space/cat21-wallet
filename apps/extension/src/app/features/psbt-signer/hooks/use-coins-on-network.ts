@@ -1,7 +1,7 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { readCoinsOnNetwork } from '../coin-on-network';
+import { answeredFirst, dialogReadMs, readCoinsOnNetwork } from '../coin-on-network';
 import type { CoinOnNetwork, SpentCoin } from '../psbt-signing.types';
 import { useSigningNetwork } from './use-signing-network';
 
@@ -15,6 +15,11 @@ export interface CoinsOnNetwork {
   isReadingCoin(outpoint: string): boolean;
   /** Reads every coin of this request once more, also when it is called twice. */
   readAgain(): void;
+  /**
+   * The same read, for whoever goes on with what it says. It ends before `wait` does, and when
+   * `wait` ended first, what was read before stays.
+   */
+  readNow(wait: AbortSignal): Promise<(outpoint: string) => CoinOnNetwork | undefined>;
   isReadingAgain: boolean;
 }
 
@@ -33,8 +38,10 @@ export function useCoinsOnNetwork(coins: SpentCoin[]): CoinsOnNetwork {
     amount: amount.toString(),
     isProven,
   }));
+  const client = useQueryClient();
+  const queryKey = [coinsOnNetworkQuery, network, described];
   const { data, isFetching, refetch } = useQuery({
-    queryKey: [coinsOnNetworkQuery, network, described],
+    queryKey,
     queryFn: () =>
       readCoinsOnNetwork(
         described.map(coin => ({
@@ -59,6 +66,15 @@ export function useCoinsOnNetwork(coins: SpentCoin[]): CoinsOnNetwork {
     },
     readAgain() {
       void refetch({ cancelRefetch: false });
+    },
+    async readNow(wait) {
+      const read = await readCoinsOnNetwork(
+        answeredFirst(coins, outpoint => data?.get(outpoint)?.state),
+        network,
+        AbortSignal.any([wait, AbortSignal.timeout(dialogReadMs)])
+      );
+      if (!wait.aborted) client.setQueryData(queryKey, read);
+      return outpoint => read.get(outpoint);
     },
     isReadingAgain: data !== undefined && isFetching,
   };

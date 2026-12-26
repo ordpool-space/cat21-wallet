@@ -6,6 +6,8 @@ import { preciseFeesFixture } from 'ordpool-sdk/testing';
 import type { BitcoinTx } from '@leather.io/models';
 
 import { closeOnceAnswered, followRequests } from '../fixtures/close-once-answered';
+import { seeToEnd } from '../fixtures/see-to-end';
+import { EndOfRequestSelectors } from '../selectors/requests.selectors';
 import { SendCryptoAssetSelectors } from '../selectors/send.selectors';
 import { esploraNotFound, esploraTransaction, sentTransaction } from '../unit/esplora-tx-fetch';
 import { type AddressCoinMock, mockEsploraAddressCoins } from './mock-utxos';
@@ -55,6 +57,19 @@ function coinAt(address: string, tag: string, value: number): PlainSendCoin {
     address,
     inscribed: false,
   };
+}
+
+/** The wallet knows that it signed for `coins` before. */
+export function noteSignedBefore(page: Page, coins: PlainSendCoin[]) {
+  return page.evaluate(
+    async ({ outpoints, earlier }) => {
+      const note = { network: 'mainnet', notes: [], answer: null, freedFrom: [earlier] };
+      await chrome.storage.session.set({
+        'cat21:spent-coins': Object.fromEntries(outpoints.map(outpoint => [outpoint, note])),
+      });
+    },
+    { outpoints: coins.map(({ txid, vout }) => `${txid}:${vout}`), earlier: 'b2'.repeat(32) }
+  );
 }
 
 function isOrdOutputLookup(url: URL) {
@@ -184,6 +199,8 @@ export async function openSendRequest(context: BrowserContext, site: Page, amoun
   return {
     popup,
     approve: popup.getByRole('button', { name: 'Approve' }),
+    /** "Approve" waits until the whole request was seen. */
+    seeToEnd: () => seeToEnd(popup, EndOfRequestSelectors.SendTransfer),
     answer,
     async close() {
       await closeOnceAnswered(popup);

@@ -48,6 +48,7 @@ test.describe('CAT-21 caps bind the real autonomous (Path 3 / NMH) pipeline', ()
     await page.getByTestId('cat21-agent-policy-form').waitFor();
     await page.locator('[name="maxSpendPerActionSats"]').fill('200');
     await page.getByTestId('cat21-agent-policy-save').click();
+    await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'detached' });
 
     // 2. Stash an AUTONOMOUS mint intent exactly as the NMH relay does, then
     //    open the confirm route with the request id.

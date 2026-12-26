@@ -1,8 +1,8 @@
-import type { ButtonHTMLAttributes } from 'react';
-
 import { HStack, styled } from 'leather-styles/jsx';
 
 import { Button, CheckmarkIcon, SkeletonLoader } from '@leather.io/ui';
+
+import { ApproveButton } from '@app/features/shown-fee/approve-button';
 
 interface GetTransactionActionsArgs {
   isLoading: boolean;
@@ -13,9 +13,10 @@ interface GetTransactionActionsArgs {
   isCancelKept?: boolean;
   /* HACK -- Cat21: names the action, and does not take it. */
   isApproveOff?: boolean;
-  /* HACK -- Cat21: the handlers of "Approve", for a window whose fee can be
-     calculated anew under the pointer. */
-  approveProps?: Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'onKeyDown'>;
+  /* HACK -- Cat21: the id of the sentence that says why "Approve" is off. */
+  approveDescribedBy?: string;
+  /* HACK -- Cat21: what "Approve" approves (`textOfShown`). */
+  shown: string;
   onCancel(): void;
   onApprove(): Promise<void> | void;
 }
@@ -26,7 +27,8 @@ export function getTransactionActions({
   isSubmitted,
   isCancelKept = false,
   isApproveOff = false,
-  approveProps,
+  approveDescribedBy,
+  shown,
   onCancel,
   onApprove,
 }: GetTransactionActionsArgs) {
@@ -74,16 +76,18 @@ export function getTransactionActions({
     </Button>,
     */
     cancel,
-    // HACK -- Cat21: upstream has no `disabled` and no `approveProps`.
-    <Button
+    // HACK -- Cat21: takes a deliberate press only. Upstream:
+    // <Button type="submit" key="approve" onClick={onApprove} fullWidth>
+    <ApproveButton
       type="submit"
       key="approve"
-      onClick={onApprove}
+      shown={shown}
+      onApprove={onApprove}
       disabled={isApproveOff}
+      aria-describedby={approveDescribedBy}
       fullWidth
-      {...approveProps}
     >
       <styled.span textStyle="label.02">Approve</styled.span>
-    </Button>,
+    </ApproveButton>,
   ];
 }

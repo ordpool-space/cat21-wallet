@@ -56,6 +56,12 @@ import {
   mintLandingOf,
 } from './cat21-mint-landing';
 
+// The second a button waits is of no matter here.
+vi.mock(
+  '@app/features/shown-fee/use-deliberate-press',
+  () => import('@tests/unit/approve-without-hold')
+);
+
 /**
  * What a mint's new cat lands on, in the manual confirm dialog: the funding
  * coin's first sat. The preview is the real one (`simulateFundingPreview` over
@@ -334,6 +340,7 @@ function MintDialog({
   const landingRequestOpen = mintLandingHoldsApprove(landing, consents);
   return (
     <Cat21ConfirmationDialog
+      shown=""
       onOpenLimits={null}
       copy={makeCat21ConfirmationCopy(intent, null)}
       fundingNotice={

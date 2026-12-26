@@ -3,8 +3,11 @@ import { useNavigate } from 'react-router';
 
 import { bytesToHex } from '@noble/hashes/utils';
 
+/* HACK -- Cat21: `noSignatureState` reads the error. Upstream:
+import { isError } from '@leather.io/utils'; */
 import { finalizePsbt } from '@shared/actions/finalize-psbt';
 import { RouteUrls } from '@shared/route-urls';
+import { closeWindow } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
 
 import type { SignPsbtArgs } from '@app/common/psbt/requests';
@@ -29,7 +32,7 @@ export function usePsbtRequest() {
     usePsbtRequestSearchParams();
   const { signPsbt, getRawPsbt, getPsbtAsTransaction } = usePsbtSigner();
   // HACK -- Cat21: a request closed while the coins are read signs nothing.
-  const { isOpen } = useOpenRequest();
+  const { isOpen, close } = useOpenRequest();
   const noteTransaction = useNoteTransaction();
   const { segwit, taproot } = useOwnPublicKeys();
 
@@ -42,6 +45,9 @@ export function usePsbtRequest() {
       origin,
       psbtHex: payload.hex,
       onDenyPsbtSigning() {
+        // HACK -- Cat21: the site has its one refusal, and nothing is signed any more.
+        if (!isOpen()) return closeWindow();
+        close();
         analytics.track('request_psbt_cancel');
         finalizePsbt({
           data: 'PSBT request was canceled',
@@ -52,8 +58,10 @@ export function usePsbtRequest() {
       },
       // HACK -- Cat21: takes the coins the dialog named. Upstream:
       // async onSignPsbt() {
-      async onSignPsbt({ approvedCoins = [], shown = nothingShown }: SignPsbtArgs) {
-        setIsLoading(true);
+      async onSignPsbt({ approvedCoins = [], shown = nothingShown, wait }: SignPsbtArgs) {
+        // HACK -- Cat21: the dialog stays, with its Cancel, while a fee that could not be
+        // checked is read again. Upstream: setIsLoading(true);
+        if (!wait) setIsLoading(true);
         analytics.track('request_sign_psbt_submit');
 
         const tx = getPsbtAsTransaction(payload.hex);
@@ -65,7 +73,18 @@ export function usePsbtRequest() {
           // const signedTx = await signPsbt({ tx, signingConfig });
           const signedTx = await signPsbt({
             tx,
-            approval: { coins: approvedCoins, shown, isOpen },
+            approval: {
+              coins: approvedCoins,
+              shown,
+              isOpen,
+              wait: wait && {
+                signal: wait.signal,
+                over() {
+                  wait.over();
+                  setIsLoading(true);
+                },
+              },
+            },
             request: signingRequestOf(signAtIndex),
           });
           hasSignature = true;
@@ -79,6 +98,8 @@ export function usePsbtRequest() {
           // is answered shows no second Confirm. Upstream:
           // setIsLoading(false);
 
+          // HACK -- Cat21: the signature is the one answer, also before the next render.
+          close();
           finalizePsbt({
             data: { hex: bytesToHex(signedPsbt) },
             documentId,
@@ -111,6 +132,7 @@ export function usePsbtRequest() {
     getPsbtAsTransaction,
     signPsbt,
     isOpen,
+    close,
     navigate,
     noteTransaction,
     segwit,

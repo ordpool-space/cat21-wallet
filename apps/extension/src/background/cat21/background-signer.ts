@@ -54,6 +54,8 @@ import {
 
 import { getBtcSignerLibNetworkConfigByMode } from '@leather.io/bitcoin';
 
+import type { OpensAt } from '@shared/cat21/damaged-spend-record';
+
 import { finalizeRemainingInputs } from '@app/pages/cat21-confirm/finalize-remaining-inputs';
 
 import type { SignedTx } from './cat21-rpc.service';
@@ -69,10 +71,17 @@ import {
   readUnlockId,
   withAccountKeys,
 } from './key-access';
-import { type SpendLedger, SpendLedgerError, type SpendLedgerFailure } from './spend-ledger';
+import {
+  RecordDamagedError,
+  type SpendLedger,
+  SpendLedgerError,
+  type SpendLedgerFailure,
+} from './spend-ledger';
 import type { SignPurpose } from './types';
 
 type SignerRefusal =
+  | 'spend-above-action-cap'
+  | 'spend-above-daily-cap'
   | 'no-policy'
   | 'invalid-psbt'
   | 'invalid-indexes'
@@ -89,16 +98,29 @@ type SignerRefusal =
   | 'account-changed'
   | 'invalid-account'
   | 'policy-changed'
+  | 'agent-locked'
   | 'session-message-refused'
   | 'sign-failed'
   | KeyAccessRefusal
   | SpendLedgerFailure;
 
 export class SignerError extends Error {
-  constructor(public readonly reason: SignerRefusal) {
+  constructor(
+    public readonly reason: SignerRefusal,
+    /** For a damaged ledger (`record-damaged`, `agent-locked`): when a new one begins. */
+    public readonly opensAt: OpensAt = null
+  ) {
     super(reason);
     this.name = 'SignerError';
   }
+}
+
+/** What decides on a manual spend while the ledger is damaged. */
+interface UnbookedSpend {
+  /** Whether an agent asked for it; read in the step that would book. */
+  isByAgent(): Promise<boolean>;
+  /** The person ticked that the daily limit is not checked for this signature. */
+  isTicked: boolean;
 }
 
 interface BackgroundSignerDeps {
@@ -109,7 +131,7 @@ interface BackgroundSignerDeps {
       run: (account: AccountSigning) => Promise<T>
     ): Promise<T>;
   };
-  ledger: Pick<SpendLedger, 'bookIfAllowed' | 'book'>;
+  ledger: Pick<SpendLedger, 'bookIfAllowed'>;
   /** The account and network the pipeline checked mode and policy for. */
   expected(): ExpectedAccount;
   /**
@@ -222,6 +244,7 @@ async function refusing<T>(step: () => Promise<T>): Promise<T> {
   } catch (err) {
     if (err instanceof SignerError) throw err;
     if (err instanceof KeyAccessError) throw new SignerError(err.refusal);
+    if (err instanceof RecordDamagedError) throw new SignerError(err.reason, err.opensAt);
     if (err instanceof SpendLedgerError) throw new SignerError(err.reason);
     throw new SignerError('sign-failed');
   }
@@ -433,6 +456,20 @@ interface SigningPlan {
   policy: AgentPolicy;
 }
 
+/** The cap a spend goes over, by the code the SDK's gate has for it, or null within both. */
+function exceededCap(
+  policy: AgentPolicy,
+  spentToday: number,
+  sats: number
+): 'spend-above-action-cap' | 'spend-above-daily-cap' | null {
+  if (sats > policy.maxSpendPerActionSats) return 'spend-above-action-cap';
+  return spentToday + sats > policy.dailyCapSats ? 'spend-above-daily-cap' : null;
+}
+
+function isWithinCaps(policy: AgentPolicy, spentToday: number, sats: number): boolean {
+  return exceededCap(policy, spentToday, sats) === null;
+}
+
 export function createBackgroundSigner(deps: BackgroundSignerDeps) {
   async function plan(
     psbt: Uint8Array,
@@ -473,14 +510,16 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
     // Read again right before the booking and the keys: agent mode switched off
     // while the call built its transaction stops it here, and so does any other
     // change (limits, floor, allowlist), since the pipeline checked the old values.
-    const policy = await activePolicy(p.expected.accountId);
+    // A spend reads it in the step that books, so it holds until it is booked.
     if (p.spendSats > 0) {
       const { accountId } = p.expected;
-      function allow(spentToday: number, sats: number) {
-        return sats <= policy.maxSpendPerActionSats && spentToday + sats <= policy.dailyCapSats;
+      async function allow(spentToday: number, sats: number) {
+        return isWithinCaps(await activePolicy(accountId), spentToday, sats);
       }
       if (bookingId === undefined) await deps.ledger.bookIfAllowed(accountId, p.spendSats, allow);
       else await deps.ledger.bookIfAllowed(accountId, p.spendSats, allow, bookingId);
+    } else {
+      await activePolicy(p.expected.accountId);
     }
     return deps.keyAccess.withAccountKeys(p.expected, async keys => {
       if (
@@ -567,11 +606,17 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
      * stored policy bind it, agent mode on or off (HARD RULE #12); without a
      * policy it is booked without caps; a stored policy that cannot be read
      * refuses (the `policy` reader throws). Answers the booked sats.
+     *
+     * A damaged ledger does not know the day's spend, so it books nothing and an
+     * agent's spend is refused. A person's goes on, checked against the limit per
+     * action, once they ticked that the daily limit is not checked; without a policy
+     * there is no such limit and nothing to tick. Without `unbooked` it is refused.
      */
     bookManualSpend(
       given: Uint8Array,
       inputIndexes: 'all' | number[],
-      own: Omit<OwnAccount, 'network'>
+      own: Omit<OwnAccount, 'network'>,
+      unbooked?: UnbookedSpend
     ): Promise<number> {
       return refusing(async () => {
         const psbt = given.slice();
@@ -580,17 +625,30 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
         const { ownSats, backSats } = ownSpend(readPsbt(psbt), inputIndexes, account);
         const spendSats = ownSats - backSats;
         if (spendSats <= 0) return 0;
-        const policy = await deps.policy(expected.accountId);
-        if (policy) {
-          await deps.ledger.bookIfAllowed(
-            expected.accountId,
-            spendSats,
-            (spentToday, sats) =>
-              sats <= policy.maxSpendPerActionSats && spentToday + sats <= policy.dailyCapSats
-          );
-        } else {
-          await deps.ledger.book(expected.accountId, spendSats);
+        // The policy is read in the step that books, so it holds until it is booked.
+        async function assertWithinCaps(spentToday: number): Promise<{ hasLimits: boolean }> {
+          const policy = await deps.policy(expected.accountId);
+          const exceeded = policy ? exceededCap(policy, spentToday, spendSats) : null;
+          // The person reads which of the two it is.
+          if (exceeded) throw new SignerError(exceeded);
+          return { hasLimits: policy !== undefined };
         }
+        async function goOnUnbooked(damage: RecordDamagedError): Promise<void> {
+          if (!unbooked) throw damage;
+          if (await unbooked.isByAgent()) throw new SignerError('agent-locked', damage.opensAt);
+          const { hasLimits } = await assertWithinCaps(0);
+          if (hasLimits && !unbooked.isTicked) throw damage;
+        }
+        await deps.ledger.bookIfAllowed(
+          expected.accountId,
+          spendSats,
+          async spentToday => {
+            await assertWithinCaps(spentToday);
+            return true;
+          },
+          undefined,
+          goOnUnbooked
+        );
         return spendSats;
       });
     },

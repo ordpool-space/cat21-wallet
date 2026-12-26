@@ -9,6 +9,12 @@ export enum PsbtSelectors {
   PsbtCoinSignedBefore = 'psbt-coin-signed-before',
 }
 
+/* HACK -- Cat21: the end of what has to be seen before a request is approved. */
+export enum EndOfRequestSelectors {
+  SendTransfer = 'send-transfer-end',
+  SignMessage = 'sign-message-end',
+}
+
 export enum DlcSelectors {
   DlcSelectorsCard = 'dlc-signer-card',
 }

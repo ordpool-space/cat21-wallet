@@ -59,7 +59,6 @@ const sampleState = {
   bitcoinNetwork: null,
   accountId: 'fp:0',
   activeAccountAddress: 'bc1qaaa',
-  agentModeEnabled: false,
 };
 
 function happyProbes() {

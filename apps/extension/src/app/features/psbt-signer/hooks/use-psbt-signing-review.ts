@@ -5,16 +5,20 @@ import type { TransactionInput, TransactionOutput } from '@scure/btc-signer/psbt
 
 import { useContentsOfCoins } from '@app/features/plain-send-coins/psbt-signed-inputs-content';
 
-import { inputsOnNetwork, mayReadAgain, refusalAfterRead } from '../coin-on-network';
+import { inputsOnNetwork, isFeeKnownBy, mayReadAgain, refusalAfterRead } from '../coin-on-network';
 import { refusalOfExistingSignatures } from '../existing-signature';
+import { highFeeFrom, highFeeOf } from '../high-fee';
+import { possibleTransactions } from '../possible-transactions';
 import { planPsbtSigning, signingRequestOf } from '../psbt-signing-plan';
 import type { ApprovedCoin, InputOnNetwork, ShownRequest } from '../psbt-signing.types';
 import { areCoinsFixedFor, signedAmounts, unsignedPositions } from '../signed-amounts';
 import { txidBeforeSigning } from '../transaction-to-note';
+import { unknownFeeOf } from '../unknown-fee';
 import { assetsCarried, whatCanChange } from '../what-can-change';
 import { useAddressOfScript } from './use-address-of-script';
 import { useCoinStanding } from './use-coin-standing';
 import { type CoinsOnNetwork, useCoinsOnNetwork } from './use-coins-on-network';
+import { useFastestFeeRate } from './use-fastest-fee-rate';
 import { useOwnPublicKeys } from './use-own-public-keys';
 import { useSigningNetwork } from './use-signing-network';
 import { useWalletAddresses } from './use-wallet-addresses';
@@ -38,10 +42,10 @@ interface UsePsbtSigningReviewArgs {
 
 /**
  * What the dialog can say about the fee: its amount, only when every coin the
- * transaction spends is known; that a coin is unknown; or nothing (`none`), in
- * a request that is refused.
+ * transaction spends is known; that it is not checked (`shown.unknownFee`); or
+ * nothing (`none`), in a request that is refused.
  */
-type FeeKnowledge = 'reading' | 'known' | 'coin-unknown' | 'coin-not-checked' | 'none';
+type FeeKnowledge = 'reading' | 'known' | 'unknown' | 'none';
 
 interface PsbtSigningReview {
   /** Positions of the inputs whose scripts contain one of the wallet's keys, or that are ours. */
@@ -56,12 +60,19 @@ interface PsbtSigningReview {
   /** Whether another read of the coins may lift the refusal. */
   canReadAgain: boolean;
   fee: FeeKnowledge;
+  /**
+   * Reads every coin once more, until `wait` at the latest: whether the network has each one
+   * the fee waits for, and the coins to approve, with what it contradicts now.
+   */
+  readFeeNow(wait: AbortSignal): Promise<{ isKnown: boolean; approvedCoins: ApprovedCoin[] }>;
   /** Every input with its coin as the network answered it; `null` until all are read. */
   networkInputs: InputOnNetwork[] | null;
   /** The coins of the request with what is known about each: what Confirm approves. */
   approvedCoins: ApprovedCoin[];
+  /** The rate of a fast confirmation, read only for a fee that can be very high. */
+  fastestRate: ReturnType<typeof useFastestFeeRate>;
   /** What the dialog shows of the plan; the rest comes from the parts that show it. */
-  shown: Omit<ShownRequest, 'contents' | 'ticked'>;
+  shown: Omit<ShownRequest, 'contents' | 'fastestRate' | 'ticked'>;
 }
 
 /**
@@ -133,12 +144,70 @@ export function usePsbtSigningReview({
     amount,
   }));
 
+  const unknownFee =
+    refusal === null && networkInputs !== null
+      ? unknownFeeOf({
+          psbtHex,
+          plan,
+          networkInputs,
+          outputAmounts: requestOutputs.map(output => output.amount),
+          unsigned,
+        })
+      : null;
+  function isCoinProven(position: number): boolean {
+    const { isProven, outpoint } = plan.coins[position];
+    return isProven || coins.coinOf(outpoint)?.state === 'found';
+  }
+  const amounts = signedAmounts({
+    ...ofOurs,
+    outputs: requestOutputs,
+    carriedBy: outpoint => assetsCarried(contents.contentOf(outpoint)),
+  });
+  const isAnyFeeSaid = unknownFee === null || unknownFee.named !== null;
+  const possible =
+    refusal === null && networkInputs !== null && isAnyFeeSaid
+      ? possibleTransactions({
+          tx,
+          inputAmounts: plan.coins.map(({ amount }) => amount),
+          outputAmounts: requestOutputs.map(({ amount }) => amount),
+          signed: plan.targets,
+          others: amounts.unsigned.map(({ position, signedFor }) => ({
+            position,
+            outputs: signedFor,
+          })),
+          isProven: isCoinProven,
+        })
+      : null;
+  const fastestRate = useFastestFeeRate({
+    enabled: !!possible?.highest.some(({ fee }) => fee >= highFeeFrom.sats),
+  });
+  const highFee =
+    fastestRate.isReading && fastestRate.rate === null
+      ? null
+      : highFeeOf({
+          psbtHex,
+          possible,
+          fastestRate: fastestRate.rate,
+          isReading: fastestRate.isReading,
+          isNamed: unknownFee !== null,
+        });
   function feeKnowledge(): FeeKnowledge {
     if (refusal !== null) return 'none';
     if (networkInputs === null) return 'reading';
-    const unproven = networkInputs.filter(({ index }) => !plan.coins[index].isProven);
-    if (unproven.some(({ coin }) => coin === 'not-checked')) return 'coin-not-checked';
-    return unproven.some(({ coin }) => coin === 'unknown') ? 'coin-unknown' : 'known';
+    return unknownFee === null ? 'known' : 'unknown';
+  }
+  const approvedCoins: ApprovedCoin[] = read.map(({ outpoint, state }) => ({
+    outpoint,
+    shown: state,
+  }));
+  async function readFeeNow(wait: AbortSignal) {
+    const coinOf = await coins.readNow(wait);
+    return {
+      isKnown: isFeeKnownBy(plan.coins, coinOf),
+      approvedCoins: approvedCoins.map(coin =>
+        coinOf(coin.outpoint)?.state === 'mismatch' ? { ...coin, shown: 'mismatch' as const } : coin
+      ),
+    };
   }
 
   return {
@@ -149,8 +218,10 @@ export function usePsbtSigningReview({
     canReadAgain: mayReadAgain(refusal) || (standing.canReadAgain && refusal === standing.refusal),
     standing,
     fee: feeKnowledge(),
+    readFeeNow,
     networkInputs,
-    approvedCoins: read.map(({ outpoint, state }) => ({ outpoint, shown: state })),
+    approvedCoins,
+    fastestRate,
     shown: {
       inputs: plan.targets.map(({ position, outpoint, amount, sighashType }) => ({
         position,
@@ -158,11 +229,7 @@ export function usePsbtSigningReview({
         amount,
         sighashType,
       })),
-      amounts: signedAmounts({
-        ...ofOurs,
-        outputs: requestOutputs,
-        carriedBy: outpoint => assetsCarried(contents.contentOf(outpoint)),
-      }),
+      amounts,
       change: whatCanChange({
         psbtHex,
         plan,
@@ -170,6 +237,8 @@ export function usePsbtSigningReview({
         ownAddresses,
         contentOf: contents.contentOf,
       }),
+      unknownFee,
+      highFee,
     },
   };
 }

@@ -37,6 +37,7 @@ test('a connect request has no link but the site', () => {
   render(
     <ConnectAccountLayout
       requester={site}
+      shown=""
       switchAccount={null}
       onUserApprovesGetAddresses={() => undefined}
       onClickRequestedByLink={() => undefined}

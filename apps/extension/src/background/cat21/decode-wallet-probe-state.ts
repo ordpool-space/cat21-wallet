@@ -13,14 +13,13 @@
  *   - `networkConfiguration` → the active network configuration
  *   - `accountId`          → `<fingerprint>:<accountIndex>`
  *   - `activeAccountAddress` → native-segwit address at index 0
- *   - `agentModeEnabled`   → `policies[accountId].enabled` flag
  *
  * **Fails closed.** Every step is defensive: any missing slice,
  * malformed slice, unexpected shape, etc. returns `DEFAULT_STATE`
  * rather than throwing. The probes catch their own errors too,
  * but pushing the failure mode into "return defaults" here means
  * a slice-shape drift surfaces as "agent thinks the wallet is
- * empty / agent-disabled" instead of "probes silently throw and
+ * empty" instead of "probes silently throw and
  * the agent sees a typed error". Empty-but-defined is the safer
  * failure mode.
  *
@@ -33,10 +32,7 @@
  *   - `accountId`: format `<fingerprint>:<accountIndex>` matches
  *     `accountIdToSliceKey` in
  *     `apps/extension/src/app/store/agent-policy/agent-policy.hooks.ts`.
- *     Same string the agent-policy slice keys policies on.
- *   - `agentModeEnabled`: `agentPolicy.policies[accountId].enabled`
- *     from
- *     `apps/extension/src/app/store/agent-policy/agent-policy.slice.ts`.
+ *     Same string the limits are keyed on.
  *   - `activeAccountAddress`: native-segwit address at index 0 for
  *     the active account. Currently NOT picked from the slice: the
  *     wallet's native-segwit address derivation runs in popup-tied
@@ -65,8 +61,6 @@ import {
   defaultNetworksKeyedById,
 } from '@leather.io/models';
 
-import { readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
-
 import type { PersistedNetworkConfiguration } from '@app/store/networks/networks.slice';
 import { transformNetworkStateToMultichainStucture } from '@app/store/networks/networks.utils';
 
@@ -82,7 +76,6 @@ interface BackgroundProbeState {
   networkConfiguration: NetworkConfiguration;
   accountId: string;
   activeAccountAddress: string | undefined;
-  agentModeEnabled: boolean;
 }
 
 const DEFAULT_STATE: BackgroundProbeState = {
@@ -91,7 +84,6 @@ const DEFAULT_STATE: BackgroundProbeState = {
   networkConfiguration: defaultCurrentNetwork,
   accountId: '',
   activeAccountAddress: undefined,
-  agentModeEnabled: false,
 };
 
 /**
@@ -106,15 +98,13 @@ export function decodeWalletProbeState(raw: unknown): BackgroundProbeState {
 
   const network = decodeNetwork(raw.networks);
   const { configuration, known } = decodeNetworkConfiguration(raw.networks);
-  const { accountId, agentModeEnabled } = decodeAccountAndAgentMode(raw);
 
   return {
     network,
     bitcoinNetwork: known ? configuration.chain.bitcoin.bitcoinNetwork : null,
     networkConfiguration: configuration,
-    accountId,
+    accountId: decodeActiveAccountId(raw.active),
     activeAccountAddress: undefined,
-    agentModeEnabled,
   };
 }
 
@@ -203,42 +193,9 @@ function isPersistedNetwork(value: unknown): value is PersistedNetworkConfigurat
 }
 
 /**
- * Read the active fingerprint + accountIndex from the persisted
- * `active` slice and look up `agentPolicy.policies[<accountId>].enabled`.
- * The accountId format is `${fingerprint}:${accountIndex}`, which
- * matches `accountIdToSliceKey` so the popup-side selectors and
- * the background-side probes share one identity.
- *
- * Every step fails closed: missing slice / malformed slice /
- * shape drift returns the boot-race-friendly defaults.
- */
-function decodeAccountAndAgentMode(outer: Record<string, unknown>): {
-  accountId: string;
-  agentModeEnabled: boolean;
-} {
-  const accountId = decodeActiveAccountId(outer.active);
-  if (accountId === DEFAULT_STATE.accountId) {
-    return { accountId, agentModeEnabled: false };
-  }
-
-  const agentPolicySlice = sliceOf(outer.agentPolicy);
-  if (!isRecord(agentPolicySlice)) {
-    return { accountId, agentModeEnabled: false };
-  }
-  const policies = agentPolicySlice.policies;
-  if (!isRecord(policies)) {
-    return { accountId, agentModeEnabled: false };
-  }
-  const policy = policies[accountId];
-  if (!isRecord(policy)) {
-    return { accountId, agentModeEnabled: false };
-  }
-  return { accountId, agentModeEnabled: readStoredAgentPolicy(policy)?.enabled === true };
-}
-
-/**
  * `outer.active` is the `active` slice. Its shape
- * is `{ account: { fingerprint, accountIndex } | null }`. Returns
+ * is `{ account: { fingerprint, accountIndex } | null }`, and the account id is
+ * `${fingerprint}:${accountIndex}`, as `accountIdToSliceKey` writes it. Returns
  * the default sentinel for a missing slice / null account / malformed
  * fingerprint, so downstream lookups miss safely instead of crashing.
  */

@@ -6,8 +6,6 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { BitcoinTx } from '@leather.io/models';
-
 import { otherOwnerText } from '@app/common/nothing-signed';
 import {
   assetDetails,
@@ -16,6 +14,10 @@ import {
 } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 import { useKeptMessages } from '@app/features/toasts/use-kept-messages';
 
+import {
+  generatorPublicKey as PUBLIC_KEY,
+  signedTransaction,
+} from './original-transaction.fixtures';
 import { useBtcIncreaseFee } from './use-btc-increase-fee';
 
 /**
@@ -25,12 +27,12 @@ import { useBtcIncreaseFee } from './use-btc-increase-fee';
  * already spend (HARD RULE #2). The account's coin set holds an extra coin the
  * replacement must not take. Submitting checks the inputs afresh and signs
  * nothing unless they are clean. Mocked at the hook's collaborators: the
- * account, the coin set, the content scan, the fee rates, the signer and the
- * broadcast.
+ * account, the coin set and the transactions its coins come from, the wallet's
+ * own copy of the original, the content scan, the fee rates, the signer and the
+ * broadcast. The signatures of the original are checked in cat21-bump-guard.spec.ts:
+ * the library that does it does not load in jsdom.
  */
 
-// The secp256k1 generator point, a valid compressed public key.
-const PUBLIC_KEY = hex.decode('0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798');
 const payment = btc.p2wpkh(PUBLIC_KEY, btc.NETWORK);
 const OWN_ADDRESS = payment.address ?? '';
 const RECIPIENT = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
@@ -59,12 +61,18 @@ const collaborators = vi.hoisted(() => ({
   bitcoinMode: { current: 'mainnet' },
   sentFrom: vi.fn(() => 'the wallet at the click'),
   isOtherAccount: { current: false },
+  sentBytes: vi.fn(),
+  named: { current: { descendants: [{ txid: 'e'.repeat(64), feeSats: 0 }], feeSats: 0 } },
+  verify: vi.fn(),
+  createReplacement: vi.fn<(locktime: number) => btc.Transaction>(),
 }));
 
 vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('@app/routes/hooks/use-send-result', () => ({ useSentFrom: () => collaborators.sentFrom }));
 vi.mock('@app/store/networks/networks.selectors', () => ({
   useCurrentNetwork: () => ({
+    id: 'mainnet',
+    name: 'Mainnet',
     chain: {
       bitcoin: { mode: collaborators.bitcoinMode.current, bitcoinUrl: 'https://esplora.test/api' },
     },
@@ -83,22 +91,41 @@ vi.mock('@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks', ()
     keyOrigin: 'abcd1234/84h/0h/0h/0/0',
   }),
 }));
+vi.mock('@shared/cat21/send-messages', () => ({ askSentBytes: collaborators.sentBytes }));
+vi.mock('@app/features/psbt-signer/existing-signature', () => ({
+  ecdsaSighashOf: (signature: Uint8Array) => signature.at(-1),
+  verifyEcdsa: collaborators.verify,
+}));
+vi.mock('@app/features/psbt-signer/coin-on-network', () => ({
+  readCoinsOnNetwork: (coins: { outpoint: string }[]) =>
+    Promise.resolve(new Map(coins.map(({ outpoint }) => [outpoint, { state: 'found' }]))),
+}));
 vi.mock('./cat21-rbf-descendants', async importOriginal => ({
   ...(await importOriginal<object>()),
   readEvictableDescendants: collaborators.readDescendants,
 }));
+vi.mock('./cat21-rbf-replacement', async importOriginal => {
+  const real = await importOriginal<typeof import('./cat21-rbf-replacement')>();
+  collaborators.createReplacement.mockImplementation(real.createLocktimePreservingReplacement);
+  return { ...real, createLocktimePreservingReplacement: collaborators.createReplacement };
+});
 vi.mock('./use-own-addresses', () => ({ useReadOwnAddresses: () => () => ownAddresses.current }));
 vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin-payer', () => ({
   useBitcoinPayerFromInput: () => () => ({
     address: collaborators.isOtherAccount.current ? OTHER_ADDRESS : OWN_ADDRESS,
     payment: { script: (collaborators.isOtherAccount.current ? otherPayment : payment).script },
+    publicKey: collaborators.isOtherAccount.current ? otherPublicKey : PUBLIC_KEY,
     keyOrigin: 'abcd1234/84h/0h/0h/0/0',
   }),
 }));
 vi.mock('@leather.io/crypto', () => ({ keyOriginToDerivationPath: () => "m/84'/0'/0'/0/0" }));
-vi.mock('@leather.io/bitcoin', () => ({
-  getSizeInfo: () => ({ txVBytes: 141 }),
-}));
+vi.mock('@leather.io/bitcoin', async () => {
+  const { Address, NETWORK, OutScript } = await import('@scure/btc-signer');
+  return {
+    getAddressFromOutScript: (script: Uint8Array) =>
+      Address(NETWORK).encode(OutScript.decode(script)),
+  };
+});
 vi.mock('@leather.io/services', () => ({
   getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
   getCat21OrdBasePath: () => 'https://ord.cat21.space',
@@ -137,30 +164,26 @@ vi.mock('@app/components/bitcoin-custom-fee/hooks/use-bitcoin-custom-fee', () =>
 }));
 vi.mock('./use-replacement-descendants', () => ({
   replacementDescendantsKey: 'cat21-replacement-descendants',
-  useReplacementDescendants: () => ({ status: 'known', feeSats: 0 }),
+  useReplacementDescendants: () => ({ status: 'known', ...collaborators.named.current }),
 }));
 
-const original = {
-  txid: 'c'.repeat(64),
-  locktime: 21,
-  fee: 1_000,
-  weight: 561,
-  vin: [
-    {
-      txid: ORIGINAL_INPUT.txid,
-      vout: ORIGINAL_INPUT.vout,
-      prevout: {
-        scriptpubkey: hex.encode(payment.script),
-        scriptpubkey_address: OWN_ADDRESS,
-        value: ORIGINAL_INPUT.value,
-      },
-    },
-  ],
-  vout: [
-    { scriptpubkey_address: RECIPIENT, value: 30_000 },
-    { scriptpubkey_address: OWN_ADDRESS, value: 49_000 },
-  ],
-} as unknown as BitcoinTx;
+/** A transaction of the account as the wallet kept it. */
+function sent({
+  inputs = [ORIGINAL_INPUT],
+  recipient = 30_000,
+  change = 49_000,
+}: { inputs?: (typeof ORIGINAL_INPUT)[]; recipient?: number; change?: number } = {}) {
+  return signedTransaction({
+    locktime: 21,
+    inputs,
+    outputs: [
+      { address: RECIPIENT, value: recipient },
+      { address: OWN_ADDRESS, value: change },
+    ],
+  });
+}
+type Sent = ReturnType<typeof sent>;
+const original = sent();
 
 /** The coin set as the network has it: the original's input is spent by the original. */
 const coinSet = {
@@ -170,7 +193,9 @@ const coinSet = {
 
 const queryClient = new QueryClient();
 
-function answerEveryRead() {
+function answerEveryRead({ rawTx }: Sent) {
+  collaborators.sentBytes.mockResolvedValue(rawTx);
+  collaborators.verify.mockReturnValue('valid');
   collaborators.readFreshUtxos.mockResolvedValue(coinSet);
   collaborators.classify.mockResolvedValue(cleanScan);
   collaborators.readDescendants.mockResolvedValue({ status: 'known', descendants: [], feeSats: 0 });
@@ -181,16 +206,16 @@ function answerEveryRead() {
     return Promise.resolve(signed);
   });
 }
-function openBump(tx: BitcoinTx) {
-  return renderHook(() => useBtcIncreaseFee(tx), {
+function openBump({ txid }: Sent) {
+  return renderHook(() => useBtcIncreaseFee(txid), {
     wrapper: ({ children }) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     ),
   });
 }
 
-function renderBump(tx: BitcoinTx) {
-  answerEveryRead();
+function renderBump(tx: Sent) {
+  answerEveryRead(tx);
   return openBump(tx);
 }
 
@@ -205,17 +230,23 @@ afterEach(() => {
 describe('useBtcIncreaseFee', () => {
   it('the replacement spends exactly the original inputs and adds no coin', async () => {
     const { result } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
     await result.current.onSubmit({ feeRate: '10' }, () => '10');
+    expect(collaborators.sentBytes).toHaveBeenCalledWith(
+      expect.anything(),
+      'mainnet',
+      original.txid
+    );
     expect(collaborators.toastError).not.toHaveBeenCalled();
     expect(collaborators.broadcast).toHaveBeenCalledTimes(1);
     const [{ tx: raw, replacedTxid }] = collaborators.broadcast.mock.calls[0];
     expect(replacedTxid).toBe(original.txid);
     const tx = btc.Transaction.fromRaw(hex.decode(raw));
     const inputs = Array.from({ length: tx.inputsLength }, (_, i) => tx.getInput(i));
-    expect(inputs.map(input => [hex.encode(input.txid ?? new Uint8Array()), input.index])).toEqual(
-      original.vin.map(vin => [vin.txid, vin.vout])
-    );
-    expect(tx.lockTime).toBe(original.locktime);
+    expect(inputs.map(input => [hex.encode(input.txid ?? new Uint8Array()), input.index])).toEqual([
+      [ORIGINAL_INPUT.txid, ORIGINAL_INPUT.vout],
+    ]);
+    expect(tx.lockTime).toBe(21);
     // The recipient's output is untouched; the change alone pays.
     expect(tx.getOutput(0).amount).toBe(30_000n);
     expect(Number(tx.getOutput(1).amount)).toBeLessThan(49_000);
@@ -301,7 +332,7 @@ describe('useBtcIncreaseFee', () => {
       act(() => shown.result.current.endKept(txid))
     );
     type Ends = Record<'onError' | 'onSuccess', (end: unknown) => unknown>;
-    async function raiseFee(tx: BitcoinTx, end: (ends: Ends) => unknown) {
+    async function raiseFee(tx: Sent, end: (ends: Ends) => unknown) {
       collaborators.broadcast.mockImplementationOnce(async (ends: Ends) => {
         await end(ends);
       });
@@ -310,7 +341,7 @@ describe('useBtcIncreaseFee', () => {
       await result.current.onSubmit({ feeRate: '10' }, () => '10');
       return shown.result.current.kept.length;
     }
-    const other = { ...original, txid: '9'.repeat(64) };
+    const other = sent({ recipient: 30_001, change: 48_999 });
     function isOpen({ onError }: Ends) {
       return onError(new BroadcastOutcomeUnknownError('no answer'));
     }
@@ -328,7 +359,7 @@ describe('useBtcIncreaseFee', () => {
     const { result } = renderBump(original);
     await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
     const [txid, outputs, , readOwnAddresses] = collaborators.readDescendants.mock.calls[0];
-    expect([txid, outputs]).toEqual([original.txid, original.vout.length]);
+    expect([txid, outputs]).toEqual([original.txid, 2]);
     expect(readOwnAddresses()).toBe(ownAddresses.current);
   });
 
@@ -374,7 +405,7 @@ describe('useBtcIncreaseFee', () => {
   );
 
   it('a dialog closed while the coins are read and opened again checks afresh', async () => {
-    answerEveryRead();
+    answerEveryRead(original);
     const read = Promise.withResolvers<typeof coinSet>();
     collaborators.readFreshUtxos.mockReturnValue(read.promise);
     // A check whose caller has gone is rejected, as `classifyOutpointAt` does.
@@ -431,16 +462,7 @@ describe('useBtcIncreaseFee', () => {
   }
 
   const secondInput = { txid: 'd'.repeat(64), vout: 3, value: 7_000 };
-  const twoInputs = {
-    ...original,
-    weight: 834,
-    fee: 8_000,
-    vin: [ORIGINAL_INPUT, secondInput].map(({ txid, vout, value }) => ({
-      txid,
-      vout,
-      prevout: { ...original.vin[0].prevout, value },
-    })),
-  } as unknown as BitcoinTx;
+  const twoInputs = sent({ inputs: [ORIGINAL_INPUT, secondInput], change: 49_000 });
 
   it.each([
     ['a whole rate', original, [ORIGINAL_INPUT], '10', 1_420],
@@ -452,6 +474,7 @@ describe('useBtcIncreaseFee', () => {
       ...coinSet,
       outbound: inputs.map(coin => ({ ...coin, address: OWN_ADDRESS, path: '', keyOrigin: '' })),
     });
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
     expect(result.current.quoteFee(feeRate)).toEqual({ feeSats: sats, error: null });
     await result.current.onSubmit({ feeRate }, () => feeRate);
     expect(collaborators.toastError).not.toHaveBeenCalled();
@@ -462,12 +485,12 @@ describe('useBtcIncreaseFee', () => {
     const { result } = renderBump(original);
     await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
     await act(() => result.current.onSubmit({ feeRate: '10' }, () => '11'));
-    expect(result.current.hasFeeChanged).toBe(true);
+    expect(result.current.heldBack).toBe('fee-changed');
     expect(collaborators.sign).not.toHaveBeenCalled();
     expect(collaborators.broadcast).not.toHaveBeenCalled();
 
     await act(() => result.current.onSubmit({ feeRate: '11' }, () => '11'));
-    expect(result.current.hasFeeChanged).toBe(false);
+    expect(result.current.heldBack).toBeNull();
     expect(paidSats([ORIGINAL_INPUT])).toBe(1_562);
   });
 
@@ -480,11 +503,40 @@ describe('useBtcIncreaseFee', () => {
       feeSats: 900,
     });
     await act(() => result.current.onSubmit({ feeRate: '10' }, () => '10'));
-    expect(result.current.hasFeeChanged).toBe(true);
+    expect(result.current.heldBack).toBe('fee-changed');
     expect(collaborators.sign).not.toHaveBeenCalled();
     expect(collaborators.invalidateQueries).toHaveBeenCalledWith({
       queryKey: ['cat21-replacement-descendants'],
     });
+  });
+
+  it('a transaction the dialog did not name signs nothing at the same fee, and is read anew', async () => {
+    const { result } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+    collaborators.readDescendants.mockResolvedValue({
+      status: 'known',
+      descendants: [
+        { txid: 'e'.repeat(64), feeSats: 0 },
+        { txid: 'f'.repeat(64), feeSats: 0 },
+      ],
+      feeSats: 0,
+    });
+    await act(() => result.current.onSubmit({ feeRate: '10' }, () => '10'));
+    expect(result.current.heldBack).toBe('evicts-more');
+    expect(collaborators.sign).not.toHaveBeenCalled();
+    expect(collaborators.toastError).not.toHaveBeenCalled();
+    expect(collaborators.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ['cat21-replacement-descendants'],
+    });
+  });
+
+  it('a named transaction that is gone since does not stop the replacement', async () => {
+    const { result } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+    // `answerEveryRead` answers that nothing spends it any more.
+    await act(() => result.current.onSubmit({ feeRate: '10' }, () => '10'));
+    expect(result.current.heldBack).toBeNull();
+    expect(paidSats([ORIGINAL_INPUT])).toBe(1_420);
   });
 
   it.each([
@@ -493,6 +545,7 @@ describe('useBtcIncreaseFee', () => {
     ['an empty field', ''],
   ])('%s has no fee to show and signs nothing', async (_name, feeRate) => {
     const { result } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
     expect(result.current.quoteFee(feeRate)).toMatchObject({ feeSats: null });
     await result.current.onSubmit({ feeRate }, () => feeRate);
     expect(collaborators.sign).not.toHaveBeenCalled();
@@ -523,5 +576,80 @@ describe('useBtcIncreaseFee', () => {
     await result.current.onSubmit({ feeRate: '10' }, () => '10');
     expect(collaborators.toastError).toHaveBeenCalledWith(otherOwnerText);
     expect(collaborators.broadcast).not.toHaveBeenCalled();
+  });
+
+  it('shows and signs no fee before the wallet stands behind the original', async () => {
+    const { result } = renderBump(original);
+    expect(result.current.originalFeeSats).toBeNull();
+    expect(result.current.minimumFeeRate).toBeNull();
+    expect(result.current.quoteFee('10')).toMatchObject({ feeSats: null });
+    await result.current.onSubmit({ feeRate: '10' }, () => '10');
+    expect(collaborators.sign).not.toHaveBeenCalled();
+    await waitFor(() => expect(result.current.originalFeeSats).toBe(1_000));
+    expect(result.current.minimumFeeRate).not.toBeNull();
+  });
+
+  it('checks again on Submit: a signature that no longer holds signs nothing', async () => {
+    const { result } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+    collaborators.verify.mockReturnValue('invalid');
+    await result.current.onSubmit({ feeRate: '10' }, () => '10');
+    expect(collaborators.toastError).toHaveBeenCalledWith(
+      'The fee of this transaction cannot be raised, because this wallet did not sign all of it in the usual way.'
+    );
+    expect(collaborators.sign).not.toHaveBeenCalled();
+  });
+
+  function withoutLocktime() {
+    return new btc.Transaction();
+  }
+  function withAnOutputMore(locktime: number) {
+    const tx = new btc.Transaction({ lockTime: locktime });
+    tx.addOutput({ script: payment.script, amount: 600n });
+    return tx;
+  }
+  it.each([
+    ['another locktime than the original', withoutLocktime, /locktime/i],
+    [
+      'another fee than the one shown',
+      withAnOutputMore,
+      /^The fee of the replacement is not the fee shown. Nothing was signed.$/,
+    ],
+  ])('a replacement with %s is not signed', async (_name, create, message) => {
+    const { result } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+    collaborators.createReplacement.mockImplementationOnce(create);
+    await result.current.onSubmit({ feeRate: '10' }, () => '10');
+    expect(collaborators.createReplacement.mock.calls).toEqual([[21]]);
+    expect(collaborators.toastError.mock.calls).toEqual([[expect.stringMatching(message)]]);
+    expect(collaborators.sign).not.toHaveBeenCalled();
+    expect(collaborators.broadcast).not.toHaveBeenCalled();
+  });
+
+  it('names the bytes it stands behind, and whether a server gave them', async () => {
+    const kept = renderBump(original).result;
+    expect(kept.current.original).toBeNull();
+    await waitFor(() => expect(kept.current.original?.txid).toBe(original.txid));
+    expect(kept.current.isReadFromServer).toBe(false);
+    cleanup();
+    queryClient.clear();
+
+    answerEveryRead(original);
+    collaborators.sentBytes.mockResolvedValue(null);
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(original.rawTx)));
+    const { result } = openBump(original);
+    await waitFor(() => expect(result.current.original?.txid).toBe(original.txid));
+    expect(result.current.isReadFromServer).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
+  it('reads the bytes once: what the dialog opened with is what Submit replaces', async () => {
+    const { result } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+    collaborators.sentBytes.mockResolvedValue(sent({ recipient: 1_000, change: 78_000 }).rawTx);
+    await result.current.onSubmit({ feeRate: '10' }, () => '10');
+    expect(collaborators.sentBytes).toHaveBeenCalledTimes(1);
+    const [{ tx: raw }] = collaborators.broadcast.mock.calls[0];
+    expect(btc.Transaction.fromRaw(hex.decode(raw)).getOutput(0).amount).toBe(30_000n);
   });
 });

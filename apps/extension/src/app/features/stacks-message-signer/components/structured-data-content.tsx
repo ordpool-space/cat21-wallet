@@ -4,6 +4,7 @@ import { UnsignedMessage } from '@shared/signature/signature-types';
 
 import { NoFeesWarningRow } from '@app/components/no-fees-warning-row';
 import { SignMessageActions } from '@app/features/message-signer/stacks-sign-message-action';
+import { textOfShown } from '@app/features/shown-fee/text-of-shown';
 
 import { StructuredPayload } from '../stacks-message-signing';
 import { StacksMessageSigningDisclaimer } from './message-signing-disclaimer';
@@ -27,6 +28,15 @@ export function SignatureRequestStructuredDataContent({
       <NoFeesWarningRow chainId={payload.network?.chainId ?? ChainId.Testnet} />
       <SignMessageActions
         isLoading={isLoading}
+        // HACK -- Cat21: see `ApproveButton`.
+        shown={textOfShown([
+          payload.message,
+          payload.domain,
+          payload.appName,
+          payload.network?.chainId,
+        ])}
+        // HACK -- Cat21: only the pages for bitcoin wait for the end of what is shown.
+        toSee={null}
         onSignMessageCancel={onCancelMessageSigning}
         onSignMessage={() =>
           void onSignMessage({

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { CAT21_LIMITS_PORT } from '@shared/cat21-limits-messages';
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
 
 import { listenForSessionDurationPort } from './session-duration-tracking';
@@ -37,5 +38,9 @@ describe('listenForSessionDurationPort', () => {
 
   it("counts no session for the popup's spend questions to the ledger", () => {
     expect(connectAndClose(CAT21_SPEND_PORT)).not.toHaveBeenCalled();
+  });
+
+  it('counts no session for a question about the spending limits', () => {
+    expect(connectAndClose(CAT21_LIMITS_PORT)).not.toHaveBeenCalled();
   });
 });

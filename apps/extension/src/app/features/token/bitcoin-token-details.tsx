@@ -42,8 +42,20 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
   const marketInfo = useTokenMarketInfo(btcAsset);
   const activityQuery = useActivityByAsset(account, btcAsset);
 
+  /* HACK -- Cat21: says that the address was copied only when it was: a person who pastes an
+     older one gives out a wrong address. Upstream:
   function handleCopyAddress(address: string) {
     void copyToClipboard(address);
+    toast.success('Address copied to clipboard');
+  }
+  */
+  async function handleCopyAddress(address: string) {
+    try {
+      await copyToClipboard(address);
+    } catch {
+      toast.error('The address was not copied. Try again.');
+      return;
+    }
     toast.success('Address copied to clipboard');
   }
 
@@ -93,7 +105,7 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
       // HACK -- Cat21: the coins the cat probe could not check.
       unchecked: nativeSegwitBalance.value.unchecked,
       onPressAddress: nativeSegwitAddress
-        ? () => handleCopyAddress(nativeSegwitAddress)
+        ? () => void handleCopyAddress(nativeSegwitAddress)
         : undefined,
       onPressRow: handleOpenReceive,
     },
@@ -104,7 +116,7 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
       fiatBalance: taprootBalance.value.quote.availableBalance,
       // HACK -- Cat21: the coins the cat probe could not check.
       unchecked: taprootBalance.value.unchecked,
-      onPressAddress: taprootAddress ? () => handleCopyAddress(taprootAddress) : undefined,
+      onPressAddress: taprootAddress ? () => void handleCopyAddress(taprootAddress) : undefined,
       onPressRow: handleOpenReceive,
     },
   ];

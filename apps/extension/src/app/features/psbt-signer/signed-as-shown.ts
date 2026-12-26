@@ -4,8 +4,10 @@ import type { TransactionInput } from '@scure/btc-signer/psbt';
 
 import { outputsFixedBySignatures } from './carried-signatures';
 import { isFinalInput } from './existing-signature';
+import { veryHighFeeOf } from './high-fee';
 import { inputFormOf } from './input-form';
 import { isCoinProven } from './parent-transaction';
+import { possibleTransactions } from './possible-transactions';
 import type {
   CoinAtInput,
   CoinOnNetwork,
@@ -14,7 +16,9 @@ import type {
   WalletAddresses,
 } from './psbt-signing.types';
 import { SignatureDiffersError } from './signature-not-given';
+import { signatureScopeOf } from './signature-scope';
 import type { AddressAmount, AmountGroup, SignedAmounts } from './signed-amounts';
+import { feeNamedByRequest } from './unknown-fee';
 import { type AssetsAtRisk, type OpenAfterSigning, unknownAsset } from './what-can-change';
 
 /** @knipignore -- the spec compares the sentence with it. */
@@ -57,6 +61,9 @@ export const nothingShown: ShownRequest = {
   amounts: { groups: [], ownRules: [], unsigned: [], sent: 0n },
   contents: [],
   change: { open: null, assets: [] },
+  unknownFee: null,
+  highFee: null,
+  fastestRate: null,
   ticked: [],
 };
 
@@ -285,8 +292,35 @@ function toBeShown(
   }
 
   if (![...signed, ...unsigned].every(contentOf)) return null;
+  const scoped = signed.flatMap(({ position, script, type }) => {
+    const scope = signatureScopeOf(type);
+    return scope ? [{ position, scope, script }] : [];
+  });
+  if (scoped.length !== signed.length) return null;
+  const isFeeKnown = inputs.every(({ isProven }) => isProven);
+  const amounts = {
+    inputAmounts: inputs.map(({ amount }) => amount),
+    outputAmounts: paid.map(({ amount }) => amount),
+  };
+  const feeNamed = feeNamedByRequest(scoped, amounts.inputAmounts, amounts.outputAmounts);
   return {
     signed,
+    isFeeKnown,
+    feeNamed,
+    needsFeeTick: feeNamed === null || ![...signed, ...unsigned].every(({ isProven }) => isProven),
+    possible:
+      isFeeKnown || feeNamed !== null
+        ? possibleTransactions({
+            tx: after,
+            ...amounts,
+            signed: scoped,
+            others: unsigned.map(input => ({
+              position: input.position,
+              outputs: signedBefore(input),
+            })),
+            isProven: position => inputs[position].isProven,
+          })
+        : null,
     change: { open: open(), assets: signed.flatMap(atRisk) },
     amounts: {
       groups: [...(uncounted.length > 0 ? [cardOf([], uncounted, [], null)] : []), ...cards],
@@ -315,10 +349,13 @@ function inOneOrder(amounts: SignedAmounts): SignedAmounts {
  * and the outputs. From these it works out everything the dialog has to have
  * shown, and compares it as a whole: the inputs, each card with its amounts,
  * coins and protected output, each line about a coin, what stays open, and each
- * box, which has to be ticked. Every coin has to be proven once more by the
- * transaction it comes from, unless each signature is invalid for any other
- * coin. The wallet makes no final scripts here, so new ones are refused, and so
- * is an answer without a transaction.
+ * box, which has to be ticked. A fee that rests on a coin nobody proved has a
+ * box too, unless the signatures fix the one the request names and every coin of
+ * ours is proven. So has a very high one, by what the new signatures fix and the
+ * size its proven coins give that. Every coin has to be proven once more by the
+ * transaction it comes from, unless each signature is invalid for any other coin.
+ * The wallet makes no final scripts here, so new ones are refused, and so is an
+ * answer without a transaction.
  *
  * Which addresses are ours comes from `wallet`, not from the dialog. What a coin
  * carries is not checked, but that it was looked up for the very coin the input
@@ -335,7 +372,7 @@ export function assertSignedAsShown(
   }
   const expected = toBeShown(before, after, shown.contents, ours);
   if (expected === null) throw new SignatureDiffersError(signedAsShownCopy.differs);
-  const { signed, amounts, change } = expected;
+  const { signed, amounts, change, feeNamed, isFeeKnown, needsFeeTick, possible } = expected;
 
   const areInputsShown =
     shown.inputs.length === signed.length &&
@@ -353,10 +390,26 @@ export function assertSignedAsShown(
     const { index, txid } = after.getInput(position);
     return txid !== undefined && outpoint === `${bytesToHex(txid)}:${index}`;
   });
+  const { fastestRate, highFee, unknownFee } = shown;
+  const isFeeAgreed =
+    unknownFee === null
+      ? isFeeKnown
+      : unknownFee.named === feeNamed &&
+        (unknownFee.token === null ? !needsFeeTick : shown.ticked.includes(unknownFee.token));
+  // The sizes are the ones of the dialog, or above them where a coin has been proven since, so a
+  // fee can be less high than it said. The highest one does not depend on them.
+  const allowed = possible ? [...possible.highest, possible.request] : [];
+  const highest = allowed.reduce((most, { fee }) => (fee > most ? fee : most), 0n);
+  const isHighFeeAgreed =
+    highFee === null
+      ? !possible || veryHighFeeOf(possible, fastestRate) === null
+      : highFee.fee === highest && shown.ticked.includes(highFee.token);
   const boxes = shown.change.assets.map(({ token: _, ...box }) => box);
   if (
     !areInputsShown ||
     !areContentsOfTheseCoins ||
+    !isFeeAgreed ||
+    !isHighFeeAgreed ||
     textOf(inOneOrder(shown.amounts)) !== textOf(amounts) ||
     textOf({ open: shown.change.open, assets: boxes }) !== textOf(change) ||
     !shown.change.assets.every(({ token }) => shown.ticked.includes(token))

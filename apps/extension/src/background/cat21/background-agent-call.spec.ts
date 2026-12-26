@@ -2,6 +2,7 @@ import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { pubECDSA } from '@scure/btc-signer/utils';
 import { decryptMnemonic } from '@stacks/encryption';
+import { browserStorage } from '@tests/unit/browser-storage';
 import {
   BIP84_FIRST_ADDRESS,
   BIP84_SECOND_ADDRESS,
@@ -12,6 +13,8 @@ import {
   storedRoot,
   unreadableRoots,
 } from '@tests/unit/key-access-fixtures';
+import { limitsInStorage } from '@tests/unit/limits-in-storage';
+import { limitsOf } from '@tests/unit/limits-port';
 import {
   type AgentActionKind,
   type AgentPolicy,
@@ -25,13 +28,21 @@ import { WalletDefaultNetworkConfigurationIds, defaultNetworksKeyedById } from '
 
 import { createBidAttempt } from '@shared/cat21/bid-refusals';
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
+import { agentLockedDetail } from '@shared/cat21/damaged-spend-record';
 import { BID_IS_KEPT, bidRequestOf, createKeptBids } from '@shared/cat21/kept-bids';
 import type { SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
+import {
+  AGENT_LIMITS_KEY,
+  AGENT_LIMITS_MOVED_KEY,
+  agentModeOffKey,
+} from '@shared/storage/agent-limits-keys';
+import { SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
 
 import { postBidToCat21Orderbook } from '@app/common/cat21-orderbook/cat21-orderbook-client';
 
+import { createAgentLimits } from './agent-limits';
 import { type AgentCallWires, runAutonomousCat21Call } from './background-agent-call';
 import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './background-signer';
 import { ordContentPorts, postBidWithSession } from './cat21-deps-io';
@@ -40,9 +51,10 @@ import { createOneAtATime } from './one-at-a-time';
 import { assertOrderInUse } from './order-in-use';
 import type { CoinSpend } from './outspend-read';
 import { createNoteTransaction, createSendTransaction } from './send-transaction';
-import { createSpendLedger } from './spend-ledger';
+import { NewLedgerNotStoredError, RecordDamagedError, createSpendLedger } from './spend-ledger';
 import { RELEASE_MS, SECOND_LOOK_MS, createSpentCoins } from './spent-coins';
 import type { Cat21Intent } from './types';
+import { createWalletChangeMark } from './wallet-change-mark';
 
 // The decryption key access runs, observed: the same function, a spy around it.
 vi.mock('@stacks/encryption', async importOriginal => {
@@ -125,18 +137,16 @@ async function harness(
     root?: Record<string, unknown>;
     broadcastOutcomeUnknown?: boolean;
     cat?: Cat21OrdCat;
+    storedLedger?: unknown;
   } = {}
 ) {
-  const base = opts.root ?? (await storedRoot());
-  const root = {
-    ...base,
-    agentPolicy: {
-      policies: { [ACCOUNT_ID]: 'policy' in opts ? opts.policy : POLICY },
-      spentToday: {},
-    },
+  const root = opts.root ?? (await storedRoot());
+  const policies: Record<string, unknown> = {
+    [ACCOUNT_ID]: 'policy' in opts ? opts.policy : POLICY,
   };
   const keyAccess = keyAccessOn(areas(root, { unlocked: opts.unlocked }));
   const { local: store, session, full } = opts.on ?? browserAreas();
+  if (opts.storedLedger !== undefined) store.set(SPEND_LEDGER_KEY, opts.storedLedger);
   const ledger = createSpendLedger({
     local: {
       get: (key: string) => Promise.resolve(store.has(key) ? { [key]: store.get(key) } : {}),
@@ -147,6 +157,7 @@ async function harness(
       },
     },
     now: () => today.now,
+    oneAtATime: createOneAtATime(),
   });
   const broadcast = vi.fn((rawHex: string) =>
     opts.broadcastOutcomeUnknown
@@ -196,14 +207,16 @@ async function harness(
   const sendTransaction = createSendTransaction({
     ...sendDeps,
     post: async (_bitcoinUrl, rawTx) => new Response((await broadcast(rawTx)).txid),
+    keepSent: () => Promise.resolve(),
   });
   const wires: AgentCallWires = {
     isUnlocked: () => keyAccess.isUnlocked(),
     readUnlockId: () => Promise.resolve(unlock.id),
     readWalletId: () => Promise.resolve(storedWallet.id),
     readRoot: vi.fn(() => Promise.resolve(root)),
-    // The harness changes the stored wallet in place.
-    changeMark: () => JSON.stringify([root, unlock.id, storedWallet.id]),
+    readLimits: limitsInStorage(() => policies),
+    // The harness changes the stored wallet and its limits in place.
+    changeMark: () => JSON.stringify([root, policies, unlock.id, storedWallet.id]),
     signerFor: (expected: ExpectedAccount, readPolicy, checkedPolicy) =>
       createBackgroundSigner({
         keyAccess,
@@ -243,11 +256,11 @@ async function harness(
   };
   /** Switches agent mode off in the stored policy, as the settings screen would. */
   function switchAgentModeOff() {
-    root.agentPolicy.policies[ACCOUNT_ID] = { ...POLICY, enabled: false };
+    policies[ACCOUNT_ID] = { ...POLICY, enabled: false };
   }
   /** Stores another policy, as the settings screen would. */
   function storePolicy(policy: AgentPolicy) {
-    root.agentPolicy.policies[ACCOUNT_ID] = policy;
+    policies[ACCOUNT_ID] = policy;
   }
   return {
     wires,
@@ -262,6 +275,7 @@ async function harness(
     clock,
     storage,
     root,
+    policies,
     session,
     unlock,
     sendTransaction,
@@ -392,6 +406,83 @@ describe('an autonomous call runs in the background: the real service, signer, k
     expect(result).toMatchObject({ ok: false, value: { reason: 'policy-denied' } });
     expect(broadcast).not.toHaveBeenCalled();
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+});
+
+describe('a call while the spend ledger is damaged', () => {
+  // The day the agent can spend again: two changes of the UTC day after it was found.
+  const OPENS = Date.parse('2026-12-14T00:00:00Z');
+  const LOCKED = agentLockedDetail(OPENS);
+  const calls = [
+    ['cat21_mint', { recipient: BIP86_FIRST_ADDRESS, feeRate: 2 }],
+    ['cat21_transfer', { catId: CAT_ID, recipient: BIP84_SECOND_ADDRESS, feeRate: 2 }],
+  ] as const;
+
+  it.each(calls)('%s is refused as the daily limit used up', async (type, intent) => {
+    const { wires, broadcast } = await harness({ storedLedger: 'corrupt' });
+    const payload = { ...intent, mode: 'autonomous' as const };
+    expect(await runAutonomousCat21Call({ type, payload }, wires)).toEqual({
+      ok: false,
+      value: { reason: 'policy-denied', detail: LOCKED },
+    });
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it.each(calls)('%s is refused too when only the booking finds it', async (type, intent) => {
+    const { wires, broadcast } = await harness({ storedLedger: 'corrupt' });
+    const payload = { ...intent, mode: 'autonomous' as const };
+    const early = { ...wires, spentToday: () => Promise.resolve(0) };
+    const result = await runAutonomousCat21Call({ type, payload }, early);
+    expect(result).toMatchObject({ ok: false });
+    expect(JSON.stringify(result)).toContain(LOCKED);
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'the earliest end',
+      new RecordDamagedError({ atLeast: OPENS }),
+      agentLockedDetail({ atLeast: OPENS }),
+    ],
+    ['no end that is known', new RecordDamagedError(null), agentLockedDetail(null)],
+    ['a new ledger that is not stored', new NewLedgerNotStoredError(), agentLockedDetail(null)],
+  ])('%s: refused as the daily limit used up', async (_, refusal, detail) => {
+    const { wires, broadcast } = await harness({ storedLedger: 'corrupt' });
+    const [[type, intent]] = calls;
+    const payload = { ...intent, mode: 'autonomous' as const };
+    const early = {
+      ...wires,
+      spentToday: () => Promise.reject(refusal),
+    };
+    expect(await runAutonomousCat21Call({ type, payload }, early)).toEqual({
+      ok: false,
+      value: { reason: 'policy-denied', detail },
+    });
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+});
+
+describe('two calls at once', () => {
+  it('that fit the daily limit only singly: exactly one is signed and booked', async () => {
+    const mint = {
+      type: 'cat21_mint',
+      payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' as const },
+    };
+    const alone = await harness();
+    await runAutonomousCat21Call(mint, alone.wires);
+    const spend = await alone.ledger.spentToday(ACCOUNT_ID);
+    expect(spend).toBeGreaterThan(0);
+
+    const { wires, ledger, broadcast } = await harness({
+      policy: { ...POLICY, dailyCapSats: spend * 2 - 1 },
+    });
+    const results = await Promise.all([
+      runAutonomousCat21Call(mint, wires),
+      runAutonomousCat21Call(mint, wires),
+    ]);
+    expect(results.filter(result => result.ok)).toHaveLength(1);
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(spend);
   });
 });
 
@@ -1023,6 +1114,256 @@ describe('agent mode switched off while a call runs', () => {
       ok: false,
       value: { reason: 'broadcast-failed', detail: 'sign-failed: no-policy' },
     });
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+});
+
+describe('the account and the network an agent call started with', () => {
+  const NOT_SIGNED =
+    'sign-failed: account-changed. The account or the network of the wallet changed, so nothing was signed.';
+  const mint = {
+    type: 'cat21_mint',
+    payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' as const },
+  };
+  /** A mint whose stored root is `change` of the first one by the time the coins are read. */
+  async function mintWhile(change: (root: Record<string, unknown>) => unknown) {
+    const root = await storedRoot();
+    const call = await harness({ root });
+    vi.mocked(call.wires.availableUtxos).mockImplementationOnce(() => {
+      vi.mocked(call.wires.readRoot).mockImplementation(() => Promise.resolve(change(root)));
+      return Promise.resolve([FUNDING]);
+    });
+    return { ...call, result: await runAutonomousCat21Call(mint, call.wires) };
+  }
+
+  it.each([
+    [
+      'another account',
+      (root: Record<string, unknown>) => ({
+        ...root,
+        active: { account: { fingerprint: FINGERPRINT, accountIndex: 1 } },
+      }),
+    ],
+    [
+      'another network',
+      (root: Record<string, unknown>) => ({
+        ...root,
+        networks: { currentNetworkId: 'testnet4', ids: [], entities: {} },
+      }),
+    ],
+  ])('%s chosen meanwhile: nothing signed, booked or sent', async (_, change) => {
+    const { result, broadcast, ledger } = await mintWhile(change);
+    expect(result).toEqual({
+      ok: false,
+      value: { reason: 'broadcast-failed', detail: NOT_SIGNED },
+    });
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+
+  it('a stored state that became unreadable meanwhile is not told as another account', async () => {
+    const { result, broadcast, ledger } = await mintWhile(root => ({ ...root, active: 'corrupt' }));
+    expect(result).toEqual({
+      ok: false,
+      value: {
+        reason: 'broadcast-failed',
+        detail:
+          'sign-failed: storage-failed: The wallet could not read its own state, so nothing was signed. Try again.',
+      },
+    });
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+
+  it.each([
+    ['account', { accountIndex: 1 }],
+    ['network', { networkId: 'testnet4' }],
+  ])(
+    'another %s chosen between the booking and the signature: not signed, and it stays booked',
+    async (_, change) => {
+      const { wires, ledger, broadcast } = await harness();
+      const book = ledger.bookIfAllowed;
+      vi.spyOn(ledger, 'bookIfAllowed').mockImplementation(async (...args) => {
+        const total = await book(...args);
+        vi.mocked(wires.readRoot).mockResolvedValue(await storedRoot(change));
+        return total;
+      });
+      expect(await runAutonomousCat21Call(mint, wires)).toEqual({
+        ok: false,
+        value: { reason: 'broadcast-failed', detail: NOT_SIGNED },
+      });
+      expect(broadcast).not.toHaveBeenCalled();
+      expect(await ledger.spentToday(ACCOUNT_ID)).toBeGreaterThan(0);
+    }
+  );
+
+  it('neither changed, other parts of the stored state did: signed, booked and sent', async () => {
+    const { result, broadcast, ledger } = await mintWhile(root => ({
+      ...structuredClone(root),
+      settings: { userSelectedTheme: 'dark' },
+    }));
+    expect(result).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(
+      spendOf(broadcast.mock.calls[0][0], FUNDING.value)
+    );
+  });
+});
+
+describe('limits that were stored and could not be read back', () => {
+  const mint = {
+    type: 'cat21_mint',
+    payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' as const },
+  };
+  const LOW = { ...POLICY, maxSpendPerActionSats: 500 };
+  const OFF = { ...POLICY, enabled: false };
+  const UNREADABLE = { ok: false, value: { reason: 'agent-disabled' } };
+
+  /** Storage that gives no answer to a read from the first write of `key` on. */
+  function silentAfter(key: string, before: AgentPolicy) {
+    const store = new Map<string, unknown>([
+      [AGENT_LIMITS_KEY, { accounts: { [ACCOUNT_ID]: before }, toCheck: [], of: 'first' }],
+      [AGENT_LIMITS_MOVED_KEY, 'first'],
+    ]);
+    const held = new Map<string, unknown>();
+    let isSilent = false;
+    function read(keys: string | string[]) {
+      if (isSilent) return Promise.reject(new Error('no answer'));
+      const found = [keys].flat().filter(name => store.has(name));
+      return Promise.resolve(
+        Object.fromEntries(found.map(name => [name, structuredClone(store.get(name))]))
+      );
+    }
+    function worker() {
+      return createAgentLimits({
+        local: {
+          get: read,
+          set(items) {
+            for (const [name, value] of Object.entries(items)) store.set(name, value);
+            if (key in items) isSilent = true;
+            return Promise.resolve();
+          },
+        },
+        session: {
+          get: () => Promise.resolve(Object.fromEntries(held)),
+          set(items) {
+            for (const [name, value] of Object.entries(items)) held.set(name, value);
+            return Promise.resolve();
+          },
+        },
+        oneAtATime: createOneAtATime(),
+        accountsWithSpend: () => Promise.resolve([]),
+      });
+    }
+    return {
+      worker,
+      answerAgain() {
+        isSilent = false;
+        key = '';
+      },
+    };
+  }
+
+  const beside = agentModeOffKey(ACCOUNT_ID);
+  it.each([
+    { name: 'raised', key: AGENT_LIMITS_KEY, before: LOW, after: POLICY, then: { ok: true } },
+    {
+      name: 'lowered',
+      key: AGENT_LIMITS_KEY,
+      before: POLICY,
+      after: LOW,
+      then: { ok: false, value: { reason: 'policy-denied' } },
+    },
+    { name: 'turned on', key: AGENT_LIMITS_KEY, before: OFF, after: POLICY, then: { ok: true } },
+    {
+      name: 'turned off',
+      key: beside,
+      before: POLICY,
+      after: OFF,
+      then: { ok: false, value: { reason: 'agent-disabled', detail: 'agent mode is off' } },
+    },
+  ])(
+    '$name: an agent gets no signature until they are read, in a new service worker too',
+    async ({ key, before, after, then }) => {
+      const storage = silentAfter(key, before);
+      const here = storage.worker();
+      const next = storage.worker();
+      const answer = await here.save(ACCOUNT_ID, after, before);
+      expect(answer.outcome).toBe(after.enabled ? 'limits-not-checked' : 'agent-mode-off-for-now');
+
+      for (const limits of [here, next]) {
+        const { wires, broadcast, ledger } = await harness();
+        wires.readLimits = id => limits.readFor(id);
+        const refused = await runAutonomousCat21Call(mint, wires);
+        expect(refused).toMatchObject(UNREADABLE);
+        expect(JSON.stringify(refused)).toContain('policy-unreadable');
+        expect(broadcast).not.toHaveBeenCalled();
+        expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+      }
+
+      storage.answerAgain();
+      for (const limits of [here, next]) {
+        const { wires, broadcast } = await harness();
+        wires.readLimits = id => limits.readFor(id);
+        expect(await runAutonomousCat21Call(mint, wires)).toMatchObject(then);
+        expect(broadcast).toHaveBeenCalledTimes(then.ok ? 1 : 0);
+      }
+    }
+  );
+
+  it('turned off and not stored: held for every call, in a new service worker too', async () => {
+    const session = new Map<string, unknown>();
+    let isAnswering = true;
+    function worker() {
+      return createAgentLimits({
+        local: {
+          get: () =>
+            Promise.resolve({
+              [AGENT_LIMITS_KEY]: { accounts: { [ACCOUNT_ID]: POLICY }, toCheck: [], of: 'first' },
+              [AGENT_LIMITS_MOVED_KEY]: 'first',
+            }),
+          set: () => Promise.reject(new Error('full')),
+        },
+        session: {
+          get: () =>
+            isAnswering
+              ? Promise.resolve(Object.fromEntries(session))
+              : Promise.reject(new Error('no answer')),
+          set(items) {
+            for (const [name, value] of Object.entries(items)) session.set(name, value);
+            return Promise.resolve();
+          },
+        },
+        oneAtATime: createOneAtATime(),
+        accountsWithSpend: () => Promise.resolve([]),
+      });
+    }
+    const here = worker();
+    expect(await here.turnOff(ACCOUNT_ID)).toEqual({ outcome: 'agent-mode-off-for-now' });
+    for (const limits of [here, worker()]) {
+      const { wires, broadcast } = await harness();
+      wires.readLimits = id => limits.readFor(id);
+      expect(await runAutonomousCat21Call(mint, wires)).toEqual({
+        ok: false,
+        value: { reason: 'agent-disabled', detail: 'agent mode is off' },
+      });
+      // What is held cannot be read: no signature either.
+      isAnswering = false;
+      expect(await runAutonomousCat21Call(mint, wires)).toMatchObject(UNREADABLE);
+      isAnswering = true;
+      expect(broadcast).not.toHaveBeenCalled();
+    }
+  });
+
+  it('read for the call and not for its booking: nothing signed, booked or sent', async () => {
+    const { wires, broadcast, ledger } = await harness();
+    const read = vi.fn(() => Promise.resolve(POLICY));
+    read.mockResolvedValueOnce(POLICY);
+    read.mockRejectedValue(new Error('no answer'));
+    wires.readLimits = read;
+    expect(await runAutonomousCat21Call(mint, wires)).toMatchObject({ ok: false });
+    expect(read.mock.calls.length).toBeGreaterThan(1);
     expect(broadcast).not.toHaveBeenCalled();
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
   });
@@ -1853,7 +2194,7 @@ describe('the limits are read once more right before what the agent signed leave
   it.each(changes)('%s: a send stays here, and its coin is free', async (_label, stored) => {
     const all = await account();
     all.duringTheCoinQuestion(() => {
-      Object.assign(all.root.agentPolicy.policies, { [ACCOUNT_ID]: stored });
+      Object.assign(all.policies, { [ACCOUNT_ID]: stored });
     });
     const result = await runAutonomousCat21Call(mint, all.wires);
     expect(result).toEqual({
@@ -1868,7 +2209,7 @@ describe('the limits are read once more right before what the agent signed leave
   it.each(changes)('%s: a bid stays here, and its coin is free', async (_label, stored) => {
     const all = await account();
     all.duringTheCoinQuestion(() => {
-      Object.assign(all.root.agentPolicy.policies, { [ACCOUNT_ID]: stored });
+      Object.assign(all.policies, { [ACCOUNT_ID]: stored });
     });
     expect(await runAutonomousCat21Call(bid, all.wires)).toEqual({
       ok: false,
@@ -1898,7 +2239,7 @@ describe('the limits are read once more right before what the agent signed leave
         touchedAmong: () => Promise.resolve({ held: new Map(), freed: new Set() }),
       });
       await all.signed;
-      Object.assign(all.root.agentPolicy.policies, { [ACCOUNT_ID]: stored });
+      Object.assign(all.policies, { [ACCOUNT_ID]: stored });
       other.resolve();
       await first;
       expect(await call).toMatchObject({
@@ -2068,6 +2409,121 @@ describe('the limits are read once more right before what the agent signed leave
       value: { reason: 'broadcast-failed', detail: `ask-publish-failed: ${told}` },
     });
     expect(all.publishAsk).not.toHaveBeenCalled();
+  });
+
+  /**
+   * An account whose limits stand in the storage. `duringTheLook` runs once, after the last
+   * look has read the limits and before it knows the wallet.
+   */
+  async function withStoredLimits() {
+    const all = await account();
+    const browser = browserStorage({
+      local: {
+        [AGENT_LIMITS_KEY]: { accounts: { [ACCOUNT_ID]: POLICY }, toCheck: [], of: 'first' },
+        [AGENT_LIMITS_MOVED_KEY]: 'first',
+      },
+    });
+    const here = limitsOf(browser);
+    const mark = createWalletChangeMark({
+      onChanged: browser.chromeStorage.onChanged,
+      limitsChanges: () => here.changeCount(),
+    });
+    let change: (() => Promise<unknown>) | null = null;
+    let limitsAnswered: Promise<void> | null = null;
+    const { signerFor, readUnlockId } = all.wires;
+    all.wires.readLimits = id => here.readFor(id);
+    all.wires.changeMark = mark;
+    all.wires.signerFor = (...args) => {
+      const signer = signerFor(...args);
+      return {
+        ...signer,
+        confirmPolicy() {
+          limitsAnswered = signer.confirmPolicy();
+          return limitsAnswered;
+        },
+      };
+    };
+    all.wires.readUnlockId = async () => {
+      if (limitsAnswered && change) {
+        const now = change;
+        change = null;
+        await limitsAnswered;
+        await now();
+      }
+      return readUnlockId();
+    };
+    return {
+      ...all,
+      browser,
+      here,
+      duringTheLook(next: () => Promise<unknown>) {
+        limitsAnswered = null;
+        change = next;
+      },
+    };
+  }
+  type StoredLimits = Awaited<ReturnType<typeof withStoredLimits>>;
+
+  const offs: [string, (all: StoredLimits) => Promise<unknown>][] = [
+    ['in this service worker', ({ here }) => here.turnOff(ACCOUNT_ID)],
+    ['from another window', ({ browser }) => limitsOf(browser).turnOff(ACCOUNT_ID)],
+    [
+      'here, before the browser tells of it',
+      ({ browser, here }) => {
+        browser.stopTelling();
+        return here.turnOff(ACCOUNT_ID);
+      },
+    ],
+  ];
+
+  it.each(offs)(
+    'agent mode is turned off %s after the look read the limits: nothing leaves',
+    async (_label, turnOff) => {
+      const sending = await withStoredLimits();
+      sending.duringTheLook(() => turnOff(sending));
+      expect(await runAutonomousCat21Call(mint, sending.wires)).toMatchObject({
+        ok: false,
+        value: { detail: LIMITS_CHANGED },
+      });
+      expect(sending.broadcast).not.toHaveBeenCalled();
+
+      const bidding = await withStoredLimits();
+      bidding.duringTheLook(() => turnOff(bidding));
+      expect(await runAutonomousCat21Call(bid, bidding.wires)).toMatchObject({
+        ok: false,
+        value: { detail: `bid-post-failed: ${LIMITS_CHANGED}` },
+      });
+      expect(bidding.postBid).not.toHaveBeenCalled();
+
+      const retrying = await withStoredLimits();
+      retrying.postBid.mockRejectedValueOnce(new Error('network-error'));
+      await runAutonomousCat21Call(bid, retrying.wires);
+      expect(retrying.postBid).toHaveBeenCalledTimes(1);
+      retrying.duringTheLook(() => turnOff(retrying));
+      expect(await runAutonomousCat21Call(bid, retrying.wires)).toMatchObject({
+        ok: false,
+        value: { detail: `bid-post-failed: ${LIMITS_CHANGED}` },
+      });
+      expect(retrying.postBid).toHaveBeenCalledTimes(1);
+
+      const asking = await withStoredLimits();
+      asking.duringTheLook(() => turnOff(asking));
+      expect(await runAutonomousCat21Call(ask, asking.wires)).toMatchObject({
+        ok: false,
+        value: { detail: `ask-publish-failed: ${LIMITS_CHANGED}` },
+      });
+      expect(asking.publishAsk).not.toHaveBeenCalled();
+    }
+  );
+
+  it('limits that stay as they are let a send, a bid and an ask out', async () => {
+    const all = await withStoredLimits();
+    all.duringTheLook(() => Promise.resolve());
+    expect(await runAutonomousCat21Call(mint, all.wires)).toMatchObject({ ok: true });
+    const bidding = await withStoredLimits();
+    expect(await runAutonomousCat21Call(bid, bidding.wires)).toMatchObject({ ok: true });
+    const asking = await withStoredLimits();
+    expect(await runAutonomousCat21Call(ask, asking.wires)).toMatchObject({ ok: true });
   });
 
   it.each([

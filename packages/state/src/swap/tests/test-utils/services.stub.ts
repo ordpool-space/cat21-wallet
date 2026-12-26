@@ -201,6 +201,10 @@ export function createStubBitcoinTransactionFeesService({
   };
 
   return {
+    // HACK -- Cat21: the rates of the tiers alone.
+    async getBitcoinFeeRates() {
+      return Promise.resolve({ low: { rate: 10 }, standard: { rate: 20 }, high: { rate: 30 } });
+    },
     async getBitcoinTransactionFees(): Promise<TransactionFees> {
       return Promise.resolve(transactionFees ?? defaultFees);
     },

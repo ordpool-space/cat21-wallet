@@ -514,6 +514,11 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     );
     // The commit was looked up on regtest, and electrs does not have it.
     await expectFromElectrs(await commitLookUp, 404);
+    await expect(
+      revealRequest.popup.getByTestId(SendCryptoAssetSelectors.PsbtFeeNamed)
+    ).toContainText('Fee according to the request:');
+    // The signature of the parent fixes that fee, and the coin nobody knows yet is not the wallet's.
+    await expect(revealRequest.popup.getByRole('checkbox')).toHaveCount(0);
     await confirmSignature(revealRequest.popup);
     const signedReveal = btc.Transaction.fromPSBT(
       hexToBytes(signedHexOf(await revealRequest.response))

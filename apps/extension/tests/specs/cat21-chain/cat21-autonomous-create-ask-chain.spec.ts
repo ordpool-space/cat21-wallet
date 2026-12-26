@@ -78,6 +78,7 @@ test.describe('CAT-21 autonomous create bid (Path 3 / NMH, regtest)', () => {
     await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-agent-policy`);
     await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'visible' });
     await page.getByTestId('cat21-agent-policy-save').click();
+    await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'detached' });
 
     // Arm the real result-bus capture BEFORE opening the route.
     const requestId = 'e2e-autonomous-create-ask';

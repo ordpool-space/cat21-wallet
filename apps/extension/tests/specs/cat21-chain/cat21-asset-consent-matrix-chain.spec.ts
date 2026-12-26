@@ -376,6 +376,7 @@ test.describe('the asset-safety matrix, the wallet’s rows (regtest chain truth
     await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-agent-policy`);
     await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'visible' });
     await page.getByTestId('cat21-agent-policy-save').click();
+    await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'detached' });
     const requestId = 'e2e-matrix-row-18';
     const resultPromise = captureCat21Result(context, requestId);
     await stashCat21Request(page, requestId, {

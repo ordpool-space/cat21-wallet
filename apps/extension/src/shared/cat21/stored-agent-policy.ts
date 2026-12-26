@@ -1,5 +1,5 @@
 /**
- * One account's stored spending limits (`agentPolicy.policies[<accountId>]`),
+ * One account's stored spending limits (`background/cat21/agent-limits.ts`),
  * read the same way by the popup and the service worker.
  *
  * Which actions are allowed is an explicit list, so an action the wallet gains
@@ -28,6 +28,16 @@ export const ACTION_NOT_ALLOWED_SENTENCE =
 /** What a refusal by an unreadable entry says, to the person and to an agent. */
 export const LIMITS_UNREADABLE_SENTENCE =
   'Your spending limits could not be read, so nothing was signed. Open the limit settings and save them again.';
+
+/** What a page says while it reads the limits, with an end to the wait. */
+export const CHECKING_LIMITS = 'Checking your spending limits…';
+
+/** What a page says when the limits could not be read, beside a button to try again. */
+export const LIMITS_NOT_READ = 'Your spending limits could not be read. Try again.';
+
+/** Below a message about limits that stays, while another account is shown. Limits have no network. */
+export const LIMITS_OF_ANOTHER_ACCOUNT =
+  'The wallet may be on another account now. Go back to the one these limits are for.';
 
 /** The sentence of a refusal the limits page can lift, or null for any other refusal. */
 export function limitsRefusalSentence(detail: string): string | null {

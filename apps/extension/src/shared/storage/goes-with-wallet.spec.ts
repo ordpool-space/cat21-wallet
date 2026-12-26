@@ -1,9 +1,12 @@
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { freshLimits } from '@tests/unit/fresh-limits';
 import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY, agentModeOffKey } from './agent-limits-keys';
 import { clearChromeStorage, readUnlock, removeLeftOver } from './goes-with-wallet';
-import { SPEND_LEDGER_KEY } from './spend-ledger-key';
+import { SENT_TRANSACTIONS_KEY } from './sent-transactions-key';
+import { SPEND_LEDGER_DAMAGED_KEY, SPEND_LEDGER_KEY } from './spend-ledger-key';
 import { READ_LIMIT_MS, walletIdOf, whileWalletIs } from './wallet-of-window';
 
 const root = storedRoot();
@@ -31,7 +34,14 @@ function stubLocalStorage(initial: Record<string, unknown>) {
           for (const k of keys) store.delete(k);
           return Promise.resolve();
         }),
-        set: vi.fn(() => Promise.reject(new Error('sign-out never writes'))),
+        set: vi.fn((items: Record<string, unknown>) => {
+          const others = Object.keys(items).filter(
+            name => name !== AGENT_LIMITS_KEY && name !== AGENT_LIMITS_MOVED_KEY
+          );
+          if (others.length > 0) throw new Error(`sign-out never writes ${others.join()}`);
+          for (const [name, value] of Object.entries(items)) store.set(name, value);
+          return Promise.resolve();
+        }),
         clear: vi.fn(() => Promise.reject(new Error('sign-out never clears the ledger'))),
       },
       session: { get: () => Promise.resolve({}), remove: () => Promise.resolve() },
@@ -56,14 +66,41 @@ describe('clearChromeStorage (sign-out)', () => {
       [SPEND_LEDGER_KEY]: ledger,
     });
     await clearChromeStorage(WALLET_ID);
-    expect([...store.keys()]).toEqual([SPEND_LEDGER_KEY]);
+    expect([...store.keys()].sort()).toEqual([
+      AGENT_LIMITS_KEY,
+      AGENT_LIMITS_MOVED_KEY,
+      SPEND_LEDGER_KEY,
+    ]);
     expect(store.get(SPEND_LEDGER_KEY)).toEqual(ledger);
   });
 
-  it('leaves nothing when there is no ledger', async () => {
+  it('keeps a damaged ledger and the day it was found on', async () => {
+    const kept = {
+      [SPEND_LEDGER_KEY]: 'corrupt',
+      [SPEND_LEDGER_DAMAGED_KEY]: { day: '2026-12-12' },
+    };
+    const store = stubLocalStorage({ 'persist:root': root, ...kept });
+    await clearChromeStorage(WALLET_ID);
+    expect(Object.fromEntries(store)).toMatchObject(kept);
+    expect(store.has('persist:root')).toBe(false);
+  });
+
+  it('the spending limits go with the wallet, in the one place they are read from', async () => {
+    const store = stubLocalStorage({
+      'persist:root': root,
+      [AGENT_LIMITS_KEY]: { accounts: { 'e87a850b:0': {} }, toCheck: ['e87a850b:0'], of: 'one' },
+      [AGENT_LIMITS_MOVED_KEY]: 'one',
+      [agentModeOffKey('e87a850b:0')]: true,
+    });
+    await clearChromeStorage(WALLET_ID);
+    expect(Object.fromEntries(store)).toEqual(freshLimits);
+    expect(store.get(AGENT_LIMITS_MOVED_KEY)).not.toBe('one');
+  });
+
+  it('leaves only limits that begin anew when there is no ledger', async () => {
     const store = stubLocalStorage({ 'persist:root': root });
     await clearChromeStorage(WALLET_ID);
-    expect(store.size).toBe(0);
+    expect([...store.keys()].sort()).toEqual([AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY]);
   });
 });
 
@@ -130,6 +167,24 @@ describe('the session', () => {
     await browser.session.put(now);
     await removeLeftOver();
     expect(browser.session.all()).toEqual({ ...own, ...now });
+  });
+
+  it('the transactions a wallet sent go in one step with it, the notes of spent coins stay', async () => {
+    const notes = { 'cat21:spent-coins': 'notes' };
+    const sent = { [SENT_TRANSACTIONS_KEY]: { walletId: WALLET_ID, sent: ['a transaction'] } };
+    const browser = start(root, { ...unlock, ...notes, ...sent });
+    await clearChromeStorage(WALLET_ID);
+    expect(browser.session.all()).toEqual(notes);
+  });
+
+  it.each([
+    ['go at the start of a window when they are of another wallet', OTHER_ID, false],
+    ['stay when they are of the stored one', WALLET_ID, true],
+  ])('the transactions a wallet sent %s', async (_label, walletId, isKept) => {
+    const sent = { [SENT_TRANSACTIONS_KEY]: { walletId, sent: ['a transaction'] } };
+    const browser = start(root, sent);
+    await removeLeftOver();
+    expect(browser.session.all()).toEqual(isKept ? sent : {});
   });
 
   it.each([

@@ -1,7 +1,17 @@
 name: extension:pr-build
 
 on:
+  # HACK -- Cat21: also with a push to main, and pull requests only against main. Before a
+  # release no other lane runs check:built on a finished build.
+  push:
+    branches: [main]
+    paths:
+      - 'apps/extension/**'
+      - 'packages/**'
+      - '!packages/ui/**/*.native.ts'
+      - '!packages/ui/**/*.native.tsx'
   pull_request:
+    branches: [main]
     paths:
       - 'apps/extension/**'
       - 'packages/**'
@@ -30,7 +40,7 @@ jobs:
       - name: make-short-commit-sha
         id: short-sha
         env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: echo "SHORT_SHA=$(echo "$HEAD_SHA" | cut -c1-7)" >> "$GITHUB_OUTPUT"
 
   set-in-progress-message:

@@ -7,7 +7,9 @@ import type { KeptMessage } from './use-toast';
  * With another message. It joins every one it shares a transaction with: each
  * transaction takes the place of another in one line, and the line ends as a whole.
  */
-function withMessage(kept: readonly KeptMessage[], { message, txids, sentFrom }: KeptMessage) {
+function withMessage(kept: readonly KeptMessage[], next: KeptMessage): readonly KeptMessage[] {
+  if ('limitsOf' in next) return [...kept, next];
+  const { message, txids, sentFrom } = next;
   function isOfThisLine(other: KeptMessage) {
     return other.txids.some(txid => txids.includes(txid));
   }

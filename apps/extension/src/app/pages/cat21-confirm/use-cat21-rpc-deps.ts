@@ -1,5 +1,4 @@
 import { type RefObject, useMemo, useRef } from 'react';
-import { useStore } from 'react-redux';
 
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
@@ -8,10 +7,19 @@ import { type CatId } from 'ordpool-sdk/core';
 
 import { getCat21OrdApiClient } from '@leather.io/services';
 
-import { askCat21Spend, askOverCat21SpendPort, bookOrRefuse } from '@shared/cat21-spend-messages';
+import { askForLimits } from '@shared/cat21-limits-messages';
+import {
+  type Cat21SpendRequest,
+  askCat21Spend,
+  askIfInUse,
+  askOverCat21SpendPort,
+  bookOrRefuse,
+} from '@shared/cat21-spend-messages';
+import type { AccountLimits } from '@shared/cat21/agent-limits';
 import { staysKept } from '@shared/cat21/bid-refusals';
 import { bidToNote } from '@shared/cat21/bid-to-note';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
+import type { OpensAt } from '@shared/cat21/damaged-spend-record';
 import { type KeptBid, bidRequestOf, canBeNotedLater } from '@shared/cat21/kept-bids';
 import { readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
 
@@ -24,7 +32,6 @@ import {
   useSendTransaction,
 } from '@app/query/bitcoin/transaction/use-send-transaction';
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
-import { type RootState } from '@app/store';
 import { useCurrentAccountId } from '@app/store/accounts/account';
 import {
   useAddTapInternalKeysIfMissing,
@@ -37,9 +44,8 @@ import {
 } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 import { useCurrentAccountTaprootPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
 import { accountIdToSliceKey } from '@app/store/agent-policy/agent-policy.hooks';
-import { selectAgentPolicyForAccount } from '@app/store/agent-policy/agent-policy.selectors';
+import { connectForLimits, useAgentLimits } from '@app/store/agent-policy/use-agent-limits';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
-import { makeAgentPolicyDeps } from '@background/cat21/agent-policy-deps';
 import { validateBidPsbtWithSdk } from '@background/cat21/builders/validate-bid-psbt';
 import {
   ordContentPorts,
@@ -60,12 +66,18 @@ import {
 } from './cat21-rpc-deps.helper';
 import type { DeclaredCat21Intent } from './declared-cat21-intent';
 import { finalizeRemainingInputs } from './finalize-remaining-inputs';
+import { createLimitsGate } from './limits-gate';
 import { resolveCatFundingUtxo } from './resolve-cat-funding-utxo';
 import { type ShownFee, assertAskAsShown, assertSignedAsShown } from './signed-as-shown';
 
 interface KeptBidOfDialog extends KeptBid<Cat21PostBidArgs> {
   coins: WalletFundingUtxo[];
 }
+
+type BookingOfClick = Pick<
+  Extract<Cat21SpendRequest, { kind: 'book-manual' }>,
+  'requestId' | 'isTicked'
+>;
 
 /** A connection from this page to the service worker (`chrome.runtime.connect`). */
 function connectToServiceWorker(info: { name: string }) {
@@ -77,13 +89,14 @@ function connectToServiceWorker(info: { name: string }) {
  * ledger, the figure the caps check counts from. The deps read it when an
  * action is checked; the confirm route's autoconfirm waits for a read made
  * for this dialog (same query, so one read). Never persisted: a stored
- * figure would stand in for today's (`CAT21_PRIVACY_LEAK_KEY_PREFIXES`).
+ * figure would stand in for today's (`CAT21_PRIVACY_LEAK_KEY_PREFIXES`). A damaged
+ * ledger knows no figure and answers when a new one begins (`opensAt`).
  */
 export function useCat21SpentToday() {
   const accountKey = accountIdToSliceKey(useCurrentAccountId());
   return useQuery({
     queryKey: ['cat21-spent-today', accountKey],
-    queryFn: async () => {
+    queryFn: async (): Promise<number | { opensAt: OpensAt }> => {
       const reply = await askCat21Spend(
         message => askOverCat21SpendPort(connectToServiceWorker, message),
         {
@@ -92,8 +105,9 @@ export function useCat21SpentToday() {
           accountId: accountKey,
         }
       );
-      if (!reply.ok) throw new Error(`spend-ledger-refused: ${reply.reason}`);
-      return reply.sats;
+      if (reply.ok) return reply.sats;
+      if (reply.reason === 'record-damaged') return { opensAt: reply.opensAt ?? null };
+      throw new Error(`spend-ledger-refused: ${reply.reason}`);
     },
     staleTime: 0,
   });
@@ -108,8 +122,9 @@ export function useCat21SpentToday() {
  * Wired deps:
  *   - `getAccountContext()`: current account's native-segwit address
  *     (index 0) and the active network's mainnet/testnet flag
- *   - `agentMode.enabled`: reads the per-account policy from the store
- *   - `evaluateAgentPolicy(intent)`: `makeAgentPolicyDeps` factory, the
+ *   - `agentMode.enabled`: reads the per-account limits as the service worker
+ *     read them from storage (`useAgentLimits`)
+ *   - `evaluateAgentPolicy(intent)`: `createLimitsGate`, the
  *     day's spend from the service worker's spend ledger
  *   - every signer books what it is about to spend in that ledger first
  *     (`bookBeforeSigning`), the one counter of manual and autonomous
@@ -135,7 +150,7 @@ export function useCat21SpentToday() {
  *     the cat's real UTXO `value` (a cat is not always 546, SDK HARD
  *     RULE), with `txid`/`vout` parsed out of `satpoint` and
  *     `scriptPubKey` decoded from the cat's current `address`.
- *   - `confirmAskPublication()`: resolves immediately. The popup
+ *   - `confirmAskPublication()`: puts the ask to the stored limits. The popup
  *     IS the user's ask-publish consent: the dialog they clicked
  *     to land here already named the cat, the price, and the seller
  *     payment address. A second prompt would be pure ceremony in
@@ -147,10 +162,9 @@ export function useCat21SpentToday() {
  *     handed back as `{ hex, weight }`.
  *
  * Hooks are read at render time; the returned deps object is memoised
- * so `service.mint()` etc. see a stable reference. `getState` reads
- * the latest store snapshot on every dep call (not via React subscription)
- * so an account switch / policy edit that happens *during* a long
- * sign-then-broadcast roundtrip is reflected by the next dep invocation.
+ * so `service.mint()` etc. see a stable reference. The limits are read
+ * from a ref on every dep call, so limits that change *during* a long
+ * sign-then-broadcast roundtrip are reflected by the next dep invocation.
  *
  * `catIdHint` is the cat id the popup is about to act on, taken from
  * the intent (`catId` for transfer / createAsk, `expectedCatId` for
@@ -161,13 +175,15 @@ export function useCat21SpentToday() {
  * signer compares the transaction with it before anything is booked or signed.
  * `shownFeeRef` holds what it said about the network fee when it was confirmed
  * (`ShownFee`), for the same comparison.
+ * `bookingRef` holds what a booking says about the click: the request the window was
+ * opened for, and the tick for a damaged spend ledger.
  */
 export function useCat21RpcDeps(
   catIdHint: CatId | undefined,
   shownRef: RefObject<DeclaredCat21Intent | null>,
-  shownFeeRef: RefObject<ShownFee>
+  shownFeeRef: RefObject<ShownFee>,
+  bookingRef: RefObject<BookingOfClick>
 ): Cat21RpcDeps {
-  const store = useStore<RootState>();
   const currentAccount = useCurrentAccountId();
   const paymentAddress = useNativeSegwitAccountIndexAddressIndexZero(currentAccount);
   // Ordinals (taproot) address: where a bought cat lands (buy flow).
@@ -242,8 +258,13 @@ export function useCat21RpcDeps(
   // The account's spend booked today in the spend ledger, for the caps check
   // (`spentToday` below). Held in a ref so the deps object stays stable.
   const spentTodayQuery = useCat21SpentToday();
-  const spentTodayRef = useRef(spentTodayQuery.data);
-  spentTodayRef.current = spentTodayQuery.data;
+  const spentTodayRef = useRef(spentTodayQuery);
+  spentTodayRef.current = spentTodayQuery;
+  // The account's limits, held in a ref for the same reason. Until they are
+  // read nothing is allowed.
+  const { shown: shownLimits } = useAgentLimits(accountKey);
+  const limitsRef = useRef<AccountLimits>('unreadable');
+  limitsRef.current = shownLimits.state === 'read' ? shownLimits.limits : 'unreadable';
   const catQuery = useQuery({
     queryKey: ['cat21-ord-cat', catIdHint],
     queryFn: () =>
@@ -279,18 +300,28 @@ export function useCat21RpcDeps(
       const request = bidRequest();
       return (request !== null && keptBids.bids.get(request)) || null;
     }
-    const agentPolicy = makeAgentPolicyDeps({
-      getState: () => store.getState(),
+    const agentPolicy = createLimitsGate({
       accountId: accountKey,
+      shown: () => limitsRef.current,
+      ask: () => askForLimits(connectForLimits),
       // The day's spend from the spend ledger, read when the dialog opened; a
       // dialog whose read has not answered refuses rather than count from 0.
       // The booking before signing checks the limits again, in one step.
       spentToday: () => {
         // A kept bid is booked already, and posting it again spends nothing more.
         if (findKeptBid()) return 0;
-        const sats = spentTodayRef.current;
-        if (sats === undefined) throw new Error('spend-ledger-not-read');
-        return sats;
+        // `failureReason` is there from the first failed try on, `error` after the last one.
+        const { data: sats, failureReason } = spentTodayRef.current;
+        if (sats === undefined) {
+          throw new Error(
+            failureReason
+              ? `spend-ledger-not-read: ${failureReason.message}`
+              : 'spend-ledger-not-read'
+          );
+        }
+        // A damaged ledger leaves the other limits to be checked. The booking decides
+        // whether the spend goes on without the daily one.
+        return typeof sats === 'number' ? sats : 0;
       },
       getOwnAddresses: () => [paymentAddress ?? '', ordinalsAddress],
     });
@@ -320,13 +351,16 @@ export function useCat21RpcDeps(
     // spend ledger, the counter of the agent too, before anything is signed;
     // a refusal (over a limit, a foreign input named) stops the signature.
     // Asks for the stored wallet, its account and its network first, so nothing is
-    // booked for a signature that is not made.
+    // booked for a signature that is not made. The stored limits come before the
+    // booking: they also hold what is not spent, a price or an address.
     async function bookBeforeSigning(psbt: Uint8Array, inputIndexes: 'all' | number[]) {
       await assertSigningOwnWallet(signedFor);
+      await agentPolicy.assertStillAllowed();
       await bookOrRefuse(message => askOverCat21SpendPort(connectToServiceWorker, message), {
         source: 'cat21-spend',
         kind: 'book-manual',
         accountId: accountKey,
+        networkId: network.id,
         psbtHex: hex.encode(psbt),
         inputIndexes,
         account: {
@@ -334,15 +368,25 @@ export function useCat21RpcDeps(
           ordinalsAddress,
           ordinalsPublicKey,
         },
+        ...bookingRef.current,
+      });
+    }
+
+    // An ask spends nothing and books nothing, so it asks for itself.
+    async function assertMayPublish() {
+      await agentPolicy.assertStillAllowed();
+      await askIfInUse(message => askOverCat21SpendPort(connectToServiceWorker, message), {
+        source: 'cat21-spend',
+        kind: 'in-use',
+        accountId: accountKey,
+        networkId: network.id,
       });
     }
 
     return {
       // ---- Real wires ----
       getAccountContext: () => {
-        const policy = readStoredAgentPolicy(
-          selectAgentPolicyForAccount(store.getState(), accountKey)
-        );
+        const policy = readStoredAgentPolicy(limitsRef.current);
         return {
           paymentAddress: paymentAddress ?? '',
           paymentPublicKey,
@@ -401,10 +445,11 @@ export function useCat21RpcDeps(
       resolveCatUtxo,
       // The popup dialog the user clicked Confirm on already states
       // the cat, price, and payment address: it IS the consent. No
-      // second prompt; resolve immediately so the service moves on
+      // second prompt, so the service moves on
       // to building the ask. Autonomous mode skips the callback
       // upstream in cat21-rpc.service.ts.
-      confirmAskPublication: () => Promise.resolve(),
+      // The limits as they are stored then decide once more.
+      confirmAskPublication: assertMayPublish,
       // Signer wiring: both `signWithConfirmation` and `signSilently`
       // route to Leather's existing `useSignBitcoinTx()` here, which
       // dispatches to the keychain (software wallet) or the
@@ -499,6 +544,7 @@ export function useCat21RpcDeps(
       // the person confirms it, through the same pipeline as the sell form.
       publishAsk: async ask => {
         assertAskAsShown(ask, shownRef.current);
+        await assertMayPublish();
         await publishAskWithSession({
           ord: getCat21OrdApiClient(),
           signBip322: message => signBip322Ref.current(message),
@@ -511,7 +557,6 @@ export function useCat21RpcDeps(
     // (data + isLoading) so a stable query-result identity-change
     // doesn't rebuild the deps and re-create the agent-policy gate.
   }, [
-    store,
     paymentAddress,
     paymentPublicKey,
     ordinalsAddress,
@@ -528,6 +573,7 @@ export function useCat21RpcDeps(
     signBitcoinTx,
     shownRef,
     shownFeeRef,
+    bookingRef,
     addMissingTapInternalKeys,
     getAssumedSigningConfig,
     catIdHint,

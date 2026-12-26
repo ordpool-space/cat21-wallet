@@ -9,9 +9,13 @@
 import { sha512 } from '@noble/hashes/sha512';
 import { bytesToHex } from '@noble/hashes/utils';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { freshLimits } from '@tests/unit/fresh-limits';
+import { limitsOf } from '@tests/unit/limits-port';
 import type { AgentPolicy } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import z from 'zod';
+
+import { AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY } from '@shared/storage/agent-limits-keys';
 
 vi.mock('@shared/crypto/generate-encryption-key', () => ({
   // 48 bytes, as the real one gives.
@@ -58,7 +62,6 @@ async function openWindow() {
   const { inMemoryKeyActions } = await import('../in-memory-key/in-memory-key.actions');
   const { createNewAccount } = await import('../chains/stx-chain.actions');
   const { settingsSlice } = await import('../settings/settings.slice');
-  const { agentPolicySlice } = await import('../agent-policy/agent-policy.slice');
   const restoring = await import('@app/common/phrase-to-restore');
   const wallet = await import('@shared/storage/wallet-of-window');
   const { askToRemoveWallet } = await import('@app/common/ask-worker');
@@ -103,13 +106,6 @@ async function openWindow() {
     lastAccount: (fingerprint = FIRST_FINGERPRINT) =>
       store.getState().chains.stx[fingerprint]?.highestAccountIndex,
     addAccount: () => store.dispatch(createNewAccount(FIRST_FINGERPRINT)),
-    setPolicy: (policy: AgentPolicy) =>
-      store.dispatch(
-        agentPolicySlice.actions.setPolicyForAccount({
-          accountId: `${FIRST_FINGERPRINT}:0`,
-          policy,
-        })
-      ),
     async remove() {
       await wallet.removeOwnWallet(askToRemoveWallet);
       store.dispatch(resetWallet());
@@ -119,6 +115,16 @@ async function openWindow() {
   };
 }
 type Page = Awaited<ReturnType<typeof openWindow>>;
+
+const LIMITS_OF = `${FIRST_FINGERPRINT}:0`;
+/** The first limits of the account, stored as the service worker stores them. */
+async function saveLimits(limits: AgentPolicy) {
+  expect(await limitsOf(browser).save(LIMITS_OF, limits, 'none')).toEqual({ outcome: 'stored' });
+}
+/** The limits of every account, as they count for an agent. */
+async function limitsNow() {
+  return (await limitsOf(browser).read()).accounts;
+}
 
 function storedName({ wallet }: Page) {
   return wallet.walletIdOf(browser.local.all()[ROOT]);
@@ -212,16 +218,25 @@ describe('a stored wallet', { timeout: 60_000 }, () => {
   it('that was removed leaves no limits for the same one made again', async () => {
     const page = await openWindow();
     await make(page, FIRST, 'first password');
-    page.setPolicy(policy);
-    await page.flush();
+    await saveLimits(policy);
     await page.remove();
     await make(page, FIRST, 'second password');
-    const next = await openWindow();
-    expect(next.store.getState().agentPolicy.policies).toEqual({});
+    await openWindow();
+    expect(await limitsNow()).toEqual({});
     expect(Object(browser.local.all()[ROOT]).agentPolicy).toEqual({
       policies: {},
       spentToday: {},
     });
+  });
+
+  it('that is made begins its limits anew in the step that stores it', async () => {
+    const page = await openWindow();
+    const left = { accounts: { [`${FIRST_FINGERPRINT}:0`]: policy }, toCheck: [], of: 'left' };
+    await chrome.storage.local.set({ [AGENT_LIMITS_KEY]: left, [AGENT_LIMITS_MOVED_KEY]: 'left' });
+    await make(page, FIRST, 'first password');
+    const wallets = browser.local.writes.filter(items => page.wallet.holdsWallet(items[ROOT]));
+    expect(wallets[0]).toEqual({ ...freshLimits, [ROOT]: expect.any(Object) });
+    expect(browser.local.all()[AGENT_LIMITS_MOVED_KEY]).not.toBe('left');
   });
 
   it('that is opened keeps its bytes and its password', async () => {
@@ -292,7 +307,7 @@ describe('a stored wallet', { timeout: 60_000 }, () => {
     await make(page, FIRST, 'first password');
     expect(browser.session.all()).toHaveProperty('encryptionKey');
     await page.remove();
-    expect(Object.keys(browser.local.all())).toEqual([ROOT]);
+    expect(browser.local.all()).toEqual({ ...freshLimits, [ROOT]: expect.any(Object) });
     expect(page.wallet.holdsWallet(browser.local.all()[ROOT])).toBe(false);
     expect(browser.session.all()).toEqual({});
   });
@@ -314,8 +329,7 @@ describe('a wallet restored in place of the stored one', { timeout: 60_000 }, ()
   async function lockedWithPolicy() {
     const first = await openWindow();
     await make(first, FIRST, 'first password');
-    first.setPolicy(policy);
-    await first.flush();
+    await saveLimits(policy);
     await chrome.storage.local.set({ logs: ['a line'], 'cat21:spend-ledger': { sats: 9 } });
     localStorage.setItem('cat21-session-bc1p', 'a login');
     return openWindow();
@@ -339,13 +353,22 @@ describe('a wallet restored in place of the stored one', { timeout: 60_000 }, ()
     await page.setPassword('new password');
     await page.flush();
     expect(page.wallet.ownWalletId()).not.toBe(before);
-    expect(page.store.getState().agentPolicy.policies).toEqual({
-      [`${FIRST_FINGERPRINT}:0`]: policy,
-    });
+    expect(await limitsNow()).toEqual({ [LIMITS_OF]: policy });
     const next = await openWindow();
     await expect(next.unlock('first password')).rejects.toThrow();
     await next.unlock('new password');
     expect(next.keysInMemory()).toEqual([FIRST_FINGERPRINT]);
+  });
+
+  it('leaves the stored limits as they are when it is the same one', async () => {
+    const page = await lockedWithPolicy();
+    const stored = { accounts: { [`${FIRST_FINGERPRINT}:0`]: policy }, toCheck: [], of: 'its own' };
+    const limits = { [AGENT_LIMITS_KEY]: stored, [AGENT_LIMITS_MOVED_KEY]: 'its own' };
+    await chrome.storage.local.set(limits);
+    page.restore(FIRST, true);
+    await page.setPassword('new password');
+    await page.flush();
+    expect(browser.local.all()).toMatchObject(limits);
   });
 
   /** Three accounts, two of them made in another window that `page` has not heard of. */
@@ -416,9 +439,9 @@ describe('a wallet restored in place of the stored one', { timeout: 60_000 }, ()
     page.restore(SECOND, false);
     await page.setPassword('new password');
     await page.flush();
-    expect(page.store.getState().agentPolicy.policies).toEqual({});
     const { [ROOT]: root, ...rest } = browser.local.all();
-    expect(rest).toEqual({ 'cat21:spend-ledger': { sats: 9 } });
+    expect(rest).toEqual({ ...freshLimits, 'cat21:spend-ledger': { sats: 9 } });
+    expect(await limitsNow()).toEqual({});
     expect(JSON.stringify(root)).not.toContain(FIRST_FINGERPRINT);
     expect(localStorage.getItem('cat21-session-bc1p')).toBeNull();
   });
@@ -435,10 +458,10 @@ describe('a wallet restored in place of the stored one', { timeout: 60_000 }, ()
     const { takeList, ANALYTICS_QUEUE_KEY } = await import('@shared/storage/appended-lists');
     const { getLogsFromBrowserStorage } = await import('@shared/logger-storage');
     const { readUnlock } = await import('@shared/storage/goes-with-wallet');
-    const { agentPolicy, appPermissions } = page.store.getState();
+    const { appPermissions } = page.store.getState();
     const local = browser.local.all();
     return {
-      limits: agentPolicy.policies,
+      limits: await limitsNow(),
       sites: appPermissions.ids,
       logsOfFirst: (await getLogsFromBrowserStorage()).filter(line => String(line) === 'a line'),
       queue: (await takeList(ANALYTICS_QUEUE_KEY)) ?? null,

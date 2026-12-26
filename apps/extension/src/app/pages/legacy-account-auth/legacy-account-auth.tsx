@@ -14,8 +14,10 @@ import { useWalletType } from '@app/common/use-wallet-type';
 import { openInNewTab } from '@app/common/utils/open-in-new-tab';
 import { CurrentAccountDisplayer } from '@app/features/current-account/current-account-displayer';
 import { LegacyRequestCallout } from '@app/features/legacy-request-callout/legacy-request-callout';
+import { textOfShown } from '@app/features/shown-fee/text-of-shown';
 import { useOnOriginTabClose } from '@app/routes/hooks/use-on-tab-closed';
 import { useCurrentAccountId } from '@app/store/accounts/account';
+import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
 import { ConnectAccountLayout } from '../../components/connect-account/connect-account.layout';
 
@@ -30,6 +32,7 @@ export function LegacyAccountAuth() {
   const { url } = useAppDetails();
   const currentAccount = useCurrentAccountId();
   const accountIndex = currentAccount.accountIndex;
+  const network = useCurrentNetwork();
   const finishSignIn = useFinishAuthRequest();
   const { toggleSwitchAccount } = useSwitchAccountSheet();
   const { whenWallet } = useWalletType();
@@ -70,6 +73,8 @@ export function LegacyAccountAuth() {
         // eventually removed, we just open in a new tab
         onClickRequestedByLink={() => openInNewTab(url.origin)}
         switchAccount={<CurrentAccountDisplayer onSelectAccount={toggleSwitchAccount} />}
+        // HACK -- Cat21: see `ApproveButton`.
+        shown={textOfShown([currentAccount, network.id])}
       />
       <Outlet />
     </>

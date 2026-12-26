@@ -88,6 +88,7 @@ async function enableAgentMode(page: Page, extensionId: string): Promise<void> {
   await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-agent-policy`);
   await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'visible' });
   await page.getByTestId('cat21-agent-policy-save').click();
+  await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'detached' });
 }
 
 /**

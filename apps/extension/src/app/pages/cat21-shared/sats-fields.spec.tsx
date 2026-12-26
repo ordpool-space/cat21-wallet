@@ -22,13 +22,21 @@ const sentence = SAT_AMOUNT_INPUT_ERROR.replaceAll('\u00a0', ' ');
 const stored = vi.hoisted(() => vi.fn());
 
 vi.mock('@app/store/agent-policy/agent-policy.hooks', () => ({
-  useAgentPolicyForCurrentAccount: () => undefined,
   useCurrentAgentPolicyAccountKey: () => 'a1b2c3d4:0',
-  useReadLimitsFirst: () => ({ reading: 'done' }),
   useSaveAgentPolicyFor: () => (_key: string, policy: object) => {
     stored(policy);
-    return Promise.resolve('stored');
+    return Promise.resolve({ outcome: 'stored' });
   },
+}));
+vi.mock('@app/store/agent-policy/use-agent-limits', () => ({
+  useAgentLimits: () => ({
+    shown: { state: 'read', limits: 'none', isToCheck: false },
+    readAgain: () => undefined,
+  }),
+  useAgentModeOffTaken: () => undefined,
+}));
+vi.mock('@app/features/toasts/use-toast', () => ({
+  useToast: () => ({ error: () => undefined, keep: () => undefined }),
 }));
 vi.mock('@app/common/hooks/account/use-account-names', () => ({
   useCurrentAccountDisplayName: () => ({ data: 'Account 1' }),

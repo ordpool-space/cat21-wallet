@@ -23,7 +23,6 @@ import {
   addressesStored,
   asked,
   browser,
-  btcTx,
   closeApp,
   copied,
   crashedPages,
@@ -45,6 +44,7 @@ import {
   quiet,
   restoreOther,
   storeWords,
+  waitingTxid,
   ways,
   words,
 } from '@tests/unit/app-window';
@@ -55,7 +55,7 @@ import { InternalMethods } from '@shared/message-types';
 import { RouteUrls } from '@shared/route-urls';
 
 function stateFor(path: string) {
-  return path === RouteUrls.IncreaseBtcFee ? { state: { btcTx } } : undefined;
+  return path === RouteUrls.IncreaseBtcFee ? { state: { txid: waitingTxid } } : undefined;
 }
 async function visitAll({ router }: OpenApp, look: () => void = () => undefined) {
   for (const path of addressesOf(router)) {
@@ -411,6 +411,7 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
     const { router } = await openApp('/index.html#/');
     await act(() => router.navigate(RouteUrls.Onboarding));
     fireEvent.click(await screen.findByTestId(OnboardingSelectors.SignUpBtn));
+    fireEvent.click(await screen.findByTestId(SettingsSelectors.ShowSecretKeyBtn));
     fireEvent.click(await screen.findByTestId(OnboardingSelectors.BackUpSecretKeyBtn));
     answerAtOnce();
     fireEvent.change(await screen.findByTestId(OnboardingSelectors.NewPasswordInput), {
@@ -594,6 +595,7 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
       if (how === 'made new') {
         await act(() => router.navigate(RouteUrls.Onboarding));
         fireEvent.click(await screen.findByTestId(OnboardingSelectors.SignUpBtn));
+        fireEvent.click(await screen.findByTestId(SettingsSelectors.ShowSecretKeyBtn));
         fireEvent.click(await screen.findByTestId(OnboardingSelectors.BackUpSecretKeyBtn));
       } else {
         await act(() => router.navigate(RouteUrls.SignIn));

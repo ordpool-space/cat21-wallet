@@ -15,7 +15,6 @@ import {
   type OpenApp,
   addressesOf,
   browser,
-  btcTx,
   closeApp,
   closing,
   crashText,
@@ -32,6 +31,7 @@ import {
   reloaded,
   secret,
   unlock,
+  waitingTxid,
 } from '@tests/unit/app-window';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -49,7 +49,8 @@ const state = {
   message: secret,
   error: { message: secret },
   inputsToSign: [secret],
-  btcTx: { ...btcTx, note: secret },
+  txid: waitingTxid,
+  btcTx: { txid: waitingTxid, note: secret },
   backgroundLocation: { pathname: '/', state: { tx: secret } },
 };
 

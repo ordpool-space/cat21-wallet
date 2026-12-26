@@ -1,17 +1,29 @@
 import * as btc from '@scure/btc-signer';
 import { type UtxoClassification, classificationVerdict } from 'ordpool-sdk/core';
 
-import type { BitcoinTx, OwnedUtxo } from '@leather.io/models';
+import type { OwnedUtxo } from '@leather.io/models';
 
 import { coinOutpoint } from '@app/features/plain-send-coins/plain-send-coins.model';
+import type { CoinOnNetwork, SpentCoin } from '@app/features/psbt-signer/psbt-signing.types';
 
 import {
   type ReplacementDescendants,
   replacementDescendantsMessage,
 } from './cat21-rbf-descendants';
+import {
+  type OriginalInput,
+  type OriginalTransaction,
+  isSignedByThisWallet,
+} from './original-transaction';
+import { type OriginalRead, originalRefusals } from './read-original';
 
 /**
  * Whether the fee of a pending transaction may be raised (HARD RULE #2).
+ *
+ * The transaction is read from its own bytes (`readOriginalTransaction`), and it counts
+ * only when this wallet signed all of it: every input is a payment coin of the account,
+ * worth what the hashed transaction it comes from says, with a signature of its key over
+ * all inputs, recipients and amounts (`isSignedByThisWallet`).
  *
  * A replacement keeps the original's inputs and outputs and takes the higher
  * fee out of the change, so every sat behind the cut moves. That is harmless
@@ -37,6 +49,10 @@ const spendsUnconfirmedCoin =
   'The fee cannot be raised yet, because this transaction spends a coin that is still unconfirmed. Try again once that coin has confirmed.';
 const laterMayDepend =
   'The fee of this transaction cannot be raised, because a later transaction may depend on it.';
+const signedOtherwise =
+  'The fee of this transaction cannot be raised, because this wallet did not sign all of it in the usual way.';
+const coinAnswersDiffer =
+  'The fee cannot be raised, because the server gave two different answers about a coin of this transaction.';
 
 /** An input of the replacement: the account's own coin with the key that signs it. */
 export interface BumpInput {
@@ -44,16 +60,22 @@ export interface BumpInput {
   vout: number;
   valueSats: number;
   script: Uint8Array;
+  publicKey: Uint8Array;
   keyOrigin: string;
 }
 
 const refusalMessages = {
+  ...originalRefusals,
   /** Not exactly one output at the payment address, not the last one, or the minted cat's. */
   'change-output': cannotBeRaised,
   /** An output that pays no address, which the replacement cannot repeat. */
   'output-without-address': cannotBeRaised,
-  /** An input that is no coin of the payment addresses, or whose script is another. */
+  /** An input that is no coin of the payment addresses. */
   'input-not-known': cannotBeRaised,
+  /** An input without a valid signature of the coin's key over the whole transaction. */
+  'signed-otherwise': signedOtherwise,
+  /** The transaction a coin comes from gives it another script or amount than the coin list. */
+  'coin-answers-differ': coinAnswersDiffer,
   'input-carries-assets': cannotBeRaised,
   /** An output at a foreign address that is no plain public key hash. */
   'foreign-script-output': laterMayDepend,
@@ -71,33 +93,39 @@ type BumpRefusal = keyof typeof refusalMessages | 'spenders-blocked';
 export type BumpCheck =
   | {
       status: 'allowed';
+      /** What the replacement takes its recipients, amounts and locktime from. */
+      original: OriginalTransaction;
       inputs: BumpInput[];
-      /** The summed fee of the descendants the replacement evicts, as read last. */
-      descendantFeeSats: number;
+      /** What the original pays: its coins minus its outputs. */
+      originalFeeSats: number;
+      /** What the replacement evicts with the original, as read last. */
+      evicted: Extract<ReplacementDescendants, { status: 'known' }>;
     }
   | { status: 'refused'; reason: BumpRefusal; message: string };
 
-type BumpTx = Pick<BitcoinTx, 'locktime' | 'vin' | 'vout'>;
-
-/** The address, script and key origin the account derives for a coin. */
+/** The address, script, key and key origin the account derives for a coin. */
 interface CoinPayer {
   address: string;
   script: Uint8Array;
+  publicKey: Uint8Array;
   keyOrigin: string;
 }
 
 interface CheckBumpArgs {
-  tx: BumpTx;
+  /** The transaction as its bytes were read, or why they were not. */
+  read: OriginalRead;
   /** The account's payment address (0/0), where the wallet puts its change. */
   paymentAddress: string;
   /** Every address the wallet's own keys derive; null or a rejection when it cannot name them. */
   readOwnAddresses(): Promise<ReadonlySet<string> | null>;
   /** The network the output addresses are written for. */
   network: typeof btc.NETWORK;
-  /** The unconfirmed transactions the bump evicts with `tx`, or why it may not, as of now. */
-  readDescendants(): Promise<ReplacementDescendants>;
+  /** The unconfirmed transactions the bump evicts with the original, or why it may not, as of now. */
+  readDescendants(original: OriginalTransaction): Promise<ReplacementDescendants>;
   /** The payment coins as the network has them now, those a pending transaction spends included. */
   readCoins(): Promise<OwnedUtxo[]>;
+  /** Each coin as the transaction it comes from has it, by outpoint (`readCoinsOnNetwork`). */
+  readParents(coins: SpentCoin[]): Promise<Map<string, CoinOnNetwork>>;
   /** Throws for a coin whose path belongs to no key of the account. */
   payerOf(coin: OwnedUtxo): CoinPayer;
   /** The content scan of one coin; null on a network without content indexes. */
@@ -111,11 +139,14 @@ function refused(reason: keyof typeof refusalMessages): BumpCheck {
 }
 
 /** One output pays the payment address, it is the last, and it is not the minted cat's. */
-function changePaysTheFee({ locktime, vout }: BumpTx, paymentAddress: string): boolean {
-  const paying = vout.flatMap((output, index) =>
-    output.scriptpubkey_address === paymentAddress ? [index] : []
+function changePaysTheFee(
+  { locktime, outputs }: OriginalTransaction,
+  paymentAddress: string
+): boolean {
+  const paying = outputs.flatMap(({ address }, index) =>
+    address === paymentAddress ? [index] : []
   );
-  if (paying.length !== 1 || paying[0] !== vout.length - 1) return false;
+  if (paying.length !== 1 || paying[0] !== outputs.length - 1) return false;
   return !(locktime === 21 && paying[0] === 0);
 }
 
@@ -129,17 +160,12 @@ function paysPublicKeyHash(address: string, network: typeof btc.NETWORK): boolea
   }
 }
 
-function toHex(bytes: Uint8Array): string {
-  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
-}
-
 /**
  * The input as the account's own coin, or null: it is not in the coin set, no
- * key of the account is at its path, or address, script or value differ from
- * what the spent output says.
+ * key of the account is at its path, or that key has another address.
  */
 function ownInput(
-  input: BumpTx['vin'][number],
+  input: OriginalInput,
   coins: Map<string, OwnedUtxo>,
   payerOf: CheckBumpArgs['payerOf']
 ): BumpInput | null {
@@ -151,41 +177,61 @@ function ownInput(
   } catch {
     return null;
   }
-  const matches =
-    coin.address === payer.address &&
-    input.prevout.scriptpubkey_address === payer.address &&
-    input.prevout.scriptpubkey === toHex(payer.script) &&
-    input.prevout.value === coin.value;
-  if (!matches) return null;
+  if (coin.address !== payer.address) return null;
   return {
     txid: input.txid,
     vout: input.vout,
     valueSats: coin.value,
     script: payer.script,
+    publicKey: payer.publicKey,
     keyOrigin: payer.keyOrigin,
   };
 }
 
+/** Why the coins are not what the coin list says, or null once their own transactions agree. */
+async function refusalOfParents(
+  inputs: BumpInput[],
+  readParents: CheckBumpArgs['readParents']
+): Promise<'input-not-checked' | 'coin-answers-differ' | null> {
+  const coins = inputs.map(({ script, txid, valueSats, vout }) => ({
+    outpoint: coinOutpoint({ txid, vout }),
+    txid,
+    vout,
+    script,
+    amount: BigInt(valueSats),
+    isProven: false,
+  }));
+  const [read] = await Promise.allSettled([readParents(coins)]);
+  if (read.status === 'rejected') return 'input-not-checked';
+  const states = coins.map(({ outpoint }) => read.value.get(outpoint)?.state);
+  if (states.includes('mismatch')) return 'coin-answers-differ';
+  return states.every(state => state === 'found') ? null : 'input-not-checked';
+}
+
+function sumOf(amounts: { valueSats: number }[]): number {
+  return amounts.reduce((sum, { valueSats }) => sum + valueSats, 0);
+}
+
 /** Reads the coins and scans every input afresh; anything not proven refuses. */
 export async function checkBump({
-  tx,
+  read: originalRead,
   paymentAddress,
   readOwnAddresses,
   network,
   readDescendants,
   readCoins,
+  readParents,
   payerOf,
   classify,
   isConfirmed,
 }: CheckBumpArgs): Promise<BumpCheck> {
   if (!classify) return refused('not-checkable-here');
-  if (!changePaysTheFee(tx, paymentAddress)) return refused('change-output');
-  if (tx.vout.some(output => !output.scriptpubkey_address)) {
-    return refused('output-without-address');
-  }
-  const paidScripts = tx.vout
-    .map(output => output.scriptpubkey_address)
-    .filter(address => !paysPublicKeyHash(address, network));
+  if (originalRead.status === 'refused') return refused(originalRead.reason);
+  const { original } = originalRead;
+  if (!changePaysTheFee(original, paymentAddress)) return refused('change-output');
+  const paid = original.outputs.flatMap(({ address }) => address ?? []);
+  if (paid.length !== original.outputs.length) return refused('output-without-address');
+  const paidScripts = paid.filter(address => !paysPublicKeyHash(address, network));
   if (paidScripts.length > 0) {
     const [own] = await Promise.allSettled([readOwnAddresses()]);
     if (own.status === 'rejected' || !own.value) return refused('own-addresses-not-known');
@@ -197,8 +243,12 @@ export async function checkBump({
   const [read] = await Promise.allSettled([readCoins()]);
   if (read.status === 'rejected') return refused('coins-not-read');
   const coins = new Map(read.value.map(coin => [coinOutpoint(coin), coin]));
-  const inputs = tx.vin.flatMap(input => ownInput(input, coins, payerOf) ?? []);
-  if (inputs.length === 0 || inputs.length !== tx.vin.length) return refused('input-not-known');
+  const inputs = original.inputs.flatMap(input => ownInput(input, coins, payerOf) ?? []);
+  if (inputs.length === 0 || inputs.length !== original.inputs.length)
+    return refused('input-not-known');
+  const parents = await refusalOfParents(inputs, readParents);
+  if (parents) return refused(parents);
+  if (!isSignedByThisWallet(original, inputs)) return refused('signed-otherwise');
 
   const scans = await Promise.allSettled(inputs.map(input => classify(coinOutpoint(input))));
   const verdicts = scans.map(scan =>
@@ -207,13 +257,13 @@ export async function checkBump({
   if (verdicts.includes('has-assets')) return refused('input-carries-assets');
   const unanswered = inputs.filter((_input, index) => verdicts[index] !== 'clean');
   if (unanswered.length > 0) {
-    const parents = await Promise.allSettled(unanswered.map(({ txid }) => isConfirmed(txid)));
-    const waits = parents.some(parent => parent.status === 'fulfilled' && !parent.value);
+    const reads = await Promise.allSettled(unanswered.map(({ txid }) => isConfirmed(txid)));
+    const waits = reads.some(parent => parent.status === 'fulfilled' && !parent.value);
     return refused(waits ? 'input-unconfirmed' : 'input-not-checked');
   }
 
   // Last, so that the answer is as fresh as possible when the wallet signs.
-  const spenders = await readDescendants();
+  const spenders = await readDescendants(original);
   if (spenders.status === 'blocked') {
     return {
       status: 'refused',
@@ -221,5 +271,11 @@ export async function checkBump({
       message: replacementDescendantsMessage(spenders),
     };
   }
-  return { status: 'allowed', inputs, descendantFeeSats: spenders.feeSats };
+  return {
+    status: 'allowed',
+    original,
+    inputs,
+    originalFeeSats: sumOf(inputs) - sumOf(original.outputs),
+    evicted: spenders,
+  };
 }

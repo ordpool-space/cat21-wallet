@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 
 import { fireEvent, render, screen } from '@testing-library/react';
 
-function PageAfter() {
+export function PageAfter() {
   const { pathname, state } = useLocation();
   return <output data-testid="page-after">{JSON.stringify({ pathname, state })}</output>;
 }

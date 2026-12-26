@@ -195,7 +195,10 @@ export function useRpcSignPsbt() {
   }
 
   // HACK -- Cat21: nothing was sent, which nobody has read once the page of the request is gone.
-  function failedState(state: { message: string; title: string }, of: string) {
+  function failedState(
+    state: { message: string; title: string; isToReport?: boolean },
+    of: string
+  ) {
     return isOpen() || !broadcast ? state : lateState({ result: 'failed', of });
   }
 
@@ -211,7 +214,13 @@ export function useRpcSignPsbt() {
     requestEnd,
     // HACK -- Cat21: also takes the coins the dialog named. Upstream:
     // async onSignPsbt({ addressNativeSegwitTotal, addressTaprootTotal, fee }: SignPsbtArgs) {
-    async onSignPsbt({ amountSent, approvedCoins = [], fee, shown = nothingShown }: SignPsbtArgs) {
+    async onSignPsbt({
+      amountSent,
+      approvedCoins = [],
+      fee,
+      shown = nothingShown,
+      wait,
+    }: SignPsbtArgs) {
       // HACK -- Cat21: the person cancelled already.
       if (!isOpen()) return;
       // HACK -- Cat21: read now, since the window may be switched while it is sent.
@@ -235,6 +244,7 @@ export function useRpcSignPsbt() {
             coins: approvedCoins,
             shown,
             isOpen,
+            wait,
           });
           hasSignature = true;
           const signedPsbtHex = bytesToHex(signedTx.toPSBT());
@@ -333,7 +343,7 @@ export function useRpcSignPsbt() {
           tx,
           // HACK -- Cat21: the signer works out the inputs to sign. Upstream:
           // signingConfig: getDefaultSigningConfig(hexToBytes(psbtHex), signAtIndex),
-          approval: { coins: approvedCoins, shown, isOpen },
+          approval: { coins: approvedCoins, shown, isOpen, wait },
           request: signingRequestOf(signAtIndex),
         });
         hasSignature = true;

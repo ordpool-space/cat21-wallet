@@ -1,11 +1,11 @@
-import type { RootState } from '@app/store';
+import type { AccountLimits } from '@shared/cat21/agent-limits';
 
 import { makeAgentPolicyDeps } from './agent-policy-deps';
 import { Cat21Dispatcher, createCat21Dispatcher, makeWiringPendingDeps } from './cat21-dispatcher';
 import type { Cat21RpcDeps } from './cat21-rpc.service';
 
 /**
- * Per-account dispatcher factory. Composes the agent-policy slice (iter
+ * Per-account dispatcher factory. Composes the agent-policy deps (iter
  * 10a) with the other deps the dispatcher needs to run cat-flow actions.
  *
  * Today the only "real" deps are the agent-policy ones; the rest still
@@ -29,8 +29,8 @@ import type { Cat21RpcDeps } from './cat21-rpc.service';
 
 // HACK -- Cat21: removed `export` (consumed by background entrypoint in a later slice). HARD RULE #5: restore on wire-up.
 interface WireCat21DispatcherArgs {
-  getState(): RootState;
-  accountId: string;
+  /** The account's limits as they were last read (see `makeAgentPolicyDeps`). */
+  limits(): AccountLimits;
   /** The account's spend booked today in the spend ledger (see `makeAgentPolicyDeps`). */
   spentToday(): number;
   /** The account's own payment and ordinals addresses (see `makeAgentPolicyDeps`). */
@@ -39,8 +39,7 @@ interface WireCat21DispatcherArgs {
 
 export function wireCat21Dispatcher(args: WireCat21DispatcherArgs): Cat21Dispatcher {
   const agentPolicyDeps = makeAgentPolicyDeps({
-    getState: args.getState,
-    accountId: args.accountId,
+    limits: args.limits,
     spentToday: args.spentToday,
     getOwnAddresses: args.getOwnAddresses,
   });

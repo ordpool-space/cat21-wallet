@@ -77,6 +77,7 @@ async function unlock(page: Page) {
 }
 async function toPassword(page: Page) {
   await page.getByTestId(OnboardingSelectors.SignUpBtn).click();
+  await page.getByTestId(SettingsSelectors.ShowSecretKeyBtn).click();
   await page.getByTestId(OnboardingSelectors.BackUpSecretKeyBtn).click();
   await page.getByTestId(OnboardingSelectors.NewPasswordInput).fill(TEST_PASSWORD);
   await expect(page.getByTestId(OnboardingSelectors.SetPasswordBtn)).toBeEnabled();

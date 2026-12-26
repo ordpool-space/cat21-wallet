@@ -8,13 +8,15 @@ import {
 } from 'ordpool-sdk/core';
 
 import { bidPostSentence } from '@shared/cat21/bid-refusals';
+import { agentWindowLockedSentence } from '@shared/cat21/damaged-spend-record';
 import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
 import {
   ACTION_NOT_ALLOWED_SENTENCE,
   limitsRefusalSentence,
 } from '@shared/cat21/stored-agent-policy';
 
-import { otherOwnerSentenceIn } from '@app/common/nothing-signed';
+import { stoppedSentenceIn } from '@app/common/nothing-signed';
+import { otherOwnerTextHere } from '@app/common/request-window';
 
 import { type FundingNoticeModel, truncateMiddle } from './cat21-funding-notice.model';
 
@@ -132,6 +134,34 @@ function copyForCode(copy: Record<string, string>, haystack: string): string | n
   return match ? match[1] : null;
 }
 
+/** The booking could not read or write what it checks a spend against. */
+const NOT_BOOKED =
+  /spend-refused: (persist-failed|read-failed|sign-failed|spend-ledger-failed|storage-failed|no-answer)/u;
+
+/**
+ * A refusal by the last check before a signature (`limits-refused`, `spend-refused`), or
+ * null for any other. It speaks of this click only: an earlier one may have signed.
+ */
+function refusedBeforeSigningSentence(haystack: string): string | null {
+  const locked = /spend-refused: agent-locked(?:, opens at (least at )?(\d+))?/u.exec(haystack);
+  if (locked) {
+    const at = locked[2] ? Number(locked[2]) : null;
+    return agentWindowLockedSentence(at !== null && locked[1] ? { atLeast: at } : at);
+  }
+  if (haystack.includes('record-damaged')) {
+    return "The wallet's record of what you spent today is damaged, so nothing was signed this time. Do not remove the extension: that would delete the wallet stored here.";
+  }
+  if (/(?:spend-refused|wallet-not-in-use): account-changed/u.test(haystack)) {
+    return otherOwnerTextHere();
+  }
+  if (NOT_BOOKED.test(haystack)) {
+    return 'The wallet could not check your spending limits, so nothing was signed this time. Try again in a moment.';
+  }
+  const refused = /(?:limits|spend)-refused: (.*)/u.exec(haystack);
+  const sentence = refused && copyForCode(POLICY_COPY, refused[1]);
+  return sentence ? `${sentence} Nothing was signed this time.` : null;
+}
+
 /**
  * The full address an allowlist refusal names (`counterparty-not-allowed:
  * <address>`, the policy gate's detail), for the dialog to show in full on
@@ -176,6 +206,8 @@ export function humanizeCat21Error(
   // Before the failed-broadcast texts: the booking's refusal arrives as one.
   const limitsSentence = limitsRefusalSentence(haystack);
   if (limitsSentence !== null) return limitsSentence;
+  const lastCheckSentence = refusedBeforeSigningSentence(haystack);
+  if (lastCheckSentence !== null) return lastCheckSentence;
   function has(...needles: string[]): boolean {
     return needles.some(n => haystack.includes(n));
   }
@@ -184,8 +216,9 @@ export function humanizeCat21Error(
   // A failed broadcast is decided first: a node's text carries words the
   // rules below match (Core's replacement refusal reads "insufficient fee").
   if (reason === 'broadcast-failed') {
-    const otherOwnerSentence = otherOwnerSentenceIn(detail ?? '');
-    if (otherOwnerSentence !== null) return otherOwnerSentence;
+    // A bid is signed and booked before it is posted, and the post signs in to the orderbook.
+    const stoppedSentence = stoppedSentenceIn(detail ?? '', { isSigned: has('bid-post-failed') });
+    if (stoppedSentence !== null) return stoppedSentence;
     // An ask the person did not confirm, an ask or a bid the orderbook did
     // not take: no transaction was involved.
     if (has('ask-cancelled')) {

@@ -1,4 +1,4 @@
-import { SendRefusedError } from '@shared/cat21/send-refusals';
+import { SEND_REFUSALS, SendRefusedError } from '@shared/cat21/send-refusals';
 
 /** What a person reads when nothing was signed, all in one place. */
 export const nothingSignedText =
@@ -14,7 +14,7 @@ export const signingCancelledText = 'User cancelled the signing operation';
 /** For every cause that has no sentence of its own. */
 const notSignedText = 'The transaction could not be signed, so this try sent nothing.';
 
-const ownTexts = {
+export const ownTexts = {
   'wallet-changed': nothingSignedText,
   'state-unreadable': stateUnreadableText,
   'other-owner': otherOwnerText,
@@ -36,14 +36,22 @@ export function whyNotSigned(error: unknown) {
   return { text: notSignedText, kind: error.name };
 }
 
-/** The sentence about another account or network in the text of a failed action, null without one. */
-export function otherOwnerSentenceIn(text: string): string | null {
-  if (text.includes('spend-refused: account-changed')) return otherOwnerText;
+/**
+ * The sentence that says why nothing was signed or sent in the text of a failed action, null
+ * without one. A signature the person cancelled is not among them: the SDK's sentence for it
+ * (`describeTxFailure`) also says that nothing was sent. Of an action that `isSigned`, which
+ * only its sending can stop, no sentence says that nothing was signed.
+ */
+export function stoppedSentenceIn(
+  text: string,
+  { isSigned }: { isSigned: boolean }
+): string | null {
+  const signingSentences = Object.values(ownTexts).filter(
+    sentence => sentence !== signingCancelledText
+  );
   const sentences = [
-    otherOwnerText,
-    otherOwnerInRequestText,
-    new SendRefusedError('account-changed').message,
-    new SendRefusedError('network-changed').message,
+    ...(isSigned ? [] : signingSentences),
+    ...SEND_REFUSALS.map(reason => new SendRefusedError(reason).message),
   ];
   return sentences.find(sentence => text.includes(sentence)) ?? null;
 }

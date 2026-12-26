@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
+import { resultText } from '@shared/cat21/outcome-unknown';
+
 import { persistor } from '@app/store';
 
 import { KeptToast } from './kept-toast';
@@ -25,6 +27,7 @@ vi.mock('@app/routes/hooks/use-wallet-door', () => ({
     return wallet.isUnlocked ? 'open' : 'locked';
   },
 }));
+vi.mock('@app/store/accounts/account', () => ({ useCurrentAccountId: () => wallet.account }));
 const log = vi.hoisted(() => ({ error: vi.fn() }));
 vi.mock('@shared/logger', async original => ({ ...(await original<object>()), logger: log }));
 
@@ -59,6 +62,9 @@ function Page() {
         </div>
       ))}
       <button onClick={() => toast.success('Copied')}>copy</button>
+      <button onClick={() => toast.keep({ message: 'Limits', txids: [], limitsOf: 'aa:0' })}>
+        keep limits
+      </button>
     </>
   );
 }
@@ -288,4 +294,37 @@ it.each([
   expect(told()).toBe('Opennew AClose');
   press('Close');
   expect(told()).toBe('');
+});
+
+it.each([
+  ['another account', { account: { fingerprint: 'aa', accountIndex: 1 } }, true],
+  ['another wallet', { account: { fingerprint: 'bb', accountIndex: 0 } }, true],
+  ['another network alone', { network: 'regtest' }, false],
+] as const)(
+  'limits name their account after %s, and a payment beside them its own',
+  (_, change, isOther) => {
+    const { rerender } = render(wholeApp());
+    press('keep limits');
+    press('keep A');
+    expect(screen.getByRole('status').textContent).toBe('LimitsOpennew AClose');
+    Object.assign(wallet, change);
+    rerender(wholeApp());
+    const ofLimits =
+      'The wallet may be on another account now. Go back to the one these limits are for.';
+    expect(screen.getByRole('status').textContent).toBe(
+      `Limits${isOther ? ofLimits : ''}Opennew A${elsewhere}Close`
+    );
+  }
+);
+
+it('limits are not stored for a reload, and a payment beside them is', () => {
+  const { result } = renderHook(() => useKeptMessages());
+  const txid = 'ab'.repeat(32);
+  const sent = { message: resultText.sent, txids: [txid], sentFrom: 'ef'.repeat(32) };
+  act(() => {
+    result.current.keep({ message: 'Limits', txids: [], limitsOf: 'aa:0' });
+    result.current.keep(sent);
+  });
+  expect(result.current.kept).toHaveLength(2);
+  expect(renderHook(() => useKeptMessages()).result.current.kept).toEqual([sent]);
 });

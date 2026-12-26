@@ -59,7 +59,6 @@ interface BackgroundProbeState {
   bitcoinNetwork: string | null;
   accountId: string;
   activeAccountAddress: string | undefined;
-  agentModeEnabled: boolean;
 }
 
 /**

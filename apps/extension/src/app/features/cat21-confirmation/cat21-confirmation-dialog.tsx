@@ -6,6 +6,8 @@ import { Button } from '@leather.io/ui';
 
 import { ErrorLabel } from '@app/components/error-label';
 import { ButtonRow, Content } from '@app/components/layout';
+import { ApproveButton } from '@app/features/shown-fee/approve-button';
+import { textOfShown } from '@app/features/shown-fee/text-of-shown';
 
 import type { Cat21ConfirmationCopy } from './cat21-confirmation-copy';
 import { cat21ConfirmationRows } from './cat21-confirmation-rows.recipe';
@@ -71,6 +73,8 @@ interface Cat21ConfirmationDialogProps {
   /** Funding-safety notice, rendered between the rows and the buttons. Absent on
    * a clean funding. */
   fundingNotice?: ReactNode;
+  /** What cannot be checked, with the box that confirms it, under the funding notice. */
+  uncheckedNotice?: ReactNode;
   /** Gate the approve button when funding can't proceed; the reason is in
    * `fundingNotice`. Reject stays enabled. */
   approveDisabled?: boolean;
@@ -78,6 +82,8 @@ interface Cat21ConfirmationDialogProps {
   approveHeldReason?: string | null;
   /** Reads again what `approveHeldReason` waits for; null when a read cannot change it. */
   onTryAgain?: (() => void) | null;
+  /** What the slots above show of the action (`textOfShown`), without a price in fiat. */
+  shown: string;
   /** Called when the user clicks the approve button. */
   onApprove(): void;
   /** Called when the user clicks the reject button. */
@@ -163,9 +169,11 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
     catImageSrc,
     costLine,
     fundingNotice,
+    uncheckedNotice,
     approveDisabled,
     approveHeldReason,
     onTryAgain,
+    shown,
     onApprove,
     onReject,
     isSubmitting,
@@ -268,6 +276,7 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
         </Flex>
         {costLine}
         {fundingNotice}
+        {uncheckedNotice}
         {submitError ? (
           <ErrorLabel
             data-testid="cat21-confirmation-error"
@@ -316,7 +325,7 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
           >
             {copy.rejectButtonLabel}
           </Button>
-          <Button
+          <ApproveButton
             // Outlined once an error shows: a solid button under a red "you
             // can't continue" reads as a confident "go" it is not. An error a
             // retry can fix leaves it live; a held action (funding, a policy
@@ -326,13 +335,14 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
             opacity={approveDisabled ? 0.4 : 1}
             cursor={approveDisabled ? 'not-allowed' : 'pointer'}
             flexGrow={1}
-            onClick={onApprove}
             disabled={isSubmitting || approveDisabled}
             type="button"
             data-testid="cat21-confirmation-approve"
+            shown={textOfShown([copy, catImageSrc, submitError, shown])}
+            onApprove={onApprove}
           >
             {copy.approveButtonLabel}
-          </Button>
+          </ApproveButton>
         </ButtonRow>
       </Flex>
     </Content>

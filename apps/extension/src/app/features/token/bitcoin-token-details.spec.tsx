@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { MemoryRouter } from 'react-router';
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { AccountAddresses } from '@leather.io/models';
 import { createBtcBalance, createMoney } from '@leather.io/utils';
 
 import { BitcoinTokenDetails } from './bitcoin-token-details';
@@ -51,7 +52,13 @@ vi.mock('./hooks/use-token-market-info', () => ({
     hasError: false,
   }),
 }));
-vi.mock('@app/features/toasts/use-toast', () => ({ useToast: () => ({ success: vi.fn() }) }));
+const told = vi.hoisted<string[]>(() => []);
+vi.mock('@app/features/toasts/use-toast', () => ({
+  useToast: () => ({
+    success: (text: string) => void told.push(`success: ${text}`),
+    error: (text: string) => void told.push(`error: ${text}`),
+  }),
+}));
 // The loading and error pages, not reached here, import bundled images.
 vi.mock('./token-details-error', () => ({ TokenDetailsError: () => null }));
 vi.mock('./token-details-loading', () => ({ TokenDetailsLoading: () => null }));
@@ -61,26 +68,31 @@ vi.mock('./bitcoin-token-details.layout', () => ({
     balances,
   }: {
     activity: unknown;
-    balances: { title: string; unchecked: unknown }[];
+    balances: { title: string; unchecked: unknown; onPressAddress?(): void }[];
   }) => (
     <>
       <pre data-testid="activity-given">{JSON.stringify(given)}</pre>
       <pre data-testid="balances-given">
         {JSON.stringify(balances.map(({ title, unchecked }) => ({ title, unchecked })))}
       </pre>
+      {balances.map(({ title, onPressAddress }) => (
+        <button key={title} onClick={onPressAddress}>
+          {title}
+        </button>
+      ))}
     </>
   ),
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
-function renderPage() {
+function renderPage(account: AccountAddresses = { id: { fingerprint: 'f', accountIndex: 0 } }) {
   render(
     <MemoryRouter>
-      <BitcoinTokenDetails
-        accountId={{ fingerprint: 'f', accountIndex: 0 }}
-        account={{ id: { fingerprint: 'f', accountIndex: 0 } }}
-      />
+      <BitcoinTokenDetails accountId={{ fingerprint: 'f', accountIndex: 0 }} account={account} />
     </MemoryRouter>
   );
 }
@@ -132,5 +144,43 @@ describe('BitcoinTokenDetails: an unchecked coin', () => {
       { title: 'Native Segwit', unchecked: [{ cause: 'cat21-ord answered HTTP 503' }] },
       { title: 'Taproot', unchecked: [] },
     ]);
+  });
+});
+
+describe('BitcoinTokenDetails: the copy of an address', () => {
+  const segwit = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+  const taproot = 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr';
+
+  it.each([
+    { title: 'Native Segwit', address: segwit },
+    { title: 'Taproot', address: taproot },
+  ])('is called done only once the browser copied it: $title', async ({ title, address }) => {
+    told.length = 0;
+    activity.current = { data: [], isError: false, error: null };
+    const copying = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const writeText = vi.fn((_: string) => copying[writeText.mock.calls.length - 1].promise);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    renderPage({
+      id: { fingerprint: 'f', accountIndex: 0 },
+      bitcoin: {
+        nativeSegwitDescriptor: '',
+        taprootDescriptor: '',
+        zeroIndexNativeSegwitPayerAddress: segwit,
+        zeroIndexTaprootPayerAddress: taproot,
+      },
+    });
+    const button = screen.getByRole('button', { name: title });
+
+    fireEvent.click(button);
+    expect(told).toEqual([]);
+    copying[0].reject(new DOMException('Write permission denied.', 'NotAllowedError'));
+    await waitFor(() => expect(told).toHaveLength(1));
+    expect(told).toEqual(['error: The address was not copied. Try again.']);
+
+    fireEvent.click(button);
+    copying[1].resolve();
+    await waitFor(() => expect(told).toHaveLength(2));
+    expect(told[1]).toBe('success: Address copied to clipboard');
+    expect(writeText.mock.calls).toEqual([[address], [address]]);
   });
 });

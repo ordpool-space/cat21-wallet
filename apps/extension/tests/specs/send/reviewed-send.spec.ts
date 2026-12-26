@@ -1,14 +1,18 @@
-import { expect } from '@playwright/test';
+import { type Locator, expect } from '@playwright/test';
+import { waitForOpenRequests } from '@tests/fixtures/close-once-answered';
+import { isTextInside } from '@tests/fixtures/text-inside';
 import { TEST_PASSWORD } from '@tests/mocks/constants';
 import {
   RECIPIENT,
   mockPlainSendAccount,
+  noteSignedBefore,
   paidFee,
   paymentCoin,
   readOnlyPosted,
 } from '@tests/mocks/mock-plain-send-account';
 import type { SendPage } from '@tests/page-object-models/send.page';
 import { HomePageSelectors } from '@tests/selectors/home.selectors';
+import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 
@@ -39,6 +43,7 @@ test.beforeEach(async ({ page }) => {
 
 /** Fills in the send in the popup page, up to its review. */
 async function reviewSend(sendPage: SendPage, extensionId: string) {
+  await waitForOpenRequests(sendPage.page, []);
   await sendPage.page.goto(`chrome-extension://${extensionId}/popup.html#/send/btc`);
   await sendPage.waitForSendPageReady();
   await expect(sendPage.previewSendTxButton).toHaveText('Continue', { timeout: 15_000 });
@@ -47,6 +52,35 @@ async function reviewSend(sendPage: SendPage, extensionId: string) {
   await sendPage.previewSendTxButton.click();
   await sendPage.feesListItem.filter({ hasText: 'High' }).click();
   await expect(sendPage.confirmationDetails).toBeVisible();
+}
+
+/** Scrolls to every line of `part` in turn, and names those that cannot be read then. */
+function linesOutOfReach(part: Locator) {
+  return part.evaluate(region => {
+    const missed: string[] = [];
+    const texts = document.createTreeWalker(region, NodeFilter.SHOW_TEXT);
+    for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+      const holder = text.parentElement;
+      if (!holder || holder.closest('[aria-hidden]') || !text.textContent?.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      for (let line = 0; line < range.getClientRects().length; line++) {
+        region.scrollIntoView({ block: 'start' });
+        const first = range.getClientRects()[line];
+        const box = region.getBoundingClientRect();
+        region.scrollTop += first.top + first.height / 2 - box.top - box.height / 2;
+        const { x, y, width, height, bottom, right } = range.getClientRects()[line];
+        const met = document.elementFromPoint(x + width / 2, y + height / 2);
+        const isWhole =
+          y >= box.top - 1 &&
+          bottom <= Math.min(box.bottom, innerHeight) + 1 &&
+          x >= -1 &&
+          right <= document.documentElement.clientWidth + 1;
+        if (!isWhole || !met || !holder.contains(met)) missed.push(`${text.textContent} (${line})`);
+      }
+    }
+    return missed;
+  });
 }
 
 test('a send reviewed before the wallet was locked starts again', async ({
@@ -122,16 +156,7 @@ test('the review says before the button that a coin was signed for before', asyn
   await mockPlainSendAccount(context, coins);
   await page.goto(`chrome-extension://${extensionId}/index.html`);
   await onboardingPage.signInWithTestAccount(extensionId);
-  await page.evaluate(
-    async ([outpoint, earlier]) => {
-      await chrome.storage.session.set({
-        'cat21:spent-coins': {
-          [outpoint]: { network: 'mainnet', notes: [], answer: null, freedFrom: [earlier] },
-        },
-      });
-    },
-    [`${coins[0].txid}:${coins[0].vout}`, 'b2'.repeat(32)]
-  );
+  await noteSignedBefore(page, coins);
   await reviewSend(sendPage, extensionId);
 
   const note = page.getByTestId(SharedComponentsSelectors.SignedBefore);
@@ -144,6 +169,39 @@ test('the review says before the button that a coin was signed for before', asyn
   const noteBox = await note.boundingBox();
   const buttonBox = await sendPage.infoCardButton.boundingBox();
   expect(noteBox && buttonBox && noteBox.y + noteBox.height <= buttonBox.y).toBe(true);
+});
+
+test('every line above a note in large text can be read, and then the button is reached', async ({
+  context,
+  page,
+  extensionId,
+  onboardingPage,
+  sendPage,
+}) => {
+  await mockPlainSendAccount(context, coins);
+  await page.goto(`chrome-extension://${extensionId}/index.html`);
+  await onboardingPage.signInWithTestAccount(extensionId);
+  await noteSignedBefore(page, coins);
+  await reviewSend(sendPage, extensionId);
+  await page.addStyleTag({ content: 'html { font-size: 200% }' });
+
+  await expect(page.getByTestId(SharedComponentsSelectors.SignedBefore)).toBeVisible();
+  const region = page.getByRole('region', { name: 'Transaction' });
+  expect((await region.boundingBox())?.height).toBeGreaterThanOrEqual(160);
+  await takeUxPicture(page, 'send-review-note-large-text-390');
+  expect(await linesOutOfReach(region)).toEqual([]);
+  // The groups of the address stay whole, and so do the words of the titles.
+  const recipient = page.getByTestId(SendCryptoAssetSelectors.ConfirmationDetailsRecipient);
+  const linesOfPart = await recipient
+    .locator('span')
+    .evaluateAll(parts => parts.map(part => part.getClientRects().length));
+  expect(new Set(linesOfPart)).toEqual(new Set([1]));
+
+  await sendPage.seeToEndOfReview();
+  await expect(sendPage.infoCardButton).toBeEnabled();
+  await sendPage.infoCardButton.scrollIntoViewIfNeeded();
+  await expect(sendPage.infoCardButton).toBeInViewport({ ratio: 1 });
+  expect(await isTextInside(sendPage.infoCardButton)).toBe(true);
 });
 
 test('a send whose outcome is unknown says so, and leads home only', async ({

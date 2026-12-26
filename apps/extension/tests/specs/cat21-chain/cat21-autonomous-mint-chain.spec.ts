@@ -65,6 +65,7 @@ test.describe('CAT-21 autonomous mint (Path 3 / NMH, regtest chain truth)', () =
     await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-agent-policy`);
     await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'visible' });
     await page.getByTestId('cat21-agent-policy-save').click();
+    await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'detached' });
 
     // Stash an AUTONOMOUS mint intent exactly as the NMH host does, open the
     // Path-3 confirm route in a fresh popup page, so it boots with a fresh

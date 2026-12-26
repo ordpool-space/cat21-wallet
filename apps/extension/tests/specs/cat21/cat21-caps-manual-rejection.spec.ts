@@ -259,7 +259,7 @@ test.describe('a wallet without the funds', () => {
   });
 
   test("a site's send request opens once the funds are there", async ({ context, page }) => {
-    const { popup, approve, close } = await openSendRequest(context, page, 70_000);
+    const { popup, approve, close, seeToEnd } = await openSendRequest(context, page, 70_000);
     await expect(popup.getByText('Available balance insufficient')).toBeVisible({
       timeout: 20_000,
     });
@@ -267,6 +267,8 @@ test.describe('a wallet without the funds', () => {
     await expect(approve).toHaveCount(0);
 
     coins.push(paymentCoin('aa', 100_000));
+    await expect(approve).toBeVisible(OPENS_BY_ITSELF);
+    await seeToEnd();
     await expect(approve).toBeEnabled(OPENS_BY_ITSELF);
     await close();
   });

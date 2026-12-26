@@ -12,7 +12,6 @@ const DEFAULT_STATE = {
   networkConfiguration: defaultCurrentNetwork,
   accountId: '',
   activeAccountAddress: undefined,
-  agentModeEnabled: false,
 };
 
 /**
@@ -24,25 +23,14 @@ function persistedRoot(slices: Record<string, unknown>): Record<string, unknown>
   return { ...slices };
 }
 
-const LIMITS = {
-  enabled: true,
-  maxSpendPerActionSats: 1_000,
-  dailyCapSats: 5_000,
-  maxFeeRateSatPerVbyte: 50,
-  floorPriceSatsPerCat: 21_000,
-  allowedCounterparties: [],
-  allowedOperations: ['cat21_mint'],
-};
-
 describe('decodeWalletProbeState on a root captured from the built extension', () => {
-  it('reads network, active account and agent mode from the stored object form', () => {
+  it('reads network and active account from the stored object form', () => {
     expect(decodeWalletProbeState(capturedRoot)).toEqual({
       network: 'mainnet',
       bitcoinNetwork: 'mainnet',
       networkConfiguration: defaultNetworksKeyedById.mainnet,
       accountId: 'e87a850b:0',
       activeAccountAddress: undefined,
-      agentModeEnabled: false,
     });
   });
 });
@@ -94,12 +82,11 @@ describe('decodeWalletProbeState network normalisation', () => {
   });
 });
 
-describe('decodeWalletProbeState accountId + agentMode wire', () => {
-  it("returns accountId '' + agentModeEnabled false when neither active nor agentPolicy slices exist", () => {
+describe('decodeWalletProbeState accountId wire', () => {
+  it("returns accountId '' when neither active nor agentPolicy slices exist", () => {
     const root = persistedRoot({ networks: { currentNetworkId: 'mainnet' } });
     const state = decodeWalletProbeState(root);
     expect(state.accountId).toBe('');
-    expect(state.agentModeEnabled).toBe(false);
   });
 
   it('reads the active account id from the active slice (fingerprint:accountIndex)', () => {
@@ -108,47 +95,6 @@ describe('decodeWalletProbeState accountId + agentMode wire', () => {
       active: { account: { fingerprint: 'fp', accountIndex: 0 } },
     });
     expect(decodeWalletProbeState(root).accountId).toBe('fp:0');
-  });
-
-  it('returns agentModeEnabled true when the active account has an enabled policy', () => {
-    const root = persistedRoot({
-      networks: { currentNetworkId: 'mainnet' },
-      active: { account: { fingerprint: 'fp', accountIndex: 0 } },
-      agentPolicy: { policies: { 'fp:0': LIMITS }, spentToday: {} },
-    });
-    expect(decodeWalletProbeState(root).agentModeEnabled).toBe(true);
-  });
-
-  it.each([
-    ['no list of allowed actions', { ...LIMITS, allowedOperations: undefined }],
-    ['an empty list', { ...LIMITS, allowedOperations: [] }],
-    ['no known name in the list', { ...LIMITS, allowedOperations: ['cat21_steal'] }],
-    ['a list that is no list', { ...LIMITS, allowedOperations: 'cat21_mint' }],
-  ])('returns agentModeEnabled false with %s', (_name, policy) => {
-    const root = persistedRoot({
-      networks: { currentNetworkId: 'mainnet' },
-      active: { account: { fingerprint: 'fp', accountIndex: 0 } },
-      agentPolicy: { policies: { 'fp:0': policy }, spentToday: {} },
-    });
-    expect(decodeWalletProbeState(root).agentModeEnabled).toBe(false);
-  });
-
-  it('returns agentModeEnabled false when the active account has a disabled policy', () => {
-    const root = persistedRoot({
-      networks: { currentNetworkId: 'mainnet' },
-      active: { account: { fingerprint: 'fp', accountIndex: 0 } },
-      agentPolicy: { policies: { 'fp:0': { enabled: false } }, spentToday: {} },
-    });
-    expect(decodeWalletProbeState(root).agentModeEnabled).toBe(false);
-  });
-
-  it('returns agentModeEnabled false when there is no policy for the active account', () => {
-    const root = persistedRoot({
-      networks: { currentNetworkId: 'mainnet' },
-      active: { account: { fingerprint: 'fp', accountIndex: 0 } },
-      agentPolicy: { policies: { 'other-fp:1': { enabled: true } }, spentToday: {} },
-    });
-    expect(decodeWalletProbeState(root).agentModeEnabled).toBe(false);
   });
 
   it("returns accountId '' for a malformed active slice (null account)", () => {

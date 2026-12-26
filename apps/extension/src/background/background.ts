@@ -17,6 +17,7 @@ import {
 } from '@leather.io/services';
 
 import { listenForSessionDurationPort } from '@shared/analytics/session-duration-tracking';
+import { CAT21_LIMITS_PORT } from '@shared/cat21-limits-messages';
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
 import { createKeptBids } from '@shared/cat21/kept-bids';
@@ -35,7 +36,9 @@ import { catFundingCoins, toBidNetwork } from '@app/pages/cat21-confirm/cat21-rp
 import { queueAnalyticsRequest } from './background-analytics';
 import { resolveAcceptBid } from './cat21/accept-bid-resolver';
 import { createAgentCheckSignals } from './cat21/agent-check-signals';
+import { createAgentLimits } from './cat21/agent-limits';
 import { createAgentUtxoCache } from './cat21/agent-utxo-cache';
+import { answerCat21LimitsPort } from './cat21/answer-limits-port';
 import { type AgentKeptBid, runAutonomousCat21Call } from './cat21/background-agent-call';
 import { makeBackgroundProbeStateCache } from './cat21/background-probe-state';
 import {
@@ -60,10 +63,12 @@ import { answerCat21SpendPort } from './cat21/manual-spend-booking';
 import { createOneAtATime } from './cat21/one-at-a-time';
 import { assertOrderInUse } from './cat21/order-in-use';
 import { readCoinSpend } from './cat21/outspend-read';
+import { fetchCat21Request } from './cat21/popup-bridge';
 import { postTransaction } from './cat21/post-transaction';
 import { answerSendPort } from './cat21/send-port';
 import { createNoteTransaction, createSendTransaction } from './cat21/send-transaction';
-import { createSpendLedger } from './cat21/spend-ledger';
+import { createSentTransactions } from './cat21/sent-transactions';
+import { accountsWithSpend, createSpendLedger } from './cat21/spend-ledger';
 import { createSpentCoins } from './cat21/spent-coins';
 import { readKnownRoot } from './cat21/stored-root';
 import { createWalletChangeMark } from './cat21/wallet-change-mark';
@@ -141,7 +146,10 @@ chrome.runtime.onConnect.addListener(port => {
   answerCat21SpendPort(port, {
     isOwnPage: s => isOwnExtensionPageSender(isSenderLike(s) ? s : undefined, chrome.runtime),
     readRoot: readPersistedRoot,
+    readLimits: accountId => agentLimits.readFor(accountId),
     signerFor: signerOnLedger,
+    transportOf: async requestId =>
+      (await fetchCat21Request(chrome.storage.session, requestId))?.transport ?? null,
     spentToday: accountId => spendLedger.spentToday(accountId),
   });
 });
@@ -155,6 +163,17 @@ chrome.runtime.onConnect.addListener(port => {
     sendTransaction,
     noteTransaction,
     coins: spentCoins,
+    sent: sentTransactions,
+  });
+});
+
+// HACK -- Cat21: the pages read and save the spending limits over a port of their own,
+// answered here and only to our own extension pages.
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name !== CAT21_LIMITS_PORT) return;
+  answerCat21LimitsPort(port, {
+    isOwnPage: s => isOwnExtensionPageSender(isSenderLike(s) ? s : undefined, chrome.runtime),
+    limits: agentLimits,
   });
 });
 
@@ -200,7 +219,10 @@ cat21ProbeStateCache.bootstrap().catch(e => {
 // native host keeps this worker alive while an agent is connected.
 const agentKeptBids = createKeptBids<AgentKeptBid>();
 // HACK -- Cat21: tells an agent call whether the stored wallet changed while it was read.
-const walletChangeMark = createWalletChangeMark({ onChanged: chrome.storage.onChanged });
+const walletChangeMark = createWalletChangeMark({
+  onChanged: chrome.storage.onChanged,
+  limitsChanges: () => agentLimits.changeCount(),
+});
 // HACK -- Cat21: an agent call's coin checks end with a lock or a change of account.
 const agentCheckSignals = createAgentCheckSignals({
   onChanged: chrome.storage.onChanged,
@@ -215,7 +237,20 @@ const agentCheckSignals = createAgentCheckSignals({
 initBackgroundServices(() => cat21ProbeStateCache.read().networkConfiguration);
 // HACK -- Cat21: the agent's spend ledger, one per service worker, so every
 // booking of every call goes through its one queue.
-const spendLedger = createSpendLedger({ local: chrome.storage.local, now: () => new Date() });
+// The saves of the limits run in the same order, so limits hold while a spend is booked.
+const limitsAndSpendInTurn = createOneAtATime();
+const spendLedger = createSpendLedger({
+  local: chrome.storage.local,
+  now: () => new Date(),
+  oneAtATime: limitsAndSpendInTurn,
+});
+// HACK -- Cat21: the spending limits, one writer per service worker.
+const agentLimits = createAgentLimits({
+  local: chrome.storage.local,
+  session: chrome.storage.session,
+  oneAtATime: limitsAndSpendInTurn,
+  accountsWithSpend: () => accountsWithSpend(chrome.storage.local),
+});
 // HACK -- Cat21: the one queue of the session records that are written together.
 const sessionRecordsInTurn = createOneAtATime();
 // HACK -- Cat21: the coins this wallet's transactions spend, one per service
@@ -256,11 +291,26 @@ async function readPersistedRoot(): Promise<unknown> {
   return (await chrome.storage.local.get('persist:root'))['persist:root'];
 }
 
+// HACK -- Cat21: the network the wallet has stored under this id, read per call.
+async function readStoredNetwork(id: string) {
+  return storedNetworkOf(await readPersistedRoot(), id);
+}
+
+// HACK -- Cat21: the bytes of what this wallet sent, for the fee dialog. They go with
+// the wallet that signed them.
+const sentTransactions = createSentTransactions({
+  area: chrome.storage.session,
+  inTurn: sessionRecordsInTurn,
+  readWalletId: storedWalletId,
+  readRoot: readPersistedRoot,
+  networkOf: readStoredNetwork,
+});
+
 // HACK -- Cat21: the one way a bitcoin transaction leaves this worker, one per
 // worker, so the same transaction asked for twice at a time is sent once.
 const sendDeps = {
   coins: spentCoins,
-  networkOf: async (id: string) => storedNetworkOf(await readPersistedRoot(), id),
+  networkOf: readStoredNetwork,
   conditions: [
     (order: SendOrder) =>
       assertOrderInUse(order, {
@@ -270,7 +320,11 @@ const sendDeps = {
       }),
   ],
 };
-const sendTransaction = createSendTransaction({ ...sendDeps, post: postTransaction });
+const sendTransaction = createSendTransaction({
+  ...sendDeps,
+  post: postTransaction,
+  keepSent: (attempt, rawTx) => sentTransactions.keep(attempt, rawTx),
+});
 // HACK -- Cat21: the coins this wallet signed for in a transaction somebody else sends.
 const noteTransaction = createNoteTransaction(sendDeps);
 
@@ -336,6 +390,7 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
     readWalletId: storedWalletId,
     readRoot: readPersistedRoot,
     changeMark: walletChangeMark,
+    readLimits: accountId => agentLimits.readFor(accountId),
     signerFor: signerOnLedger,
     spentToday: accountId => spendLedger.spentToday(accountId),
     spentBeside: (accountId, bookingId) => spendLedger.spentBeside(accountId, bookingId),
@@ -396,6 +451,7 @@ setTimeout(() => {
     readOnlyProbes: makeReadOnlyProbeWires({
       isUnlocked: () => keyAccess.isUnlocked(),
       readRoot: readPersistedRoot,
+      readLimits: accountId => agentLimits.readFor(accountId),
       readAccount: expected => readPublicAccount(keyAccess, expected),
       spentToday: accountId => spendLedger.spentToday(accountId),
       accountCoins: async (fingerprint, descriptor) => {

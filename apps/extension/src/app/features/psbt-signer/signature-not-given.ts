@@ -5,6 +5,11 @@ export class SignatureDiffersError extends Error {
   override name = 'SignatureDiffersError';
 }
 
+/** The fee is known by now, and the person has not seen it: the site did nothing wrong. */
+export class FeeKnownError extends Error {
+  override name = 'FeeKnownError';
+}
+
 /**
  * What the page after a request for a signature is opened with when the site gets none.
  * `hasSignature` says that the signer handed one out. One the signer drops itself comes as
@@ -16,5 +21,6 @@ export function noSignatureState(error: unknown, { hasSignature }: { hasSignatur
   return {
     message: signatureNotGiven(error),
     title: isDropped ? 'Request not completed' : 'Failed to sign',
+    ...(error instanceof FeeKnownError ? { isToReport: false } : {}),
   };
 }

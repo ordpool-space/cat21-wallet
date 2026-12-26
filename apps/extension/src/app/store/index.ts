@@ -35,10 +35,6 @@ import { matchLocalStorageToWallet } from '@app/common/store-utils';
 
 import { activeSlice } from './active/active.slice';
 import { agentPolicySlice } from './agent-policy/agent-policy.slice';
-import {
-  agentModeTurnedOffSlice,
-  limitsNotStoredSlice,
-} from './agent-policy/limits-not-stored.slice';
 import { appPermissionsSlice } from './app-permissions/app-permissions.slice';
 import { stxChainSlice } from './chains/stx-chain.slice';
 import { inMemoryKeySlice } from './in-memory-key/in-memory-key.slice';
@@ -53,8 +49,6 @@ import { broadcastActionTypeToOtherFramesMiddleware } from './utils/broadcast-ac
 export interface LocalRootState {
   active: ReturnType<typeof activeSlice.reducer>;
   agentPolicy: ReturnType<typeof agentPolicySlice.reducer>;
-  limitsNotStored: ReturnType<typeof limitsNotStoredSlice.reducer>;
-  agentModeTurnedOff: ReturnType<typeof agentModeTurnedOffSlice.reducer>;
   appPermissions: ReturnType<typeof appPermissionsSlice.reducer>;
   chains: {
     stx: ReturnType<typeof stxChainSlice.reducer>;
@@ -75,8 +69,6 @@ export type RootState = LocalRootState & PersistedState;
 const appReducer = combineReducers({
   active: activeSlice.reducer,
   agentPolicy: agentPolicySlice.reducer,
-  limitsNotStored: limitsNotStoredSlice.reducer,
-  agentModeTurnedOff: agentModeTurnedOffSlice.reducer,
   appPermissions: appPermissionsSlice.reducer,
   chains: combineReducers({
     stx: stxChainSlice.reducer,

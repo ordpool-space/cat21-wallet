@@ -30,6 +30,12 @@ function walletsIn(root: unknown): Record<string, unknown>[] {
   return Object.values(root.wallets.entities).filter(isRecord);
 }
 
+/** Whether the wallet of an account (`<fingerprint>:<accountIndex>`) is stored. */
+export function hasWalletOf(root: unknown, accountId: string): boolean {
+  const [fingerprint] = accountId.split(':');
+  return walletsIn(root).some(wallet => wallet.fingerprint === fingerprint);
+}
+
 /** The number of accounts the wallet shows for a software wallet: the first one always. */
 function accountCountOf(root: unknown, fingerprint: string): number {
   const chains = isRecord(root) && isRecord(root.chains) ? root.chains : {};

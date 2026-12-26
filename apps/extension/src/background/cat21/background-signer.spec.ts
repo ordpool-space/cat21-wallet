@@ -26,6 +26,7 @@ import {
   readAccountPublic,
   withAccountKeys,
 } from './key-access';
+import { createOneAtATime } from './one-at-a-time';
 import { SpendLedgerError, createSpendLedger } from './spend-ledger';
 
 const ACCOUNT_0 = { accountId: `${FINGERPRINT}:0`, network: 'mainnet' as const };
@@ -130,6 +131,7 @@ async function setup(
   const ledger = createSpendLedger({
     local: ledgerArea,
     now: () => new Date('2026-12-12T12:00:00Z'),
+    oneAtATime: createOneAtATime(),
   });
   const signer = createBackgroundSigner({
     keyAccess,
@@ -1040,6 +1042,34 @@ describe('background signer: agent mode switched off during a call', () => {
     }
   );
 
+  it('a policy changed while the booking waits for its turn books nothing', async () => {
+    let policy: AgentPolicy = POLICY;
+    const { signer, keyAccess, ledger } = await setup({
+      readPolicy: () => Promise.resolve(policy),
+    });
+    let release: (() => void) | undefined;
+    const before = ledger.bookIfAllowed(
+      `${FINGERPRINT}:1`,
+      1,
+      () => new Promise<boolean>(resolve => void (release = () => resolve(true)))
+    );
+    const signing = signer.signSilently(
+      psbtOf([{ script: PAYMENT, amount: 20_000 }], [{ script: RECIPIENT_SCRIPT, amount: 19_000 }]),
+      'all',
+      NO_CAT
+    );
+    const refused = expect(signing).rejects.toEqual(new SignerError('policy-changed'));
+    // The call has planned with the old limits and stands in the queue.
+    await vi.waitFor(() => expect(keyAccess.readAccountPublic).toHaveBeenCalled());
+    await new Promise(resolve => setTimeout(resolve, 20));
+    policy = { ...POLICY, maxSpendPerActionSats: 40_000 };
+    release?.();
+    await before;
+    await refused;
+    expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(0);
+    expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
+  });
+
   it('a policy changed while the booking waited signs nothing; the booking stays', async () => {
     const reads: AgentPolicy[] = [POLICY, POLICY, { ...POLICY, floorPriceSatsPerCat: 50_000 }];
     const { signer, ledger } = await setup({
@@ -1132,7 +1162,7 @@ describe('background signer: a manual signature books into the same ledger befor
       policy: { ...POLICY, enabled: false, maxSpendPerActionSats: 10_000 },
     });
     await expect(signer.bookManualSpend(manualSend(), 'all', await ownAccount())).rejects.toEqual(
-      new SignerError('over-limit')
+      new SignerError('spend-above-action-cap')
     );
     expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(0);
   });
@@ -1141,19 +1171,22 @@ describe('background signer: a manual signature books into the same ledger befor
     const { signer, ledger } = await setup({ policy: { ...POLICY, dailyCapSats: 30_000 } });
     await ledger.book(ACCOUNT_0.accountId, 15_000);
     await expect(signer.bookManualSpend(manualSend(), 'all', await ownAccount())).rejects.toEqual(
-      new SignerError('over-limit')
+      new SignerError('spend-above-daily-cap')
     );
     expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(15_000);
   });
 
   // The transaction pays 19,000 and its fee is 1,000.
-  it.each(['maxSpendPerActionSats', 'dailyCapSats'] as const)(
+  it.each([
+    ['maxSpendPerActionSats', 'spend-above-action-cap'],
+    ['dailyCapSats', 'spend-above-daily-cap'],
+  ] as const)(
     'the fee of the transaction itself counts against %s, by hand and for an agent',
-    async limit => {
+    async (limit, reason) => {
       const own = await ownAccount();
       const under = await setup({ policy: { ...POLICY, [limit]: 19_999 } });
       await expect(under.signer.bookManualSpend(manualSend(), 'all', own)).rejects.toEqual(
-        new SignerError('over-limit')
+        new SignerError(reason)
       );
       await expect(under.signer.signSilently(manualSend(), 'all', NO_CAT)).rejects.toEqual(
         new SignerError('over-limit')

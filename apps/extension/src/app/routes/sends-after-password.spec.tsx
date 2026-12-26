@@ -26,6 +26,7 @@ import {
   openApp,
   openWithoutState,
   password,
+  press,
   quiet,
   restoreOther,
   secret,
@@ -98,22 +99,17 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
     /** The review page asks the service worker as it opens. A send is answered once it is told to. */
     function nextOrder() {
       const order = Promise.withResolvers<(answer: unknown) => void>();
-      served.answerPort = (message, reply) => {
-        const { kind } = Object(message);
-        if (kind === 'touched') reply({ kind, held: [], freed: [] });
-        if (kind === 'send') order.resolve(answer => reply({ kind, answer }));
+      served.answers = {
+        touched: (_, reply) => reply({ kind: 'touched', held: [], freed: [] }),
+        send: (_, reply) => order.resolve(answer => reply({ kind: 'send', answer })),
       };
       return order.promise;
     }
     /** Presses the button of the open review page. */
     async function pressConfirm() {
-      const confirm = await screen.findByRole<HTMLButtonElement>('button', {
-        name: 'Confirm and send transaction',
-      });
-      await waitFor(() => expect(confirm.disabled).toBe(false));
-      fireEvent.click(confirm, { detail: 1 });
+      await press('Confirm and send transaction');
       // The coins are not known in this window, so it asks before it sends.
-      fireEvent.click(await screen.findByRole('button', { name: 'I understand, continue' }));
+      await press('I understand, continue');
     }
     async function confirmSend(app: OpenApp, sent = payment) {
       const order = nextOrder();

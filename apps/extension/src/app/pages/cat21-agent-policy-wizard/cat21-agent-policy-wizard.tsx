@@ -1,30 +1,38 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { Form, Formik } from 'formik';
 import { Box, Flex, Grid, styled } from 'leather-styles/jsx';
-import type { AgentActionKind } from 'ordpool-sdk/core';
+import type { AgentActionKind, AgentPolicy } from 'ordpool-sdk/core';
 
 import { Button } from '@leather.io/ui';
 
-import { AGENT_OPERATION_KINDS, readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
+import { type AccountLimits, type LimitsNotSaved, isSameLimits } from '@shared/cat21/agent-limits';
+import {
+  AGENT_OPERATION_KINDS,
+  CHECKING_LIMITS,
+  LIMITS_NOT_READ,
+} from '@shared/cat21/stored-agent-policy';
 
 import { useCurrentAccountDisplayName } from '@app/common/hooks/account/use-account-names';
 import { useIsShown } from '@app/common/hooks/use-is-shown';
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
+import { AgentLimitsNotice } from '@app/features/agent-limits-notice/agent-limits-notice';
+import { useToast } from '@app/features/toasts/use-toast';
 import {
-  useAgentPolicyForCurrentAccount,
+  turnAgentModeOff,
   useCurrentAgentPolicyAccountKey,
-  useReadLimitsFirst,
   useSaveAgentPolicyFor,
 } from '@app/store/agent-policy/agent-policy.hooks';
-import type { StoredOrApplying } from '@app/store/agent-policy/confirm-limits';
+import { useAgentLimits, useAgentModeOffTaken } from '@app/store/agent-policy/use-agent-limits';
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
 import { shownFieldErrors } from '../cat21-shared/field-errors';
 import {
   ALLOWED_ACTIONS_NOTE,
+  isFromThisForm,
+  storedBeside,
   validateAndCoerceWizardValues,
   wizardValuesOf,
 } from './cat21-agent-policy-wizard.helper';
@@ -44,14 +52,37 @@ const OPERATION_LABELS: Record<AgentActionKind, string> = {
 const SWITCHED_ACCOUNT =
   'You switched to another account, so nothing was saved. Check the limits of this account.';
 
-/** What the page says when the limits are not stored: what applies now. */
-const NOT_SAVED: Record<Exclude<StoredOrApplying, 'stored'>, string> = {
+/** What the page says when a change is not stored as asked: what applies now. */
+const NOT_SAVED: Record<LimitsNotSaved | 'changed', string> = {
   'old-limits-apply': 'Your limits could not be saved, so your old limits still apply. Try again.',
   'agent-mode-stays-off': 'Your limits could not be saved, so agent mode stays off. Try again.',
-  'agent-mode-still-on': 'Agent mode could not be turned off. Try again.',
+  'saved-agent-mode-stays-off': 'Your limits were saved, but agent mode stays off. Try again.',
+  'saved-agent-mode-off-for-now':
+    'Agent mode is off for now, but this could not be saved. Try again.',
+  'agent-mode-off-for-now': 'Agent mode is off for now, but this could not be saved. Try again.',
+  'agent-mode-off-may-not-last':
+    'Agent mode is off for now, but this could not be saved and may not last. Stop your agent program, then try again.',
+  changed: 'The limits were changed in another window. Check them and save again.',
   'limits-not-checked': 'The wallet could not check whether your limits were saved. Try again.',
   'agent-mode-not-checked': 'The wallet could not check whether agent mode is off. Try again.',
 };
+
+/**
+ * What the page says once agent mode off is stored or held after all; `onceStored` is
+ * the sentence for the first of them, null when nothing is left to say.
+ */
+function onceTaken(
+  sentence: string | null,
+  by: 'stored' | 'held',
+  onceStored: string | null
+): string | null {
+  const isAboutOff =
+    sentence === NOT_SAVED['agent-mode-off-for-now'] ||
+    sentence === NOT_SAVED['agent-mode-off-may-not-last'];
+  if (!isAboutOff) return sentence;
+  if (by === 'held') return NOT_SAVED['agent-mode-off-for-now'];
+  return onceStored;
+}
 
 /**
  * Cat21 agent-policy wizard (iter 10c).
@@ -72,14 +103,17 @@ const NOT_SAVED: Record<Exclude<StoredOrApplying, 'stored'>, string> = {
  *   - Validation surfaces ALL field errors at once rather than the
  *     first one, so the user can fix the whole form in one pass.
  *
- * The component reads any existing policy via
- * `useAgentPolicyForCurrentAccount` and pre-fills the form with it.
- * New accounts get the default values.
+ * The page reads the account's limits (`useAgentLimits`) and pre-fills the form
+ * with them. New accounts get the default values.
  *
  * The form belongs to one account: another account starts it anew with that
  * account's limits, and storing refuses limits edited for an account that is
- * not the active one (`useStoreAgentPolicyFor`). It closes once the limits are
- * stored; otherwise it stays open with its values and says what applies.
+ * not the active one (`useSaveAgentPolicyFor`). It closes once the limits are
+ * stored; otherwise it stays open with its values and says what applies. When the
+ * stored limits are no longer those it opened with, nothing is stored, and the form
+ * shows them beside its own values. A failed save is also told on the page the person
+ * has gone to meanwhile. While the limits cannot be read there is no form, and agent
+ * mode can still be turned off.
  */
 export function Cat21AgentPolicyWizard() {
   const accountKey = useCurrentAgentPolicyAccountKey();
@@ -109,30 +143,96 @@ interface AgentPolicyFormProps {
 
 /** The form, once the limits it opens with are known. */
 function AgentPolicyPage(props: AgentPolicyFormProps) {
-  const { reading, readAgain } = useReadLimitsFirst(props.accountKey);
-  if (reading === 'done') return <AgentPolicyForm {...props} />;
+  const { shown, readAgain } = useAgentLimits(props.accountKey);
+  const navigate = useNavigate();
+  const toast = useToast();
+  const isShown = useIsShown();
+  const [isTurningOff, setIsTurningOff] = useState(false);
+  // Kept here: the limits may be read while agent mode is turned off, and then the
+  // form says what came of it.
+  const [notSaved, setNotSaved] = useState<string | null>(null);
+  /** What is still to be said of the last save once agent mode off is stored. */
+  const onceOffStored = useRef<string | null>(null);
+  const onOffTaken = useCallback(
+    (by: 'stored' | 'held') =>
+      setNotSaved(sentence => onceTaken(sentence, by, onceOffStored.current)),
+    []
+  );
+  useAgentModeOffTaken(props.accountKey, onOffTaken);
+  // The form keeps the limits it opened with. Later ones are compared when it saves.
+  const [openedWith, setOpenedWith] = useState<AccountLimits | null>(null);
+  if (shown.state === 'read' && openedWith === null) setOpenedWith(shown.limits);
+
+  async function turnOff() {
+    setIsTurningOff(true);
+    setNotSaved(null);
+    const { outcome } = await turnAgentModeOff(props.accountKey);
+    if (!isShown()) {
+      if (outcome !== 'stored') {
+        toast.keep({ message: NOT_SAVED[outcome], txids: [], limitsOf: props.accountKey });
+      }
+      return;
+    }
+    if (outcome === 'stored') {
+      void navigate(-1);
+      return;
+    }
+    setNotSaved(NOT_SAVED[outcome]);
+    setIsTurningOff(false);
+  }
+
+  if (openedWith !== null) {
+    return (
+      <>
+        <AgentLimitsNotice accountKey={props.accountKey} />
+        <AgentPolicyForm
+          {...props}
+          openedWith={openedWith}
+          onStoredNow={setOpenedWith}
+          notSaved={notSaved}
+          setNotSaved={setNotSaved}
+          onceOffStored={onceOffStored}
+        />
+      </>
+    );
+  }
   return (
     <Content>
       <Flex direction="column" gap="space.05" px="space.05">
         <styled.h1 textStyle="heading.03">CAT-21 agent mode</styled.h1>
-        {reading === 'reading' ? (
+        {shown.state !== 'not-read' ? (
           <styled.p textStyle="body.02" data-testid="cat21-agent-policy-reading">
-            Checking your spending limits…
+            {CHECKING_LIMITS}
           </styled.p>
         ) : (
           <>
             <ErrorLabel role="alert" data-testid="cat21-agent-policy-not-read">
-              {NOT_SAVED['limits-not-checked']}
+              {LIMITS_NOT_READ}
             </ErrorLabel>
             <Button
               variant="outline"
               fullWidth
-              onClick={() => void readAgain()}
+              onClick={readAgain}
               type="button"
               data-testid="cat21-agent-policy-read-again"
             >
               Try again
             </Button>
+            <Button
+              variant="outline"
+              fullWidth
+              onClick={() => void turnOff()}
+              disabled={isTurningOff}
+              type="button"
+              data-testid="cat21-agent-policy-turn-off"
+            >
+              Turn agent mode off
+            </Button>
+            {notSaved ? (
+              <ErrorLabel role="alert" data-testid="cat21-agent-policy-not-turned-off">
+                {notSaved}
+              </ErrorLabel>
+            ) : null}
           </>
         )}
       </Flex>
@@ -140,24 +240,70 @@ function AgentPolicyPage(props: AgentPolicyFormProps) {
   );
 }
 
-function AgentPolicyForm({ accountKey, onAnotherAccount }: AgentPolicyFormProps) {
+/** The stored value of a field, where it differs from the typed one. */
+function StoredNow({ name, value }: { name: string; value?: string }) {
+  if (value === undefined) return null;
+  return (
+    <styled.span
+      textStyle="caption.01"
+      overflowWrap="anywhere"
+      data-testid={`cat21-agent-policy-stored-${name}`}
+    >
+      Stored now: {value}
+    </styled.span>
+  );
+}
+
+interface OpenFormProps extends AgentPolicyFormProps {
+  /** The limits the next save goes by: those the form opened with, or has shown since. */
+  openedWith: AccountLimits;
+  onStoredNow(limits: AccountLimits): void;
+  /** What applies after a change that is not stored. */
+  notSaved: string | null;
+  setNotSaved(sentence: string | null): void;
+  /** Set by a save: other values it had are still only in the form, or are saved. */
+  onceOffStored: { current: string | null };
+}
+
+function AgentPolicyForm({
+  accountKey,
+  onAnotherAccount,
+  openedWith,
+  onStoredNow,
+  notSaved,
+  setNotSaved,
+  onceOffStored,
+}: OpenFormProps) {
   const navigate = useNavigate();
-  const existingPolicy = useAgentPolicyForCurrentAccount();
   const savePolicyFor = useSaveAgentPolicyFor();
   const { data: accountName } = useCurrentAccountDisplayName();
   const [globalError, setGlobalError] = useState<string | null>(null);
-  const [notSaved, setNotSaved] = useState<string | null>(null);
+  // Shown beside the typed values once they are not what the form opened with.
+  const [storedNow, setStoredNow] = useState<AccountLimits | null>(null);
+  const tried = useRef<AgentPolicy[]>([]);
+  const toast = useToast();
 
   // Saving takes a moment. A person who has gone to another page by then stays there.
   const isShown = useIsShown();
 
   // Formik treats `initialValues` as stable: a fresh object reference
   // on every render makes it think the user-entered values should be
-  // reset. Memoize against the upstream policy so editing a field
-  // doesn't blow the form away.
-  const initialValues = useMemo(() => wizardValuesOf(existingPolicy), [existingPolicy]);
-  const isUnreadable =
-    existingPolicy !== undefined && readStoredAgentPolicy(existingPolicy) === null;
+  // reset. The values the form opens with stay its initial ones.
+  const [initialValues] = useState(() => wizardValuesOf(openedWith));
+  const isUnreadable = openedWith === 'unreadable';
+
+  async function save(policy: AgentPolicy) {
+    tried.current.push(policy);
+    const hasOther =
+      typeof openedWith === 'string' ||
+      !isSameLimits({ ...openedWith, enabled: policy.enabled }, policy);
+    onceOffStored.current = hasOther ? NOT_SAVED['agent-mode-stays-off'] : null;
+    const saved = await savePolicyFor(accountKey, policy, openedWith);
+    if (saved === 'another-account' || saved.outcome !== 'changed') return saved;
+    const isOwn = isFromThisForm(saved.stored, { openedWith, tried: tried.current });
+    // An earlier save of this form, stored after all: the new values go onto it.
+    return isOwn ? savePolicyFor(accountKey, policy, saved.stored) : saved;
+  }
 
   return (
     <Formik
@@ -172,23 +318,41 @@ function AgentPolicyForm({ accountKey, onAnotherAccount }: AgentPolicyFormProps)
         }
         setGlobalError(null);
         setNotSaved(null);
-        const saved = await savePolicyFor(accountKey, result.policy);
+        const saved = await save(result.policy);
         if (saved === 'another-account') {
           onAnotherAccount();
           setSubmitting(false);
           return;
         }
-        if (saved !== 'stored') {
-          setNotSaved(NOT_SAVED[saved]);
-          setSubmitting(false);
+        if (saved.outcome === 'stored') {
+          if (isShown()) void navigate(-1);
           return;
         }
-        if (isShown()) void navigate(-1);
+        if (!isShown()) {
+          // The page that could say it is gone, so it stays until the person closes it.
+          toast.keep({ message: NOT_SAVED[saved.outcome], txids: [], limitsOf: accountKey });
+          return;
+        }
+        if (saved.outcome === 'changed') {
+          setStoredNow(saved.stored);
+          onStoredNow(saved.stored);
+        }
+        // The next try goes by what this one has stored.
+        if (
+          saved.outcome === 'saved-agent-mode-stays-off' ||
+          saved.outcome === 'saved-agent-mode-off-for-now'
+        ) {
+          onStoredNow({ ...result.policy, enabled: false });
+          onceOffStored.current = NOT_SAVED['saved-agent-mode-stays-off'];
+        }
+        setNotSaved(NOT_SAVED[saved.outcome]);
+        setSubmitting(false);
       }}
     >
       {({ handleChange, handleSubmit, values, isSubmitting, setFieldValue }) => {
         const validation = validateAndCoerceWizardValues(values);
         const fieldErrors = shownFieldErrors(validation, globalError !== null);
+        const beside = storedNow === null ? {} : storedBeside(storedNow, values);
 
         return (
           <Content>
@@ -217,6 +381,7 @@ function AgentPolicyForm({ accountKey, onAnotherAccount }: AgentPolicyFormProps)
                     checked={values.enabled}
                     onChange={handleChange}
                   />
+                  <StoredNow name="enabled" value={beside.enabled} />
                   <Cat21FormField
                     label="Per-action cap (sat)"
                     name="maxSpendPerActionSats"
@@ -224,6 +389,7 @@ function AgentPolicyForm({ accountKey, onAnotherAccount }: AgentPolicyFormProps)
                     onChange={handleChange}
                     error={fieldErrors?.maxSpendPerActionSats}
                   />
+                  <StoredNow name="maxSpendPerActionSats" value={beside.maxSpendPerActionSats} />
                   <Cat21FormField
                     label="Daily cap (sat)"
                     name="dailyCapSats"
@@ -231,6 +397,7 @@ function AgentPolicyForm({ accountKey, onAnotherAccount }: AgentPolicyFormProps)
                     onChange={handleChange}
                     error={fieldErrors?.dailyCapSats}
                   />
+                  <StoredNow name="dailyCapSats" value={beside.dailyCapSats} />
                   <Cat21FormField
                     label="Max fee-rate (sat/vB)"
                     name="maxFeeRateSatPerVbyte"
@@ -240,6 +407,7 @@ function AgentPolicyForm({ accountKey, onAnotherAccount }: AgentPolicyFormProps)
                     onChange={handleChange}
                     error={fieldErrors?.maxFeeRateSatPerVbyte}
                   />
+                  <StoredNow name="maxFeeRateSatPerVbyte" value={beside.maxFeeRateSatPerVbyte} />
                   <Cat21FormField
                     label="Floor price per cat (sat)"
                     name="floorPriceSatsPerCat"
@@ -247,12 +415,17 @@ function AgentPolicyForm({ accountKey, onAnotherAccount }: AgentPolicyFormProps)
                     onChange={handleChange}
                     error={fieldErrors?.floorPriceSatsPerCat}
                   />
+                  <StoredNow name="floorPriceSatsPerCat" value={beside.floorPriceSatsPerCat} />
                   <Cat21FormField
                     label="Allowed counterparties (one address per line, leave blank to allow any)"
                     name="allowedCounterpartiesRaw"
                     as="textarea"
                     value={values.allowedCounterpartiesRaw}
                     onChange={handleChange}
+                  />
+                  <StoredNow
+                    name="allowedCounterpartiesRaw"
+                    value={beside.allowedCounterpartiesRaw}
                   />
                   {/* HACK -- Cat21: what the counterparty allowlist checks,
                       per action (agent-policy-deps.ts). */}
@@ -285,6 +458,7 @@ function AgentPolicyForm({ accountKey, onAnotherAccount }: AgentPolicyFormProps)
                           }
                         />
                         {OPERATION_LABELS[kind]}
+                        <StoredNow name={kind} value={beside[kind]} />
                       </Flex>
                     ))}
                     {fieldErrors?.allowedOperations ? (

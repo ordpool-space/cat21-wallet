@@ -5,12 +5,21 @@ import {
   assetConsentFactsOf,
   assetConsentRequest,
 } from 'ordpool-sdk/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
+import { createBidAttempt } from '@shared/cat21/bid-refusals';
 import { BID_IS_KEPT } from '@shared/cat21/kept-bids';
-import { SendRefusedError } from '@shared/cat21/send-refusals';
+import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
+import { SEND_REFUSALS, SendRefusedError } from '@shared/cat21/send-refusals';
 
-import { otherOwnerInRequestText, otherOwnerText } from '@app/common/nothing-signed';
+import { initialSearchParams } from '@app/common/initial-search-params';
+import {
+  nothingSignedText,
+  otherOwnerInRequestText,
+  otherOwnerText,
+  ownTexts,
+  stateUnreadableText,
+} from '@app/common/nothing-signed';
 
 import {
   clickRefusalView,
@@ -131,6 +140,72 @@ describe('humanizeCat21Error', () => {
   ])('says that the wallet is on another account or network: %s', (detail, sentence) => {
     expect(humanizeCat21Error('broadcast-failed', detail)).toBe(sentence);
   });
+
+  it.each([nothingSignedText, stateUnreadableText])(
+    'says why the wallet made no signature: %s',
+    sentence => {
+      expect(humanizeCat21Error('broadcast-failed', `sign-failed: ${sentence}`)).toBe(sentence);
+    }
+  );
+
+  it.each([
+    ...Object.entries(ownTexts).filter(([kind]) => kind !== 'cancelled'),
+    ...SEND_REFUSALS.map(reason => [reason, new SendRefusedError(reason).message]),
+  ])('says why nothing was signed or sent: %s', (_, sentence) => {
+    for (const step of ['', 'sign-failed: ']) {
+      expect(humanizeCat21Error('broadcast-failed', step + sentence)).toBe(sentence);
+    }
+  });
+
+  it.each(Object.entries(ownTexts))(
+    'never says that nothing was signed when the sign-in for a signed bid is refused: %s',
+    async (_, sentence) => {
+      expect(humanizeCat21Error('broadcast-failed', `bid-post-failed: ${sentence}`)).toBe(
+        'Your bid could not be posted to the orderbook. Nothing was sent. Try again in a moment.'
+      );
+      const bid = createBidAttempt({ open: 1 }).prepare(() => Promise.reject(new Error(sentence)));
+      const told = await bid.catch((error: unknown) => String(error));
+      expect(humanizeCat21Error('broadcast-failed', `bid-post-failed: ${told}`)).toBe(
+        'Your bid could not be posted to the orderbook this time, but an earlier try may be posted. Try again in a moment.'
+      );
+    }
+  );
+
+  it('says of a signature the person cancelled also that nothing was sent', () => {
+    expect(humanizeCat21Error('broadcast-failed', `sign-failed: ${ownTexts.cancelled}`)).toBe(
+      'The signature was declined in the wallet. Nothing was sent.'
+    );
+  });
+
+  it.each(SEND_REFUSALS)('a refusal of the send says that nothing was sent: %s', reason => {
+    const { message } = new SendRefusedError(reason);
+    expect(message).toContain('so nothing was sent.');
+    expect(humanizeCat21Error('broadcast-failed', `bid-post-failed: ${message}`)).toBe(message);
+  });
+
+  it.each(SEND_REFUSALS)(
+    'never says that nothing was sent when an earlier try may be out: %s',
+    async reason => {
+      const refusal = new SendRefusedError(reason);
+      expect(humanizeCat21Error('result-unknown', refusal.message)).toBe(outcomeUnknownText.line);
+      const bid = createBidAttempt({ open: 1 }).prepare(() => Promise.reject(refusal));
+      const told = await bid.catch((error: unknown) => String(error));
+      expect(humanizeCat21Error('broadcast-failed', `bid-post-failed: ${told}`)).toBe(
+        'Your bid could not be posted to the orderbook this time, but an earlier try may be posted. Try again in a moment.'
+      );
+    }
+  );
+
+  it.each(['spend-refused', 'wallet-not-in-use'])(
+    'says how to start again after another account or network, in a page and in a request window: %s',
+    refusal => {
+      const detail = `sign-failed: ${refusal}: account-changed`;
+      expect(humanizeCat21Error('broadcast-failed', detail)).toBe(otherOwnerText);
+      onTestFinished(() => initialSearchParams.delete('cat21RequestId'));
+      initialSearchParams.set('cat21RequestId', 'a request');
+      expect(humanizeCat21Error('broadcast-failed', detail)).toBe(otherOwnerInRequestText);
+    }
+  );
 
   it('maps a locked wallet to an unlock step', () => {
     expect(humanizeCat21Error('agent-disabled', 'wallet-locked')).toBe(

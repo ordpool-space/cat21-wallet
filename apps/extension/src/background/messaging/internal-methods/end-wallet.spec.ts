@@ -5,6 +5,7 @@
  * Proves: the worker ends and removes only the wallet a window names, and says so
  */
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { freshLimits } from '@tests/unit/fresh-limits';
 import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -89,7 +90,7 @@ describe('the removal of a wallet', () => {
     collaborators.drop.mockReturnValue(new Promise(() => undefined));
     const answer = await send({ method: 'RemoveWallet', payload: { walletId: WALLET_ID } });
     expect(answer).toEqual({ result: 'done' });
-    expect(browser.local.all()).toEqual({ 'cat21:spend-ledger': { sats: 9 } });
+    expect(browser.local.all()).toEqual({ ...freshLimits, 'cat21:spend-ledger': { sats: 9 } });
     expect(browser.session.all()).toEqual({ 'cat21:spent-coins': 'notes' });
     expect(collaborators.drop).toHaveBeenCalledTimes(1);
     expect(collaborators.watched).toHaveBeenLastCalledWith([]);
@@ -157,7 +158,7 @@ describe('the removal of a damaged wallet', () => {
   it('takes what every removal takes', async () => {
     await browser.local.put({ 'persist:root': damaged });
     expect(await send({ method: 'RemoveDamagedWallet' })).toEqual({ result: 'done' });
-    expect(browser.local.all()).toEqual({ 'cat21:spend-ledger': { sats: 9 } });
+    expect(browser.local.all()).toEqual({ ...freshLimits, 'cat21:spend-ledger': { sats: 9 } });
     expect(browser.session.all()).toEqual({ 'cat21:spent-coins': 'notes' });
     expect(collaborators.watched).toHaveBeenLastCalledWith([]);
     expect(isForgotten()).toBe(true);

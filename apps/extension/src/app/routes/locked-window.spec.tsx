@@ -20,7 +20,6 @@ import {
   type OpenApp,
   answered,
   browser,
-  btcTx,
   closeApp,
   closing,
   crashedPages,
@@ -38,12 +37,14 @@ import {
   opened,
   otherWords,
   passwordField,
+  press,
   quiet,
   reloaded,
   secret,
   served,
   storeWords,
   unlock,
+  waitingFeeSats,
   ways,
   words,
 } from '@tests/unit/app-window';
@@ -59,6 +60,23 @@ function firstAddress(phrase: string) {
   return btc.p2wpkh(publicKey).address ?? '';
 }
 
+/** A payment of the first account that waits, with its change as the last output. */
+function waitingPayment(phrase: string) {
+  const { privateKey, publicKey } = HDKey.fromMasterSeed(mnemonicToSeedSync(phrase)).derive(
+    "m/84'/0'/0'/0/0"
+  );
+  if (!privateKey || !publicKey) throw new Error('The wallet has no key');
+  const { script } = btc.p2wpkh(publicKey);
+  const tx = new btc.Transaction();
+  const witnessUtxo = { script, amount: 80_000n };
+  tx.addInput({ txid: 'ab'.repeat(32), index: 1, witnessUtxo });
+  tx.addOutputAddress('bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq', 30_000n);
+  tx.addOutput({ script, amount: 50_000n - BigInt(waitingFeeSats) });
+  tx.sign(privateKey);
+  tx.finalize();
+  return { rawTx: tx.hex, txid: tx.id };
+}
+
 describe('a locked wallet this window read at its start', { timeout: 60_000 }, () => {
   it.each(['/index.html#/', '/index.html#/no-such-page', '/popup.html#/'])(
     'asks for the password once at %s, and opens the home page after it',
@@ -70,6 +88,18 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
       await expectHomePage();
     }
   );
+
+  // Without an answer the home page waits for the limits until its time limit.
+  it('has the spending limits on the home page, as the service worker reads them', async () => {
+    await lockedApp('/index.html#/');
+    await unlock();
+    await expectHomePage();
+    const { queryClient } = await import('@app/common/persistence');
+    const limits = queryClient.getQueryState(['cat21-agent-limits']);
+    expect(limits?.status).toBe('success');
+    expect(limits?.data).toEqual({ accounts: {}, others: 'none', toCheck: [] });
+    expect(messages).toContain(JSON.stringify({ kind: 'read' }));
+  });
 
   it.each([
     `/index.html#${RouteUrls.Settings}`,
@@ -206,33 +236,23 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
     /** Raises the fee of a waiting transaction; the service worker has the new one. */
     async function raiseOnItsWay() {
       const order = Promise.withResolvers<{ rawTx: string; answer(): void }>();
-      served.answerPort = (message, reply) => {
-        const { kind, order: sent } = Object(message);
-        if (kind === 'touched') reply({ kind, held: [], freed: [] });
-        if (kind !== 'send') return;
-        const answer = { result: 'unknown', detail: 'no answer' };
-        order.resolve({ rawTx: sent.rawTx, answer: () => reply({ kind, answer }) });
+      const waiting = waitingPayment(words);
+      served.answers = {
+        'sent-bytes': (_, reply) => reply({ kind: 'sent-bytes', rawTx: waiting.rawTx }),
+        send(message, reply) {
+          const { rawTx } = Object(message).order;
+          const answer = { result: 'unknown', detail: 'no answer' };
+          order.resolve({ rawTx, answer: () => reply({ kind: 'send', answer }) });
+        },
       };
       served.isRaising = true;
       const app = await lockedApp(`/${page}.html#/`);
       await unlock();
-      const own = firstAddress(words);
-      const recipient = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
-      const waiting = {
-        ...btcTx,
-        fee: 1_000,
-        vin: [
-          { txid: 'ab'.repeat(32), vout: 1, prevout: { scriptpubkey_address: own, value: 80_000 } },
-        ],
-        vout: [
-          { scriptpubkey_address: recipient, value: 30_000 },
-          { scriptpubkey_address: own, value: 49_000 },
-        ],
-      };
-      await act(() => app.router.navigate(RouteUrls.IncreaseBtcFee, { state: { btcTx: waiting } }));
+      const state = { txid: waiting.txid };
+      await act(() => app.router.navigate(RouteUrls.IncreaseBtcFee, { state }));
       fireEvent.click(await screen.findByRole('button', { name: 'Raise the fee' }));
       // The coins are not known in this window, so it asks before it sends.
-      fireEvent.click(await screen.findByRole('button', { name: 'I understand, continue' }));
+      await press('I understand, continue');
       const { rawTx, answer } = await order.promise;
       async function answerNow() {
         await act(async () => {

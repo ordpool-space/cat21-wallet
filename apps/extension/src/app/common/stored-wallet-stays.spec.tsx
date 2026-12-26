@@ -28,12 +28,15 @@ import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { connectToLimits, limitsOf } from '@tests/unit/limits-port';
 import { answerAtOnce, derivationAt, loadPasswordWorker } from '@tests/unit/password-worker';
 import { sendToRemovingWorker } from '@tests/unit/removing-worker';
 import { tabsAtWork } from '@tests/unit/tab-work';
+import type { AgentPolicy } from 'ordpool-sdk/core';
 import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import z from 'zod';
 
+import type { AccountLimits } from '@shared/cat21/agent-limits';
 import { RouteUrls } from '@shared/route-urls';
 
 const logged = vi.hoisted<string[]>(() => []);
@@ -93,6 +96,8 @@ configure({ asyncUtilTimeout: limit.timeout });
 const allTabs = tabsAtWork();
 type OnMessage = (message: object, sender: object, answer: () => void) => void;
 let browser: ReturnType<typeof browserStorage>;
+/** The limits as the service worker reads and writes them. */
+let agentLimits: ReturnType<typeof limitsOf>;
 let locks: ReturnType<typeof lockManager>;
 let listeners: { tab: number; listener: OnMessage }[] = [];
 /** The methods of the messages the tabs sent, and the tabs that closed. */
@@ -114,10 +119,12 @@ const runtime = {
     return sendToRemovingWorker(message);
   },
   getURL: (path: string) => path,
+  connect: () => connectToLimits(agentLimits),
 };
 beforeEach(() => {
   localStorage.clear();
   browser = browserStorage();
+  agentLimits = limitsOf(browser);
   locks = lockManager();
   listeners = [];
   logged.length = 0;
@@ -174,6 +181,7 @@ function Ways({ notice }: { notice: ReactNode }) {
     <>
       <button onClick={() => void navigate(RouteUrls.ViewSecretKey)}>view the words</button>
       <button onClick={() => void navigate(RouteUrls.ForgotPassword)}>forgot</button>
+      <button onClick={() => void navigate(RouteUrls.SetPassword)}>the password page</button>
       <button onClick={() => setIsNoticeShown(true)}>the notice</button>
       {isNoticeShown && notice}
     </>
@@ -207,7 +215,7 @@ async function openWindow(path: string) {
   const { followAccountSwitch } = await import('@app/common/follow-account-switch');
   const { useCreateAccount } = await import('@app/common/hooks/account/use-create-account');
   const { useKeyActions } = await import('@app/common/hooks/use-key-actions');
-  const { confirmLimits, beginTurn } = await import('@app/store/agent-policy/confirm-limits');
+  const { useSaveAgentPolicyFor } = await import('@app/store/agent-policy/agent-policy.hooks');
   const { OldWindow } = await import('@app/features/container/old-window');
   const { WelcomePage } = await import('@app/pages/onboarding/welcome/welcome');
   const { BackUpSecretKeyPage } = await import(
@@ -219,12 +227,14 @@ async function openWindow(path: string) {
   const { ViewSecretKey } = await import('@app/pages/view-secret-key/view-secret-key');
   let actions: ReturnType<typeof useKeyActions> | null = null;
   let create: ReturnType<typeof useCreateAccount> | null = null;
+  let saveLimits: ReturnType<typeof useSaveAgentPolicyFor> | null = null;
   function Tab({ children }: { children: ReactNode }) {
     useOnWalletLock(walletId => void closeWithLocked(walletId));
     useOnSignOut(walletId => void closeWithRemoved(walletId));
     useOnChangeAccount(followAccountSwitch);
     actions = useKeyActions();
     create = useCreateAccount();
+    saveLimits = useSaveAgentPolicyFor();
     return <div data-testid="tab">{children}</div>;
   }
   function gated(page: ReactNode, isForRestored = false) {
@@ -272,8 +282,8 @@ async function openWindow(path: string) {
         fingerprint: store.getState().softwareKeys.ids[0],
         accountIndex,
       }),
-    confirmLimits,
-    beginTurn,
+    saveLimits: (...asked: Parameters<ReturnType<typeof useSaveAgentPolicyFor>>) =>
+      saveLimits?.(...asked),
   };
 }
 type Tab = Awaited<ReturnType<typeof openWindow>>;
@@ -378,8 +388,8 @@ function clickUnlock() {
   fireEvent.click(view.getByTestId(SettingsSelectors.UnlockWalletBtn));
   return isChecked();
 }
-/** After a restart of the browser: the words the password opens, or what the page says. */
-async function opens(password: string) {
+/** After a restart of the browser: the page of the Secret Key once the password is checked. */
+async function openStoredWords(password: string) {
   await endTabs();
   browser = browserStorage({ local: browser.local.all() });
   listeners = [];
@@ -389,6 +399,10 @@ async function opens(password: string) {
     target: { value: password },
   });
   await clickUnlock();
+}
+/** After a restart of the browser: the words the password opens, or what the page says. */
+async function opens(password: string) {
+  await openStoredWords(password);
   if (has(SettingsSelectors.ShowSecretKeyBtn)) return wordsShown();
   return view.getByTestId('tab').textContent;
 }
@@ -724,6 +738,119 @@ function walletsIn(write: Record<string, unknown> | undefined) {
   const parsed = storedSchema.safeParse(write?.['persist:root']);
   return parsed.success ? parsed.data.softwareKeys.ids.length : 0;
 }
+
+describe('the backup button is ready once the Secret Key was shown', { timeout: 60_000 }, () => {
+  function backupButton() {
+    return view.getByTestId<HTMLButtonElement>(OnboardingSelectors.BackUpSecretKeyBtn);
+  }
+
+  it('and the page for the password follows it: a second new wallet', async () => {
+    await openWindow(RouteUrls.Onboarding);
+    const begunFirst = await toWords();
+    goBack();
+    fireEvent.click(await view.findByTestId(OnboardingSelectors.SignUpBtn));
+    await waitFor(() => expect(where()).toBe('words page'));
+    expect(backupButton().disabled).toBe(true);
+    fireEvent.click(backupButton());
+    expect(where()).toBe('words page');
+    const words = wordsShown();
+    expect(words).not.toBe(begunFirst);
+    answerAtOnce();
+    await setPassword(first);
+    await arrivesAt('wallet');
+    expect(await opens(first)).toBe(words);
+  });
+
+  it.each([RouteUrls.BackUpSecretKey, RouteUrls.SetPassword])(
+    'and the page for the password follows it: a page loaded again at %s',
+    async path => {
+      await openWindow(RouteUrls.Onboarding);
+      const begunFirst = await toWords();
+      fireEvent.click(backupButton());
+      await waitFor(() => expect(where()).toBe('set password page'));
+      await openWindow(path);
+      await arrivesAt('start page');
+      fireEvent.click(view.getByTestId(OnboardingSelectors.SignUpBtn));
+      await waitFor(() => expect(where()).toBe('words page'));
+      expect(backupButton().disabled).toBe(true);
+      const words = wordsShown();
+      expect(words).not.toBe(begunFirst);
+      expect(backupButton().disabled).toBe(false);
+      expect(walletsStored()).toBe(0);
+    }
+  );
+
+  it('and the page for the password follows it: a page opened by its address', async () => {
+    await openWindow(RouteUrls.Onboarding);
+    await toWords();
+    fireEvent.click(backupButton());
+    await waitFor(() => expect(where()).toBe('set password page'));
+    goBack();
+    await waitFor(() => expect(where()).toBe('words page'));
+    goBack();
+    fireEvent.click(await view.findByTestId(OnboardingSelectors.SignUpBtn));
+    await waitFor(() => expect(where()).toBe('words page'));
+    fireEvent.click(view.getByText('the password page'));
+    await ended();
+    expect(where()).toBe('words page');
+    expect(backupButton().disabled).toBe(true);
+    const words = wordsShown();
+    answerAtOnce();
+    await setPassword(first);
+    await arrivesAt('wallet');
+    expect(await opens(first)).toBe(words);
+  });
+
+  it('and the page for the password follows it: a site asked to sign in', async () => {
+    const answered = vi.fn(() => Promise.resolve());
+    site.request = {};
+    site.finish = answered;
+    await openWindow(RouteUrls.Onboarding);
+    fireEvent.click(await view.findByTestId(OnboardingSelectors.SignUpBtn));
+    await arrivesAt('words page');
+    expect(backupButton().disabled).toBe(true);
+    const words = wordsShown();
+    answerAtOnce();
+    await setPassword(first);
+    await arrivesAt('wallet');
+    expect(answered).toHaveBeenCalledTimes(1);
+    expect(await opens(first)).toBe(words);
+  });
+
+  it.each([SettingsSelectors.ShowSecretKeyBtn, SettingsSelectors.CopyKeyToClipboardBtn])(
+    'so a stored wallet is not called backed up while its words are hidden: %s',
+    async button => {
+      // jsdom has none.
+      Object.defineProperty(document, 'execCommand', { configurable: true, value: () => true });
+      await openWindow(RouteUrls.Onboarding);
+      await toWords();
+      answerAtOnce();
+      await setPassword(first);
+      await arrivesAt('wallet');
+      await openStoredWords(first);
+      expect(backupButton().disabled).toBe(true);
+      fireEvent.click(view.getByTestId(button));
+      expect(backupButton().disabled).toBe(false);
+    }
+  );
+
+  it('and the page for the password keeps to the words it opened with', async () => {
+    const { store } = await openWindow(RouteUrls.Onboarding);
+    await toWords();
+    fireEvent.click(backupButton());
+    await waitFor(() => expect(where()).toBe('set password page'));
+    const { inMemoryKeyActions } = await import('@app/store/in-memory-key/in-memory-key.actions');
+    act(() => {
+      store.dispatch(inMemoryKeyActions.forgetWalletKeys());
+      store.dispatch(inMemoryKeyActions.generateWalletKey(otherWords));
+    });
+    answerAtOnce();
+    await submit(first);
+    await view.findByRole('alert');
+    await ended();
+    expect(walletsStored()).toBe(0);
+  });
+});
 
 describe('a stored wallet stays', { timeout: 60_000 }, () => {
   it('when a tab opened earlier begins a new one', async () => {
@@ -1245,43 +1372,36 @@ describe('a tab with words that are stored nowhere', { timeout: 60_000 }, () => 
   });
 });
 
-const limits = {
+const limits: AgentPolicy = {
   enabled: true,
   maxSpendPerActionSats: 100_000,
   dailyCapSats: 500_000,
   maxFeeRateSatPerVbyte: 50,
   floorPriceSatsPerCat: 21_000,
   allowedCounterparties: [],
+  allowedOperations: ['cat21_mint'],
 };
 describe('the limits of an agent', { timeout: 60_000 }, () => {
-  async function save({ store, confirmLimits, beginTurn }: Tab, isEnabled: boolean) {
-    const { setPolicyForAccount } = await import('@app/store/agent-policy/agent-policy.slice');
+  function save(
+    { store, saveLimits }: Tab,
+    isEnabled: boolean,
+    openedWith: AccountLimits = isEnabled ? 'none' : limits
+  ) {
     const accountId = `${store.getState().softwareKeys.ids[0]}:0`;
-    const policy = { ...limits, enabled: isEnabled };
-    store.dispatch(setPolicyForAccount({ accountId, policy }));
-    return act(() =>
-      confirmLimits(store, accountId, {
-        limits: policy,
-        isTurningOff: !isEnabled,
-        turn: beginTurn(accountId),
-      })
-    );
+    return act(() => saveLimits(accountId, { ...limits, enabled: isEnabled }, openedWith));
   }
-  const policySchema = z.object({
-    agentPolicy: z.object({ policies: z.record(z.string(), z.object({ enabled: z.boolean() })) }),
-  });
-  function storedModes() {
-    const { agentPolicy } = policySchema.parse(stored());
-    return Object.values(agentPolicy.policies).map(({ enabled }) => enabled);
+  async function storedModes() {
+    const { accounts } = await agentLimits.read();
+    return Object.values(accounts).map(stored => typeof stored === 'object' && stored.enabled);
   }
 
   it('are stored from each window of the wallet, agent mode turned off too', async () => {
     const { mine } = await twoTabsAndAWallet();
     const other = await openSame(RouteUrls.Home);
-    expect(await save(mine, true)).toBe('stored');
-    expect(storedModes()).toEqual([true]);
-    expect(await save(other, false)).toBe('stored');
-    expect(storedModes()).toEqual([false]);
+    expect(await save(mine, true)).toEqual({ outcome: 'stored' });
+    expect(await storedModes()).toEqual([true]);
+    expect(await save(other, false)).toEqual({ outcome: 'stored' });
+    expect(await storedModes()).toEqual([false]);
   });
 
   it('are told as not saved in a window whose wallet is not the stored one', async () => {
@@ -1293,12 +1413,37 @@ describe('the limits of an agent', { timeout: 60_000 }, () => {
     await submit(second);
     await arrivesAt('wallet');
     const before = stored();
+    const limitsBefore = await agentLimits.read();
     expect(walletsShown(other)).toEqual(idsStored());
     expect(walletsShown(mine)).not.toEqual(walletsShown(other));
     goTo(other);
-    expect(await save(mine, true)).toBe('agent-mode-stays-off');
-    expect(await save(mine, false)).toBe('agent-mode-stays-off');
+    expect(await save(mine, true)).toEqual({ outcome: 'agent-mode-stays-off' });
+    expect(await save(mine, false, 'none')).toEqual({
+      outcome: 'agent-mode-stays-off',
+    });
     expect(stored()).toEqual(before);
+    expect(await agentLimits.read()).toEqual(limitsBefore);
+  });
+
+  it('of a window from before the same Secret Key was stored again are not saved either', async () => {
+    const { mine, words } = await twoTabsAndAWallet();
+    const other = await openSame(RouteUrls.ForgotPassword);
+    const { ids } = storedSchema.parse(stored()).softwareKeys;
+    answerAtOnce();
+    // The same words, so the page doesn't ask before it goes on.
+    await paste(words);
+    await submit(second);
+    await arrivesAt('wallet');
+    // The same account, so the limits of the old window would be the ones that count.
+    expect(storedSchema.parse(stored()).softwareKeys.ids).toEqual(ids);
+    const limitsBefore = await agentLimits.read();
+    expect(limitsBefore.accounts).toEqual({});
+    expect(await save(mine, false)).toEqual({ outcome: 'agent-mode-not-checked' });
+    expect(await save(mine, false, 'none')).toEqual({ outcome: 'agent-mode-stays-off' });
+    expect(await agentLimits.read()).toEqual(limitsBefore);
+    // The new window saves its own.
+    goTo(other);
+    expect(await save(other, false, 'none')).toEqual({ outcome: 'stored' });
   });
 });
 

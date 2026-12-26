@@ -3,6 +3,7 @@ import type { NoteOptions, SendOrder } from '@shared/cat21/send-order';
 import { logger } from '@shared/logger';
 
 import { answerOf, refusalOf } from './send-transaction';
+import type { createSentTransactions } from './sent-transactions';
 import type { createSpentCoins } from './spent-coins';
 
 interface SendPortWires {
@@ -11,6 +12,7 @@ interface SendPortWires {
   sendTransaction(order: SendOrder): Promise<string>;
   noteTransaction(order: SendOrder, outpoints: string[], options: NoteOptions): Promise<void>;
   coins: Pick<ReturnType<typeof createSpentCoins>, 'touchedAmong' | 'standingOf'>;
+  sent: Pick<ReturnType<typeof createSentTransactions>, 'bytesOf'>;
 }
 
 /** The parts of a `chrome.runtime.Port` the service worker answers on. */
@@ -23,7 +25,7 @@ interface AnsweredPort {
 
 async function replyTo(
   request: SendRequest,
-  { sendTransaction, noteTransaction, coins }: SendPortWires
+  { sendTransaction, noteTransaction, coins, sent }: SendPortWires
 ): Promise<SendReply> {
   switch (request.kind) {
     case 'send':
@@ -46,6 +48,8 @@ async function replyTo(
       const { held, freed } = await coins.touchedAmong(request.outpoints);
       return { kind: 'touched', held: [...held], freed: [...freed] };
     }
+    case 'sent-bytes':
+      return { kind: 'sent-bytes', rawTx: await sent.bytesOf(request.networkId, request.txid) };
     default: {
       const exhaustive: never = request;
       return exhaustive;
