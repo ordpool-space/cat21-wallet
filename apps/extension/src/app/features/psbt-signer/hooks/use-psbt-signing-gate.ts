@@ -17,7 +17,7 @@ import { useSignedFor } from '@app/common/made-for';
 import { useCurrentAccountId } from '@app/store/accounts/account';
 import { noteSigning } from '@app/store/unlock-id';
 
-import { assertCoinsApproved, coinOnNetworkCopy } from '../coin-on-network';
+import { assertCoinsApproved, coinOnNetworkCopy, signingWaitMs } from '../coin-on-network';
 import { refusalAfterConfirm } from '../coin-standing';
 import { refusalOfExistingSignatures } from '../existing-signature';
 import { type SigningRequest, planPsbtSigning } from '../psbt-signing-plan';
@@ -99,10 +99,11 @@ export function usePsbtSigningGate() {
           networkId: signedFor.networkId,
         };
         try {
+          // Confirm is busy and Cancel is off meanwhile, so the wait has an end in any case.
           const now = await askStandingOf(
             info => chrome.runtime.connect(info),
             question,
-            wait?.signal
+            wait?.signal ?? AbortSignal.timeout(signingWaitMs)
           );
           const refusal = refusalAfterConfirm(now, standing);
           return refusal === null ? null : new Error(refusal);

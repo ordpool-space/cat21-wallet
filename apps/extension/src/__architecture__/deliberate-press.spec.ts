@@ -149,6 +149,7 @@ const notApproving: Record<string, Record<string, string[]>> = {
       '() => coinsUnknown.retry()',
     ],
     'features/plain-send-coins/psbt-signed-inputs-content.tsx': ['onRetry'],
+    'features/psbt-signer/components/psbt-spent-not-checked.tsx': ['onTryAgain'],
     'features/psbt-signer/components/psbt-what-can-change.tsx': ['onTryAgain'],
     'features/psbt-signer/psbt-request-network.tsx': ['onReadAgain'],
     'pages/rpc-send-transfer/rpc-send-transfer.tsx': ['buildAgain'],

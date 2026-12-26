@@ -31,6 +31,8 @@ async function readOutspends(bitcoinUrl: string, txids: string[]): Promise<unkno
     `${bitcoinUrl.replace(/\/+$/u, '')}/txs/outspends?txids=${txids.join(',')}`,
     {
       cache: 'no-store',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
       signal: AbortSignal.timeout(OUTSPEND_TIMEOUT_MS),
     }
   );

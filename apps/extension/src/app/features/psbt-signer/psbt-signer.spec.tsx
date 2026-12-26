@@ -4691,15 +4691,111 @@ describe('a coin of the wallet that another transaction spends, without a note o
     await expectRefused(waiting);
   });
 
-  it('is not signed when it is spent between the window and Confirm', async () => {
-    serveCoins(inputs);
-    openRequest('signPsbt', { inputs });
+  it.each<WayIn>(['signPsbt', 'legacy'])(
+    'is not signed when it is spent between the window and Confirm (%s)',
+    async wayIn => {
+      serveCoins(inputs);
+      openRequest(wayIn, { inputs });
+      await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+      spenders.mockImplementation(everyCoin(elsewhere));
+      fireEvent.click(confirmButton());
+      expect(await errorText()).toContain(waiting);
+      expectNoSignature(wayIn);
+    }
+  );
+
+  it('is not signed with a descriptor when it is spent between the window and Confirm', async () => {
+    const keyOnly = btc.p2wsh(btc.p2pk(segwitKey.publicKey));
+    const coin = own(keyOnly.script, { witnessScript: keyOnly.witnessScript });
+    serveCoins([coin]);
+    const descriptor = `wsh(pk(${bytesToHex(segwitKey.publicKey)}))`;
+    openRequest('signPsbt', { inputs: [coin], descriptor });
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     spenders.mockImplementation(everyCoin(elsewhere));
     fireEvent.click(confirmButton());
     expect(await errorText()).toContain(waiting);
     expectNoSignature('signPsbt');
   });
+
+  describe.each<WayIn>(['signPsbt', 'legacy'])(
+    'when the wallet is silent after Confirm: %s',
+    wayIn => {
+      function pass(milliseconds: number) {
+        return act(() => vi.advanceTimersByTimeAsync(milliseconds));
+      }
+      afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+      });
+
+      /** Confirm of a request whose question gets no answer until the returned one is given. */
+      async function confirmInSilence() {
+        serveCoins(inputs);
+        const page = openRequest(wayIn, { inputs });
+        await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+        const late = Promise.withResolvers<Map<string, CoinSpender | null>>();
+        spenders.mockReturnValueOnce(late.promise);
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        vi.spyOn(AbortSignal, 'timeout').mockImplementation(limit => {
+          const controller = new AbortController();
+          setTimeout(() => controller.abort(), limit);
+          return controller.signal;
+        });
+        fireEvent.click(confirmButton());
+        await pass(14_999);
+        expect(spenders).toHaveBeenCalledTimes(2);
+        // The older window shows its spinner in place of the dialog.
+        const cancel = screen.queryByTestId('sign-psbt-deny-button');
+        if (wayIn === 'signPsbt') expect(cancel).toHaveProperty('disabled', true);
+        else expect(cancel).toBeNull();
+        expect(screen.queryByTestId('error')).toBeNull();
+        await pass(1);
+        vi.useRealTimers();
+        return { late, page };
+      }
+
+      it('ends after 15 seconds, and a late answer signs nothing', async () => {
+        const { late } = await confirmInSilence();
+        expect(await errorText()).toContain(
+          'The coins in this request could not be checked just now, so nothing was signed. Start the request again from the site.'
+        );
+        expectNoSignature(wayIn);
+        late.resolve(new Map([[`${txidNamed(txid)}:0`, null]]));
+        await act(() => new Promise<void>(resolve => setTimeout(resolve)));
+        expectNoSignature(wayIn);
+      });
+
+      it('lets the site ask again, and that request is signed', async () => {
+        const { page } = await confirmInSilence();
+        await errorText();
+        page.unmount();
+        mocks.sendMessage.mockClear();
+        vi.stubGlobal('chrome', chromeOf(13));
+        await keepSiteRequest();
+        openRequest(wayIn, { inputs });
+        await confirm();
+        expect(signatures(await signedPsbt())).toEqual([1]);
+      });
+
+      it('lets the person cancel the request the site sends again', async () => {
+        const { page } = await confirmInSilence();
+        await errorText();
+        page.unmount();
+        mocks.sendMessage.mockClear();
+        vi.stubGlobal('chrome', chromeOf(13));
+        await keepSiteRequest();
+        openRequest(wayIn, { inputs });
+        await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+        const cancel = screen.getByTestId('sign-psbt-deny-button');
+        expect(cancel).toHaveProperty('disabled', false);
+        fireEvent.click(cancel);
+        await waitFor(() => expect(mocks.sendMessage).toHaveBeenCalledTimes(1));
+        expect(JSON.stringify(mocks.sendMessage.mock.calls)).toContain(
+          wayIn === 'signPsbt' ? 'User rejected signing PSBT request' : 'PSBT request was canceled'
+        );
+      });
+    }
+  );
 
   it.each<WayIn>(['signPsbt', 'legacy'])(
     'is not signed when this wallet signed for it since the window was opened (%s)',
@@ -4778,16 +4874,48 @@ describe('a coin of the wallet that another transaction spends, without a note o
       expectNoSignature('signPsbt');
     });
 
-    it('is not signed when only the question after Confirm has no answer', async () => {
+    it.each<WayIn>(['signPsbt', 'legacy'])(
+      'is not signed when only the question after Confirm has no answer (%s)',
+      async wayIn => {
+        serveCoins(inputs);
+        openRequest(wayIn, { inputs });
+        await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+        spenders.mockImplementation(noAnswer);
+        fireEvent.click(confirmButton());
+        expect(await errorText()).toContain(
+          'The coins in this request could not be checked just now, so nothing was signed. Start the request again from the site.'
+        );
+        expectNoSignature(wayIn);
+      }
+    );
+
+    it('is asked about again on a press, which takes back the tick, and needs none then', async () => {
       serveCoins(inputs);
+      spenders.mockImplementationOnce(noAnswer);
       openRequest('signPsbt', { inputs });
+      await tickSpent();
       await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
-      spenders.mockImplementation(noAnswer);
-      fireEvent.click(confirmButton());
-      expect(await errorText()).toContain(
-        'The coins in this request could not be checked just now, so nothing was signed. Start the request again from the site.'
-      );
-      expectNoSignature('signPsbt');
+      const answer = Promise.withResolvers<Map<string, CoinSpender | null>>();
+      spenders.mockReturnValueOnce(answer.promise);
+      fireEvent.click(screen.getByTestId(PsbtSelectors.PsbtAskSpentAgain));
+      await waitFor(() => expect(spenders).toHaveBeenCalledTimes(2));
+      expect(spentBox()?.checked).toBe(false);
+      expect(confirmButton()).toHaveProperty('disabled', true);
+      answer.resolve(new Map([[`${txidNamed(txid)}:0`, null]]));
+      await waitFor(() => expect(spentBox()).toBeNull());
+      await confirm();
+      expect(signatures(await signedPsbt())).toEqual([1]);
+    });
+
+    it('is refused when asking again finds it spent', async () => {
+      serveCoins(inputs);
+      spenders.mockImplementationOnce(noAnswer);
+      openRequest('signPsbt', { inputs });
+      await screen.findByText(spentNotChecked);
+      spenders.mockImplementation(everyCoin(elsewhere));
+      fireEvent.click(screen.getByTestId(PsbtSelectors.PsbtAskSpentAgain));
+      await expectRefused(waiting);
+      expect(spentBox()).toBeNull();
     });
 
     it('has a tick of its own beside the one for the fee', async () => {

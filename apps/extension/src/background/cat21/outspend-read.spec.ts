@@ -25,6 +25,14 @@ function answering(body: unknown, status = 200) {
   return fetched;
 }
 
+/** Past any cache, and with nothing the browser knows of the person: no cookie, no referrer. */
+const asStranger = {
+  cache: 'no-store',
+  credentials: 'omit',
+  referrerPolicy: 'no-referrer',
+  signal: expect.any(AbortSignal),
+};
+
 function ask(vout = 0, spentBy = [TX_A]) {
   return readCoinSpend(API, { outpoint: `${TXID}:${vout}`, spentBy });
 }
@@ -37,7 +45,7 @@ describe(readCoinSpend.name, () => {
     expect(await ask(1, [TX_A, TX_B, TX_A])).toBe('unspent');
     expect(fetched).toHaveBeenCalledTimes(1);
     expect(fetched.mock.calls[0][0]).toBe(`${API}/txs/outspends?txids=${TXID},${TX_A},${TX_B}`);
-    expect(fetched.mock.calls[0][1]).toMatchObject({ cache: 'no-store' });
+    expect(fetched.mock.calls[0][1]).toEqual(asStranger);
   });
 
   it('is not "unspent" while the server knows one of the transactions', async () => {
@@ -144,7 +152,7 @@ describe(readCoinSpenders.name, () => {
     expect(fetched.mock.calls.map(([url]) => url)).toEqual([
       `${API}/txs/outspends?txids=${TXID},${OTHER_TX}`,
     ]);
-    expect(fetched.mock.calls[0][1]).toMatchObject({ cache: 'no-store' });
+    expect(fetched.mock.calls[0][1]).toEqual(asStranger);
   });
 
   it('says that nobody spends a coin whose transaction the server does not know', async () => {

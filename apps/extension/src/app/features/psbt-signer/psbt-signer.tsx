@@ -457,6 +457,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
               given={ownConsents}
               onChange={given => onBoxClick(() => setOwnConsents(given))}
               isOff={signing.isRunning}
+              onTryAgain={() => onReadAgain(review.standing.readAgain)}
             />
           ) : null}
           {/* HACK -- Cat21: no amount, not even a folded one, of a request that is refused

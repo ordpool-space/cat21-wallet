@@ -305,6 +305,15 @@ is signed as a whole or not at all:
   wallet signed for since the dialog opened is refused as well. When two windows sign
   for one coin at the same moment both may get a signature; only one of the two
   transactions can go through.
+  - The very same transaction may be signed again.
+  - A server that just started or lags behind can call a spent coin unspent, and the
+    wallet cannot tell.
+  - A coin signed for before is refused with "Try again" while the network does not
+    answer. It gets no tick.
+  - The question after Confirm ends after 15 seconds, and nothing is signed. Only where
+    the fee is unknown too and the box is ticked does the wallet sign then. Its own notes
+    were not read either, so a signature made in between is missed: at most two
+    signatures for one coin, and one transaction goes through.
 
 | The network's answer | Mainnet | Test networks |
 |---|---|---|

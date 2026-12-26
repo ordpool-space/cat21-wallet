@@ -618,6 +618,14 @@ describe('the signer asks once more whether the coins are spent', () => {
     expect(signatures(await signer().signPsbt({ ...args, approval }))).toEqual([1]);
   });
 
+  it('and does not reach the device without an answer', async () => {
+    spenders.mockResolvedValue(new Map());
+    await expect(signer('ledger').signPsbt(request())).rejects.toThrow(
+      coinOnNetworkCopy.readFailedAfterConfirm
+    );
+    expect(mocks.toDevice).not.toHaveBeenCalled();
+  });
+
   it('and asks nothing for a request that came with every signature of ours', async () => {
     const args = request();
     args.tx.signIdx(segwitKey.privateKey, 0);

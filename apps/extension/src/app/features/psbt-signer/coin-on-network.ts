@@ -44,7 +44,10 @@ export const coinOnNetworkCopy = {
 
 const readTimeoutMs = 15_000;
 const parallelReads = 4;
-/** From Confirm to the signature when the fee could not be checked, all reads together. */
+/**
+ * From Confirm to the signature when the fee could not be checked, all reads together; else
+ * for the question whether the coins are spent.
+ */
 export const signingWaitMs = 15_000;
 /** The part of it for the read of the dialog; the signer reads the coins again in the rest. */
 export const dialogReadMs = 10_000;
