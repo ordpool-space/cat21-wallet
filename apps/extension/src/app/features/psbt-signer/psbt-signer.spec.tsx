@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import '@tests/unit/jsdom-bytes';
 
+import type { ReactNode } from 'react';
+import { useDispatch } from 'react-redux';
 import { Route, Routes, useLocation, useNavigate } from 'react-router';
 
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
@@ -28,6 +30,7 @@ import {
   segwitAccount,
   segwitKey,
   segwitPayment,
+  switchToSecondAccount,
   taprootKey,
   taprootPayment,
   walletWrapper,
@@ -264,7 +267,8 @@ function LocationState() {
 
 const requestKey = 'request-key';
 
-function openRequest(wayIn: WayIn, request: Request) {
+/** `beside` is on the screen next to the request. */
+function openRequest(wayIn: WayIn, request: Request, beside?: ReactNode) {
   const { inputs, networkId, signAtIndex, descriptor, broadcast } = request;
   const hex = request.hex ?? bytesToHex(psbtOf(inputs).toPSBT());
   mocks.params = new URLSearchParams({
@@ -292,6 +296,7 @@ function openRequest(wayIn: WayIn, request: Request) {
           <Route path="/" element={wayIn === 'signPsbt' ? <RpcSignPsbt /> : <PsbtRequest />} />
           <Route path="*" element={<LocationState />} />
         </Routes>
+        {beside}
       </RadixTooltip.Provider>
     </Wrapper>
   );
@@ -1676,6 +1681,63 @@ describe('the second before Confirm takes a press', () => {
     await waitFor(() => expect(descriptionOfConfirm()).toBeNull());
     expect(confirmButton()).toHaveProperty('disabled', true);
     await untilConfirmIsOn();
+  });
+
+  describe('and the account', () => {
+    const { publicKey: secondKey } = secondAccountKeys.segwit;
+    function coinWith(script: Uint8Array, extra: Input = {}): Input {
+      return { ...foreign(0), witnessUtxo: { script, amount }, ...extra };
+    }
+    function SwitchAccount() {
+      const dispatch = useDispatch();
+      return <button onClick={() => dispatch(switchToSecondAccount)}>Second account</button>;
+    }
+    function switchAccount() {
+      fireEvent.click(screen.getByRole('button', { name: 'Second account' }));
+    }
+    function openWithSwitch(inputs: Input[]) {
+      serveCoins(inputs);
+      openRequest('signPsbt', { inputs }, <SwitchAccount />);
+    }
+    /** Confirm is off right after the switch, takes no click then, and signs after its second. */
+    async function signsAfterAnotherSecond() {
+      expect(confirmButton()).toHaveProperty('disabled', true);
+      fireEvent.click(confirmButton());
+      await untilConfirmIsOn();
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      fireEvent.click(confirmButton(), { detail: 1 });
+      return signedPsbt();
+    }
+
+    it('comes again with another account, which signs its own coin', async () => {
+      openWithSwitch([paymentInput, coinWith(btc.p2wpkh(secondKey).script)]);
+      await untilConfirmIsOn();
+      switchAccount();
+      expect(signatures(await signsAfterAnotherSecond())).toEqual([0, 1]);
+    });
+
+    it('comes again with another account, also when the request reads the same', async () => {
+      const shared = btc.p2wsh(btc.p2ms(1, [segwitKey.publicKey, secondKey]));
+      openWithSwitch([coinWith(shared.script, { witnessScript: shared.witnessScript })]);
+      await untilConfirmIsOn();
+      const before = screen.getByTestId(PsbtSelectors.PsbtSignerCard).textContent;
+      switchAccount();
+      const signed = await signsAfterAnotherSecond();
+      expect(screen.getByTestId(PsbtSelectors.PsbtSignerCard).textContent).toBe(before);
+      expect(signed.getInput(0).partialSig?.map(([key]) => key)).toEqual([secondKey]);
+    });
+
+    it('stays off with another account when neither has a coin in the request', async () => {
+      openWithSwitch([foreign(0)]);
+      const refusal = await screen.findByTestId(SendCryptoAssetSelectors.PsbtRefusal);
+      const reason = refusal.textContent;
+      expect(reason).toContain('This request has no coin this wallet can sign');
+      switchAccount();
+      expect(screen.getByTestId(SendCryptoAssetSelectors.PsbtRefusal).textContent).toBe(reason);
+      expect(confirmButton()).toHaveProperty('disabled', true);
+      fireEvent.click(confirmButton());
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+    });
   });
 });
 

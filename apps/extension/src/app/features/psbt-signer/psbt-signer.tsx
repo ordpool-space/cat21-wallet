@@ -204,6 +204,8 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     named.isChecking;
   const content = textOfShown([
     psbtHex,
+    // The account on the screen is the one that signs.
+    ownAddresses,
     review.refusal,
     review.standing.note,
     review.fee,
