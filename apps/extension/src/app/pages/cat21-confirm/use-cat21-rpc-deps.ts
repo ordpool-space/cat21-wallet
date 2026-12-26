@@ -21,6 +21,7 @@ import { bidToNote } from '@shared/cat21/bid-to-note';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
 import type { OpensAt } from '@shared/cat21/damaged-spend-record';
 import { type KeptBid, bidRequestOf, canBeNotedLater } from '@shared/cat21/kept-bids';
+import { spendOf } from '@shared/cat21/spent-outpoints';
 import { readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
 
 import { assertSigningOwnWallet } from '@app/common/assert-signing-own-wallet';
@@ -78,6 +79,20 @@ type BookingOfClick = Pick<
   Extract<Cat21SpendRequest, { kind: 'book-manual' }>,
   'requestId' | 'isTicked'
 >;
+
+/**
+ * What an agent's request still allows; a window without one is always let through.
+ * Both reject when it allows nothing any more or cannot be read.
+ */
+export interface RequestGate {
+  /** Nothing is booked or signed when it rejects. */
+  assertOpen(): Promise<void>;
+  /**
+   * Stores the txid of what is about to leave, or null for an ask, which has none. Nothing
+   * leaves when it rejects.
+   */
+  claim(txid: string | null): Promise<void>;
+}
 
 /** A connection from this page to the service worker (`chrome.runtime.connect`). */
 function connectToServiceWorker(info: { name: string }) {
@@ -177,12 +192,16 @@ export function useCat21SpentToday() {
  * (`ShownFee`), for the same comparison.
  * `bookingRef` holds what a booking says about the click: the request the window was
  * opened for, and the tick for a damaged spend ledger.
+ *
+ * `requestGateRef` holds what an agent's request is asked right before a booking
+ * and right before something leaves this window (`RequestGate`).
  */
 export function useCat21RpcDeps(
   catIdHint: CatId | undefined,
   shownRef: RefObject<DeclaredCat21Intent | null>,
   shownFeeRef: RefObject<ShownFee>,
-  bookingRef: RefObject<BookingOfClick>
+  bookingRef: RefObject<BookingOfClick>,
+  requestGateRef: RefObject<RequestGate>
 ): Cat21RpcDeps {
   const currentAccount = useCurrentAccountId();
   const paymentAddress = useNativeSegwitAccountIndexAddressIndexZero(currentAccount);
@@ -356,6 +375,7 @@ export function useCat21RpcDeps(
     async function bookBeforeSigning(psbt: Uint8Array, inputIndexes: 'all' | number[]) {
       await assertSigningOwnWallet(signedFor);
       await agentPolicy.assertStillAllowed();
+      await requestGateRef.current.assertOpen();
       await bookOrRefuse(message => askOverCat21SpendPort(connectToServiceWorker, message), {
         source: 'cat21-spend',
         kind: 'book-manual',
@@ -403,7 +423,10 @@ export function useCat21RpcDeps(
       validateBidPsbt: validateBidPsbtWithSdk,
       // The service worker notes the coins and sends, to the network's bitcoin
       // API (`BITCOIN_API_BASE_URL_MAINNET` = api.ordpool.space on mainnet).
-      broadcast: broadcastThroughWorker(sendTransaction),
+      broadcast: broadcastThroughWorker(async rawTx => {
+        await requestGateRef.current.claim(spendOf(rawTx).txid);
+        return await sendTransaction(rawTx);
+      }),
       // The account's spendable (non-cat) native-segwit bucket as a plain
       // list. The SDK core does its own content-checked selection + fee
       // over this; the wallet picks no coin of its own. Native
@@ -525,6 +548,7 @@ export function useCat21RpcDeps(
           async beforePosting() {
             try {
               await noteTransaction(note, { mayShareUnclear: false });
+              await requestGateRef.current.claim(spendOf(note.rawTx).txid);
             } catch (err) {
               // Else it is of no use any more, and the next click signs a new one.
               if (!canBeNotedLater(err)) forget();
@@ -545,6 +569,7 @@ export function useCat21RpcDeps(
       publishAsk: async ask => {
         assertAskAsShown(ask, shownRef.current);
         await assertMayPublish();
+        await requestGateRef.current.claim(null);
         await publishAskWithSession({
           ord: getCat21OrdApiClient(),
           signBip322: message => signBip322Ref.current(message),
@@ -574,6 +599,7 @@ export function useCat21RpcDeps(
     shownRef,
     shownFeeRef,
     bookingRef,
+    requestGateRef,
     addMissingTapInternalKeys,
     getAssumedSigningConfig,
     catIdHint,

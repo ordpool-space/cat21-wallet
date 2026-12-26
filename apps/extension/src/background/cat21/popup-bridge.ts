@@ -32,6 +32,11 @@
  *        `Cat21ConfirmRoute` reads `cat21RequestId` from URL search
  *        params and calls this helper as a fallback when
  *        `location.state.intent` is empty.
+ *      - `claimCat21Outgoing(requestId, txid)` stores what is about to
+ *        leave before it does, once per request over all windows.
+ *      - `endUnsentCat21Request(requestId)` ends a request that sent
+ *        nothing, before its refusal is posted.
+ *      - `agentAnswerOf(result)` words the window's result for the agent.
  *      - `clearCat21Request(requestId)` is the cleanup the popup
  *        runs after posting the result back (or on tab close).
  *
@@ -48,11 +53,15 @@
  * Testability: every external API (`chrome.storage.session`,
  * `crypto.randomUUID`) is read via a thin shim so specs can stub.
  */
+import { BID_IS_KEPT, BID_MAY_BE_POSTED } from '@shared/cat21/kept-bids';
+import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
 import { RouteUrls } from '@shared/route-urls';
 import { storedWalletId } from '@shared/storage/wallet-of-window';
 
+import { ASK_IS_OPEN } from '@app/common/cat21-orderbook/cat21-orderbook.types';
+
 import type { Cat21Transport } from './mode-resolver';
-import type { Cat21Intent } from './types';
+import type { Cat21Intent, Cat21RpcResult } from './types';
 
 /**
  * Shape persisted under `cat21-request-<id>` in
@@ -72,6 +81,12 @@ interface Cat21StashedRequest {
   walletId: string | null;
   /** ms-since-epoch when the stash was written; cleanup uses this. */
   stashedAt: number;
+  /**
+   * The transaction the confirmed request sends, or the one a bid becomes once
+   * its seller signs; null for an ask, which has none. Written before anything
+   * leaves the window, so it means: it may have left.
+   */
+  outgoingTxid?: string | null;
 }
 
 /**
@@ -142,6 +157,26 @@ export async function stashCat21Request(
 }
 
 /**
+ * How long the storage may take before its answer counts as missing.
+ * @knipignore -- used in this file; exported for its spec.
+ */
+export const REQUEST_STORAGE_TIMEOUT_MS = 3_000;
+
+/**
+ * The answer of the storage, or an error once it takes too long: an agent and a person wait
+ * for it. What the storage still does after that changes nothing for the caller.
+ */
+function inTime<T>(answer: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error('the storage of the requests did not answer')),
+      REQUEST_STORAGE_TIMEOUT_MS
+    );
+    answer.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
+/**
  * Read back the stashed intent. The popup calls this from
  * `Cat21ConfirmRoute` when the URL carries a `cat21RequestId` query
  * param. Returns `null` when the key is missing, most often because
@@ -154,7 +189,7 @@ export async function fetchCat21Request(
   requestId: string
 ): Promise<Cat21StashedRequest | null> {
   const key = cat21RequestStorageKey(requestId);
-  const result = await storage.get(key);
+  const result = await inTime(storage.get(key));
   const found = result[key] as Cat21StashedRequest | undefined;
   if (!found || found.walletId !== (await storedWalletId())) return null;
   return found;
@@ -165,6 +200,100 @@ export async function clearCat21Request(
   requestId: string
 ): Promise<void> {
   await storage.remove(cat21RequestStorageKey(requestId));
+}
+
+/**
+ * One change of a request after the other, over all windows and the service
+ * worker, so that each one sees what the one before it stored. It rejects when that takes
+ * too long, and `isOver` tells the change so.
+ */
+async function withCat21Request<T>(
+  requestId: string,
+  change: (isOver: () => boolean) => Promise<T>
+): Promise<T> {
+  let hasRejected = false;
+  try {
+    return await inTime(
+      navigator.locks.request(cat21RequestStorageKey(requestId), () => change(() => hasRejected))
+    );
+  } catch (cause) {
+    hasRejected = true;
+    throw cause;
+  }
+}
+
+/** Whether a request may send, and if not, why: another one of it may have left, or it is over. */
+type OutgoingClaim = 'claimed' | 'already-out' | 'ended';
+
+/**
+ * Stores what a confirmed request is about to send. Checked and stored in one
+ * step: of all windows with the request, one gets `claimed`, once. Whoever does
+ * not get it sends nothing, nor does a window whose claim could not be stored.
+ */
+export function claimCat21Outgoing(
+  storage: SessionStorageLike,
+  requestId: string,
+  outgoingTxid: string | null
+): Promise<OutgoingClaim> {
+  return withCat21Request(requestId, async isOver => {
+    const stashed = await fetchCat21Request(storage, requestId);
+    // The window has given up on this claim and sends nothing.
+    if (!stashed || isOver()) return 'ended';
+    if (stashed.outgoingTxid !== undefined) return 'already-out';
+    await storage.set({ [cat21RequestStorageKey(requestId)]: { ...stashed, outgoingTxid } });
+    return 'claimed';
+  });
+}
+
+/** How a request that is to end without a transaction was found. */
+type UnsentEnd = { state: 'ended' } | { state: 'gone' } | { state: 'out'; txid: string | null };
+
+/**
+ * Ends a request that sent nothing, so that no window sends for it any more.
+ * One that may have sent stays as it is, and one that is over was answered.
+ */
+export function endUnsentCat21Request(
+  storage: SessionStorageLike,
+  requestId: string
+): Promise<UnsentEnd> {
+  return withCat21Request(requestId, async () => {
+    const stashed = await fetchCat21Request(storage, requestId);
+    if (!stashed) return { state: 'gone' };
+    if (stashed.outgoingTxid !== undefined) return { state: 'out', txid: stashed.outgoingTxid };
+    await clearCat21Request(storage, requestId);
+    return { state: 'ended' };
+  });
+}
+
+/**
+ * The result of a window as its agent gets it. A bid nobody knows the outcome of is no failure,
+ * and the signed bid goes with the window.
+ */
+export function agentAnswerOf(result: Cat21RpcResult): Cat21RpcResult {
+  if (result.ok || !result.value.detail?.includes(BID_IS_KEPT)) return result;
+  const detail = result.value.detail.replace(BID_IS_KEPT, BID_MAY_BE_POSTED);
+  return { ok: false, value: { ...result.value, reason: 'result-unknown', detail } };
+}
+
+/** What an agent hears when nobody knows whether what it asked for left the wallet. */
+function mayHaveLeft(action: Cat21ActionKind | null): string {
+  if (action === 'place_bid') return BID_MAY_BE_POSTED;
+  return action === 'create_ask' ? ASK_IS_OPEN : outcomeUnknownText.line;
+}
+
+/**
+ * The answer to a request whose transaction, bid or ask may have left, named by its txid if it is
+ * known: of a bid that is the one it becomes once its seller signs.
+ */
+export function outcomeUnknownResult(
+  txid: string | null,
+  action: Cat21ActionKind | null
+): Cat21RpcResult {
+  const line = mayHaveLeft(action);
+  return {
+    ok: false,
+    value: { reason: 'result-unknown', detail: txid === null ? line : `${txid}: ${line}` },
+  };
 }
 
 /**

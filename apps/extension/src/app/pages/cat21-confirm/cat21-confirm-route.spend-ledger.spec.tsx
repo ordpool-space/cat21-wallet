@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 
 import { base64, hex } from '@scure/base';
@@ -18,6 +18,7 @@ import {
 } from '@testing-library/react';
 import { hold } from '@tests/unit/approve-without-hold';
 import { ordOutputFetch } from '@tests/unit/ord-output-fetch';
+import { lockManager } from '@tests/unit/request-window';
 import { storedRoot } from '@tests/unit/stored-root';
 import { BroadcastOutcomeUnknownError, parseCatId } from 'ordpool-sdk/core';
 import { REHYDRATE } from 'redux-persist';
@@ -27,7 +28,7 @@ import { createMarketData, createMarketPair } from '@leather.io/models';
 import { createMoney } from '@leather.io/utils';
 
 import { CAT21_LIMITS_PORT } from '@shared/cat21-limits-messages';
-import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
+import { CAT21_SPEND_PORT, type Cat21SpendRequest } from '@shared/cat21-spend-messages';
 import {
   DAY_NOT_CHECKED_NOTICE,
   DAY_NOT_CHECKED_TICK,
@@ -37,15 +38,21 @@ import {
 } from '@shared/cat21/damaged-spend-record';
 import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
-import type { HeldAs } from '@shared/cat21/spent-outpoints';
+import { type HeldAs, spendOf } from '@shared/cat21/spent-outpoints';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
 import { RouteUrls } from '@shared/route-urls';
 import { openStoredWallet, walletIdOf } from '@shared/storage/wallet-of-window';
 
 import { postBidToCat21Orderbook } from '@app/common/cat21-orderbook/cat21-orderbook-client';
 import { readAgainInterval } from '@app/common/hooks/use-read-again-while-held';
-import { otherOwnerInRequestText, otherOwnerText } from '@app/common/nothing-signed';
+import {
+  nothingSignedText,
+  otherOwnerInRequestText,
+  otherOwnerText,
+} from '@app/common/nothing-signed';
 import { AccountGate } from '@app/routes/account-gate';
+import { attachNativeHostToPopupRelay } from '@background/cat21/attach-native-host-to-popup-relay';
+import { stashCat21Request } from '@background/cat21/popup-bridge';
 
 import { Cat21ConfirmDialogRoute } from './cat21-confirm-route';
 import type { DeclaredCat21Intent } from './declared-cat21-intent';
@@ -100,6 +107,10 @@ interface RouteMocks {
   sign: ReturnType<typeof vi.fn>;
   /** Hands a signed transaction to the service worker. */
   send: ReturnType<typeof vi.fn>;
+  /** Posts a bid to the orderbook. */
+  postBid: ReturnType<typeof vi.fn>;
+  /** Posts an ask to the orderbook. */
+  postAsk: ReturnType<typeof vi.fn>;
   /** Notes the coins of a transaction somebody else finishes. */
   note: ReturnType<typeof vi.fn>;
   /** The first step of posting a bid: the session with the orderbook. */
@@ -132,7 +143,7 @@ interface RouteMocks {
   accountIndex: number;
   networkId: string;
   /** What the stored state is set to. */
-  stored: { fingerprint?: string; accountIndex: number; networkId: string };
+  stored: { fingerprint?: string; accountIndex: number; networkId: string; wallet?: string };
   /** Whether the wallet is unlocked in this window. */
   isUnlocked: boolean;
   /** The fresh read of the coins a click makes. */
@@ -158,6 +169,8 @@ const mocks = vi.hoisted(
     connects: 0,
     sign: vi.fn(),
     send: vi.fn(),
+    postBid: vi.fn(),
+    postAsk: vi.fn(),
     note: vi.fn(),
     signSession: vi.fn(),
     sendMessage: vi.fn(() => Promise.resolve()),
@@ -277,7 +290,8 @@ vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
 }));
 vi.mock('@app/common/cat21-orderbook/cat21-orderbook-client', async importOriginal => ({
   ...(await importOriginal<object>()),
-  postBidToCat21Orderbook: vi.fn(),
+  postBidToCat21Orderbook: mocks.postBid,
+  publishCat21Ask: mocks.postAsk,
 }));
 vi.mock('@app/common/cat21-orderbook/use-cat21-session-signer', () => ({
   useCat21SessionSigner: () => ({ ordinalsAddress: ORDINALS, signBip322: mocks.signSession }),
@@ -302,10 +316,14 @@ vi.mock('@app/features/cat21-confirmation/cat21-funding-notice', async importOri
   useRuneEtchingTxids: () => ({}),
 }));
 vi.mock('@leather.io/features', () => ({ getBitcoinExplorerLink: () => null }));
-// The services' container is not built in this page; only a transfer reads a cat.
+// The services' container is not built in this page; only a transfer and an ask read a cat.
 vi.mock('@leather.io/services', async importOriginal => ({
   ...(await importOriginal<object>()),
-  getCat21OrdApiClient: () => ({ fetchCat21: (key: string) => mocks.fetchCat21(key) }),
+  getCat21OrdApiClient: () => ({
+    fetchCat21: (key: string) => mocks.fetchCat21(key),
+    // The coin of the cat, read before an ask is posted.
+    fetchOutput: () => Promise.resolve({ cats: [`${CAT_ID}i0`] }),
+  }),
   getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
   getCat21OrdBasePath: () => 'https://ord.cat21.space',
 }));
@@ -331,8 +349,11 @@ beforeEach(async () => {
   hold.isReal = false;
   mocks.sign.mockReset();
   mocks.send.mockReset().mockRejectedValue(new Error('no case expects a send'));
+  mocks.postBid.mockReset();
+  mocks.postAsk.mockReset();
   mocks.freedCoins = () => Promise.resolve(new Set());
   mocks.sendMessage.mockClear();
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
   vi.stubGlobal('chrome', {
     storage: {
       onChanged: {
@@ -1039,6 +1060,67 @@ describe('a manual mint in a wallet without the funds', () => {
   }, 20_000);
 });
 
+const CAT_ID = 'cc'.repeat(32);
+
+/** What both indexes answer for a coin: common sats, with the inscriptions and cats given. */
+function answersFor(
+  value: number,
+  address: string,
+  inscriptions: string[],
+  cats: string[],
+  runes: string[] = []
+) {
+  const amount = { amount: 2500, divisibility: 0, symbol: null };
+  const output = {
+    indexed: true,
+    sat_ranges: [[1953000000001000, 1953000000001000 + value]] satisfies [number, number][],
+    address,
+  };
+  return {
+    ord: {
+      ...output,
+      inscriptions,
+      runes: Object.fromEntries(runes.map(rune => [rune, amount])),
+    },
+    cat21Ord: { ...output, cats, runes: null },
+  };
+}
+
+/** A buyer's bid for the cat, as the seller's window gets it. */
+function bidToAccept(over: Record<string, unknown> = {}) {
+  function scriptOf(address: string) {
+    return btc.OutScript.encode(btc.Address(btc.NETWORK).decode(address));
+  }
+  const bid = new btc.Transaction({ lockTime: 21 });
+  bid.addInput({
+    txid: CAT_ID,
+    index: 0,
+    witnessUtxo: { script: scriptOf(ORDINALS), amount: 546n },
+  });
+  bid.addInput({
+    txid: 'ab'.repeat(32),
+    index: 1,
+    witnessUtxo: { script: scriptOf(RECIPIENT), amount: 200_000n },
+  });
+  bid.addOutputAddress(RECIPIENT, 546n, btc.NETWORK);
+  // The price and what the seller's coin held.
+  bid.addOutputAddress(PAYMENT, 100_546n, btc.NETWORK);
+  // The buyer's input is final, set last: it freezes the outputs.
+  bid.updateInput(1, {
+    finalScriptWitness: [new Uint8Array([0x30, 0x01]), new Uint8Array(33)],
+  });
+  return {
+    mode: 'manual',
+    bidPsbt: hex.encode(bid.toPSBT()),
+    expectedCatId: CAT_ID,
+    expectedCatIds: [CAT_ID],
+    expectedInscriptionIds: [],
+    expectedPriceSats: 100_000,
+    expectedSellerUtxo: { txid: CAT_ID, vout: 0 },
+    ...over,
+  };
+}
+
 /**
  * "Check again" on a coin's card and a click refused for its confirmation read
  * the coins once more. What was ticked before counts for nothing, also when the
@@ -1046,7 +1128,6 @@ describe('a manual mint in a wallet without the funds', () => {
  * coin and so has no "Check again".
  */
 describe('a tick before the coins are read again', () => {
-  const CAT_ID = 'cc'.repeat(32);
   const INSCRIPTION = `${'dd'.repeat(32)}i0`;
   const SECOND = `${'ee'.repeat(32)}i0`;
   const INSCRIBED = { txid: 'aa'.repeat(32), vout: 0, value: 100_000, address: PAYMENT };
@@ -1054,30 +1135,6 @@ describe('a tick before the coins are read again', () => {
   const SECOND_CLEAN = { ...CLEAN, txid: '99'.repeat(32) };
   const UNREAD = { txid: 'bb'.repeat(32), vout: 1, value: 50_000, address: PAYMENT };
   const SETTLED = { timeout: 8_000 };
-
-  /** What both indexes answer for a coin: common sats, with the inscriptions and cats given. */
-  function answersFor(
-    value: number,
-    address: string,
-    inscriptions: string[],
-    cats: string[],
-    runes: string[] = []
-  ) {
-    const amount = { amount: 2500, divisibility: 0, symbol: null };
-    const output = {
-      indexed: true,
-      sat_ranges: [[1953000000001000, 1953000000001000 + value]] satisfies [number, number][],
-      address,
-    };
-    return {
-      ord: {
-        ...output,
-        inscriptions,
-        runes: Object.fromEntries(runes.map(rune => [rune, amount])),
-      },
-      cat21Ord: { ...output, cats, runes: null },
-    };
-  }
 
   /** The inscriptions on the cat's coin, as the indexes answer it now. */
   let onCatCoin: string[] = [];
@@ -1142,41 +1199,6 @@ describe('a tick before the coins are read again', () => {
       );
     });
   });
-
-  /** A buyer's bid for the cat, as the seller's window gets it. */
-  function bidToAccept(over: Record<string, unknown> = {}) {
-    function scriptOf(address: string) {
-      return btc.OutScript.encode(btc.Address(btc.NETWORK).decode(address));
-    }
-    const bid = new btc.Transaction({ lockTime: 21 });
-    bid.addInput({
-      txid: CAT_ID,
-      index: 0,
-      witnessUtxo: { script: scriptOf(ORDINALS), amount: 546n },
-    });
-    bid.addInput({
-      txid: 'ab'.repeat(32),
-      index: 1,
-      witnessUtxo: { script: scriptOf(RECIPIENT), amount: 200_000n },
-    });
-    bid.addOutputAddress(RECIPIENT, 546n, btc.NETWORK);
-    // The price and what the seller's coin held.
-    bid.addOutputAddress(PAYMENT, 100_546n, btc.NETWORK);
-    // The buyer's input is final, set last: it freezes the outputs.
-    bid.updateInput(1, {
-      finalScriptWitness: [new Uint8Array([0x30, 0x01]), new Uint8Array(33)],
-    });
-    return {
-      mode: 'manual',
-      bidPsbt: hex.encode(bid.toPSBT()),
-      expectedCatId: CAT_ID,
-      expectedCatIds: [CAT_ID],
-      expectedInscriptionIds: [],
-      expectedPriceSats: 100_000,
-      expectedSellerUtxo: { txid: CAT_ID, vout: 0 },
-      ...over,
-    };
-  }
 
   const dialogs: [string, string | undefined, RouteMocks['coins']][] = [
     ['a mint on a coin whose inscription goes along', undefined, [INSCRIBED, UNREAD]],
@@ -1488,13 +1510,12 @@ describe('a tick before the coins are read again', () => {
         );
         expect(isApproveOn()).toBe(false);
         fireEvent.click(screen.getByTestId('cat21-confirmation-reject'));
-        expect(answers()).toEqual([
-          {
-            source: 'cat21-result-bus',
-            requestId: REQUEST_ID,
-            result: { ok: false, value: { reason: 'policy-denied', detail } },
-          },
-        ]);
+        const answer = {
+          source: 'cat21-result-bus',
+          requestId: REQUEST_ID,
+          result: { ok: false, value: { reason: 'policy-denied', detail } },
+        };
+        await waitFor(() => expect(answers()).toEqual([answer]));
       },
       30_000
     );
@@ -1536,10 +1557,11 @@ describe('a tick before the coins are read again', () => {
   }
 
   /** The person's "Cancel" is on, and the request is answered once. */
-  function expectCancelWorks() {
+  async function expectCancelWorks() {
     const cancel = screen.getByTestId('cat21-confirmation-reject');
     expect(cancel.hasAttribute('disabled')).toBe(false);
     fireEvent.click(cancel);
+    await until(() => answers().length > 0);
     expect(answers()).toEqual([
       expect.objectContaining({
         result: { ok: false, value: expect.objectContaining({ detail: 'user-rejected' }) },
@@ -1586,7 +1608,7 @@ describe('a tick before the coins are read again', () => {
       const held = await screen.findByTestId('cat21-confirmation-held', undefined, SETTLED);
       expect(held.textContent).toMatch(/^What this costs could not be worked out/u);
       expect(approve().hasAttribute('disabled')).toBe(true);
-      expectCancelWorks();
+      await expectCancelWorks();
     },
     30_000
   );
@@ -1622,7 +1644,7 @@ describe('a tick before the coins are read again', () => {
       await until(() => shown('cat21-cost-line'));
       await until(() => !approve().hasAttribute('disabled'));
       expect(shown('cat21-funding-notice-try-again')).toBe(false);
-      expectCancelWorks();
+      await expectCancelWorks();
     },
     30_000
   );
@@ -1667,7 +1689,7 @@ describe('a tick before the coins are read again', () => {
       expect(approve().textContent).toMatch(/^List for 21\s000\ssat$/u);
       expect(hold.shown).toMatch(/totalSats\W+21000\b/u);
       expect(shown('cat21-confirmation-held')).toBe(false);
-      expectCancelWorks();
+      await expectCancelWorks();
     },
     30_000
   );
@@ -1684,7 +1706,7 @@ describe('a tick before the coins are read again', () => {
     expect(held.textContent).toBe('The price does not match the bid. Refresh and try again.');
     expect(approve().hasAttribute('disabled')).toBe(true);
     expect(screen.queryByTestId('cat21-confirmation-try-again')).toBeNull();
-    expectCancelWorks();
+    await expectCancelWorks();
   });
 
   const windows: [string, () => Partial<RouteMocks['request']>][] = [
@@ -2193,7 +2215,7 @@ describe('a tick before the coins are read again', () => {
       show();
       expect(held()).toBe(otherOwnerInRequestText);
       expect(approve().hasAttribute('disabled')).toBe(true);
-      expectCancelWorks();
+      await expectCancelWorks();
     });
 
     it.each(changes)(
@@ -2246,6 +2268,9 @@ describe('a bid by hand, which the seller finishes and sends', () => {
   async function dialog() {
     const shown = { bidSats: 30_000 };
     const fee = { current: { kind: 'person', sats: null } } as const;
+    const gate = {
+      current: { assertOpen: () => Promise.resolve(), claim: () => Promise.resolve() },
+    };
     const { result, rerender } = renderHook(
       () =>
         useCat21RpcDeps(
@@ -2268,7 +2293,8 @@ describe('a bid by hand, which the seller finishes and sends', () => {
             },
           },
           fee,
-          { current: { requestId: 'bid', isTicked: false } }
+          { current: { requestId: 'bid', isTicked: false } },
+          gate
         ),
       {
         wrapper: ({ children }) => (
@@ -2849,15 +2875,984 @@ describe('an action by hand that the limits refuse', () => {
 });
 
 describe('an action an agent asks for and a person confirms', () => {
-  describe.each(['a mint', 'a transfer', 'a bid', 'a bid to accept', 'an ask'])(
-    '%s, in a window of its own',
-    () => {
-      it.todo('after success: it closes, and more clicks sign, book and send nothing');
-      it.todo('after "Cancel": it closes, and nothing is signed, booked or sent');
-      it.todo('after a refusal the agent heard: it says why until its button closes it');
-      it.todo('cancelled while another window still checks: that one signs and books nothing');
+  const COIN = { txid: 'aa'.repeat(32), vout: 0, value: 100_000, address: PAYMENT };
+  const SECOND_COIN = { txid: 'ab'.repeat(32), vout: 0, value: 100_000, address: PAYMENT };
+  const SETTLED = { timeout: 8_000 };
+  const CALL = 'call-1';
+  const WINDOW = 5;
+  const MAY_HAVE_BEEN_SENT =
+    'The transaction may have been sent. Check your activity before you try again.';
+  const MAY_BE_POSTED =
+    "The orderbook did not confirm the bid, so it may or may not be posted. Do not bid on this cat again on your own: orderbook_bids does not show bids you placed. Ask the person to check the open bids on the cat's page on cat21.space first.";
+
+  const MAY_BE_PUBLISHED =
+    'The orderbook did not confirm the ask, so it may or may not be published.';
+
+  /** What the window had booked on the day's limit, in turn. */
+  let booked: Cat21SpendRequest[];
+  let stored: Map<string, unknown>;
+  let isStorageFull: boolean;
+  /** The session storage answers nothing any more. */
+  let isStorageSilent: boolean;
+  let closeListeners: ((windowId: number) => void)[];
+  /** What the browser says of the window that was opened last: its own one, or that of a tab. */
+  let windowType: 'popup' | 'normal';
+  /** How often the agent was told something each time a window was to close. */
+  let toldAtClose: number[];
+
+  /** The service worker's relay, its storage and the agent's port, which outlive a window. */
+  async function agentAsks(type: string, payload: Record<string, unknown>) {
+    const hears: ((message: unknown) => void)[] = [];
+    mocks.sendMessage.mockImplementation((message: unknown) => {
+      for (const hear of [...hears]) hear(message);
+      return Promise.resolve();
+    });
+    const answered = vi.fn();
+    const requests: ((message: unknown) => void)[] = [];
+    const opened = Promise.withResolvers<string>();
+    function notAsked(): Promise<never> {
+      return Promise.reject(new Error('not asked here'));
     }
+    attachNativeHostToPopupRelay({
+      port: {
+        postMessage: answered,
+        onMessage: { addListener: listener => requests.push(listener) },
+        onDisconnect: { addListener: () => undefined },
+      },
+      hello: { readNetwork: () => null, subscribe: () => () => undefined },
+      storage: chrome.storage.session,
+      triggerPopupOpen(route, urlParams) {
+        opened.resolve(`${route}?${urlParams.toString()}`);
+        return Promise.resolve({ id: WINDOW });
+      },
+      onMessage: {
+        addListener: listener => hears.push(listener),
+        removeListener: listener => hears.splice(hears.indexOf(listener), 1),
+      },
+      readOnlyProbes: {
+        listCatsAtActiveAccount: notAsked,
+        readWalletStatus: notAsked,
+        readFeeRates: notAsked,
+        orderbookAsks: notAsked,
+        orderbookBids: notAsked,
+        readCat21OrdStatus: notAsked,
+      },
+      verifyResultBusSender: () => true,
+      runAutonomous: notAsked,
+      resolveAcceptBid: notAsked,
+    });
+    requests.forEach(listener => listener({ id: CALL, type, payload }));
+    return { answered, address: await opened.promise };
+  }
+
+  /**
+   * One more window with the page of the request. Its modules are fresh ones, so
+   * all it shares with an earlier one is what the browser stores. One that is alone was
+   * opened at the request, as the window of an agent is: no page is behind it.
+   */
+  async function openWindow(
+    address: string | { pathname: string; state: unknown },
+    { isAlone = false } = {}
+  ) {
+    vi.resetModules();
+    const { openStoredWallet: openInWindow } = await import('@shared/storage/wallet-of-window');
+    await openInWindow();
+    const { Cat21ConfirmDialogRoute: Page } = await import('./cat21-confirm-route');
+    // How often the agent was told something when the person was back, counted before the
+    // page they are back on shows.
+    let toldWhenLeft: number | null = null;
+    function Left() {
+      useLayoutEffect(() => {
+        toldWhenLeft ??= toAgent().length;
+      }, []);
+      return <p>Left</p>;
+    }
+    windowType = isAlone ? 'popup' : 'normal';
+    const { container } = render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <MemoryRouter initialEntries={isAlone ? [address] : ['/', address]}>
+          <Routes>
+            <Route path="/" element={<Left />} />
+            <Route path="*" element={<Page />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const page = within(container);
+    return {
+      page,
+      async approvable() {
+        const button = await page.findByTestId('cat21-confirmation-approve', undefined, SETTLED);
+        await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false), SETTLED);
+        return button;
+      },
+      async cancel() {
+        fireEvent.click(await page.findByTestId('cat21-confirmation-reject', undefined, SETTLED));
+        await page.findByText('Left', undefined, SETTLED);
+      },
+      async error() {
+        const error = await page.findByTestId('cat21-confirmation-error', undefined, SETTLED);
+        return error.textContent;
+      },
+      left: () => page.findByText('Left', undefined, SETTLED),
+      toldWhenLeft: () => toldWhenLeft,
+      /** The values stay, and nothing is approved any more. */
+      async expectOver() {
+        const button = await page.findByTestId('cat21-confirmation-approve', undefined, SETTLED);
+        await waitFor(() => expect(button.hasAttribute('disabled')).toBe(true), SETTLED);
+      },
+    };
+  }
+
+  /** The page of the window that is open is loaded again. */
+  function loadAgain(address: string) {
+    cleanup();
+    return openWindow(address);
+  }
+
+  /** What the windows told the service worker for the agent. */
+  function toAgent() {
+    return answers().filter(message => message.source === 'cat21-result-bus');
+  }
+  function resultFor(type: string, value: unknown) {
+    return { type: `${type}:result`, id: CALL, payload: { ok: false, value } };
+  }
+  function mayHaveLeft(type: string) {
+    if (type === 'cat21_place_bid') return MAY_BE_POSTED;
+    return type === 'cat21_create_ask' ? MAY_BE_PUBLISHED : MAY_HAVE_BEEN_SENT;
+  }
+  function mayBeOut(type: string, txid: string) {
+    return resultFor(type, { reason: 'result-unknown', detail: `${txid}: ${mayHaveLeft(type)}` });
+  }
+
+  beforeEach(() => {
+    policy({ dailyCapSats: 1_000_000 });
+    stored = new Map<string, unknown>([
+      ['encryptionKey', 'session-key'],
+      ['walletUnlockId', `${walletIdOf(storedRoot())}:this unlock`],
+    ]);
+    isStorageFull = false;
+    isStorageSilent = false;
+    closeListeners = [];
+    toldAtClose = [];
+    vi.spyOn(window, 'close').mockImplementation(() => void toldAtClose.push(toAgent().length));
+    booked = [];
+    vi.stubGlobal('chrome', {
+      ...chrome,
+      storage: {
+        ...chrome.storage,
+        session: {
+          get: (keys: string | string[]) =>
+            isStorageSilent
+              ? new Promise(() => undefined)
+              : Promise.resolve(
+                  Object.fromEntries(
+                    [keys].flat().flatMap(key => (stored.has(key) ? [[key, stored.get(key)]] : []))
+                  )
+                ),
+          set(items: Record<string, unknown>) {
+            if (isStorageSilent) return new Promise(() => undefined);
+            if (isStorageFull) return Promise.reject(new Error('Session storage quota exceeded'));
+            for (const [key, value] of Object.entries(items))
+              stored.set(key, structuredClone(value));
+            return Promise.resolve();
+          },
+          remove(keys: string | string[]) {
+            if (isStorageSilent) return new Promise(() => undefined);
+            for (const key of [keys].flat()) stored.delete(key);
+            return Promise.resolve();
+          },
+        },
+      },
+      runtime: {
+        ...chrome.runtime,
+        // The service worker's spend ledger, which answers at once.
+        connect({ name }: { name: string }) {
+          const listeners: ((message: unknown) => void)[] = [];
+          return {
+            postMessage(message: Cat21SpendRequest) {
+              if (name === CAT21_LIMITS_PORT) {
+                void mocks.limits().then(answer => listeners.forEach(listener => listener(answer)));
+                return;
+              }
+              if (message.kind === 'book-manual') booked.push(message);
+              queueMicrotask(() => listeners.forEach(listener => listener({ ok: true, sats: 0 })));
+            },
+            disconnect: () => undefined,
+            onMessage: {
+              addListener: (listener: (message: unknown) => void) => listeners.push(listener),
+            },
+            onDisconnect: { addListener: () => undefined },
+          };
+        },
+      },
+      windows: {
+        getCurrent: () => Promise.resolve({ type: windowType }),
+        onRemoved: {
+          addListener: (listener: (windowId: number) => void) => closeListeners.push(listener),
+          removeListener: (listener: (windowId: number) => void) =>
+            closeListeners.splice(closeListeners.indexOf(listener), 1),
+        },
+      },
+    });
+    const outputs = ordOutputFetch({
+      [`${COIN.txid}:0`]: answersFor(COIN.value, PAYMENT, [], []),
+      [`${SECOND_COIN.txid}:0`]: answersFor(SECOND_COIN.value, PAYMENT, [], []),
+      [`${CAT_ID}:0`]: answersFor(546, ORDINALS, [], [`${CAT_ID}i0`]),
+    });
+    const cat = { id: `${CAT_ID}i0`, number: 21, satpoint: `${CAT_ID}:0:0` };
+    vi.stubGlobal('fetch', (input: string) =>
+      new URL(input).pathname === `/inscription/${cat.id}`
+        ? Promise.resolve(
+            new Response(JSON.stringify(cat), { headers: { 'content-type': 'application/json' } })
+          )
+        : outputs(input)
+    );
+    mocks.fetchCat21 = key =>
+      Promise.resolve({
+        id: key,
+        number: 21,
+        satpoint: `${CAT_ID}:0:0`,
+        address: ORDINALS,
+        value: 546,
+      });
+    mocks.coins = [COIN];
+    mocks.note.mockReset().mockResolvedValue(undefined);
+    mocks.signSession.mockReset().mockResolvedValue('signature');
+    mocks.sign.mockImplementation((psbt: Uint8Array, indexes?: number[]) => {
+      const tx = btc.Transaction.fromPSBT(psbt);
+      const own = indexes ?? Array.from({ length: tx.inputsLength }, (_, index) => index);
+      for (const index of own) {
+        tx.updateInput(index, {
+          finalScriptWitness: [new Uint8Array([0x30, 0x01]), new Uint8Array(33).fill(2)],
+        });
+      }
+      return Promise.resolve(tx);
+    });
+  });
+  afterEach(() => {
+    mocks.sendMessage.mockReset().mockResolvedValue(undefined);
+  });
+
+  interface AgentWindow {
+    type: string;
+    payload(): Record<string, unknown>;
+    /** What takes the transaction or the bid out of the wallet. */
+    leaves(): ReturnType<typeof vi.fn>;
+    /** The txid of what left, or of what the bid becomes once the seller signs. */
+    txid(): string;
+    /** What the way out answers when it took it, and the agent's result then. */
+    taken(): unknown;
+  }
+  function sent() {
+    const [rawTx] = mocks.send.mock.calls[0];
+    return spendOf(rawTx).txid;
+  }
+  const byTransaction = { leaves: () => mocks.send, txid: sent, taken: sent };
+  /** A bid on the cat, as the agent asks for it. */
+  function bidOnTheCat() {
+    return {
+      mode: 'manual',
+      catId: CAT_ID,
+      catNumber: 21,
+      bidSats: 21_000,
+      sellerPaymentAddress: RECIPIENT,
+      feeRate: 2,
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
+    };
+  }
+  const windows: [string, AgentWindow][] = [
+    [
+      'a mint',
+      {
+        type: 'cat21_mint',
+        payload: () => ({ recipient: RECIPIENT, feeRate: 2, mode: 'manual' }),
+        ...byTransaction,
+      },
+    ],
+    [
+      'a transfer',
+      {
+        type: 'cat21_transfer',
+        payload: () => ({ catId: CAT_ID, recipient: RECIPIENT, feeRate: 2, mode: 'manual' }),
+        ...byTransaction,
+      },
+    ],
+    [
+      'a bid',
+      {
+        type: 'cat21_place_bid',
+        payload: bidOnTheCat,
+        leaves: () => mocks.postBid,
+        txid() {
+          const [{ rawTx }] = mocks.note.mock.calls[0];
+          return spendOf(rawTx).txid;
+        },
+        taken: () => ({ ok: true }),
+      },
+    ],
+    [
+      'a bid to accept',
+      { type: 'cat21_accept_bid', payload: () => bidToAccept(), ...byTransaction },
+    ],
+  ];
+
+  const ask: [string, AgentWindow] = [
+    'an ask',
+    {
+      type: 'cat21_create_ask',
+      payload: () => ({
+        mode: 'manual',
+        catId: CAT_ID,
+        priceSats: 100_000,
+        paymentAddress: PAYMENT,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
+      }),
+      leaves: () => mocks.postAsk,
+      txid: () => '',
+      taken: () => ({ ok: true }),
+    },
+  ];
+
+  describe.each(windows)('%s', (_name, { type, payload, leaves, txid, taken }) => {
+    const maybeOut =
+      type === 'cat21_place_bid'
+        ? 'The orderbook did not confirm your bid, so it may or may not be posted.'
+        : MAY_HAVE_BEEN_SENT;
+
+    it('loaded again after it may have left: Cancel names it, and nothing leaves twice', async () => {
+      leaves().mockReturnValue(new Promise(() => undefined));
+      const agent = await agentAsks(type, payload());
+      const first = await openWindow(agent.address);
+      const approve = await first.approvable();
+      const label = approve.textContent;
+      fireEvent.click(approve);
+      await waitFor(() => expect(leaves()).toHaveBeenCalledTimes(1), SETTLED);
+      expect(agent.answered).not.toHaveBeenCalled();
+
+      const again = await loadAgain(agent.address);
+      const button = await again.page.findByTestId(
+        'cat21-confirmation-approve',
+        undefined,
+        SETTLED
+      );
+      expect(await again.error()).toBe(maybeOut);
+      // Once it is read what the button is for, as before.
+      await waitFor(() => expect(button.textContent).toBe(label), SETTLED);
+      expect(button.hasAttribute('disabled')).toBe(true);
+      await again.cancel();
+      await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+      expect(agent.answered).toHaveBeenCalledWith(mayBeOut(type, txid()));
+      expect(leaves()).toHaveBeenCalledTimes(1);
+    }, 30_000);
+
+    it('loaded again before it is stored: it can be approved, and Cancel refuses it', async () => {
+      mocks.sign.mockReturnValue(new Promise(() => undefined));
+      const agent = await agentAsks(type, payload());
+      const first = await openWindow(agent.address);
+      fireEvent.click(await first.approvable());
+      await waitFor(() => expect(mocks.sign).toHaveBeenCalledTimes(1), SETTLED);
+
+      const again = await loadAgain(agent.address);
+      await again.approvable();
+      expect(again.page.queryByTestId('cat21-confirmation-error')).toBeNull();
+      await again.cancel();
+      await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+      expect(agent.answered).toHaveBeenCalledWith(
+        resultFor(type, {
+          reason: 'transport-not-trusted-for-autonomous',
+          detail: 'user-rejected',
+        })
+      );
+      expect(leaves()).not.toHaveBeenCalled();
+    }, 30_000);
+
+    it('approved in two windows at once: one leaves, and the agent hears its result', async () => {
+      const way = Promise.withResolvers<unknown>();
+      leaves().mockReturnValue(way.promise);
+      const agent = await agentAsks(type, payload());
+      const both = [await openWindow(agent.address), await openWindow(agent.address)];
+      const buttons = [await both[0].approvable(), await both[1].approvable()];
+      buttons.forEach(button => fireEvent.click(button));
+      await waitFor(() => expect(mocks.sign).toHaveBeenCalledTimes(2), SETTLED);
+      const error = await screen.findByTestId('cat21-confirmation-error', undefined, SETTLED);
+      expect(error.textContent).toBe(maybeOut);
+      expect(leaves()).toHaveBeenCalledTimes(1);
+      expect(agent.answered).not.toHaveBeenCalled();
+
+      way.resolve(taken());
+      await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+      expect(agent.answered).toHaveBeenCalledWith(
+        expect.objectContaining({ payload: expect.objectContaining({ ok: true }) })
+      );
+      expect(leaves()).toHaveBeenCalledTimes(1);
+    }, 30_000);
+
+    it('not signed in a second window while it leaves the first: the first one answers', async () => {
+      const signature = Promise.withResolvers<btc.Transaction>();
+      const way = Promise.withResolvers<unknown>();
+      leaves().mockReturnValue(way.promise);
+      mocks.sign.mockReturnValueOnce(signature.promise);
+      const agent = await agentAsks(type, payload());
+      const both = [await openWindow(agent.address), await openWindow(agent.address)];
+      const buttons = [await both[0].approvable(), await both[1].approvable()];
+      fireEvent.click(buttons[1]);
+      await waitFor(() => expect(mocks.sign).toHaveBeenCalledTimes(1), SETTLED);
+      fireEvent.click(buttons[0]);
+      await waitFor(() => expect(leaves()).toHaveBeenCalledTimes(1), SETTLED);
+      signature.reject(new Error('not signed'));
+      await both[1].error();
+      expect(toAgent()).toEqual([]);
+
+      way.resolve(taken());
+      await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+      expect(agent.answered).toHaveBeenCalledWith(
+        expect.objectContaining({ payload: expect.objectContaining({ ok: true }) })
+      );
+      expect(toAgent()).toHaveLength(1);
+    }, 30_000);
+
+    it('over in one window: Cancel in another one answers nothing more', async () => {
+      const agent = await agentAsks(type, payload());
+      const both = [await openWindow(agent.address), await openWindow(agent.address)];
+      await both[0].approvable();
+      await both[1].approvable();
+      await both[0].cancel();
+      await waitFor(() => expect(toAgent()).toHaveLength(1), SETTLED);
+      await both[1].cancel();
+      expect(toAgent()).toHaveLength(1);
+      expect(agent.answered).toHaveBeenCalledTimes(1);
+      expect(leaves()).not.toHaveBeenCalled();
+    }, 30_000);
+
+    it('closed after it may have left: the agent hears that, with the txid', async () => {
+      leaves().mockReturnValue(new Promise(() => undefined));
+      const agent = await agentAsks(type, payload());
+      const open = await openWindow(agent.address);
+      fireEvent.click(await open.approvable());
+      await waitFor(() => expect(leaves()).toHaveBeenCalledTimes(1), SETTLED);
+      cleanup();
+      [...closeListeners].forEach(listener => listener(WINDOW + 1));
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(agent.answered).not.toHaveBeenCalled();
+      [...closeListeners].forEach(listener => listener(WINDOW));
+      await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+      expect(agent.answered).toHaveBeenCalledWith(mayBeOut(type, txid()));
+    }, 30_000);
+
+    it('that cannot be stored does not leave', async () => {
+      const agent = await agentAsks(type, payload());
+      const open = await openWindow(agent.address);
+      const button = await open.approvable();
+      isStorageFull = true;
+      fireEvent.click(button);
+      const error = await open.page.findByTestId('cat21-confirmation-error', undefined, SETTLED);
+      expect(error.textContent?.toLowerCase()).toContain('nothing was sent');
+      expect(leaves()).not.toHaveBeenCalled();
+      await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+      expect(agent.answered).toHaveBeenCalledWith(
+        resultFor(type, expect.objectContaining({ reason: 'broadcast-failed' }))
+      );
+      if (type !== 'cat21_place_bid') {
+        expect(error.textContent).toBe(
+          'The wallet could not read its own state, so nothing was sent.'
+        );
+      }
+    }, 30_000);
+
+    it('refused once: the agent has its answer, and the window sends nothing any more', async () => {
+      mocks.sign.mockRejectedValueOnce(new Error('not signed'));
+      const agent = await agentAsks(type, payload());
+      const open = await openWindow(agent.address);
+      const button = await open.approvable();
+      fireEvent.click(button);
+      await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+      expect(agent.answered).toHaveBeenCalledWith(
+        resultFor(type, expect.objectContaining({ reason: 'broadcast-failed' }))
+      );
+      await open.expectOver();
+      expect(await open.error()).not.toBe('');
+      fireEvent.click(button);
+      await open.cancel();
+      expect(mocks.sign).toHaveBeenCalledTimes(1);
+      expect(leaves()).not.toHaveBeenCalled();
+      expect(agent.answered).toHaveBeenCalledTimes(1);
+    }, 30_000);
+  });
+
+  it('approved once another wallet is stored: nothing is signed, and the agent hears why', async () => {
+    const mint = { recipient: RECIPIENT, feeRate: 2, mode: 'manual' };
+    const agent = await agentAsks('cat21_mint', mint);
+    const open = await openWindow(agent.address);
+    const approve = await open.approvable();
+    mocks.stored = { ...mocks.stored, wallet: 'two' };
+    fireEvent.click(approve);
+    expect(await open.error()).toBe(nothingSignedText);
+    await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+    expect(agent.answered).toHaveBeenCalledWith(
+      resultFor('cat21_mint', {
+        reason: 'broadcast-failed',
+        detail: `sign-failed: ${nothingSignedText}`,
+      })
+    );
+    expect(mocks.sign).not.toHaveBeenCalled();
+    expect(mocks.send).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('a mint of an agent the wallet does not send: it hears the reason as before', async () => {
+    const { urlParams } = await stashCat21Request({
+      intent: { recipient: RECIPIENT, feeRate: 2, mode: 'manual' },
+      transport: 'mcp-nmh',
+      storage: chrome.storage.session,
+    });
+    const open = await openWindow(`${RouteUrls.Cat21MintConfirm}?${urlParams.toString()}`);
+    const { SendRefusedError: Refused } = await import('@shared/cat21/send-refusals');
+    const refusal = new Refused('coin-maybe-spent');
+    mocks.send.mockRejectedValueOnce(refusal);
+    fireEvent.click(await open.approvable());
+    expect(await open.error()).toBe(refusal.message);
+    await waitFor(() => expect(toAgent()).not.toEqual([]), SETTLED);
+    expect(toAgent()).toEqual([
+      expect.objectContaining({
+        result: { ok: false, value: { reason: 'broadcast-failed', detail: refusal.message } },
+      }),
+    ]);
+  }, 30_000);
+
+  it('an ask: when the window has left, the agent has its answer', async () => {
+    const goOn = Promise.withResolvers<void>();
+    let isHeld = false;
+    const { get } = chrome.storage.session as unknown as { get(k: string): Promise<unknown> };
+    Object.assign(chrome.storage.session, {
+      get: async (keys: string) => {
+        if (isHeld) await goOn.promise;
+        return get(keys);
+      },
+    });
+    mocks.postAsk.mockImplementation(() => {
+      isHeld = true;
+      return Promise.resolve({ ok: true });
+    });
+    const agent = await agentAsks('cat21_create_ask', {
+      mode: 'manual',
+      catId: CAT_ID,
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
+      priceSats: 21_000,
+      paymentAddress: PAYMENT,
+    });
+    const open = await openWindow(agent.address);
+    fireEvent.click(await open.approvable());
+    const left = open.page.findByText('Left', undefined, SETTLED).then(() => toAgent().length);
+    // A window that waits for the storage stays; one that does not is gone long before this.
+    await Promise.race([left, new Promise(resolve => setTimeout(resolve, 1_000))]);
+    goOn.resolve();
+    const whenItLeft = await left;
+    await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+    expect({ whenItLeft }).toEqual({ whenItLeft: 1 });
+  }, 30_000);
+
+  // The page can end with the way back, and what it has not told the agent by then is lost.
+  describe('and the way back', () => {
+    describe.each([...windows, ask])('%s', (_name, { type, payload, leaves, taken }) => {
+      const rejected = resultFor(type, {
+        reason: 'transport-not-trusted-for-autonomous',
+        detail: 'user-rejected',
+      });
+
+      it('approved: the agent has its result before the window goes back', async () => {
+        leaves().mockImplementation(() => Promise.resolve(taken()));
+        const agent = await agentAsks(type, payload());
+        const open = await openWindow(agent.address);
+        fireEvent.click(await open.approvable());
+        await open.left();
+        expect(open.toldWhenLeft()).toBe(1);
+        expect(leaves()).toHaveBeenCalledTimes(1);
+        expect(agent.answered).toHaveBeenCalledTimes(1);
+        expect(agent.answered).toHaveBeenCalledWith(
+          expect.objectContaining({ payload: expect.objectContaining({ ok: true }) })
+        );
+      }, 30_000);
+
+      it('cancelled: the agent has its refusal before the window goes back', async () => {
+        const agent = await agentAsks(type, payload());
+        const open = await openWindow(agent.address);
+        await open.approvable();
+        await open.cancel();
+        expect(open.toldWhenLeft()).toBe(1);
+        expect(agent.answered).toHaveBeenCalledTimes(1);
+        expect(agent.answered).toHaveBeenCalledWith(rejected);
+      }, 30_000);
+
+      /** The relay has nothing more to say about the request. */
+      function requestIsCleared() {
+        return waitFor(() =>
+          expect([...stored.keys()].filter(key => key.startsWith('cat21-request-'))).toEqual([])
+        );
+      }
+
+      /** The window is gone: what it still does reaches nobody, and the browser says so. */
+      function closeWindow() {
+        mocks.sendMessage.mockReset().mockResolvedValue(undefined);
+        cleanup();
+        [...closeListeners].forEach(listener => listener(WINDOW));
+      }
+
+      it('cancelled and closed in the same moment: the agent has one answer, the refusal', async () => {
+        const agent = await agentAsks(type, payload());
+        const open = await openWindow(agent.address);
+        await open.approvable();
+        fireEvent.click(open.page.getByTestId('cat21-confirmation-reject'));
+        closeWindow();
+        await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+        await requestIsCleared();
+        expect(agent.answered.mock.calls).toEqual([[rejected]]);
+        expect(leaves()).not.toHaveBeenCalled();
+      }, 30_000);
+
+      it('approved and closed the moment it answers: the agent has one answer, the result', async () => {
+        leaves().mockImplementation(() => Promise.resolve(taken()));
+        const agent = await agentAsks(type, payload());
+        const open = await openWindow(agent.address);
+        const hear = mocks.sendMessage.getMockImplementation();
+        mocks.sendMessage.mockImplementation((message: unknown) => {
+          const heard = hear?.(message);
+          if (toAgent().includes(message)) closeWindow();
+          return heard;
+        });
+        fireEvent.click(await open.approvable());
+        await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+        await requestIsCleared();
+        expect(agent.answered.mock.calls).toEqual([
+          [expect.objectContaining({ payload: expect.objectContaining({ ok: true }) })],
+        ]);
+        expect(leaves()).toHaveBeenCalledTimes(1);
+      }, 30_000);
+
+      it('cancelled while the storage says nothing: one answer, and the window goes back', async () => {
+        const agent = await agentAsks(type, payload());
+        const open = await openWindow(agent.address);
+        await open.approvable();
+        isStorageSilent = true;
+        await open.cancel();
+        expect(open.toldWhenLeft()).toBe(1);
+        expect(toAgent()).toHaveLength(1);
+        expect(agent.answered).toHaveBeenCalledTimes(1);
+        expect(agent.answered).toHaveBeenCalledWith(
+          resultFor(type, { reason: 'result-unknown', detail: mayHaveLeft(type) })
+        );
+      }, 30_000);
+
+      it('approved while the storage says nothing: one answer, and nothing leaves unnoted', async () => {
+        leaves().mockImplementation(() => Promise.resolve(taken()));
+        const agent = await agentAsks(type, payload());
+        const open = await openWindow(agent.address);
+        const approve = await open.approvable();
+        isStorageSilent = true;
+        fireEvent.click(approve);
+        await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), { timeout: 20_000 });
+        expect(leaves()).not.toHaveBeenCalled();
+        expect((await open.error())?.toLowerCase()).toContain('nothing was sent');
+        await open.cancel();
+        expect(toAgent()).toHaveLength(1);
+      }, 40_000);
+    });
+
+    it('a receiver that never answers holds nothing back', async () => {
+      const { urlParams } = await stashCat21Request({
+        intent: { recipient: RECIPIENT, feeRate: 2, mode: 'manual' },
+        transport: 'mcp-nmh',
+        storage: chrome.storage.session,
+      });
+      mocks.sendMessage.mockReturnValue(new Promise(() => undefined));
+      const open = await openWindow(`${RouteUrls.Cat21MintConfirm}?${urlParams.toString()}`);
+      await open.approvable();
+      await open.cancel();
+      expect(open.toldWhenLeft()).toBe(1);
+    }, 30_000);
+  });
+
+  // The window of an agent is opened at the request itself: no page is behind it to go back to,
+  // so it closes. Here the browser does not close it, and everything on the page stays.
+  describe.each([...windows, ask])('%s, in a window of its own', (_name, asked) => {
+    const { type, payload, leaves, taken } = asked;
+    const isAsk = type === 'cat21_create_ask';
+
+    async function twoWindows() {
+      const agent = await agentAsks(type, payload());
+      const first = await openWindow(agent.address, { isAlone: true });
+      const second = await openWindow(agent.address, { isAlone: true });
+      return {
+        agent,
+        first,
+        button: await first.approvable(),
+        otherButton: await second.approvable(),
+      };
+    }
+    type Two = Awaited<ReturnType<typeof twoWindows>>;
+
+    function signatures() {
+      return [mocks.sign, mocks.signSession].map(signer => signer.mock.calls.length);
+    }
+
+    /**
+     * The request had its answer. More clicks in the same window, one in another window that
+     * was open already, and the page built anew, as after the password, all do nothing more.
+     */
+    async function expectEnded({ agent, first, button, otherButton }: Two, went: number) {
+      await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+      const signed = signatures();
+      const bookings = booked.length;
+      await first.expectOver();
+      fireEvent.click(button);
+      fireEvent.click(button);
+      fireEvent.click(otherButton);
+      await waitFor(() => expect(otherButton.hasAttribute('disabled')).toBe(true), SETTLED);
+      const again = await loadAgain(agent.address);
+      await again.page.findByTestId('cat21-confirm-expired', undefined, SETTLED);
+      expect(again.page.queryByTestId('cat21-confirmation-approve')).toBeNull();
+      expect(signatures()).toEqual(signed);
+      expect(booked).toHaveLength(bookings);
+      expect(leaves()).toHaveBeenCalledTimes(went);
+      expect(toAgent()).toHaveLength(1);
+      expect(agent.answered).toHaveBeenCalledTimes(1);
+    }
+
+    it('after success: it closes, and more clicks sign, book and send nothing', async () => {
+      leaves().mockImplementation(() => Promise.resolve(taken()));
+      const two = await twoWindows();
+      fireEvent.click(two.button);
+      await waitFor(() => expect(toldAtClose).toEqual([1]), SETTLED);
+      await expectEnded(two, 1);
+      expect(booked).toHaveLength(isAsk ? 0 : 1);
+      expect(two.agent.answered).toHaveBeenCalledWith(
+        expect.objectContaining({ payload: expect.objectContaining({ ok: true }) })
+      );
+    }, 40_000);
+
+    it('after "Cancel": it closes, and nothing is signed, booked or sent', async () => {
+      const two = await twoWindows();
+      fireEvent.click(two.first.page.getByTestId('cat21-confirmation-reject'));
+      await waitFor(() => expect(toldAtClose).toEqual([1]), SETTLED);
+      await expectEnded(two, 0);
+      expect(mocks.sign).not.toHaveBeenCalled();
+      expect(booked).toEqual([]);
+      expect(two.agent.answered).toHaveBeenCalledWith(
+        resultFor(type, {
+          reason: 'transport-not-trusted-for-autonomous',
+          detail: 'user-rejected',
+        })
+      );
+    }, 40_000);
+
+    it('after a refusal the agent heard: it says why until its button closes it', async () => {
+      if (isAsk) {
+        mocks.postAsk.mockResolvedValueOnce({
+          ok: false,
+          error: { code: 'cat-not-found' },
+          mayBePublished: false,
+        });
+      } else {
+        mocks.sign.mockRejectedValueOnce(new Error('not signed'));
+      }
+      const two = await twoWindows();
+      fireEvent.click(two.button);
+      expect(await two.first.error()).not.toBe('');
+      await waitFor(() => expect(two.agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+      expect(toldAtClose).toEqual([]);
+      const reject = two.first.page.getByTestId('cat21-confirmation-reject');
+      await waitFor(() => expect(reject.hasAttribute('disabled')).toBe(false), SETTLED);
+      fireEvent.click(reject);
+      await waitFor(() => expect(toldAtClose).toEqual([1]), SETTLED);
+      await expectEnded(two, isAsk ? 1 : 0);
+      expect(two.agent.answered).toHaveBeenCalledWith(
+        resultFor(type, expect.objectContaining({ reason: 'broadcast-failed' }))
+      );
+    }, 40_000);
+
+    it('cancelled while another window still checks: that one signs and books nothing', async () => {
+      const { agent, first, otherButton } = await twoWindows();
+      const { limits } = mocks;
+      const goOn = Promise.withResolvers<void>();
+      const read = vi.fn(async () => {
+        await goOn.promise;
+        return limits();
+      });
+      mocks.limits = read;
+      fireEvent.click(otherButton);
+      await waitFor(() => expect(read).toHaveBeenCalled(), SETTLED);
+      fireEvent.click(first.page.getByTestId('cat21-confirmation-reject'));
+      await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+      goOn.resolve();
+      const others = within(otherButton.closest('body > div') ?? document.body);
+      await waitFor(
+        () =>
+          expect(others.getByTestId('cat21-confirmation-reject').hasAttribute('disabled')).toBe(
+            false
+          ),
+        SETTLED
+      );
+      expect(otherButton.hasAttribute('disabled')).toBe(true);
+      expect(mocks.sign).not.toHaveBeenCalled();
+      expect(booked).toEqual([]);
+      expect(leaves()).not.toHaveBeenCalled();
+      expect(toAgent()).toHaveLength(1);
+    }, 40_000);
+  });
+
+  it.each(windows)(
+    '%s, locked while it signs: after the password it is approved once more, and one leaves',
+    async (_name, { type, payload, leaves, taken }) => {
+      const signature = Promise.withResolvers<btc.Transaction>();
+      const signNow = mocks.sign.getMockImplementation();
+      mocks.sign.mockImplementationOnce(async (psbt: Uint8Array, indexes?: number[]) => {
+        await signature.promise;
+        return signNow?.(psbt, indexes);
+      });
+      leaves().mockImplementation(() => Promise.resolve(taken()));
+      const agent = await agentAsks(type, payload());
+      const first = await openWindow(agent.address, { isAlone: true });
+      fireEvent.click(await first.approvable());
+      await waitFor(() => expect(mocks.sign).toHaveBeenCalledTimes(1), SETTLED);
+      const again = await loadAgain(agent.address);
+      fireEvent.click(await again.approvable());
+      await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+      signature.resolve(new btc.Transaction());
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(leaves()).toHaveBeenCalledTimes(1);
+      expect(toAgent()).toHaveLength(1);
+      expect(agent.answered).toHaveBeenCalledWith(
+        expect.objectContaining({ payload: expect.objectContaining({ ok: true }) })
+      );
+    },
+    40_000
   );
-  it.todo('locked while it signs: after the password it is approved once more, and one leaves');
-  it.todo('a tab with the request, and no page behind it, is not closed');
+
+  it('a tab with the request, and no page behind it, is not closed', async () => {
+    const agent = await agentAsks('cat21_mint', {
+      recipient: RECIPIENT,
+      feeRate: 2,
+      mode: 'manual',
+    });
+    const open = await openWindow(agent.address, { isAlone: true });
+    windowType = 'normal';
+    await open.approvable();
+    const reject = open.page.getByTestId('cat21-confirmation-reject');
+    fireEvent.click(reject);
+    await open.expectOver();
+    await waitFor(() => expect(reject.hasAttribute('disabled')).toBe(false), SETTLED);
+    expect(agent.answered).toHaveBeenCalledTimes(1);
+    expect(toldAtClose).toEqual([]);
+  }, 30_000);
+
+  it.each([
+    ['published', { ok: true }],
+    ['not confirmed', { ok: false, error: { code: 'network-error' }, mayBePublished: true }],
+  ])(
+    'an ask %s: the agent hears it once, and the window publishes nothing more',
+    async (_name, outcome) => {
+      mocks.postAsk.mockResolvedValue(outcome);
+      const agent = await agentAsks('cat21_create_ask', {
+        mode: 'manual',
+        catId: CAT_ID,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
+        priceSats: 21_000,
+        paymentAddress: PAYMENT,
+      });
+      const both = [await openWindow(agent.address), await openWindow(agent.address)];
+      const buttons = [await both[0].approvable(), await both[1].approvable()];
+      fireEvent.click(buttons[0]);
+      await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+      const [[{ payload }]] = agent.answered.mock.calls;
+      expect(payload.ok).toBe(outcome.ok);
+      fireEvent.click(buttons[0]);
+      fireEvent.click(buttons[1]);
+      await both[1].expectOver();
+      expect(both[1].page.queryByTestId('cat21-confirmation-error')).toBeNull();
+      if (!outcome.ok) await both[0].expectOver();
+      expect(screen.queryByText(/may have been sent/u)).toBeNull();
+      await both[1].cancel();
+      expect(JSON.stringify(payload)).not.toContain('may have been sent');
+      expect(mocks.postAsk).toHaveBeenCalledTimes(1);
+      expect(agent.answered).toHaveBeenCalledTimes(1);
+    },
+    30_000
+  );
+
+  describe('a bid and the orderbook', () => {
+    async function bidWith(answer: unknown) {
+      mocks.postBid.mockResolvedValue(answer);
+      const agent = await agentAsks('cat21_place_bid', bidOnTheCat());
+      const open = await openWindow(agent.address);
+      fireEvent.click(await open.approvable());
+      await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+      return { agent, open };
+    }
+
+    it('that does not confirm it: the agent hears that, and not to bid again by itself', async () => {
+      const { agent, open } = await bidWith({ ok: false, error: { code: 'network-error' } });
+      expect(agent.answered).toHaveBeenCalledWith(
+        resultFor('cat21_place_bid', {
+          reason: 'result-unknown',
+          detail: `bid-post-failed: network-error. ${MAY_BE_POSTED}`,
+        })
+      );
+      await open.expectOver();
+      expect(await open.error()).toBe(
+        'The orderbook did not confirm your bid, so it may or may not be posted.'
+      );
+    }, 30_000);
+
+    it('that surely refuses it: the agent hears its reason as it is', async () => {
+      const { agent, open } = await bidWith({ ok: false, error: { code: 'ord-lookup-failed' } });
+      expect(agent.answered).toHaveBeenCalledWith(
+        resultFor('cat21_place_bid', {
+          reason: 'broadcast-failed',
+          detail:
+            'bid-post-failed: ord-lookup-failed. The orderbook did not take the bid, so it is not posted. Try again in a moment; the same request posts the same signed bid.',
+        })
+      );
+      await open.expectOver();
+      expect(await open.error()).toBe(
+        'The orderbook did not take your bid, so it is not posted. It could not check the cat just now.'
+      );
+    }, 30_000);
+
+    it('a person bids for themselves: the window keeps its sentence, and takes another click', async () => {
+      mocks.postBid.mockResolvedValue({ ok: false, error: { code: 'network-error' } });
+      const open = await openWindow({
+        pathname: RouteUrls.Cat21BuyConfirm,
+        state: { intent: bidOnTheCat(), madeFor: MADE_FOR },
+      });
+      fireEvent.click(await open.approvable());
+      expect(await open.error()).toBe(
+        'The orderbook did not confirm your bid, so it may or may not be posted. Approve again to post the same bid.'
+      );
+      fireEvent.click(await open.approvable());
+      await waitFor(() => expect(mocks.postBid).toHaveBeenCalledTimes(2), SETTLED);
+      const [[first], [second]] = mocks.postBid.mock.calls;
+      expect(second.psbtBase64).toBe(first.psbtBase64);
+    }, 30_000);
+
+    it('asked for again after one it did not confirm: booked again, and both spend the coin of the cat', async () => {
+      await bidWith({ ok: false, error: { code: 'network-error' } });
+      cleanup();
+      mocks.coins = [SECOND_COIN];
+      await bidWith({ ok: true });
+      const inputs = booked.map(ask => {
+        if (ask.kind !== 'book-manual') throw new Error('nothing was booked');
+        const tx = btc.Transaction.fromPSBT(hex.decode(ask.psbtHex));
+        return [0, 1].map(index => hex.encode(tx.getInput(index).txid ?? new Uint8Array()));
+      });
+      expect(inputs).toEqual([
+        [CAT_ID, COIN.txid],
+        [CAT_ID, SECOND_COIN.txid],
+      ]);
+    }, 30_000);
+  });
 });

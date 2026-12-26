@@ -7,7 +7,7 @@ import {
 } from 'ordpool-sdk/core';
 import { describe, expect, it, onTestFinished } from 'vitest';
 
-import { createBidAttempt } from '@shared/cat21/bid-refusals';
+import { BidPostError, bidPostSentence, createBidAttempt } from '@shared/cat21/bid-refusals';
 import { BID_IS_KEPT } from '@shared/cat21/kept-bids';
 import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
 import { SEND_REFUSALS, SendRefusedError } from '@shared/cat21/send-refusals';
@@ -29,6 +29,7 @@ import {
   refusalOpensLimits,
   refusedAllowlistAddress,
   shownConsentRefusal,
+  withoutAnotherClick,
 } from './cat21-error-copy';
 
 describe('humanizeCat21Error', () => {
@@ -569,5 +570,45 @@ describe('a click refused for a confirmation', () => {
     expect(humanizeCat21Error('intent-invariant-violated', detail)).toBe(
       'Add funds to your wallet, then try again.'
     );
+  });
+});
+
+describe('a sentence in a window that takes no approval any more', () => {
+  const NOT_POSTED = 'The orderbook did not take your bid, so it is not posted.';
+  function ofBid(code: string) {
+    return bidPostSentence(new BidPostError(code, false).message) ?? '';
+  }
+
+  it.each([
+    [
+      ofBid('network-error'),
+      'The orderbook did not confirm your bid, so it may or may not be posted.',
+    ],
+    [ofBid('session-expired'), `${NOT_POSTED} The orderbook did not accept your sign-in.`],
+    [
+      ofBid('psbt-buyer-input-unspendable'),
+      `${NOT_POSTED} A coin that pays for it is already spent, or the orderbook does not know it yet.`,
+    ],
+    [ofBid('ord-lookup-failed'), `${NOT_POSTED} It could not check the cat just now.`],
+    [ofBid('prevout-fetch-failed'), `${NOT_POSTED} It could not check your coins just now.`],
+    [ofBid('rate-limited'), `${NOT_POSTED} Too many bids in a short time.`],
+    [
+      humanizeCat21Error('funding-selection-changed'),
+      'The funding coin changed since you reviewed it.',
+    ],
+    [
+      CONSENT_STALE.userMessage,
+      'What goes along with this transaction changed after you confirmed it.',
+    ],
+  ])('loses its invitation to approve again: %s', (sentence, rest) => {
+    expect(withoutAnotherClick(sentence)).toBe(rest);
+  });
+
+  it.each([
+    ofBid('cats-bundle-drift'),
+    ofBid('bid-below-orderbook-floor'),
+    'Add funds to your wallet, then try again.',
+  ])('stays as it is without one: %s', sentence => {
+    expect(withoutAnotherClick(sentence)).toBe(sentence);
   });
 });

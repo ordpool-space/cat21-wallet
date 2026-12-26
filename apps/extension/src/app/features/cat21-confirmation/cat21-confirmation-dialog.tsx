@@ -103,6 +103,10 @@ interface Cat21ConfirmationDialogProps {
   onOpenLimits: (() => void) | null;
   /** The intent came from an agent over the wallet's bridge, not from the person's click. */
   requestedByAgent?: boolean;
+  /**
+   * The agent has its one answer: the values stay readable, and nothing is approved any more.
+   */
+  isAgentAnswered?: boolean;
 }
 
 /**
@@ -170,7 +174,7 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
     costLine,
     fundingNotice,
     uncheckedNotice,
-    approveDisabled,
+    approveDisabled: isHeld,
     approveHeldReason,
     onTryAgain,
     shown,
@@ -181,7 +185,9 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
     submitErrorTitle,
     onOpenLimits,
     requestedByAgent,
+    isAgentAnswered = false,
   } = props;
+  const approveDisabled = isHeld || isAgentAnswered;
   const rowValues = cat21ConfirmationRows();
   return (
     <Content>
@@ -275,8 +281,13 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
           })}
         </Flex>
         {costLine}
-        {fundingNotice}
-        {uncheckedNotice}
+        {fundingNotice || uncheckedNotice ? (
+          // Off as a whole once the agent has its answer: no pick, no tick and no new read.
+          <styled.fieldset disabled={isAgentAnswered} display="contents">
+            {fundingNotice}
+            {uncheckedNotice}
+          </styled.fieldset>
+        ) : null}
         {submitError ? (
           <ErrorLabel
             data-testid="cat21-confirmation-error"
@@ -296,12 +307,12 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
             Open your spending limits
           </Button>
         ) : null}
-        {approveHeldReason ? (
+        {approveHeldReason && !isAgentAnswered ? (
           <styled.p textStyle="body.02" data-testid="cat21-confirmation-held">
             {approveHeldReason}
           </styled.p>
         ) : null}
-        {onTryAgain ? (
+        {onTryAgain && !isAgentAnswered ? (
           <styled.button
             type="button"
             onClick={onTryAgain}

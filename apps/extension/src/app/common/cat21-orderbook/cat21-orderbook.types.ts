@@ -151,7 +151,9 @@ export interface Cat21OrderbookError {
 }
 
 /** Told behind the code when nobody knows whether the ask arrived. */
-const ASK_IS_OPEN = 'The orderbook did not confirm the ask, so it may or may not be published.';
+/** What an agent hears when nobody knows whether the orderbook took the ask. */
+export const ASK_IS_OPEN =
+  'The orderbook did not confirm the ask, so it may or may not be published.';
 
 /** An ask the orderbook did not take or did not confirm, carrying its mapped error. */
 export class Cat21AskPublishError extends Error {

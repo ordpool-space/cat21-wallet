@@ -22,6 +22,9 @@
  *        d. posts the result back over the NMH port with the
  *           agent-side `id` so the MCP host can resolve its pending
  *           promise
+ *           A window closed after its request may have sent something
+ *           is answered with `result-unknown` and the txid, one closed
+ *           before that with the refusal of "Cancel"
  *        e. clears the storage entry
  *
  * Why every step is dependency-injected: the production callbacks
@@ -40,7 +43,10 @@ import { type RouteUrls } from '@shared/route-urls';
 
 import {
   type SessionStorageLike,
+  cat21ActionForRoute,
   clearCat21Request,
+  endUnsentCat21Request,
+  outcomeUnknownResult,
   routeForCat21IntentType,
   stashCat21Request,
 } from './popup-bridge';
@@ -93,8 +99,32 @@ interface NmhPortPostMessage {
 // HACK -- Cat21: removed `export` (caller passes inline; restore on broader use). HARD RULE #5.
 interface RelayNmhMessageDeps {
   storage: SessionStorageLike;
-  triggerPopupOpen(route: RouteUrls, urlParams: URLSearchParams): Promise<void>;
+  /** Resolves with the window that was opened. */
+  triggerPopupOpen(route: RouteUrls, urlParams: URLSearchParams): Promise<unknown>;
   waitForPopupResult(requestId: string): Promise<Cat21RpcResult>;
+  /** Resolves once the window `triggerPopupOpen` opened is closed. */
+  waitForPopupClose(opened: unknown): Promise<void>;
+}
+
+/**
+ * The answer once the window is closed and told nothing: nobody is left to. A request
+ * that sent nothing ends here, so no other window sends for it after the refusal.
+ */
+async function answerOfClosedPopup(
+  closed: Promise<void>,
+  storage: SessionStorageLike,
+  requestId: string,
+  route: RouteUrls
+): Promise<Cat21RpcResult> {
+  await closed;
+  const action = cat21ActionForRoute(route);
+  const end = await endUnsentCat21Request(storage, requestId).catch(() => null);
+  if (end === null) return outcomeUnknownResult(null, action);
+  if (end.state === 'out') return outcomeUnknownResult(end.txid, action);
+  return {
+    ok: false,
+    value: { reason: 'transport-not-trusted-for-autonomous', detail: 'user-rejected' },
+  };
 }
 
 /**
@@ -114,8 +144,12 @@ export async function relayNmhMessageThroughPopup(
     storage: deps.storage,
   });
   try {
-    await deps.triggerPopupOpen(routeForCat21IntentType(msg.type), urlParams);
-    const result = await deps.waitForPopupResult(requestId);
+    const route = routeForCat21IntentType(msg.type);
+    const opened = await deps.triggerPopupOpen(route, urlParams);
+    const result = await Promise.race([
+      deps.waitForPopupResult(requestId),
+      answerOfClosedPopup(deps.waitForPopupClose(opened), deps.storage, requestId, route),
+    ]);
     port.postMessage({
       type: `${msg.replyType ?? msg.type}:result`,
       id: msg.id,

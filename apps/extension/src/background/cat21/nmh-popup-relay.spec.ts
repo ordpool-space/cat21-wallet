@@ -61,6 +61,7 @@ describe('relayNmhMessageThroughPopup', () => {
           expect(stashedKeys.length).toBe(1);
           return Promise.resolve();
         },
+        waitForPopupClose: () => new Promise<void>(() => undefined),
         waitForPopupResult() {
           calls.push('wait');
           return Promise.resolve(mintResult);
@@ -81,6 +82,7 @@ describe('relayNmhMessageThroughPopup', () => {
       {
         storage,
         triggerPopupOpen: () => Promise.resolve(),
+        waitForPopupClose: () => new Promise<void>(() => undefined),
         waitForPopupResult: () => Promise.resolve(mintResult),
       }
     );
@@ -103,6 +105,7 @@ describe('relayNmhMessageThroughPopup', () => {
       {
         storage,
         triggerPopupOpen: () => Promise.resolve(),
+        waitForPopupClose: () => new Promise<void>(() => undefined),
         waitForPopupResult: () => Promise.resolve(mintResult),
       }
     );
@@ -118,12 +121,53 @@ describe('relayNmhMessageThroughPopup', () => {
       relayNmhMessageThroughPopup({ id: 'nmh-1', type: 'cat21_mint', payload: mintIntent }, port, {
         storage,
         triggerPopupOpen: () => Promise.reject(new Error('popup blocked')),
+        waitForPopupClose: () => new Promise<void>(() => undefined),
         waitForPopupResult: () => Promise.resolve(mintResult),
       })
     ).rejects.toThrow('popup blocked');
 
     expect(Object.keys(storage.state)).toEqual([]);
     expect(port.postMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['ends the request, and the agent hears a refusal', false],
+    ['the storage fails: the agent hears that the outcome is unknown', true],
+  ])('a window closed before anything left: %s', async (_name, isStorageBroken) => {
+    const storage = makeFakeStorage();
+    const port = { postMessage: vi.fn() };
+    let leftAtAnswer: string[] | null = null;
+    port.postMessage.mockImplementation(() => {
+      leftAtAnswer = Object.keys(storage.state);
+    });
+    await relayNmhMessageThroughPopup(
+      { id: 'nmh-1', type: 'cat21_mint', payload: mintIntent },
+      port,
+      {
+        storage: isStorageBroken
+          ? { ...storage, get: () => Promise.reject(new Error('The storage failed')) }
+          : storage,
+        triggerPopupOpen: () => Promise.resolve(),
+        waitForPopupClose: () => Promise.resolve(),
+        waitForPopupResult: () => new Promise<never>(() => undefined),
+      }
+    );
+    expect(port.postMessage).toHaveBeenCalledTimes(1);
+    expect(port.postMessage).toHaveBeenCalledWith({
+      type: 'cat21_mint:result',
+      id: 'nmh-1',
+      payload: {
+        ok: false,
+        value: isStorageBroken
+          ? {
+              reason: 'result-unknown',
+              detail:
+                'The transaction may have been sent. Check your activity before you try again.',
+            }
+          : { reason: 'transport-not-trusted-for-autonomous', detail: 'user-rejected' },
+      },
+    });
+    expect(leftAtAnswer).toHaveLength(isStorageBroken ? 1 : 0);
   });
 
   it('routes each cat21_* type to its dedicated confirm URL', async () => {
@@ -136,6 +180,7 @@ describe('relayNmhMessageThroughPopup', () => {
         opened.push(route);
         return Promise.resolve();
       },
+      waitForPopupClose: () => new Promise<void>(() => undefined),
       waitForPopupResult: () => Promise.resolve(mintResult),
     };
 

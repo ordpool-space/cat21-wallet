@@ -1,7 +1,7 @@
 import { askLockWith } from '@background/messaging/undelivered-answers';
 
 /** One holder of a name after the other, as the lock manager of the browser gives it. */
-function lockManager() {
+export function lockManager() {
   const last = new Map<string, Promise<unknown>>();
   return {
     request(name: string, callback: () => Promise<unknown>) {

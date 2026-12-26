@@ -1,14 +1,18 @@
+import { lockManager } from '@tests/unit/request-window';
 import { storedRoot } from '@tests/unit/stored-root';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RouteUrls } from '@shared/route-urls';
 import { walletIdOf } from '@shared/storage/wallet-of-window';
 
 import {
+  REQUEST_STORAGE_TIMEOUT_MS,
   type SessionStorageLike,
   cat21ActionForRoute,
   cat21RequestStorageKey,
+  claimCat21Outgoing,
   clearCat21Request,
+  endUnsentCat21Request,
   fetchCat21Request,
   routeForCat21IntentType,
   stashCat21Request,
@@ -196,5 +200,90 @@ describe('a request that stayed when its wallet was removed', () => {
     storeWallet('two');
     storage.state[cat21RequestStorageKey('old')] = { intent: mintIntent, transport: 'mcp-nmh' };
     expect(await fetchCat21Request(storage, 'old')).toBeNull();
+  });
+});
+
+describe('what a request sends', () => {
+  const TXID = 'ab'.repeat(32);
+  const REQUEST_ID = 'to-send';
+
+  beforeEach(() => {
+    vi.stubGlobal('navigator', { locks: lockManager() });
+    return () => vi.unstubAllGlobals();
+  });
+
+  async function stashed() {
+    const storage = makeFakeStorage();
+    await stashCat21Request({
+      intent: mintIntent,
+      transport: 'mcp-nmh',
+      storage,
+      generateId: () => REQUEST_ID,
+    });
+    return storage;
+  }
+
+  it('is stored with it for the first that asks, and stays', async () => {
+    const storage = await stashed();
+    const claims = [TXID, 'cd'.repeat(32)].map(txid =>
+      claimCat21Outgoing(storage, REQUEST_ID, txid)
+    );
+    expect(await Promise.all(claims)).toEqual(['claimed', 'already-out']);
+    expect(await endUnsentCat21Request(storage, REQUEST_ID)).toEqual({ state: 'out', txid: TXID });
+    expect(await fetchCat21Request(storage, REQUEST_ID)).toMatchObject({
+      intent: mintIntent,
+      outgoingTxid: TXID,
+    });
+  });
+
+  it('is nothing once the request is over', async () => {
+    const storage = await stashed();
+    expect(await endUnsentCat21Request(storage, REQUEST_ID)).toEqual({ state: 'ended' });
+    expect(await claimCat21Outgoing(storage, REQUEST_ID, TXID)).toBe('ended');
+    expect(await endUnsentCat21Request(storage, REQUEST_ID)).toEqual({ state: 'gone' });
+    expect(storage.state).toEqual({});
+  });
+
+  describe('while the storage takes its time', () => {
+    const noAnswer = 'the storage of the requests did not answer';
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      return () => vi.useRealTimers();
+    });
+
+    function after<T>(ms: number, give: () => T): Promise<T> {
+      return new Promise(resolve => setTimeout(() => resolve(give()), ms));
+    }
+
+    it.each([
+      ['a read', (storage: SessionStorageLike) => fetchCat21Request(storage, REQUEST_ID)],
+      ['a claim', (storage: SessionStorageLike) => claimCat21Outgoing(storage, REQUEST_ID, TXID)],
+      ['an end', (storage: SessionStorageLike) => endUnsentCat21Request(storage, REQUEST_ID)],
+    ])('%s that gets no answer rejects', async (_name, ask) => {
+      const storage = { ...(await stashed()), get: () => new Promise<never>(() => undefined) };
+      const rejects = expect(ask(storage)).rejects.toThrow(noAnswer);
+      await vi.advanceTimersByTimeAsync(REQUEST_STORAGE_TIMEOUT_MS);
+      await rejects;
+    });
+
+    it('a claim its window has given up on is not stored any more', async () => {
+      const storage = await stashed();
+      const { get } = storage;
+      const most = REQUEST_STORAGE_TIMEOUT_MS - 500;
+      storage.get = keys => after(most, () => get(keys)).then(found => found);
+      // Another window has its turn first.
+      void navigator.locks.request(cat21RequestStorageKey(REQUEST_ID), () =>
+        after(most, () => undefined)
+      );
+      const rejects = expect(claimCat21Outgoing(storage, REQUEST_ID, TXID)).rejects.toThrow(
+        noAnswer
+      );
+      await vi.advanceTimersByTimeAsync(2 * REQUEST_STORAGE_TIMEOUT_MS);
+      await rejects;
+      const key = cat21RequestStorageKey(REQUEST_ID);
+      expect(storage.state[key]).toMatchObject({ intent: mintIntent });
+      expect(storage.state[key]).not.toHaveProperty('outgoingTxid');
+    });
   });
 });

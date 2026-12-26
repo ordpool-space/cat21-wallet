@@ -446,3 +446,11 @@ export function errorBesideNotice(
   const boxSaysIt = errorCode === fundsMissingCode || errorCode === limitCode;
   return model.kind === 'insufficient' && boxSaysIt ? null : error;
 }
+
+/**
+ * A sentence without its invitation to approve once more, for a window that takes no
+ * approval any more.
+ */
+export function withoutAnotherClick(sentence: string): string {
+  return sentence.replace(/ [^.]*\b(?:approve again|read the list below again)\b[^.]*\./iu, '');
+}

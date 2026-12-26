@@ -42,6 +42,8 @@ type Cat21RequestFromUrlState =
       requestId: string;
       intent: Cat21Intent;
       transport: Cat21Transport;
+      /** Something may have left for the request before this page was loaded. */
+      isMaybeOut: boolean;
     }
   | { status: 'expired'; requestId: string }
   | { status: 'error'; requestId: string; message: string };
@@ -56,7 +58,7 @@ type Cat21RequestFromUrlState =
  * `SessionStorageLike` shape `popup-bridge` defines so the same
  * type flows through both ends.
  */
-function defaultStorage(): SessionStorageLike {
+export function requestStorage(): SessionStorageLike {
   return {
     set(items) {
       return chrome.storage.session.set(items);
@@ -88,13 +90,13 @@ export function useCat21RequestFromUrl(
   const params = new URLSearchParams(location.search);
   const requestId = params.get('cat21RequestId');
 
-  // `defaultStorage()` builds a fresh object; as an inline default param it
+  // `requestStorage()` builds a fresh object; as an inline default param it
   // was a NEW reference every render, so the effect below (dep: [requestId,
   // storage]) re-fired on every render and its setState spun into an infinite
   // render loop (React "Maximum update depth exceeded") whenever a
   // `cat21RequestId` was present (the Path-3 / NMH auto-confirm path).
   // Memoize so the storage reference is stable across renders.
-  const storage = useMemo(() => storageOverride ?? defaultStorage(), [storageOverride]);
+  const storage = useMemo(() => storageOverride ?? requestStorage(), [storageOverride]);
 
   const [state, setState] = useState<Cat21RequestFromUrlState>(
     requestId ? { status: 'loading', requestId } : { status: 'idle' }
@@ -120,6 +122,7 @@ export function useCat21RequestFromUrl(
           requestId,
           intent: stashed.intent,
           transport: stashed.transport,
+          isMaybeOut: stashed.outgoingTxid !== undefined,
         });
       } catch (err) {
         if (cancelled) return;

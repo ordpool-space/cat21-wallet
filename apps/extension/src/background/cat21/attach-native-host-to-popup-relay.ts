@@ -112,7 +112,7 @@ function isNmhMutatingRequest(msg: unknown): msg is NmhMutatingRequest {
  *   - `storage`: thin adapter around `chrome.storage.session`
  *   - `triggerPopupOpen`: `triggerRequestPopupWindowOpen` (must
  *     match the type `(RouteUrls, URLSearchParams) => Promise<...>`
- *     since the relay only awaits the call, doesn't read the return)
+ *     with the opened window, whose closing the relay waits for)
  *   - `onMessage`: `chrome.runtime.onMessage` (the
  *     {addListener, removeListener} pair `subscribeToCat21Result`
  *     needs)
@@ -207,12 +207,36 @@ interface AttachArgs {
  */
 const RELAY_AUTONOMOUS_ROUNDTRIP_TIMEOUT_MS = 120_000;
 
+/** The window `chrome.windows.create` resolved with, by its id. */
+function windowIdOf(opened: unknown): number | null {
+  return typeof opened === 'object' &&
+    opened !== null &&
+    'id' in opened &&
+    typeof opened.id === 'number'
+    ? opened.id
+    : null;
+}
+
+/** Resolves once the window is closed; a window without an id is never seen closing. */
+function waitForPopupClose(opened: unknown): Promise<void> {
+  const openedId = windowIdOf(opened);
+  return new Promise(resolve => {
+    if (openedId === null) return;
+    function listener(closedId: number) {
+      if (closedId !== openedId) return;
+      chrome.windows.onRemoved.removeListener(listener);
+      resolve();
+    }
+    chrome.windows.onRemoved.addListener(listener);
+  });
+}
+
 function relayDeps(args: AttachArgs) {
   return {
     storage: args.storage,
-    triggerPopupOpen: async (route: RouteUrls, urlParams: URLSearchParams) => {
-      await args.triggerPopupOpen(route, urlParams);
-    },
+    triggerPopupOpen: (route: RouteUrls, urlParams: URLSearchParams) =>
+      args.triggerPopupOpen(route, urlParams),
+    waitForPopupClose,
     waitForPopupResult: (requestId: string) =>
       subscribeToCat21Result(args.onMessage, requestId, args.verifyResultBusSender),
   };

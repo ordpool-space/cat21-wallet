@@ -8,9 +8,13 @@ import { type AssetConsent, NBSP, consentGiven, formatSatAmount } from 'ordpool-
 import { getBitcoinExplorerLink } from '@leather.io/features';
 import { getCat21OrdApiClient, getOrdpoolOrdBasePath } from '@leather.io/services';
 import { Button } from '@leather.io/ui';
+import { delay } from '@leather.io/utils';
 
+import { BID_NOT_CONFIRMED } from '@shared/cat21/bid-refusals';
 import { catThumbnailSrc, fetchCatById } from '@shared/cat21/cat21-ord-cats';
 import { agentLockedDetail, agentWindowLockedSentence } from '@shared/cat21/damaged-spend-record';
+import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
+import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { type OwnerChange, ownerChange } from '@shared/cat21/signed-for';
 import {
   CHECKING_LIMITS,
@@ -20,7 +24,10 @@ import {
 } from '@shared/cat21/stored-agent-policy';
 import { RouteUrls } from '@shared/route-urls';
 import { readUnlock } from '@shared/storage/goes-with-wallet';
+import { assertOwnWallet, hasLostWallet } from '@shared/storage/wallet-of-window';
+import { closeWindow } from '@shared/utils';
 
+import { useIsShown } from '@app/common/hooks/use-is-shown';
 import { useKeptFailures } from '@app/common/hooks/use-kept-failures';
 import { useReadAgainWhileHeld } from '@app/common/hooks/use-read-again-while-held';
 import { useMadeFor } from '@app/common/made-for';
@@ -57,6 +64,7 @@ import {
   refusalOpensLimits,
   refusedAllowlistAddress,
   shownConsentRefusal,
+  withoutAnotherClick,
 } from '@app/features/cat21-confirmation/cat21-error-copy';
 import {
   Cat21FundingNotice,
@@ -95,8 +103,21 @@ import { useCurrentNetworkState } from '@app/store/networks/networks.hooks';
 import { postCat21Result } from '@background/cat21/cat21-result-bus';
 import { Cat21RpcService, resolveWalletFundingTopology } from '@background/cat21/cat21-rpc.service';
 import type { Cat21Transport } from '@background/cat21/mode-resolver';
-import { cat21ActionForRoute, clearCat21Request } from '@background/cat21/popup-bridge';
-import type { Cat21Intent, Cat21RpcBidSuccess, Cat21RpcResult } from '@background/cat21/types';
+import {
+  agentAnswerOf,
+  cat21ActionForRoute,
+  claimCat21Outgoing,
+  clearCat21Request,
+  endUnsentCat21Request,
+  fetchCat21Request,
+  outcomeUnknownResult,
+} from '@background/cat21/popup-bridge';
+import type {
+  Cat21Intent,
+  Cat21RpcBidSuccess,
+  Cat21RpcDenied,
+  Cat21RpcResult,
+} from '@background/cat21/types';
 
 import { usePublishToOrderbook } from '../cat21-create-ask/use-publish-to-orderbook';
 import { amountMissingReason, isAmountShown } from './amount-shown';
@@ -110,8 +131,8 @@ import { type ShownFee, assertAskAsShown, shownFeeOf } from './signed-as-shown';
 import { tradeNamesFor } from './trade-names';
 import { useCat21CatUnit } from './use-cat21-cat-unit';
 import { useCat21FundingPreview } from './use-cat21-funding-preview';
-import { useCat21RequestFromUrl } from './use-cat21-request-from-url';
-import { useCat21RpcDeps, useCat21SpentToday } from './use-cat21-rpc-deps';
+import { requestStorage, useCat21RequestFromUrl } from './use-cat21-request-from-url';
+import { type RequestGate, useCat21RpcDeps, useCat21SpentToday } from './use-cat21-rpc-deps';
 import { useFreshFundingUtxos } from './use-fresh-funding-utxos';
 import { useHeldForShortfall } from './use-held-for-shortfall';
 import { withShownCoinNames } from './with-shown-coin-names';
@@ -121,6 +142,19 @@ const LIMITS_MISSING = {
   checking: CHECKING_LIMITS,
   'not-read': LIMITS_NOT_READ,
 };
+
+/** How long the window waits until the service worker has the answer for the agent. */
+const ANSWER_TIMEOUT_MS = 3_000;
+
+/** Whether this page is in a window of its own, as the service worker opens it, and in no tab. */
+async function isWindowOfRequest(): Promise<boolean> {
+  try {
+    return (await chrome.windows.getCurrent()).type === 'popup';
+  } catch {
+    // Not known, so the window is not closed.
+    return false;
+  }
+}
 
 /**
  * Generic container for the five Cat21 confirmation popups
@@ -164,8 +198,8 @@ function Cat21ConfirmRoute() {
   const location = useLocation();
   const navigate = useNavigate();
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // What `error` is about (`refusalCode`).
+  const [clickError, setError] = useState<string | null>(null);
+  // What `clickError` is about (`refusalCode`).
   const [errorCode, setErrorCode] = useState<string | null>(null);
   // The full address a refusal names, shown on hover over the error line.
   const [errorTitle, setErrorTitle] = useState<string | null>(null);
@@ -179,7 +213,7 @@ function Cat21ConfirmRoute() {
   // The transaction may have gone out: Approve stays held in this dialog and the
   // sentence that says so stays, whatever is picked, ticked or read again
   // (outcomeHoldsApprove).
-  const [outcomeUnknown, setOutcomeUnknown] = useState(false);
+  const [isOutcomeOfClickUnknown, setOutcomeUnknown] = useState(false);
   // Set on a successful `cat21_place_bid` (Path 2). The service already POSTed
   // the bid to the orderbook; this renders the "bid posted" acknowledgement
   // instead of silently navigating away.
@@ -189,6 +223,11 @@ function Cat21ConfirmRoute() {
   // service call. A ref is stable across renders and survives the
   // strict-mode double-invoke.
   const autoConfirmedRef = useRef(false);
+  // An agent gets one answer from this window, whatever it does after it.
+  const isAnswerSentRef = useRef(false);
+  const isShown = useIsShown();
+  // The agent has its one answer, so this window sends nothing for it any more.
+  const [isAgentAnswered, setIsAgentAnswered] = useState(false);
 
   const state = location.state as { intent?: Cat21Intent; madeFor?: unknown } | null;
   const stateIntent = state?.intent;
@@ -199,6 +238,9 @@ function Cat21ConfirmRoute() {
     urlRequest.status === 'ready' ? openedFor : state?.madeFor,
     owner
   );
+  // The page was loaded again after its request may have sent something.
+  const isMaybeOut = urlRequest.status === 'ready' && urlRequest.isMaybeOut;
+  const outcomeUnknown = isOutcomeOfClickUnknown || isMaybeOut;
   // Audit H1: gate Path 3 autoconfirm on the wallet being unlocked.
   // Otherwise an AFK user (or a sleeping wallet) sees no popup
   // interaction but the keychain access can still proceed if it's
@@ -266,7 +308,24 @@ function Cat21ConfirmRoute() {
   const shownFeeRef = useRef<ShownFee>({ kind: 'person', sats: null });
   const requestId = urlRequest.status === 'idle' ? null : urlRequest.requestId;
   const bookingRef = useRef({ requestId, isTicked: false });
-  const deps = useCat21RpcDeps(catIdHint, shownRef, shownFeeRef, bookingRef);
+  // Whether this window sent what the request asks for, or why it must not. A
+  // request that is not in the service worker's storage has one window only.
+  const outgoingRef = useRef<Awaited<ReturnType<typeof claimCat21Outgoing>> | null>(null);
+  const requestGateRef = useRef<RequestGate>({
+    assertOpen: assertRequestOpen,
+    claim: claimOutgoing,
+  });
+  requestGateRef.current = { assertOpen: assertRequestOpen, claim: claimOutgoing };
+  async function claimOutgoing(txid: string | null) {
+    if (urlRequest.status !== 'ready') return;
+    try {
+      outgoingRef.current = await claimCat21Outgoing(requestStorage(), urlRequest.requestId, txid);
+    } catch (cause) {
+      throw new SendRefusedError('storage-failed', { cause });
+    }
+    if (outgoingRef.current !== 'claimed') throw new Error('the request sends nothing any more');
+  }
+  const deps = useCat21RpcDeps(catIdHint, shownRef, shownFeeRef, bookingRef, requestGateRef);
   const orderbook = usePublishToOrderbook();
 
   // Path-3 funding gate. mint/transfer/buy read the native-segwit spendable set
@@ -530,22 +589,118 @@ function Cat21ConfirmRoute() {
   // the NMH listener's `subscribeToCat21Result` resolves; then clear
   // the storage entry (defence in depth: the relay's `finally` also
   // clears, but if the popup was killed mid-flight we still clean up).
+  // Resolves once the service worker has it, or after a while: a slow or absent
+  // receiver never settles the message.
+  async function answerAgent(requestId: string, result: Cat21RpcResult): Promise<void> {
+    if (isAnswerSentRef.current) return;
+    isAnswerSentRef.current = true;
+    if (transport === 'mcp-nmh') setIsAgentAnswered(true);
+    const answer = agentAnswerOf(result);
+    const heard = postCat21Result(msg => chrome.runtime.sendMessage(msg), requestId, answer);
+    void clearCat21Request(requestStorage(), requestId).catch(() => undefined);
+    await Promise.race([heard.catch(() => undefined), delay(ANSWER_TIMEOUT_MS)]);
+  }
+
+  // Answers with what this window did, and resolves once the agent has it. Before
+  // that the storage holds that the request takes no approval any more: by the claim of this
+  // window, or by the end of a request nothing left for. Where another window may have sent,
+  // that one answers. A storage that does not answer can tell neither, and the agent hears so.
   async function finalisePath3(requestId: string, result: Cat21RpcResult): Promise<void> {
-    await postCat21Result(msg => chrome.runtime.sendMessage(msg), requestId, result);
-    await clearCat21Request(
-      {
-        set(items) {
-          return chrome.storage.session.set(items);
-        },
-        get(keys) {
-          return chrome.storage.session.get(keys);
-        },
-        remove(keys) {
-          return chrome.storage.session.remove(keys);
-        },
-      },
-      requestId
+    if (outgoingRef.current !== 'claimed') {
+      const end = await endUnsentCat21Request(requestStorage(), requestId).catch(() => null);
+      if (end === null) {
+        await answerAgent(requestId, outcomeUnknownResult(null, declaredAction));
+        return;
+      }
+      if (end.state === 'out' || wasAnswered(end)) return;
+    }
+    await answerAgent(requestId, result);
+  }
+
+  // A request goes with its wallet. Then nobody answered it, and nobody sends for it.
+  function wasAnswered({ state }: Awaited<ReturnType<typeof endUnsentCat21Request>>) {
+    return state === 'gone' && !hasLostWallet();
+  }
+
+  // The person's "Cancel". A request that may have sent something, from this
+  // window before it was loaded again or from another one, is not refused by it.
+  async function cancelPath3(requestId: string, value: Cat21RpcDenied): Promise<void> {
+    const refusal: Cat21RpcResult = { ok: false, value };
+    const end = await endUnsentCat21Request(requestStorage(), requestId).catch(() => null);
+    if (end === null) {
+      await answerAgent(requestId, outcomeUnknownResult(null, declaredAction));
+      return;
+    }
+    if (wasAnswered(end)) return;
+    await answerAgent(
+      requestId,
+      end.state === 'out' ? outcomeUnknownResult(end.txid, declaredAction) : refusal
     );
+  }
+
+  // The window the service worker opened for the request closes, as the ones of the sites do.
+  // A tab in which the person opened the wallet never does: it goes back.
+  async function leave(): Promise<void> {
+    if (urlRequest.status === 'ready' && (await isWindowOfRequest())) {
+      closeWindow();
+      return;
+    }
+    if (isShown()) void navigate(-1);
+  }
+
+  // Leaves once `answered` is over: the page can end with it, and with the page whatever it
+  // has not sent yet.
+  async function leaveAfter(answered: Promise<void>): Promise<void> {
+    await answered;
+    if (isShown()) await leave();
+  }
+
+  // Why the request takes no approval any more, or null while it takes one.
+  async function readRequestEnd(): Promise<'already-out' | 'ended' | null> {
+    if (urlRequest.status !== 'ready') return null;
+    const stashed = await fetchCat21Request(requestStorage(), urlRequest.requestId);
+    if (!stashed) {
+      // Without its wallet the service says why nothing is signed.
+      const isOwn = await assertOwnWallet().then(
+        () => true,
+        () => false
+      );
+      return isOwn ? 'ended' : null;
+    }
+    return stashed.outgoingTxid === undefined ? null : 'already-out';
+  }
+
+  // What this window says when another one sent for the request, or answered it. An
+  // ask sends no transaction, so nothing is said about one.
+  function maybeOutSentence(): string | null {
+    if (declaredAction === 'create_ask') return null;
+    return declaredAction === 'place_bid'
+      ? withoutAnotherClick(BID_NOT_CONFIRMED)
+      : outcomeUnknownText.line;
+  }
+
+  // Asked right before a booking, since the checks after the click take their time.
+  async function assertRequestOpen() {
+    let end;
+    try {
+      end = await readRequestEnd();
+    } catch (cause) {
+      throw new SendRefusedError('storage-failed', { cause });
+    }
+    if (end === null) return;
+    outgoingRef.current = end;
+    throw new Error('the request takes no approval any more');
+  }
+
+  function showRequestEnd(end: 'already-out' | 'ended') {
+    setError(maybeOutSentence());
+    setOutcomeUnknown(true);
+    if (end === 'ended' && transport === 'mcp-nmh') setIsAgentAnswered(true);
+  }
+
+  function requestUnreadable(): Cat21RpcResult {
+    const { message } = new SendRefusedError('storage-failed');
+    return { ok: false, value: { reason: 'broadcast-failed', detail: message } };
   }
 
   // Confirm shared between user-click and Path-3-auto. Idempotent
@@ -567,17 +722,27 @@ function Cat21ConfirmRoute() {
     setErrorTitle(null);
     setConsentRefusal(null);
     void (async () => {
-      const result = await runService(action);
-      setIsSubmitting(false);
-      if (urlRequest.status === 'ready') {
-        // Deliver the result to the agent's result bus (Path 3), FIRE-AND-
-        // FORGET: the NMH relay listens for it, so the popup must not await a
-        // response. A slow or absent receiver otherwise HANGS the underlying
-        // sendMessage, which stalled the popup's own outcome below and left an
-        // autonomous denial invisible in the briefly-flashed popup. Decouple
-        // the agent-bus post from the human-visible outcome.
-        void finalisePath3(urlRequest.requestId, result).catch(() => undefined);
+      // The stored request decides, not what this window knows of it: before the checks
+      // here, before the booking in `assertRequestOpen`, before anything leaves in
+      // `claimOutgoing`. One that cannot be read signs nothing.
+      const end = await readRequestEnd().catch(() => 'unreadable' as const);
+      if (end === 'already-out' || end === 'ended') {
+        setIsSubmitting(false);
+        showRequestEnd(end);
+        return;
       }
+      const result = end === 'unreadable' ? requestUnreadable() : await runService(action);
+      setIsSubmitting(false);
+      if (outgoingRef.current === 'already-out' || outgoingRef.current === 'ended') {
+        showRequestEnd(outgoingRef.current);
+        return;
+      }
+      // Deliver the result to the agent's result bus (Path 3). What the person
+      // sees below does not wait for it, only the way back does.
+      const answered =
+        urlRequest.status === 'ready'
+          ? finalisePath3(urlRequest.requestId, result)
+          : Promise.resolve();
       if (result.ok) {
         if (transport === 'popup' && result.value.kind === 'ask' && action.kind === 'create_ask') {
           const { ask } = result.value;
@@ -605,7 +770,7 @@ function Cat21ConfirmRoute() {
           setBidPosted(result.value);
           return;
         }
-        void navigate(-1);
+        await leaveAfter(answered);
         return;
       }
       const { reason, detail } = result.value;
@@ -648,21 +813,20 @@ function Cat21ConfirmRoute() {
     if (declaredRequest == null) {
       if (autoConfirmedRef.current) return;
       autoConfirmedRef.current = true;
-      // Fire-and-forget, like the confirm path below: the NMH relay listens for
-      // the post, so the popup must not wait on a response that may never come.
       void finalisePath3(urlRequest.requestId, {
         ok: false,
         value: {
           reason: 'intent-shape-invalid',
           detail: `declared-action-mismatch: the payload is not a ${declaredAction ?? 'known'} intent`,
         },
-      }).catch(() => undefined);
+      });
       return;
     }
     // Only an NMH request that explicitly declares `mode: 'autonomous'` may
     // auto-sign without a human click; every other request falls through to the
     // human-confirm dialog below (see `mayAutoConfirm`).
     if (!mayAutoConfirm(urlRequest)) return;
+    if (urlRequest.isMaybeOut) return;
     if (autoConfirmedRef.current) return;
     if (otherOwner) {
       autoConfirmedRef.current = true;
@@ -672,7 +836,7 @@ function Cat21ConfirmRoute() {
           reason: 'intent-invariant-violated',
           detail: `${otherOwner}: ${otherOwnerInRequestText}`,
         },
-      }).catch(() => undefined);
+      });
       return;
     }
     // Audit H1: locked-wallet gate. Never let the autoconfirm reach a service
@@ -820,9 +984,7 @@ function Cat21ConfirmRoute() {
   // orderbook publish in flight or settled: replaces the confirmation
   // dialog once the createAsk gate has succeeded (Path 2 only).
   if (orderbook.state.step !== 'idle') {
-    return (
-      <Cat21OrderbookPublishStatus state={orderbook.state} onClose={() => void navigate(-1)} />
-    );
+    return <Cat21OrderbookPublishStatus state={orderbook.state} onClose={() => void leave()} />;
   }
 
   // Bid posted (Path 2 buy success): the service already published the
@@ -841,7 +1003,7 @@ function Cat21ConfirmRoute() {
             variant="solid"
             fullWidth
             type="button"
-            onClick={() => void navigate(-1)}
+            onClick={() => void leave()}
             data-testid="cat21-bid-posted-done"
           >
             Done
@@ -870,6 +1032,9 @@ function Cat21ConfirmRoute() {
     ownDeclared?.kind === 'accept_bid'
       ? new Cat21RpcService(deps).acceptBidRefusal(ownDeclared.intent)
       : null;
+  const errorOfClick = clickError ?? (isMaybeOut ? maybeOutSentence() : null);
+  const error =
+    isAgentAnswered && errorOfClick !== null ? withoutAnotherClick(errorOfClick) : errorOfClick;
   // Why nothing goes on for another account or network. A try that was signed, or may
   // have gone out, keeps its own sentence.
   const isTried =
@@ -1042,11 +1207,15 @@ function Cat21ConfirmRoute() {
       ? assetConsentRequest
       : null;
   const landingBoxes = catUnitView?.kind === 'refused' ? [] : (mintLanding?.requests ?? []);
-  const refusalSentence = shownConsentRefusal(
+  const refusalOfClick = shownConsentRefusal(
     consentRefusal,
     [...(catCoinBox ? [catCoinBox] : []), ...landingBoxes],
     assetConsents
   );
+  const refusalSentence =
+    isAgentAnswered && refusalOfClick !== null
+      ? withoutAnotherClick(refusalOfClick)
+      : refusalOfClick;
   const fundingNotice =
     refusalSentence == null && !signedBefore.isSigned ? (
       fundingArea
@@ -1152,17 +1321,21 @@ function Cat21ConfirmRoute() {
         refusalSentence,
         signedBefore.isSigned,
       ])}
+      isAgentAnswered={isAgentAnswered}
       onApprove={() => confirm(declared)}
       onReject={() => {
-        if (urlRequest.status === 'ready') {
-          void finalisePath3(urlRequest.requestId, {
-            ok: false,
-            value: agentLock
-              ? { reason: 'policy-denied', detail: agentLockedDetail(agentLock.opensAt) }
-              : { reason: 'transport-not-trusted-for-autonomous', detail: 'user-rejected' },
-          });
+        if (urlRequest.status !== 'ready') {
+          void leave();
+          return;
         }
-        void navigate(-1);
+        setIsSubmitting(true);
+        const answered = cancelPath3(
+          urlRequest.requestId,
+          agentLock
+            ? { reason: 'policy-denied', detail: agentLockedDetail(agentLock.opensAt) }
+            : { reason: 'transport-not-trusted-for-autonomous', detail: 'user-rejected' }
+        );
+        void leaveAfter(answered).finally(() => setIsSubmitting(false));
       }}
     />
   );

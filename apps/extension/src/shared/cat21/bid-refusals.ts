@@ -221,6 +221,10 @@ export function createBidAttempt(tries: BidTries) {
   };
 }
 
+/** What a person reads when nobody knows whether the orderbook took the bid. */
+export const BID_NOT_CONFIRMED =
+  'The orderbook did not confirm your bid, so it may or may not be posted. Approve again to post the same bid.';
+
 /** The person's sentence for a bid that may be posted or was refused; null for any other text. */
 export function bidPostSentence(text: string): string | null {
   if (text.includes(EARLIER_TRY)) {
@@ -229,7 +233,7 @@ export function bidPostSentence(text: string): string | null {
       : 'Your bid could not be posted to the orderbook this time, but an earlier try may be posted. Try again in a moment.';
   }
   if (text.includes(BID_IS_KEPT)) {
-    return 'The orderbook did not confirm your bid, so it may or may not be posted. Approve again to post the same bid.';
+    return BID_NOT_CONFIRMED;
   }
   const code = /([a-z0-9-]+)\. The orderbook did not take the bid/u.exec(text)?.[1];
   if (!isBidRefusalCode(code)) return null;
