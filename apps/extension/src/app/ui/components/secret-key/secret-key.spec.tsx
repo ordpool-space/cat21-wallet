@@ -2,8 +2,8 @@
 /**
  * @test-kind component
  * Real:   the Secret Key with its buttons, the copying up to the call of the browser
- * Faked:  the way to the next page, `execCommand` of the browser, analytics
- * Proves: when the backup button is ready
+ * Faked:  the way to the next page, `execCommand` of the browser, analytics, where things are laid out
+ * Proves: when the backup button is ready, and when the page scrolls to the words
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
@@ -131,4 +131,71 @@ it('no word of another Secret Key stays on the page, also one that is in it twic
   expect(wordsOnPage()).toBe(hidden);
   press(SettingsSelectors.ShowSecretKeyBtn);
   expect(wordsOnPage()).toBe(otherWords);
+});
+
+describe('a press on "Show key" brings the words into view', () => {
+  /** How the page scrolled, and the first number in what it scrolled to. */
+  const scrolledTo = vi.fn<(options: unknown, firstNumber: string | null | undefined) => void>();
+
+  function boxOf(top: number, bottom: number) {
+    return new DOMRect(0, top, 390, bottom - top);
+  }
+  /** The buttons have a place of their own; every other element has the one of the words. */
+  function layOut({ words: [top, bottom], buttons }: { words: [number, number]; buttons: number }) {
+    vi.spyOn(window.Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element
+    ) {
+      const isWords = this.querySelector(`[data-testid="${OnboardingSelectors.SecretKey}"]`);
+      return isWords ? boxOf(top, bottom) : boxOf(buttons, buttons + 140);
+    });
+  }
+
+  beforeEach(() => {
+    scrolledTo.mockClear();
+    // jsdom has none.
+    Object.defineProperty(window.Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      value(this: Element, options: unknown) {
+        scrolledTo(options, this.querySelector('span')?.textContent);
+      },
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(window.Element.prototype, 'scrollIntoView');
+  });
+
+  it.each([
+    ['they start behind the buttons', { words: [470, 1_086], buttons: 460 }],
+    ['the last ones are behind the buttons', { words: [100, 716], buttons: 460 }],
+    ['the first ones are above the window', { words: [-1, 400], buttons: 460 }],
+  ] satisfies [string, Parameters<typeof layOut>[0]][])('when %s', (_, places) => {
+    layOut(places);
+    render(<SecretKey secretKey={words} />);
+    expect(scrolledTo).not.toHaveBeenCalled();
+    press(SettingsSelectors.ShowSecretKeyBtn);
+    expect(wordsOnPage()).toBe(words);
+    expect(scrolledTo.mock.calls).toEqual([[{ block: 'start' }, '1.']]);
+  });
+
+  it('but the page stays where all of them are in view', () => {
+    layOut({ words: [0, 460], buttons: 460 });
+    render(<SecretKey secretKey={words} />);
+    press(SettingsSelectors.ShowSecretKeyBtn);
+    expect(wordsOnPage()).toBe(words);
+    expect(scrolledTo).not.toHaveBeenCalled();
+  });
+
+  it('and neither "Hide key" nor "Copy" moves the page', () => {
+    layOut({ words: [470, 1_086], buttons: 460 });
+    render(<SecretKey secretKey={words} />);
+    press(SettingsSelectors.CopyKeyToClipboardBtn);
+    expect(copy).toHaveBeenCalledTimes(1);
+    expect(scrolledTo).not.toHaveBeenCalled();
+    press(SettingsSelectors.ShowSecretKeyBtn);
+    expect(scrolledTo).toHaveBeenCalledTimes(1);
+    press(SettingsSelectors.ShowSecretKeyBtn);
+    expect(wordsOnPage()).toBe(hidden);
+    expect(scrolledTo).toHaveBeenCalledTimes(1);
+  });
 });

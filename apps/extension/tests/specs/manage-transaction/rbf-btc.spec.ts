@@ -1,5 +1,5 @@
 import { hexToBytes } from '@noble/hashes/utils';
-import { type Locator, type Page, expect } from '@playwright/test';
+import { type Page, expect } from '@playwright/test';
 import * as btc from '@scure/btc-signer';
 import {
   TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
@@ -22,6 +22,7 @@ import type { BitcoinTx } from '@leather.io/models';
 
 import { test } from '../../fixtures/fixtures';
 import { takeUxPicture } from '../../fixtures/ux-picture';
+import { expectWholeAndUncovered } from '../../fixtures/whole-and-uncovered';
 
 // HACK -- Cat21: the list's own reads wait behind the sign-in scan of the account's
 // addresses, in the request limiter of packages/query (bitcoin-rate-limiter.ts).
@@ -39,28 +40,6 @@ function spentCoins(tx: BitcoinTx) {
     address: prevout.scriptpubkey_address,
     inscribed: false,
   }));
-}
-
-/** HACK -- Cat21: an element is on the screen as a whole, with nothing over any part of it. */
-async function expectWholeAndUncovered(locator: Locator) {
-  await expect
-    .poll(() =>
-      locator.evaluate(element => {
-        const { x, y, width, height } = element.getBoundingClientRect();
-        const inset = 4;
-        const steps = [0, 0.25, 0.5, 0.75, 1];
-        return steps.flatMap(down =>
-          steps.flatMap(across => {
-            const met = document.elementFromPoint(
-              x + inset + (width - 2 * inset) * across,
-              y + inset + (height - 2 * inset) * down
-            );
-            return element.contains(met) ? [] : [{ across, down, met: met?.outerHTML ?? null }];
-          })
-        );
-      })
-    )
-    .toEqual([]);
 }
 
 /** HACK -- Cat21: the fee-rate field with its label. */

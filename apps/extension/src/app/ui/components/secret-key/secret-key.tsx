@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
@@ -41,8 +41,19 @@ export function SecretKey({ secretKey }: SecretKeyProps) {
   const secretKeyWords = useMemo(() => secretKey?.split(' '), [secretKey]);
 
   const onCopyToClipboard = copyToClipboard;
-  // HACK -- Cat21: see `readyKey`.
+  /* HACK -- Cat21: in a small window the words start below its lower edge, behind the buttons.
+     Where all of them are in view the page stays as it is. */
+  const wordsRef = useRef<HTMLDivElement>(null);
+  const buttonsRef = useRef<HTMLDivElement>(null);
+  function bringWordsIntoView() {
+    if (!wordsRef.current || !buttonsRef.current) return;
+    const { top, bottom } = wordsRef.current.getBoundingClientRect();
+    if (top >= 0 && bottom <= buttonsRef.current.getBoundingClientRect().top) return;
+    wordsRef.current.scrollIntoView({ block: 'start' });
+  }
+  // HACK -- Cat21: see `readyKey` and `bringWordsIntoView`.
   function toggleSecretKey() {
+    if (!showSecretKey) bringWordsIntoView();
     setShownKey(showSecretKey ? null : secretKey);
     setReadyKey(secretKey);
   }
@@ -54,13 +65,14 @@ export function SecretKey({ secretKey }: SecretKeyProps) {
 
   return (
     <Stack gap="space.05">
-      <SecretKeyGrid>
+      <SecretKeyGrid ref={wordsRef}>
         {secretKeyWords?.map((word, index) => (
           // HACK -- Cat21: a Secret Key can have a word twice. Upstream: key={word}
           <SecretKeyWord key={index} word={showSecretKey ? word : '******'} num={index + 1} />
         ))}
       </SecretKeyGrid>
       <Flex
+        ref={buttonsRef}
         gap="space.02"
         pb="space.05"
         pt="space.03"
