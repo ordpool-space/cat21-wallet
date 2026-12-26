@@ -130,4 +130,7 @@ describe('the session', () => {
     await removeLeftOver();
     expect(browser.session.all()).toEqual({ ...own, ...now });
   });
+
+  it.todo('never answers: another window still gets its turn');
+  it.todo('answers once and never again: another window still gets its turn');
 });
