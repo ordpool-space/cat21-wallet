@@ -211,6 +211,8 @@ export async function readTransaction(
 ): Promise<NetworkTransaction> {
   const response = await fetch(`${bitcoinUrl}/tx/${txid}`, {
     cache: 'no-store',
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
     signal: AbortSignal.timeout(OUTSPEND_TIMEOUT_MS),
   });
   if (!response.ok) throw new Error(`tx: HTTP ${response.status}`);

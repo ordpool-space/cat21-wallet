@@ -284,6 +284,16 @@ describe(readWhereabouts.name, () => {
     });
   });
 
+  it('knows it by a coin it spends while no block has it', async () => {
+    answering([NOBODY_HAS, [UNSPENT, SPENT]]);
+    expect(await readWhereabouts(API, question)).toEqual({ is: 'known' });
+  });
+
+  it('does not know it by a coin it spends when nobody says whether a block has it', async () => {
+    answering([NOBODY_HAS, [UNSPENT, { ...SPENT, status: undefined }]]);
+    expect(await readWhereabouts(API, question)).toEqual({ is: 'unknown', isReplacedKnown: false });
+  });
+
   it('does not know it when its list is empty, which comes with 200', async () => {
     answering([NOBODY_HAS, MINT_SPENDS]);
     expect(await readWhereabouts(API, { ...question, outpoints: [`${MINT}:0`] })).toEqual({
@@ -362,6 +372,12 @@ describe(readTransaction.name, () => {
       ],
     });
     expect(fetched.mock.calls[0][0]).toBe(`${API}/tx/${MINT}`);
+    expect(fetched.mock.calls[0][1]).toEqual({
+      cache: 'no-store',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      signal: expect.any(AbortSignal),
+    });
   });
 
   const [input] = MINT_TX.vin;
