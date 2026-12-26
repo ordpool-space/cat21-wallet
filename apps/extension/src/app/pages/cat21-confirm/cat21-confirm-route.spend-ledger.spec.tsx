@@ -2604,7 +2604,8 @@ describe('a bid by hand, which the seller finishes and sends', () => {
           },
           fee,
           { current: { requestId: 'bid', isTicked: false } },
-          gate
+          gate,
+          { current: [] }
         ),
       {
         wrapper: ({ children }) => (
@@ -3840,6 +3841,27 @@ describe('an action an agent asks for and a person confirms', () => {
       'An earlier transaction to this address may have been sent.'
     );
   }, 30_000);
+
+  it.each([
+    ['the earlier ones the window named, after the tick', ['ef'.repeat(32)]],
+    ['none without an earlier one', []],
+  ])(
+    'a mint goes out with %s',
+    async (_label, earlier) => {
+      mocks.triesTo.mockResolvedValue(earlier);
+      const open = await openWindow({
+        pathname: RouteUrls.Cat21MintConfirm,
+        state: { intent: { recipient: RECIPIENT, feeRate: 2, mode: 'manual' }, madeFor: MADE_FOR },
+      });
+      if (earlier.length > 0) {
+        fireEvent.click(await open.page.findByTestId('earlier-try-checkbox', undefined, SETTLED));
+      }
+      fireEvent.click(await open.approvable());
+      await waitFor(() => expect(mocks.send).toHaveBeenCalledTimes(1), SETTLED);
+      expect(mocks.send).toHaveBeenCalledWith(expect.any(String), { knownTries: earlier });
+    },
+    30_000
+  );
 
   it('a mint of an agent the wallet does not send: it hears the reason as before', async () => {
     const { urlParams } = await stashCat21Request({

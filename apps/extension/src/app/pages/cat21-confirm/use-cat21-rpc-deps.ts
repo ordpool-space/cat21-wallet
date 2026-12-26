@@ -189,7 +189,8 @@ export function useCat21SpentToday() {
  * `shownRef` holds the action the window shows, as of its last render. Every
  * signer compares the transaction with it before anything is booked or signed.
  * `shownFeeRef` holds what it said about the network fee when it was confirmed
- * (`ShownFee`), for the same comparison.
+ * (`ShownFee`), for the same comparison. `knownTriesRef` holds the earlier sends it named
+ * and the person confirmed with that, for a mint.
  * `bookingRef` holds what a booking says about the click: the request the window was
  * opened for, and the tick for a damaged spend ledger.
  *
@@ -201,7 +202,8 @@ export function useCat21RpcDeps(
   shownRef: RefObject<DeclaredCat21Intent | null>,
   shownFeeRef: RefObject<ShownFee>,
   bookingRef: RefObject<BookingOfClick>,
-  requestGateRef: RefObject<RequestGate>
+  requestGateRef: RefObject<RequestGate>,
+  knownTriesRef: RefObject<string[]>
 ): Cat21RpcDeps {
   const currentAccount = useCurrentAccountId();
   const paymentAddress = useNativeSegwitAccountIndexAddressIndexZero(currentAccount);
@@ -427,7 +429,7 @@ export function useCat21RpcDeps(
       // API (`BITCOIN_API_BASE_URL_MAINNET` = api.ordpool.space on mainnet).
       broadcast: broadcastThroughWorker(async rawTx => {
         await requestGateRef.current.claim(spendOf(rawTx).txid);
-        return await sendTransaction(rawTx);
+        return await sendTransaction(rawTx, { knownTries: knownTriesRef.current });
       }),
       // The account's spendable (non-cat) native-segwit bucket as a plain
       // list. The SDK core does its own content-checked selection + fee
@@ -603,6 +605,7 @@ export function useCat21RpcDeps(
     shownFeeRef,
     bookingRef,
     requestGateRef,
+    knownTriesRef,
     addMissingTapInternalKeys,
     getAssumedSigningConfig,
     catIdHint,

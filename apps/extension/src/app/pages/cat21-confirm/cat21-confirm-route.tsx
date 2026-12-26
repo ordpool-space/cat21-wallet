@@ -328,7 +328,16 @@ function Cat21ConfirmRoute() {
     }
     if (outgoingRef.current !== 'claimed') throw new Error('the request sends nothing any more');
   }
-  const deps = useCat21RpcDeps(catIdHint, shownRef, shownFeeRef, bookingRef, requestGateRef);
+  // The earlier mints this window named when the person confirmed that they know them.
+  const knownTriesRef = useRef<string[]>([]);
+  const deps = useCat21RpcDeps(
+    catIdHint,
+    shownRef,
+    shownFeeRef,
+    bookingRef,
+    requestGateRef,
+    knownTriesRef
+  );
   const orderbook = usePublishToOrderbook();
 
   // Path-3 funding gate. mint/transfer/buy read the native-segwit spendable set
@@ -749,7 +758,7 @@ function Cat21ConfirmRoute() {
     if (otherOwner) return;
     bookingRef.current = { requestId, isTicked: isDayTicked };
     setTickedAccount(null);
-    earlierMint.spendTick();
+    knownTriesRef.current = earlierMint.spendTick();
     setIsSubmitting(true);
     setError(null);
     setErrorTitle(null);

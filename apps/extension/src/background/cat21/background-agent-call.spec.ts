@@ -39,6 +39,7 @@ import {
   AGENT_LIMITS_MOVED_KEY,
   agentModeOffKey,
 } from '@shared/storage/agent-limits-keys';
+import { OWN_SENDS_KEY } from '@shared/storage/own-sends-keys';
 import { SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
 
 import { postBidToCat21Orderbook } from '@app/common/cat21-orderbook/cat21-orderbook-client';
@@ -50,8 +51,9 @@ import { ordContentPorts, postBidWithSession } from './cat21-deps-io';
 import type { Cat21RpcDeps } from './cat21-rpc.service';
 import { createOneAtATime } from './one-at-a-time';
 import { assertOrderInUse } from './order-in-use';
-import type { CoinSpend } from './outspend-read';
+import type { CoinSpend, Whereabouts } from './outspend-read';
 import { createOwnSends } from './own-sends';
+import type { NetworkTransaction } from './same-payment';
 import { createNoteTransaction, createSendTransaction } from './send-transaction';
 import { NewLedgerNotStoredError, RecordDamagedError, createSpendLedger } from './spend-ledger';
 import { RELEASE_MS, SECOND_LOOK_MS, createSpentCoins } from './spent-coins';
@@ -197,13 +199,19 @@ async function harness(
     readSpend: () => Promise.resolve<CoinSpend>('unspent'),
     ...spendersNotAsked,
   });
+  const readWhereabouts = vi.fn(() =>
+    Promise.reject<Whereabouts>(new Error('the network is not asked here'))
+  );
+  const readTransaction = vi.fn(() =>
+    Promise.reject<NetworkTransaction>(new Error('the network is not asked here'))
+  );
   const ownSends = createOwnSends({
     area,
     inTurn,
     now: () => clock.ms,
     coins: spentCoins,
-    readWhereabouts: () => Promise.reject(new Error('the network is not asked here')),
-    readTransaction: () => Promise.reject(new Error('the network is not asked here')),
+    readWhereabouts,
+    readTransaction,
     readUnlockId: () => Promise.resolve(unlock.id),
   });
   const sendDeps = {
@@ -257,6 +265,7 @@ async function harness(
         inspectCatUtxo: (outpoint: string) => Promise.resolve(onlyTheCat(outpoint)),
       },
     }),
+    earlierTries: ownSends,
     sendTransaction,
     noteTransaction: createNoteTransaction(sendDeps),
     bidPoster:
@@ -293,6 +302,8 @@ async function harness(
     storePolicy,
     spentCoins,
     ownSends,
+    readTransaction,
+    readWhereabouts,
     clock,
     storage,
     root,
@@ -719,6 +730,15 @@ describe('an autonomous call after one whose outcome is open', () => {
   });
 
   it('that makes the same transaction hears that it is open, and is booked once', async () => {
+    const transfer = {
+      type: 'cat21_transfer',
+      payload: {
+        catId: CAT_ID,
+        recipient: BIP84_SECOND_ADDRESS,
+        feeRate: 2,
+        mode: 'autonomous' as const,
+      },
+    };
     const { wires, ledger, broadcast, spentCoins } = await harness({
       broadcastOutcomeUnknown: true,
     });
@@ -727,10 +747,10 @@ describe('an autonomous call after one whose outcome is open', () => {
       ...wires,
       touchedAmong: () => Promise.resolve({ held: new Map(), freed: new Set<string>() }),
     };
-    await runAutonomousCat21Call(mint, together);
+    await runAutonomousCat21Call(transfer, together);
     const booked = await ledger.spentToday(ACCOUNT_ID);
     broadcast.mockImplementationOnce(turnedDown);
-    expect(await runAutonomousCat21Call(mint, together)).toMatchObject({
+    expect(await runAutonomousCat21Call(transfer, together)).toMatchObject({
       ok: false,
       value: {
         reason: 'result-unknown',
@@ -744,6 +764,200 @@ describe('an autonomous call after one whose outcome is open', () => {
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(booked);
     const coin = `${FUNDING.txid}:${FUNDING.vout}`;
     expect([...(await spentCoins.touchedAmong([coin])).held]).toEqual([[coin, 'unclear']]);
+  });
+});
+
+describe('a mint of an agent and earlier sends to its recipient', () => {
+  const SECOND = { txid: 'ac'.repeat(32), vout: 0, value: 200_000 };
+  const COINS = [FUNDING, SECOND].map(({ txid, vout }) => `${txid}:${vout}`);
+  const OWNER = { accountId: ACCOUNT_ID, network: WalletDefaultNetworkConfigurationIds.mainnet };
+  const RECIPIENT = btc.OutScript.encode(btc.Address(btc.NETWORK).decode(BIP86_FIRST_ADDRESS));
+  const mint = {
+    type: 'cat21_mint',
+    payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' as const },
+  };
+  const REFUSED =
+    "An earlier transaction to this address may have been sent, so nothing was signed. Do not ask for this mint again. Ask the person to check the wallet's activity; they can mint again in the wallet.";
+  const REFUSED_LATE =
+    "An earlier transaction to this address may have been sent, so nothing was sent. Do not ask for this mint again. Ask the person to check the wallet's activity; they can mint again in the wallet.";
+
+  function txidOf(rawHex: string) {
+    return btc.Transaction.fromRaw(hex.decode(rawHex)).id;
+  }
+  /** An account with two clean coins, each enough for a mint. */
+  async function account() {
+    const all = await harness();
+    vi.mocked(all.wires.availableUtxos).mockResolvedValue([FUNDING, SECOND]);
+    function unclear() {
+      return Promise.reject(new BroadcastOutcomeUnknownError('broadcast HTTP 502: bad gateway'));
+    }
+    return { ...all, unclear };
+  }
+  /** An account whose first mint may have been sent. */
+  async function accountAfterOne() {
+    const all = await account();
+    all.broadcast.mockImplementationOnce(all.unclear);
+    expect(await runAutonomousCat21Call(mint, all.wires)).toMatchObject({ ok: false });
+    const txid = txidOf(all.broadcast.mock.calls[0][0]);
+    return { ...all, txid, booked: await all.ledger.spentToday(ACCOUNT_ID) };
+  }
+
+  it('is refused while the outcome of one is open: nothing signed, nothing booked', async () => {
+    const { wires, ledger, broadcast, txid, booked } = await accountAfterOne();
+    vi.mocked(wires.availableUtxos).mockClear();
+    expect(await runAutonomousCat21Call(mint, wires)).toEqual({
+      ok: false,
+      value: {
+        reason: 'intent-invariant-violated',
+        detail: REFUSED,
+        earlierTxids: [txid],
+      },
+    });
+    expect(wires.availableUtxos).not.toHaveBeenCalled();
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(booked);
+  });
+
+  it.each<[string, Whereabouts]>([
+    ['the network knows it', { is: 'known' }],
+    ['a block holds another one with its coin', { is: 'overtaken', by: 'ee'.repeat(32) }],
+  ])('goes out once %s, which it looks up itself', async (_label, found) => {
+    const { wires, broadcast, readTransaction, readWhereabouts } = await accountAfterOne();
+    readWhereabouts.mockResolvedValue(found);
+    readTransaction.mockResolvedValue({
+      lockTime: 0,
+      outpoints: [COINS[0]],
+      inputScripts: [hex.encode(PAYMENT)],
+      payouts: [{ script: hex.encode(PAYMENT), sats: 90_000 }],
+    });
+    expect(await runAutonomousCat21Call(mint, wires)).toMatchObject({ ok: true });
+    expect(broadcast).toHaveBeenCalledTimes(2);
+  });
+
+  it('goes out after one the node surely refused', async () => {
+    const { wires, broadcast } = await account();
+    broadcast.mockResolvedValueOnce({
+      txid: 'sendrawtransaction RPC error: {"code":-26,"message":"min relay fee not met"}',
+      status: 400,
+    });
+    expect(await runAutonomousCat21Call(mint, wires)).toMatchObject({ ok: false });
+    expect(await runAutonomousCat21Call(mint, wires)).toMatchObject({ ok: true });
+  });
+
+  it('goes to another recipient meanwhile', async () => {
+    const { wires } = await accountAfterOne();
+    const elsewhere = { ...mint, payload: { ...mint.payload, recipient: BIP84_SECOND_ADDRESS } };
+    expect(await runAutonomousCat21Call(elsewhere, wires)).toMatchObject({ ok: true });
+  });
+
+  it('is refused while the wallet cannot read which there are', async () => {
+    const { wires, ledger, broadcast, session } = await account();
+    session.set(OWN_SENDS_KEY, 'unreadable');
+    expect(await runAutonomousCat21Call(mint, wires)).toEqual({
+      ok: false,
+      value: {
+        reason: 'intent-invariant-violated',
+        detail:
+          'spent-coins-unreadable: The wallet could not check which coins are already spent, so nothing was signed. Try again in a moment.',
+      },
+    });
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+
+  /** A mint of a person to the same recipient, with a coin of its own. */
+  function mintOfAPerson(unlockId: string | null): SendOrder {
+    const key = new Uint8Array(32).fill(1);
+    const { script } = btc.p2wpkh(pubECDSA(key));
+    const tx = new btc.Transaction({ lockTime: 21 });
+    tx.addInput({
+      txid: 'ad'.repeat(32),
+      index: 0,
+      witnessUtxo: { script, amount: 2_000n },
+      sequence: 0xfffffffe,
+    });
+    tx.addOutput({ script: RECIPIENT, amount: 546n });
+    tx.sign(key);
+    tx.finalize();
+    return {
+      rawTx: hex.encode(tx.extract()),
+      accountId: ACCOUNT_ID,
+      isAccountNamedByRequest: false,
+      unlockId,
+      walletId: 'this wallet',
+      networkId: WalletDefaultNetworkConfigurationIds.mainnet,
+      isNetworkNamedBySite: false,
+      replacedTxid: null,
+    };
+  }
+
+  it.each([
+    ['has its turn and is noted only then', true],
+    ['is noted and on its way', false],
+  ])('stays here when, after it was signed, one of a person %s', async (_label, isInItsTurn) => {
+    const { wires, ledger, broadcast, spentCoins, ownSends, sendTransaction, session, unlock } =
+      await account();
+    const person = mintOfAPerson(unlock.id);
+    const mayGoOn = Promise.withResolvers<void>();
+    const isThere = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<{ txid: string }>();
+    broadcast.mockImplementationOnce(() => {
+      if (!isInItsTurn) isThere.resolve();
+      return answer.promise;
+    });
+    let ofThePerson: Promise<string> | undefined;
+    let signed = '';
+    const { signerFor } = wires;
+    wires.signerFor = (...args) => {
+      const signer = signerFor(...args);
+      return {
+        ...signer,
+        async signSilently(...asked) {
+          const result = await signer.signSilently(...asked);
+          signed = result.hex;
+          ofThePerson = sendTransaction(person, {
+            async assertMaySend() {
+              if (!isInItsTurn) return;
+              isThere.resolve();
+              await mayGoOn.promise;
+            },
+          });
+          await isThere.promise;
+          return result;
+        },
+      };
+    };
+    const { touchedAmong } = spentCoins;
+    // The mint waits for its turn from its own question about the coins on.
+    vi.spyOn(spentCoins, 'touchedAmong').mockImplementation(outpoints => {
+      const touched = touchedAmong(outpoints);
+      if (signed && isInItsTurn) mayGoOn.resolve();
+      return touched;
+    });
+
+    expect(await runAutonomousCat21Call(mint, wires)).toEqual({
+      ok: false,
+      value: {
+        reason: 'intent-invariant-violated',
+        detail: REFUSED_LATE,
+        earlierTxids: [txidOf(person.rawTx)],
+      },
+    });
+    expect(broadcast.mock.calls).toEqual([[person.rawTx]]);
+    // Its coins are free, and it is kept nowhere to be sent again.
+    expect((await spentCoins.touchedAmong(COINS)).held).toEqual(new Map());
+    expect((await ownSends.triesTo(OWNER, hex.encode(RECIPIENT))).open).toEqual([
+      txidOf(person.rawTx),
+    ]);
+    expect(signed).not.toBe('');
+    const stored = JSON.stringify([...session.values()]);
+    expect(stored).toContain(txidOf(person.rawTx));
+    expect(stored).not.toContain(signed);
+    expect(stored).not.toContain(txidOf(signed));
+    // What was signed stays booked.
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBeGreaterThan(0);
+    answer.resolve({ txid: txidOf(person.rawTx) });
+    await ofThePerson;
   });
 });
 

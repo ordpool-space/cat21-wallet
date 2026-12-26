@@ -312,6 +312,11 @@ export interface Cat21RpcDenied {
    * which no text of a server can carry.
    */
   sendRefusal?: SendRefusal;
+  /**
+   * Set when a mint of an agent is refused for earlier transactions to its recipient that may
+   * have been sent: their txids.
+   */
+  earlierTxids?: string[];
 }
 
 export type Cat21RpcResult =

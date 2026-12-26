@@ -28,16 +28,23 @@ function useSendOrder() {
   );
 }
 
+interface SendOptions {
+  replacedTxid?: string | null;
+  knownTries?: string[];
+}
+
 /**
  * The one way a window sends a bitcoin transaction: the service worker checks,
- * notes and sends it, and the window notes what became of it (`sendNoted`). `replacedTxid` names the transaction whose coins this one
- * spends again on purpose.
+ * notes and sends it, and the window notes what became of it (`sendNoted`). `replacedTxid`
+ * names the transaction whose coins this one spends again on purpose, `knownTries` for a mint
+ * the earlier sends to its recipient the person confirmed.
  */
 export function useSendTransaction() {
   const orderOf = useSendOrder();
   return useCallback(
-    async (rawTx: string, { replacedTxid = null }: { replacedTxid?: string | null } = {}) => {
-      const order = orderOf(rawTx, replacedTxid);
+    async (rawTx: string, { replacedTxid = null, knownTries = [] }: SendOptions = {}) => {
+      const named = orderOf(rawTx, replacedTxid);
+      const order = knownTries.length > 0 ? { ...named, knownTries } : named;
       return await sendNoted(order, () =>
         sendOverPort(info => chrome.runtime.connect(info), order)
       );

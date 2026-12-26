@@ -74,6 +74,7 @@ beforeEach(() => {
   asked.account.current = { fingerprint: 'aabbccdd', accountIndex: 0 };
   asked.network.current = { id: 'mainnet', chain: { bitcoin: { mode: 'mainnet' } } };
   answers([], {});
+  named = null;
 });
 afterEach(() => {
   cleanup();
@@ -82,6 +83,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** What the window named at the last click. */
+let named: string[] | null = null;
+/** What the click does, whatever the button allows. */
+let spend: () => string[];
+
 interface WindowProps {
   next: NextSend;
   recipients?: string[];
@@ -89,10 +95,15 @@ interface WindowProps {
 }
 function Window({ next, recipients = [ALICE], isPaused = false }: WindowProps) {
   const earlier = useEarlierTries({ recipients, next, isPaused });
+  spend = earlier.spendTick;
   return (
     <>
       <EarlierTryNotice earlier={earlier} next={next} />
-      <button type="button" disabled={earlier.holdsSend} onClick={earlier.spendTick}>
+      <button
+        type="button"
+        disabled={earlier.holdsSend}
+        onClick={() => (named = earlier.spendTick())}
+      >
         Go
       </button>
     </>
@@ -141,6 +152,42 @@ function tickBox() {
   if (found) fireEvent.click(found);
   expect(box()?.checked).toBe(true);
 }
+
+describe('the click after the tick', () => {
+  it('names the transactions the window showed, and those only once', async () => {
+    answers([], { open: [FIRST, SECOND] });
+    open({ next: 'mint' });
+    await isSaid(`${MINT}${MINT_BOX}`);
+    tickBox();
+    fireEvent.click(screen.getByRole('button', { name: 'Go' }));
+    expect(named).toEqual([FIRST, SECOND]);
+    expect(box()?.checked).toBe(false);
+  });
+
+  it('names nothing without the tick', async () => {
+    answers([], { open: [FIRST] });
+    open({ next: 'mint' });
+    await isSaid(`${MINT}${MINT_BOX}`);
+    act(() => {
+      expect(spend()).toEqual([]);
+    });
+  });
+
+  it.each([
+    ['nothing without an earlier one', false],
+    ['nothing when the wallet could not read which there are', true],
+  ])('names %s', async (_label, isUnreadable) => {
+    if (isUnreadable) asked.tries.mockRejectedValue(new Error('no answer'));
+    open({ next: 'mint' });
+    await isAnswered();
+    if (isUnreadable) {
+      await isSaid(`${UNREADABLE}${MINT_BOX}`);
+      tickBox();
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Go' }));
+    expect(named).toEqual([]);
+  });
+});
 
 describe('before the next one leaves, an earlier transaction that may have been sent', () => {
   it.each<[string, NextSend, OwnSendLine[], string[], string | null, string | null]>([

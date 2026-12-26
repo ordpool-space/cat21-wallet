@@ -537,6 +537,131 @@ describe('earlier sends to a script', () => {
   });
 });
 
+describe('earlier sends that hold up a mint of an agent', () => {
+  const FIRST = rawTx(ALICE, 546, '41');
+  const NEXT = rawTx(ALICE, 546, '42');
+  const OTHER = rawTx(ALICE, 546, '43');
+  const REFUSAL = 'sendrawtransaction RPC error: {"code":-26,"message":"min relay fee not met"}';
+
+  function recordsIn(items: Map<string, unknown>): object[] {
+    const stored = items.get(KEY);
+    if (!Array.isArray(stored)) throw new Error('no records are stored');
+    return stored;
+  }
+
+  it('do so while their outcome is open, also when nothing shows on Home', async () => {
+    const { letCoinsGoFree, ownSends, readWhereabouts, sendUnclear } = browserSession();
+    expect(await ownSends.holdingUpAgent(OWNER, ALICE)).toEqual([]);
+    expect(readWhereabouts).not.toHaveBeenCalled();
+    const first = await sendUnclear(FIRST);
+    await letCoinsGoFree();
+    await ownSends.close(OWNER, first);
+    expect(await ownSends.holdingUpAgent(OWNER, ALICE)).toEqual([first]);
+    expect(await ownSends.holdingUpAgentNow(OWNER, ALICE)).toEqual([first]);
+    expect(await ownSends.holdingUpAgent(OWNER, BOB)).toEqual([]);
+  });
+
+  it('no longer do once a person who was told of them has minted there', async () => {
+    const { ownSends, send, sendUnclear } = browserSession();
+    const first = await sendUnclear(FIRST);
+    await send(order(NEXT, { knownTries: [first] }));
+    expect(await ownSends.holdingUpAgent(OWNER, ALICE)).toEqual([]);
+    expect(await ownSends.holdingUpAgentNow(OWNER, ALICE)).toEqual([]);
+    // A person is told of it as before.
+    expect((await ownSends.triesTo(OWNER, ALICE)).open).toEqual([first]);
+  });
+
+  it('do so with that mint while its own outcome is open, and no longer once it is known', async () => {
+    const { ownSends, readWhereabouts, sendUnclear } = browserSession();
+    const first = await sendUnclear(FIRST);
+    vi.advanceTimersByTime(1);
+    const next = await sendUnclear(NEXT, { knownTries: [first] });
+    expect(await ownSends.holdingUpAgent(OWNER, ALICE)).toEqual([next, first]);
+    readWhereabouts.mockImplementation((_network, { txid }) =>
+      Promise.resolve(txid === next ? { is: 'known' } : { is: 'unknown', isReplacedKnown: false })
+    );
+    vi.advanceTimersByTime(60_000);
+    expect(await ownSends.holdingUpAgent(OWNER, ALICE)).toEqual([]);
+  });
+
+  it('do so after a mint the node surely refused', async () => {
+    const { ownSends, post, send, sendUnclear } = browserSession();
+    const first = await sendUnclear(FIRST);
+    post.mockResolvedValueOnce(new Response(REFUSAL, { status: 400 }));
+    await expect(send(order(NEXT, { knownTries: [first] }))).rejects.toThrow();
+    expect(await ownSends.holdingUpAgent(OWNER, ALICE)).toEqual([first]);
+  });
+
+  it('do so when the person was not told of them', async () => {
+    const { ownSends, send, sendUnclear } = browserSession();
+    const first = await sendUnclear(FIRST);
+    // It comes in between the notice and the click.
+    const other = await sendUnclear(OTHER);
+    await send(order(NEXT, { knownTries: [first] }));
+    expect(await ownSends.holdingUpAgent(OWNER, ALICE)).toEqual([other]);
+  });
+
+  it('do so when a person paid there without a word about them', async () => {
+    const { ownSends, send, sendUnclear } = browserSession();
+    const first = await sendUnclear(FIRST);
+    await send(order(NEXT));
+    expect(await ownSends.holdingUpAgent(OWNER, ALICE)).toEqual([first]);
+  });
+
+  it.each<[string, string, Partial<SendOrder>, typeof OWNER, string]>([
+    ['account', FIRST, { accountId: 'aabbccdd:1' }, { ...OWNER, accountId: 'aabbccdd:1' }, ALICE],
+    [
+      'network',
+      FIRST,
+      { networkId: NetworkIds.testnet4 },
+      { ...OWNER, network: NetworkIds.testnet4 },
+      ALICE,
+    ],
+    ['recipient', rawTx(BOB, 546, '41'), {}, OWNER, BOB],
+  ])(
+    'do so when they are of another %s, and the mint goes out',
+    async (_label, raw, changes, owner, script) => {
+      const { ownSends, post, send, sendUnclear } = browserSession();
+      const elsewhere = await sendUnclear(raw, changes);
+      await send(order(NEXT, { knownTries: [elsewhere] }));
+      expect(post).toHaveBeenCalledTimes(2);
+      expect(await ownSends.holdingUpAgent(owner, script)).toEqual([elsewhere]);
+    }
+  );
+
+  it('are named in the record of the mint until its outcome is known', async () => {
+    const { items, send, sendUnclear } = browserSession();
+    const first = await sendUnclear(FIRST);
+    const next = await sendUnclear(NEXT, { knownTries: [first] });
+    function named() {
+      return recordsIn(items).filter(record => 'knownTries' in record);
+    }
+    expect(named()).toEqual([expect.objectContaining({ txid: next, knownTries: [first] })]);
+    await send(order(NEXT, { knownTries: [first] }));
+    expect(named()).toEqual([]);
+  });
+
+  it.each([[['not a txid']], ['ef'.repeat(32)]])(
+    'are not told when a record names %j as known',
+    async knownTries => {
+      const { items, ownSends, sendUnclear } = browserSession();
+      await sendUnclear(FIRST);
+      items.set(
+        KEY,
+        recordsIn(items).map(record => ({ ...record, knownTries }))
+      );
+      await expect(ownSends.holdingUpAgent(OWNER, ALICE)).rejects.toThrow('own-sends-unreadable');
+    }
+  );
+
+  it('are not told when the records cannot be read', async () => {
+    const { items, ownSends } = browserSession();
+    items.set(KEY, 'unreadable');
+    await expect(ownSends.holdingUpAgent(OWNER, ALICE)).rejects.toThrow('own-sends-unreadable');
+    await expect(ownSends.holdingUpAgentNow(OWNER, ALICE)).rejects.toThrow('own-sends-unreadable');
+  });
+});
+
 describe('what became of transactions', () => {
   it('is told for the decided ones of any account, and asks no server', async () => {
     const { ownSends, readWhereabouts, send, sendUnclear } = browserSession();

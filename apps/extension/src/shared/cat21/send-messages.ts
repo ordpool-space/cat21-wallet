@@ -98,7 +98,9 @@ function isOrder(value: unknown): value is SendOrder {
     (value.walletId === null || typeof value.walletId === 'string') &&
     typeof value.networkId === 'string' &&
     typeof value.isNetworkNamedBySite === 'boolean' &&
-    (value.replacedTxid === null || isTxid(value.replacedTxid))
+    (value.replacedTxid === null || isTxid(value.replacedTxid)) &&
+    (value.knownTries === undefined ||
+      (Array.isArray(value.knownTries) && value.knownTries.every(isTxid)))
   );
 }
 

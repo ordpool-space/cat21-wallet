@@ -49,7 +49,7 @@ import {
 import type { NoteOptions, SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { LEFT_TO_THE_PERSON, refusalOf, spentCoinText } from '@shared/cat21/spent-coin-refusals';
-import { type HeldAs, worstOf } from '@shared/cat21/spent-outpoints';
+import { type HeldAs, fixedNetworkIdOf, worstOf } from '@shared/cat21/spent-outpoints';
 import { LIMITS_UNREADABLE, withLimitsSentence } from '@shared/cat21/stored-agent-policy';
 import { within } from '@shared/storage/within';
 
@@ -59,6 +59,7 @@ import {
   type DeclaredCat21Intent,
   declaredCat21Intent,
 } from '@app/pages/cat21-confirm/declared-cat21-intent';
+import { outputScriptOf } from '@app/pages/cat21-confirm/output-script-of';
 import { resolveCatFundingUtxo } from '@app/pages/cat21-confirm/resolve-cat-funding-utxo';
 
 import { evaluateCat21Caps } from './agent-policy-deps';
@@ -67,6 +68,7 @@ import { validateBidPsbtWithSdk } from './builders/validate-bid-psbt';
 import { type Cat21PostBidArgs, type Cat21RpcDeps, Cat21RpcService } from './cat21-rpc.service';
 import { storedAccount, storedAgentAccount } from './decode-agent-policy';
 import { assertOrderInUse } from './order-in-use';
+import type { createOwnSends } from './own-sends';
 import type { Cat21ActionKind } from './popup-bridge';
 import { NewLedgerNotStoredError, RecordDamagedError, type SpentBeside } from './spend-ledger';
 import type { TouchedCoins } from './spent-coins';
@@ -131,7 +133,12 @@ export interface AgentCallWires {
    * The one way out for a signed transaction (`createSendTransaction`); answers its txid.
    * `lastLook` is asked right before it leaves.
    */
-  sendTransaction(order: SendOrder, step: LastLook): Promise<string>;
+  sendTransaction(
+    order: SendOrder,
+    step: LastLook & { assertMaySend(): Promise<void> }
+  ): Promise<string>;
+  /** Which earlier sends hold up a mint (`createOwnSends`). */
+  earlierTries: Pick<ReturnType<typeof createOwnSends>, 'holdingUpAgent' | 'holdingUpAgentNow'>;
   /**
    * Notes the coins this wallet signed for in a transaction somebody else may finish and
    * send (`createNoteTransaction`). `lastLook` is asked right before it may leave.
@@ -204,6 +211,19 @@ async function signing<T>(sign: () => Promise<T>): Promise<T> {
 
 function denied(reason: Cat21RpcDenyReason, detail: string): Cat21RpcResult {
   return { ok: false, value: { reason, detail } };
+}
+
+/** A mint that waits for the outcome of earlier sends to its recipient, by their txids. */
+function heldUp(earlierTxids: string[], isSigned: boolean): Cat21RpcResult {
+  const undone = isSigned ? 'sent' : 'signed';
+  return {
+    ok: false,
+    value: {
+      reason: 'intent-invariant-violated',
+      detail: `An earlier transaction to this address may have been sent, so nothing was ${undone}. Do not ask for this mint again. Ask the person to check the wallet's activity; they can mint again in the wallet.`,
+      earlierTxids,
+    },
+  };
 }
 
 /** The cat id an intent acts on, or null for a mint. */
@@ -389,6 +409,30 @@ export async function runAutonomousCat21Call(
   }
 
   const networkLabel = toNetworkLabel(account.network);
+  // A mint waits for the outcome of what went to its recipient before. Asked here, before
+  // anything is signed or booked, and again in the step that notes its coins, since another
+  // one can be sent meanwhile.
+  const mintScript =
+    declared.kind === 'mint' ? outputScriptOf(declared.intent.recipient, networkLabel) : null;
+  const owner = {
+    accountId: expected.accountId,
+    network: fixedNetworkIdOf(stored.networkConfiguration),
+  };
+  if (mintScript !== null) {
+    try {
+      const earlier = await wires.earlierTries.holdingUpAgent(owner, mintScript);
+      if (earlier.length > 0) return heldUp(earlier, false);
+    } catch {
+      return denied('intent-invariant-violated', spentCoinText('spent-coins-unreadable'));
+    }
+  }
+  let sentMeanwhile: string[] = [];
+  async function assertNoOtherTry(): Promise<void> {
+    if (mintScript === null) return;
+    sentMeanwhile = await wires.earlierTries.holdingUpAgentNow(owner, mintScript);
+    // The agent reads `heldUp` for it below.
+    if (sentMeanwhile.length > 0) throw new Error('an earlier send to the recipient is open');
+  }
   // The cat id as the gate normalises it (lower-case hex); a value that is
   // no cat id reads no cat, and the gate refuses it with its own reason
   // before the service asks for the cat.
@@ -559,13 +603,14 @@ export async function runAutonomousCat21Call(
     publishAsk,
     broadcast: rawTx =>
       handOver(rawTx, signedIn, stored, wires, async order => ({
-        txid: await wires.sendTransaction(order, { lastLook }),
+        txid: await wires.sendTransaction(order, { lastLook, assertMaySend: assertNoOtherTry }),
         channel: 'mempool',
       })),
   };
 
   const service = new Cat21RpcService(deps);
   const result = await runDeclared(service, declared);
+  if (sentMeanwhile.length > 0) return heldUp(sentMeanwhile, true);
   const worst = worstOf([...heldOutcomes]);
   if (result.ok || !isFundingRefused(result)) return result;
   if (worst === null && !hasFreedCoins) return result;

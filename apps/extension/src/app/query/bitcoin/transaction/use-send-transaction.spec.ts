@@ -137,7 +137,8 @@ async function openWindow() {
       tx.finalize();
       return { rawTx: hex.encode(tx.extract()), txid: tx.id };
     },
-    send: (rawTx: string) => renderHook(() => useSendTransaction()).result.current(rawTx),
+    send: (rawTx: string, options?: { knownTries: string[] }) =>
+      renderHook(() => useSendTransaction()).result.current(rawTx, options),
     broadcastTx: renderHook(() => useBitcoinBroadcastTransaction()).result.current.broadcastTx,
   };
 }
@@ -548,6 +549,37 @@ describe('a coin of somebody else, noted for a transaction nobody knows of', () 
     expect(await told).toMatchObject({ reason: 'locked' });
     expect(posted).toHaveLength(1);
     expect(JSON.stringify([...worker.session.values()])).not.toContain(second.txid);
+  });
+});
+
+describe('the earlier sends a person confirmed', () => {
+  it.each([
+    ['go with the order', ['ef'.repeat(32)], { knownTries: ['ef'.repeat(32)] }],
+    ['are not in it when there are none', [], {}],
+  ])('%s', async (_label, knownTries, inOrder) => {
+    const window = await openWindow();
+    const { rawTx, txid } = window.sign();
+    expect(await window.send(rawTx, { knownTries })).toBe(txid);
+    expect(worker.orders()).toEqual([
+      {
+        rawTx,
+        accountId: 'aabbccdd:1',
+        isAccountNamedByRequest: false,
+        unlockId: 'first',
+        walletId: walletIdOf(rootOf(stored.wallet)),
+        networkId: 'mainnet',
+        isNetworkNamedBySite: false,
+        replacedTxid: null,
+        ...inOrder,
+      },
+    ]);
+  });
+
+  it('are txids, or nothing is sent', async () => {
+    const window = await openWindow();
+    const { rawTx } = window.sign();
+    await expect(window.send(rawTx, { knownTries: ['not a txid'] })).rejects.toThrow();
+    expectNothingLeft();
   });
 });
 

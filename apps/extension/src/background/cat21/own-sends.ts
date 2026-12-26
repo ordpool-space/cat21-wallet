@@ -8,7 +8,8 @@
  * One record has two readers. The line on Home is over once the network knows the
  * transaction, once a block holds one of its coins, or once its coins are free and the
  * person closed the line. The note on the pages of a new send to the same recipient is over
- * only when the outcome is known (`outcome`): free coins do not say that.
+ * only when the outcome is known (`outcome`): free coins do not say that. A mint of an agent
+ * waits for the same, or until the person has minted there again knowing of it (`isKnown`).
  *
  * The network is asked about a transaction and its coins in one question. That it does not
  * know the transaction frees nothing here; only the rule of `spent-coins.ts` does.
@@ -58,6 +59,10 @@ interface OwnSend {
   at: number;
   outcome: Outcome;
   isOffHome: boolean;
+  /** For a mint: the earlier sends to its recipient the person confirmed. */
+  knownTries?: string[];
+  /** The person has minted to its recipient since, knowing of it, so an agent may as well. */
+  isKnown?: true;
 }
 
 /** The newest signed transaction that may be sent again, whole, as it was asked for. */
@@ -121,7 +126,10 @@ function isOwnSend(value: unknown): value is OwnSend {
     value.payouts.every(isPayout) &&
     Number.isSafeInteger(value.at) &&
     isOutcome(value.outcome) &&
-    typeof value.isOffHome === 'boolean'
+    typeof value.isOffHome === 'boolean' &&
+    (value.knownTries === undefined ||
+      (Array.isArray(value.knownTries) && value.knownTries.every(isTxid))) &&
+    (value.isKnown === undefined || value.isKnown === true)
   );
 }
 
@@ -145,7 +153,12 @@ function isOpen({ outcome }: OwnSend) {
 
 /** The record once its outcome is known: whom it paid is of no use any more. */
 function ended(send: OwnSend, outcome: Exclude<Outcome, { is: 'open' }>, at: number): OwnSend {
-  return { ...send, outcome, at, payouts: [], isOffHome: true };
+  const { knownTries: _known, ...rest } = send;
+  return { ...rest, outcome, at, payouts: [], isOffHome: true };
+}
+
+function isPaying({ payouts }: Pick<OwnSend, 'payouts'>, script: string | undefined) {
+  return payouts.some(payout => payout.script === script);
 }
 
 /** What became of a try; null while nobody knows. */
@@ -211,6 +224,29 @@ export function createOwnSends(deps: OwnSendsDeps) {
     return change(sends => sends.map(send => (keyOf(send) === txidKey ? to(send) : send)));
   }
 
+  /**
+   * The transaction went out. If it is a mint, the person knew of the sends they confirmed
+   * before it: each counts only while it is open, of the same account and network, and pays
+   * the same recipient, whom a mint pays with its first output.
+   */
+  function becomeSent(txidKey: string) {
+    return change(sends => {
+      const mint = sends.find(send => keyOf(send) === txidKey);
+      if (!mint) return sends;
+      const [recipient] = mint.payouts;
+      return sends.map(send => {
+        if (send === mint) return ended(send, { is: 'sent' }, now());
+        const isKnown =
+          mint.knownTries?.includes(send.txid) === true &&
+          isOpen(send) &&
+          isPaying(send, recipient?.script) &&
+          send.accountId === mint.accountId &&
+          send.network === mint.network;
+        return isKnown ? { ...send, isKnown } : send;
+      });
+    });
+  }
+
   /** Its last try ended now, as in the notes of its coins. */
   function stayOpen(attempt: SpendAttempt) {
     return changeOne(keyOf(attempt), send => (isOpen(send) ? { ...send, at: now() } : send));
@@ -246,7 +282,7 @@ export function createOwnSends(deps: OwnSendsDeps) {
       return null;
     }
     if (found.is === 'known') {
-      await changeOne(keyOf(send), one => ended(one, { is: 'sent' }, now()));
+      await becomeSent(keyOf(send));
     } else if (found.is === 'overtaken') {
       const { by } = found;
       const other = await readTransaction(network, by).catch((err: unknown) => {
@@ -315,6 +351,12 @@ export function createOwnSends(deps: OwnSendsDeps) {
     return again && again.order.unlockId === (await readUnlockId()) ? again : null;
   }
 
+  function holdingAgent(sends: OwnSend[], owner: AccountOnNetwork, script: string): string[] {
+    return ofAccount(sends, owner)
+      .filter(send => isOpen(send) && !send.isKnown && isPaying(send, script))
+      .map(({ txid }) => txid);
+  }
+
   return {
     /** The transaction is under way from here on, until `isOver`. */
     begins(attempt: SpendAttempt) {
@@ -356,6 +398,7 @@ export function createOwnSends(deps: OwnSendsDeps) {
         at: now(),
         outcome: { is: 'open' },
         isOffHome: false,
+        ...(order.knownTries ? { knownTries: order.knownTries } : {}),
       };
       // What the network has known once stays known.
       const next = earlier?.outcome.is === 'sent' ? earlier : fresh;
@@ -379,7 +422,7 @@ export function createOwnSends(deps: OwnSendsDeps) {
       underway.delete(keyOf(attempt));
       try {
         if (outcome === 'sent') {
-          await changeOne(keyOf(attempt), send => ended(send, { is: 'sent' }, now()));
+          await becomeSent(keyOf(attempt));
         } else if (outcome === 'refused') {
           // An earlier try of the same transaction may still be out.
           if (await coins.mayBeOut(attempt.txid)) await stayOpen(attempt);
@@ -429,11 +472,26 @@ export function createOwnSends(deps: OwnSendsDeps) {
       await look(owner);
       const sends = ofAccount(await inTurn(load), owner);
       return {
-        open: sends
-          .filter(send => isOpen(send) && send.payouts.some(payout => payout.script === script))
-          .map(({ txid }) => txid),
+        open: sends.filter(send => isOpen(send) && isPaying(send, script)).map(({ txid }) => txid),
         ended: sends.map(outcomeOf).filter(ended => ended !== null),
       };
+    },
+
+    /**
+     * The sends that hold up a mint of an agent to `script`: nobody knows what became of
+     * them, and the person has not minted there since, knowing of them. The network is asked
+     * when there are any. Rejects when that cannot be read. It waits for no other send,
+     * whose record may come a moment later: what decides is `holdingUpAgentNow`.
+     */
+    async holdingUpAgent(owner: AccountOnNetwork, script: string): Promise<string[]> {
+      if (holdingAgent(await load(), owner, script).length === 0) return [];
+      await look(owner);
+      return holdingAgent(await load(), owner, script);
+    },
+
+    /** The same as it is stored, for the step that notes the coins, which has the turn. */
+    async holdingUpAgentNow(owner: AccountOnNetwork, script: string): Promise<string[]> {
+      return holdingAgent(await load(), owner, script);
     },
 
     /**
@@ -452,9 +510,7 @@ export function createOwnSends(deps: OwnSendsDeps) {
     async hasTrace(owner: AccountOnNetwork, txid: string, script: string): Promise<boolean> {
       if (await coins.hasNote(txid)) return true;
       return ofAccount(await inTurn(load), owner).some(
-        send =>
-          send.txid === txid ||
-          (isOpen(send) && send.payouts.some(payout => payout.script === script))
+        send => send.txid === txid || (isOpen(send) && isPaying(send, script))
       );
     },
   };

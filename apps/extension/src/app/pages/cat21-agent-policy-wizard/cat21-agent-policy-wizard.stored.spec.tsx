@@ -126,6 +126,7 @@ async function agentCall(): Promise<unknown> {
     availableUtxos: notReached,
     touchedAmong: notReached,
     contentPorts: notReached,
+    earlierTries: { holdingUpAgent: notReached, holdingUpAgentNow: notReached },
     sendTransaction: notReached,
     noteTransaction: notReached,
     bidPoster: notReached,

@@ -425,6 +425,7 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
     availableUtxos: readAvailableUtxos,
     touchedAmong: outpoints => spentCoins.touchedAmong(outpoints),
     contentPorts: network => ordContentPorts(network, () => checksSignal),
+    earlierTries: ownSends,
     sendTransaction,
     noteTransaction,
     bidPoster: session => postBidWithSession({ ...session, storage: orderbookSessionStorage }),

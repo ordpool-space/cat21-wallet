@@ -13,6 +13,8 @@ export interface SendOrder extends SignedFor {
   walletId: string | null;
   /** The transaction it replaces on purpose, whose coins it may spend again; null for none. */
   replacedTxid: string | null;
+  /** For a mint: the earlier sends to its recipient the window named and the person confirmed. */
+  knownTries?: string[];
 }
 
 /** A signed transaction somebody else may finish and send. */

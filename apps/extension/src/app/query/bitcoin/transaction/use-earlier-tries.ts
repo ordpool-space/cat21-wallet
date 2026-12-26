@@ -1,14 +1,11 @@
 import { useCallback, useState } from 'react';
 
-import { hex } from '@scure/base';
-import * as btc from '@scure/btc-signer';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { toScureNetwork } from 'ordpool-sdk/core';
 
 import { askOpenSends, askTriesTo } from '@shared/cat21/send-messages';
 
 import { toNetworkLabel } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
-import { toSdkNetwork } from '@app/pages/cat21-confirm/resolve-cat-funding-utxo';
+import { outputScriptOf } from '@app/pages/cat21-confirm/output-script-of';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
 import { LOOK_AGAIN_MS, connect, useOnSendRecordsChange, useShownWallet } from './use-own-sends';
@@ -33,17 +30,6 @@ interface Tries {
   /** Every transaction this window has told about. */
   told: string[];
   isSent: boolean;
-}
-
-/** The output script of an address as hex; null without an address of this network. */
-function scriptOf(address: string, mode: string): string | null {
-  try {
-    const network = toScureNetwork(toSdkNetwork(toNetworkLabel(mode)));
-    return hex.encode(btc.OutScript.encode(btc.Address(network).decode(address)));
-  } catch {
-    // Nothing is built for such a recipient, so there is nothing to pay twice.
-    return null;
-  }
 }
 
 function earlierTryOf(tries: Tries | undefined): EarlierTry {
@@ -77,7 +63,9 @@ interface EarlierTriesArgs {
 export function useEarlierTries({ recipients, next, isPaused }: EarlierTriesArgs) {
   const wallet = useShownWallet();
   const { mode } = useCurrentNetwork().chain.bitcoin;
-  const scripts = [...new Set(recipients.map(address => scriptOf(address, mode)))]
+  const scripts = [
+    ...new Set(recipients.map(address => outputScriptOf(address, toNetworkLabel(mode)))),
+  ]
     .filter(script => script !== null)
     .sort();
   const client = useQueryClient();
@@ -134,8 +122,14 @@ export function useEarlierTries({ recipients, next, isPaused }: EarlierTriesArgs
     isTickNeeded,
     isTicked,
     onTick: (isSet: boolean) => setTick({ about, isTicked: isSet }),
-    /** The tick has served its one signature. */
-    spendTick: () => setTick({ about, isTicked: false }),
+    /**
+     * The tick has served its one signature. Answers which transactions the window named with
+     * it: none without a tick, and none when it could not read them.
+     */
+    spendTick(): string[] {
+      setTick({ about, isTicked: false });
+      return isTicked && found === 'same-recipient' && data ? data.same : [];
+    },
     holdsSend: isAsked && (isReading || (isTickNeeded && !isTicked)),
   };
 }
