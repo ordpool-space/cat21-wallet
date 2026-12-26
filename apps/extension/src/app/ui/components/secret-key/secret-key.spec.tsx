@@ -3,11 +3,18 @@
  * @test-kind component
  * Real:   the Secret Key with its buttons, the copying up to the call of the browser
  * Faked:  the way to the next page, `execCommand` of the browser, analytics, where things are laid out
- * Proves: when the backup button is ready, and when the page scrolls to the words
+ * Proves: when the backup button is ready and what it says while it waits, and when the page scrolls to the words
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
+import {
+  isWatched,
+  openWindow,
+  scrollToEnd,
+  scrollUp,
+  setContentHeight,
+} from '@tests/unit/scrolled-window';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RouteUrls } from '@shared/route-urls';
@@ -197,5 +204,232 @@ describe('a press on "Show key" brings the words into view', () => {
     press(SettingsSelectors.ShowSecretKeyBtn);
     expect(wordsOnPage()).toBe(hidden);
     expect(scrolledTo).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the backup button waits until the last word was in the window', () => {
+  const sentence = 'Scroll down to see all words.';
+  /** A reference vector of BIP39 with 24 words. */
+  const longWords =
+    'hamster diagram private dutch cause delay private meat slide toddler razor book happy fancy gospel tennis maple dilemma loan word shrug inflict delay length';
+
+  function button() {
+    return screen.getByTestId<HTMLButtonElement>(OnboardingSelectors.BackUpSecretKeyBtn);
+  }
+  function expectWaiting() {
+    expect(button().disabled).toBe(true);
+    const text = screen.getByText(sentence);
+    expect(text.closest('[role="status"]')).not.toBeNull();
+    expect(button().getAttribute('aria-describedby')).toBe(text.id);
+    expect(text.id).not.toBe('');
+  }
+  function expectFree() {
+    expect(button().disabled).toBe(false);
+    expect(screen.queryByText(sentence)).toBeNull();
+    expect(button().getAttribute('aria-describedby')).toBeNull();
+  }
+  /** Off as on a page that has just opened: it says nothing about words that are hidden. */
+  function expectOff() {
+    expect(button().disabled).toBe(true);
+    expect(screen.queryByText(sentence)).toBeNull();
+    expect(button().getAttribute('aria-describedby')).toBeNull();
+  }
+
+  beforeEach(() => openWindow({ isInView: false }));
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  describe.each([
+    [12, words],
+    [24, longWords],
+  ])('of %i', (count, secretKey) => {
+    it('and says so', () => {
+      render(<SecretKey secretKey={secretKey} />);
+      expect(screen.getAllByTestId(OnboardingSelectors.SecretKey)).toHaveLength(count);
+      expectOff();
+      press(SettingsSelectors.ShowSecretKeyBtn);
+      expectWaiting();
+      expect(isReady()).toBe(false);
+      act(scrollToEnd);
+      expectFree();
+      expect(isReady()).toBe(true);
+    });
+
+    it('and not at all where every word is in the window at once', () => {
+      openWindow({ isInView: true });
+      render(<SecretKey secretKey={secretKey} />);
+      expectOff();
+      press(SettingsSelectors.ShowSecretKeyBtn);
+      expectFree();
+    });
+  });
+
+  it('and hidden words that go by do not count', () => {
+    render(<SecretKey secretKey={words} />);
+    expect(isWatched()).toBe(false);
+    act(scrollToEnd);
+    expectOff();
+    act(scrollUp);
+    press(SettingsSelectors.ShowSecretKeyBtn);
+    expectWaiting();
+    press(SettingsSelectors.ShowSecretKeyBtn);
+    expectOff();
+    act(scrollToEnd);
+    expectOff();
+    act(scrollUp);
+    press(SettingsSelectors.ShowSecretKeyBtn);
+    expectWaiting();
+  });
+
+  it('and not again once they were seen, whether they are hidden, shown or scrolled away', () => {
+    render(<SecretKey secretKey={words} />);
+    press(SettingsSelectors.ShowSecretKeyBtn);
+    act(scrollToEnd);
+    act(scrollUp);
+    expectFree();
+    press(SettingsSelectors.ShowSecretKeyBtn);
+    expect(wordsOnPage()).toBe(hidden);
+    expectFree();
+    press(SettingsSelectors.ShowSecretKeyBtn);
+    expect(wordsOnPage()).toBe(words);
+    expectFree();
+  });
+
+  it('but not after "Copy", also with the words on the page', () => {
+    render(<SecretKey secretKey={words} />);
+    press(SettingsSelectors.ShowSecretKeyBtn);
+    expectWaiting();
+    press(SettingsSelectors.CopyKeyToClipboardBtn);
+    expectFree();
+  });
+
+  it('and does so for each other Secret Key', () => {
+    const { rerender } = render(<SecretKey secretKey={words} />);
+    press(SettingsSelectors.ShowSecretKeyBtn);
+    act(scrollToEnd);
+    expectFree();
+    act(scrollUp);
+    rerender(<SecretKey secretKey={longWords} />);
+    expectOff();
+    press(SettingsSelectors.ShowSecretKeyBtn);
+    expectWaiting();
+  });
+
+  describe('and a browser that gives no answer locks nobody in', () => {
+    it('without anything that could tell', () => {
+      vi.stubGlobal('IntersectionObserver', undefined);
+      Reflect.deleteProperty(globalThis, 'IntersectionObserver');
+      render(<SecretKey secretKey={words} />);
+      expectOff();
+      press(SettingsSelectors.ShowSecretKeyBtn);
+      expectFree();
+    });
+
+    it('when it stays silent', () => {
+      vi.useFakeTimers();
+      class SilentObserver {
+        observe = () => undefined;
+        disconnect = () => undefined;
+      }
+      vi.stubGlobal('IntersectionObserver', SilentObserver);
+      render(<SecretKey secretKey={words} />);
+      act(() => void vi.advanceTimersByTime(10_000));
+      expectOff();
+      press(SettingsSelectors.ShowSecretKeyBtn);
+      act(() => void vi.advanceTimersByTime(1_999));
+      expectOff();
+      act(() => void vi.advanceTimersByTime(1));
+      expectFree();
+      press(SettingsSelectors.ShowSecretKeyBtn);
+      expectFree();
+    });
+
+    it('and an answer that comes after all counts', () => {
+      vi.useFakeTimers();
+      const answers: ((entries: { isIntersecting: boolean }[]) => void)[] = [];
+      class LateObserver {
+        constructor(tell: (entries: { isIntersecting: boolean }[]) => void) {
+          answers.push(tell);
+        }
+        observe = () => undefined;
+        disconnect = () => undefined;
+      }
+      function answer(isIntersecting: boolean) {
+        act(() => answers.at(-1)?.([{ isIntersecting }]));
+      }
+      vi.stubGlobal('IntersectionObserver', LateObserver);
+      render(<SecretKey secretKey={words} />);
+      press(SettingsSelectors.ShowSecretKeyBtn);
+      act(() => void vi.advanceTimersByTime(2_000));
+      expectFree();
+      answer(false);
+      expectWaiting();
+      act(() => void vi.advanceTimersByTime(60_000));
+      expectWaiting();
+      answer(true);
+      expectFree();
+    });
+
+    it('but one that says the last word is out of the window is an answer', () => {
+      vi.useFakeTimers();
+      render(<SecretKey secretKey={words} />);
+      press(SettingsSelectors.ShowSecretKeyBtn);
+      act(() => void vi.advanceTimersByTime(60_000));
+      expectWaiting();
+    });
+  });
+
+  describe('and the buttons leave room for the words', () => {
+    const opened = window.innerHeight;
+    function resizeTo(height: number) {
+      window.innerHeight = height;
+      act(() => void window.dispatchEvent(new window.Event('resize')));
+    }
+    function placeOfButtons() {
+      return button().closest('footer')?.style.position;
+    }
+    function setBarHeight(height: number) {
+      vi.spyOn(window.HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(height);
+    }
+    function growTo(height: number) {
+      setBarHeight(height);
+      // It tells everything that watches a size.
+      act(() => setContentHeight(document.createElement('div'), 0));
+    }
+    beforeEach(() => setBarHeight(170));
+    afterEach(() => {
+      window.innerHeight = opened;
+    });
+
+    it('at the lower edge of a window that is high enough, and after the words in a lower one', () => {
+      resizeTo(330);
+      render(<SecretKey secretKey={words} />);
+      expect(placeOfButtons()).toBe('');
+      resizeTo(329);
+      expect(placeOfButtons()).toBe('static');
+      resizeTo(330);
+      expect(placeOfButtons()).toBe('');
+    });
+
+    it('after the words once they grow too high, also when they shrink again', () => {
+      resizeTo(330);
+      render(<SecretKey secretKey={words} />);
+      expect(placeOfButtons()).toBe('');
+      growTo(171);
+      expect(placeOfButtons()).toBe('static');
+      growTo(140);
+      expect(placeOfButtons()).toBe('static');
+      resizeTo(330);
+      expect(placeOfButtons()).toBe('');
+    });
+
+    it('after the words from the start in a low window', () => {
+      resizeTo(329);
+      render(<SecretKey secretKey={words} />);
+      expect(placeOfButtons()).toBe('static');
+    });
   });
 });

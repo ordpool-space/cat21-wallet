@@ -33,6 +33,42 @@ function placeOf(page: Page, number: number) {
     .nth(number - 1)
     .evaluate(element => element.getBoundingClientRect().top);
 }
+function backupButton(page: Page) {
+  return page.getByTestId(OnboardingSelectors.BackUpSecretKeyBtn);
+}
+const sentence = 'Scroll down to see all words.';
+async function expectWaiting(page: Page) {
+  await expectWholeAndUncovered(page.getByRole('status').getByText(sentence, { exact: true }));
+  await expect(backupButton(page)).toBeDisabled();
+  await expect(backupButton(page)).toHaveAccessibleDescription(sentence);
+}
+async function expectFree(page: Page) {
+  await expect(backupButton(page)).toBeEnabled();
+  await expect(page.getByText(sentence)).toHaveCount(0);
+}
+/** Off as on a page that has just opened: it says nothing about words that are hidden. */
+async function expectOff(page: Page) {
+  await expect(backupButton(page)).toBeDisabled();
+  await expect(page.getByText(sentence)).toHaveCount(0);
+}
+/** Turns the wheel until a person can read the last word. The button is not free before that. */
+async function scrollToLastWord(page: Page, count: number) {
+  await words(page).first().hover();
+  let now = await readable(page);
+  while (!now.includes(count)) {
+    const before = now;
+    await page.mouse.wheel(0, 100);
+    await expect.poll(() => readable(page)).not.toEqual(before);
+    const isFree = await backupButton(page).isEnabled();
+    now = await readable(page);
+    if (isFree) expect(now).toContain(count);
+  }
+}
+function scrollBackToLastWord(page: Page) {
+  return words(page)
+    .last()
+    .evaluate(element => element.scrollIntoView({ block: 'center' }));
+}
 function showButton(page: Page) {
   return page.getByTestId(SettingsSelectors.ShowSecretKeyBtn);
 }
@@ -62,6 +98,114 @@ const pages = [
 ];
 
 for (const { name, picture, isStored, open, count } of pages) {
+  test.describe(`"I've backed it up" waits for the last word: ${name}`, () => {
+    test.beforeEach(async ({ extensionId, globalPage, onboardingPage }) => {
+      test.slow();
+      await globalPage.setupAndUseApiCalls(extensionId);
+      if (isStored) await onboardingPage.signInExistingUser();
+    });
+
+    for (const width of [390, 360]) {
+      test(`in a window of ${width} by 600`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 600 });
+        await open(page);
+        await expect(words(page)).toHaveCount(count);
+        await expectOff(page);
+        // Hidden words that go by do not count.
+        await page.keyboard.press('End');
+        await expectWholeAndUncovered(words(page).last());
+        await expectOff(page);
+
+        await showOrHide(page);
+        await expectWaiting(page);
+        await takeUxPicture(page, `secret-key-${picture}-waits-${width}x600`);
+        await scrollToLastWord(page, count);
+        // The last pixels below it.
+        await page.keyboard.press('End');
+        await expectFree(page);
+        await takeUxPicture(page, `secret-key-${picture}-free-${width}x600`);
+
+        // Seen words stay seen.
+        await showOrHide(page);
+        await expect(showButton(page)).toHaveText('Show key');
+        await expectFree(page);
+        await showOrHide(page);
+        await expect(showButton(page)).toHaveText('Hide key');
+        await expectFree(page);
+      });
+    }
+
+    test('and the keyboard alone leads there and on', async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 600 });
+      await open(page);
+      await showButton(page).focus();
+      await page.keyboard.press('Enter');
+      await expect(showButton(page)).toHaveText('Hide key');
+      await expectWaiting(page);
+      await page.keyboard.press('End');
+      await expectFree(page);
+      await expect(showButton(page)).toBeFocused();
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      await expect(backupButton(page)).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(backupButton(page)).toHaveCount(0);
+    });
+
+    test('and a last word that is brought into view stands above the buttons', async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 600 });
+      await open(page);
+      await showOrHide(page);
+      await expectWaiting(page);
+      // The least a browser scrolls for the text itself, as for a reader that goes from word to word.
+      await page
+        .getByTestId(OnboardingSelectors.SecretKey)
+        .last()
+        .evaluate(element => element.scrollIntoView({ block: 'nearest' }));
+      await expectWholeAndUncovered(words(page).last());
+      await expectFree(page);
+    });
+
+    test('and nobody is stuck in a window that becomes very low', async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 600 });
+      await open(page);
+      await showOrHide(page);
+      await expectWaiting(page);
+      await page.setViewportSize({ width: 390, height: 200 });
+      await page.keyboard.press('End');
+      await expectWholeAndUncovered(backupButton(page));
+      await scrollBackToLastWord(page);
+      await expectFree(page);
+      await page.keyboard.press('End');
+      await expectWholeAndUncovered(backupButton(page));
+      await takeUxPicture(page, `secret-key-${picture}-free-390x200`);
+      await backupButton(page).click();
+      await expect(backupButton(page)).toHaveCount(0);
+    });
+
+    test('and it is free at once in a window that becomes wide enough for all words', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 600 });
+      await open(page);
+      await showOrHide(page);
+      await expectWaiting(page);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await expect.poll(() => readable(page)).toEqual(numbers(1, count));
+      await expectFree(page);
+    });
+
+    test('but not in a window that shows all words at once', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await open(page);
+      await expect.poll(() => readable(page)).toEqual(numbers(1, count));
+      await expectOff(page);
+      await showOrHide(page);
+      await expectFree(page);
+      await takeUxPicture(page, `secret-key-${picture}-free-1280x800`);
+    });
+  });
+
   test.describe(`"Show key" brings the words into view: ${name}`, () => {
     test.beforeEach(async ({ extensionId, globalPage, onboardingPage }) => {
       test.slow();

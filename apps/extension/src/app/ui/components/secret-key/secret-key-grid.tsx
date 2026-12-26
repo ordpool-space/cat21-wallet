@@ -20,6 +20,8 @@ export function SecretKeyGrid({ children, ref }: SecretKeyGridProps) {
       columnGap="space.02"
       // HACK -- Cat21: the room above the first word when the page scrolls to it.
       scrollMarginTop="space.03"
+      // HACK -- Cat21: `EndOfShown` stands in it.
+      position="relative"
     >
       {children}
     </Grid>

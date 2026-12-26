@@ -17,11 +17,19 @@ export function SecretKeyWord({ word, num }: SecretKeyWordProps) {
       borderWidth={1}
       borderColor="ink.border-default"
       alignItems="center"
+      // HACK -- Cat21: a word that is brought into view, as by a screen reader, comes to stand above
+      // the buttons at the lower edge of the window. The margin of the box does not count for its text.
+      scrollMarginBottom="12rem"
     >
       <styled.span width={20} color="ink.text-non-interactive">
         {num}.
       </styled.span>
-      <styled.span color="ink.text-primary" data-testid={OnboardingSelectors.SecretKey}>
+      <styled.span
+        color="ink.text-primary"
+        data-testid={OnboardingSelectors.SecretKey}
+        // HACK -- Cat21: as on the box.
+        scrollMarginBottom="12rem"
+      >
         {word}
       </styled.span>
     </Flex>

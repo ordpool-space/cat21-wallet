@@ -1,9 +1,10 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
-import { Flex, Stack } from 'leather-styles/jsx';
+// HACK -- Cat21: Box, see `WaitsForEnd` below.
+import { Box, Flex, Stack } from 'leather-styles/jsx';
 
 import { Button, CopyIcon, Eye1ClosedIcon, Eye1Icon } from '@leather.io/ui';
 
@@ -13,9 +14,14 @@ import { analytics } from '@shared/utils/analytics';
 // HACK -- Cat21: see onBackedUpSecretKey.
 import { keepBackedUp } from '@app/common/backed-up-key';
 import { useClipboard } from '@app/common/hooks/use-copy-to-clipboard';
+// HACK -- Cat21: see `isReady`.
+import { EndOfShown, WaitsForEnd, scrollToSee } from '@app/features/shown-fee/end-of-shown';
 
 import { SecretKeyGrid } from './secret-key-grid';
 import { SecretKeyWord } from './secret-key-word';
+// HACK -- Cat21: see `isReady`.
+import { useBarAfterWords } from './use-bar-after-words';
+import { useWordsSeen } from './use-words-seen';
 
 interface SecretKeyProps {
   secretKey: string;
@@ -30,7 +36,8 @@ interface SecretKeyProps {
 export function SecretKey({ secretKey, mayGive }: SecretKeyProps) {
   const { onCopy, hasCopied } = useClipboard(secretKey || '');
   /* HACK -- Cat21: the words on the page, and those the backup button is ready for: they were
-     shown or copied here. Other words are hidden at first. Upstream:
+     copied here, or shown until the last one was in the window. Other words are hidden at first.
+     Upstream:
   const [showSecretKey, setShowSecretKey] = useState(false);
   */
   const [shownKey, setShownKey] = useState<string | null>(null);
@@ -57,6 +64,13 @@ export function SecretKey({ secretKey, mayGive }: SecretKeyProps) {
      Where all of them are in view the page stays as it is. */
   const wordsRef = useRef<HTMLDivElement>(null);
   const buttonsRef = useRef<HTMLDivElement>(null);
+  const isBarAfterWords = useBarAfterWords(buttonsRef);
+  /* HACK -- Cat21: hidden words that go by are not seen, and seen words stay seen when they are
+     hidden: the person had them all. */
+  const { isSeen, isToScroll, setBar, setEnd } = useWordsSeen(showSecretKey ? secretKey : null);
+  const isReady = readyKey === secretKey || isSeen;
+  const waitsForWords = isToScroll && !isReady;
+  const waitId = useId();
   function bringWordsIntoView() {
     if (!wordsRef.current || !buttonsRef.current) return;
     const { top, bottom } = wordsRef.current.getBoundingClientRect();
@@ -67,7 +81,7 @@ export function SecretKey({ secretKey, mayGive }: SecretKeyProps) {
   function toggleSecretKey() {
     if (!showSecretKey) bringWordsIntoView();
     setShownKey(showSecretKey ? null : secretKey);
-    setReadyKey(secretKey);
+    if (isReady) setReadyKey(secretKey);
   }
   // HACK -- Cat21: see `mayGive`.
   async function giveWords(give: () => void) {
@@ -87,8 +101,13 @@ export function SecretKey({ secretKey, mayGive }: SecretKeyProps) {
           // HACK -- Cat21: a Secret Key can have a word twice. Upstream: key={word}
           <SecretKeyWord key={index} word={showSecretKey ? word : '******'} num={index + 1} />
         ))}
+        {/* HACK -- Cat21: see `isReady`. */}
+        <EndOfShown end={setEnd} bottom={0} />
       </SecretKeyGrid>
       <Flex
+        // HACK -- Cat21: a footer, as `useSeen` looks for one. See `useBarAfterWords` for its place.
+        as="footer"
+        style={isBarAfterWords ? { position: 'static' } : undefined}
         ref={buttonsRef}
         gap="space.02"
         pb="space.05"
@@ -124,16 +143,24 @@ export function SecretKey({ secretKey, mayGive }: SecretKeyProps) {
             {!hasCopied ? ' Copy' : 'Copied!'}
           </Button>
         </Flex>
-        <Button
-          variant="solid"
-          fullWidth
-          data-testid={OnboardingSelectors.BackUpSecretKeyBtn}
-          // HACK -- Cat21: see `readyKey`.
-          disabled={readyKey !== secretKey}
-          onClick={onBackedUpSecretKey}
-        >
-          I've backed it up
-        </Button>
+        <Box ref={setBar}>
+          {/* HACK -- Cat21: why the button waits. It is read out when it comes, since a button that
+              is off takes no focus. */}
+          <Box role="status" pb={waitsForWords ? 'space.02' : '0'}>
+            <WaitsForEnd id={waitId} text={waitsForWords ? scrollToSee.words : null} />
+          </Box>
+          <Button
+            variant="solid"
+            fullWidth
+            data-testid={OnboardingSelectors.BackUpSecretKeyBtn}
+            // HACK -- Cat21: see `isReady`.
+            disabled={!isReady}
+            aria-describedby={waitsForWords ? waitId : undefined}
+            onClick={onBackedUpSecretKey}
+          >
+            I've backed it up
+          </Button>
+        </Box>
       </Flex>
     </Stack>
   );

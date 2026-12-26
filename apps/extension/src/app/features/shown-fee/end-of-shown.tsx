@@ -6,6 +6,7 @@ import { Box, type BoxProps, styled } from 'leather-styles/jsx';
 export const scrollToSee = {
   request: 'Scroll down to see the whole request.',
   transaction: 'Scroll down to see the whole transaction.',
+  words: 'Scroll down to see all words.',
 };
 
 interface EndOfShownProps extends Omit<BoxProps, 'end'> {
