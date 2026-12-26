@@ -37,13 +37,13 @@ async function readStored(context: BrowserContext) {
  * Opened with `chrome.tabs.create`, as the wallet opens its own tabs. The routes of the context
  * answer its requests, also one that is under way when the tab closes.
  */
-async function openTab(context: BrowserContext) {
+async function openTab(context: BrowserContext, search = '') {
   const opened = context.waitForEvent('page');
   await (
     await worker(context)
-  ).evaluate(async () => {
-    await chrome.tabs.create({ url: chrome.runtime.getURL('index.html') });
-  });
+  ).evaluate(async query => {
+    await chrome.tabs.create({ url: chrome.runtime.getURL(`index.html${query}`) });
+  }, search);
   const page = await opened;
   const underWay = new Set<Request>();
   page.on('request', request => void underWay.add(request));
@@ -52,12 +52,23 @@ async function openTab(context: BrowserContext) {
   await page.waitForLoadState();
   return { page, underWay, home: new HomePage(page), onboarding: new OnboardingPage(page) };
 }
-async function openTabWithoutWallet(context: BrowserContext) {
-  const tab = await openTab(context);
+async function openTabWithoutWallet(context: BrowserContext, search = '') {
+  const tab = await openTab(context, search);
   await expect(tab.page.getByTestId(OnboardingSelectors.SignUpBtn)).toBeVisible();
   // A new wallet starts with the default settings, and with notifications on.
   await tab.page.evaluate(() => window.debug.keepNotificationsOff());
   return tab;
+}
+/**
+ * A tab opened with `?waits` is not told of the storage or by the other tabs. The browser tells a
+ * tab after the write, and a busy or frozen one later still, so a person can click before that.
+ */
+async function holdNewsForWaitingTabs(context: BrowserContext) {
+  await context.addInitScript(() => {
+    if (location.protocol !== 'chrome-extension:' || location.search !== '?waits') return;
+    chrome.storage.onChanged.addListener = () => undefined;
+    chrome.runtime.onMessage.addListener = () => undefined;
+  });
 }
 async function unlock(page: Page) {
   await page.getByTestId(SettingsSelectors.EnterPasswordInput).fill(TEST_PASSWORD);
@@ -107,12 +118,17 @@ const ways = {
 };
 for (const [name, take] of Object.entries(ways)) {
   test(`a stored wallet stays when a tab opened before it takes "${name}"`, async ({ context }) => {
-    const older = await openTabWithoutWallet(context);
+    await holdNewsForWaitingTabs(context);
+    const older = await openTabWithoutWallet(context, '?waits');
     const maker = await openTabWithoutWallet(context);
     await maker.onboarding.signInExistingUser(firstWords);
     const stored = await readStored(context);
     expect(stored.wallets).toHaveLength(1);
 
+    // It shows the page it was opened with.
+    await expect(older.page.getByText('A wallet is already stored in this browser.')).toHaveCount(
+      0
+    );
     await take(older);
     await expect(older.page.getByText('A wallet is already stored in this browser.')).toBeVisible();
     expect(await readStored(context)).toEqual(stored);
@@ -121,6 +137,21 @@ for (const [name, take] of Object.entries(ways)) {
     await unlock(maker.page);
   });
 }
+
+test('a tab opened before a wallet was stored says so by itself', async ({ context }) => {
+  const older = await openTabWithoutWallet(context);
+  const maker = await openTabWithoutWallet(context);
+  await maker.onboarding.signInExistingUser(firstWords);
+  const stored = await readStored(context);
+  expect(stored.wallets).toHaveLength(1);
+
+  await expect(older.page.getByText('A wallet is already stored in this browser.')).toBeVisible();
+  await expect(older.page.getByTestId(OnboardingSelectors.SignUpBtn)).toHaveCount(0);
+  await expect(older.page.getByTestId(OnboardingSelectors.SignInLink)).toHaveCount(0);
+  await older.page.getByRole('button', { name: 'Open it' }).click();
+  await older.home.waitForHomePageReady();
+  expect(await readStored(context)).toEqual(stored);
+});
 
 test('a stored wallet stays through "Forgot password?" until another one is stored', async ({
   context,
@@ -208,14 +239,32 @@ test('a tab with another wallet than the stored one stays open, whatever the oth
   expect((await readStored(context)).wallets).toEqual([]);
 
   expect(other.page.isClosed()).toBe(false);
-  await other.page.evaluate(route => {
-    window.location.hash = `#${route}`;
-  }, RouteUrls.ViewSecretKey);
-  await other.page.getByTestId(SettingsSelectors.EnterPasswordInput).fill(TEST_PASSWORD);
-  await other.page.getByTestId(SettingsSelectors.UnlockWalletBtn).click();
+  const notice = other.page.getByTestId('old-window');
+  await notice.getByRole('button', { name: 'View Secret Key' }).click();
+  await notice.getByLabel('Enter your password').fill(TEST_PASSWORD);
+  await notice.getByRole('button', { name: 'Continue' }).click();
   await other.page.getByTestId(SettingsSelectors.ShowSecretKeyBtn).click();
   const shown = await other.page.getByTestId(OnboardingSelectors.SecretKey).allTextContents();
   expect(shown.join(' ')).toBe(firstWords);
+});
+
+test('the address of the Secret Key in a tab with another wallet shows the way to it', async ({
+  context,
+}) => {
+  const maker = await openTabWithoutWallet(context);
+  await maker.onboarding.signInExistingUser(firstWords);
+  const other = await openTab(context);
+  await other.home.waitForHomePageReady();
+  await replaceWallet(maker);
+  await maker.home.waitForHomePageReady();
+
+  await other.page.evaluate(route => {
+    window.location.hash = `#${route}`;
+  }, RouteUrls.ViewSecretKey);
+  await expect(other.page).toHaveURL(new RegExp(`#${RouteUrls.ViewSecretKey}$`, 'u'));
+  const notice = other.page.getByTestId('old-window');
+  await expect(notice.getByRole('button', { name: 'View Secret Key' })).toBeVisible();
+  await expect(other.page.getByTestId(SettingsSelectors.EnterPasswordInput)).toHaveCount(0);
 });
 
 test('a tab with the same wallet closes when the other one locks it', async ({ context }) => {

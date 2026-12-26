@@ -53,15 +53,25 @@ async function readRunning(context: BrowserContext) {
   }
 }
 
-async function reloadFromExtensionsPage(context: BrowserContext, extensionId: string) {
+/**
+ * Opens the page of the extensions with the developer mode on. Without it the browser disables an
+ * unpacked extension at its next reload. The page is none of the extension, so it stays open.
+ */
+async function openExtensionsPage(context: BrowserContext) {
   const extensions = await context.newPage();
   await extensions.goto('chrome://extensions');
   const developerMode = extensions.locator('#devMode');
   if ((await developerMode.getAttribute('aria-pressed')) !== 'true') await developerMode.click();
+  return extensions;
+}
+
+async function reloadFromExtensionsPage(context: BrowserContext, extensionId: string) {
+  const extensions = await openExtensionsPage(context);
   await extensions.locator(`extensions-item[id="${extensionId}"] #dev-reload-button`).click();
 }
 
 async function reloadItself(context: BrowserContext) {
+  await openExtensionsPage(context);
   await findWorker(context)?.evaluate(() => {
     // After the answer of this step, which the reload would cut off.
     setTimeout(() => chrome.runtime.reload(), 0);

@@ -31,7 +31,7 @@ const otherSecretKey =
 /** The wallet as it is stored: its name, its key and its accounts as text. */
 async function readStored(context: BrowserContext) {
   const worker =
-    context.serviceWorkers().find(({ url }) => url().startsWith('chrome-extension://')) ??
+    context.serviceWorkers().find(found => found.url().startsWith('chrome-extension://')) ??
     (await context.waitForEvent('serviceworker'));
   const { root, ...stored } = await worker.evaluate(async () => {
     const { 'persist:root': root } = await chrome.storage.local.get('persist:root');
@@ -253,7 +253,10 @@ test.describe('a window that was opened before there was a wallet', () => {
     expect(await writer.page.getByTestId(OnboardingSelectors.SecretKey).allInnerTexts()).toEqual(
       words
     );
-    await writer.page.getByRole('button', { name: 'Reload' }).click();
+    // These words are stored nowhere, so no button of the notice leads away from them.
+    await expect(writer.page.getByRole('button', { name: 'Show Secret Key' })).toBeVisible();
+    await expect(writer.page.getByRole('button', { name: 'Reload' })).toHaveCount(0);
+    await writer.page.reload();
     await expect(writer.page.getByTestId(HomePageSelectors.HomePageContainer)).toBeVisible();
   });
 });
