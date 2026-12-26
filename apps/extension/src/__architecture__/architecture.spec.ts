@@ -4858,6 +4858,7 @@ describe('a window writes only the wallet it was opened with', () => {
       '@leather.io/ui',
       '@shared/crypto/mnemonic-encryption',
       '@app/common/after-other-window',
+      '@app/common/as-typed',
       '@app/common/phrase-on-screen',
       '@app/components/error-label',
       '@app/pages/onboarding/set-password/components/unsaved-secret-key',

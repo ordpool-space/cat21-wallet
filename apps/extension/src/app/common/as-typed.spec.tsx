@@ -14,6 +14,7 @@ import { createMoney } from '@leather.io/utils';
 
 import { blankPasswordValidation } from '@app/common/validation/validate-password';
 import { RequestPassword } from '@app/components/request-password';
+import { SecretKeyOfWindow } from '@app/features/container/secret-key-of-window';
 import { Cat21FormField } from '@app/pages/cat21-shared/cat21-form-field';
 import { PasswordField } from '@app/pages/onboarding/set-password/components/password-field';
 import { AmountField } from '@app/pages/send/send-crypto-asset-form/components/amount-field';
@@ -27,9 +28,18 @@ import { MnemonicWordInput } from '@app/ui/components/secret-key/mnemonic-key/mn
  */
 vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('@app/common/hooks/use-key-actions', () => ({ useKeyActions: () => ({}) }));
+// The password field of an old window asks for a Secret Key and hears of a lock; neither happens here.
+vi.mock('@shared/crypto/mnemonic-encryption', () => ({ decryptMnemonic: vi.fn() }));
+vi.mock('@app/common/after-other-window', () => ({ subscribeToLock: () => () => undefined }));
 vi.mock('@app/store/software-keys/software-key.selectors', async original => ({
   ...(await original<object>()),
+  useActiveSoftwareKey: () => ({ type: 'software', encryptedSecretKey: 'ab' }),
+  selectWalletSalt: () => 'cd',
   useHasTwoWallets: () => false,
+}));
+vi.mock('@app/store/in-memory-key/in-memory-key.selectors', async original => ({
+  ...(await original<object>()),
+  useActiveWalletSecretKey: () => null,
 }));
 vi.mock('@app/common/theme-provider', () => ({ useThemeSwitcher: () => ({ theme: 'light' }) }));
 
@@ -105,6 +115,11 @@ describe('keeps what is typed', () => {
       'the field that asks for the password',
       <RequestPassword key="1" onSuccess={vi.fn()} />,
       byTestId(SettingsSelectors.EnterPasswordInput),
+    ],
+    [
+      'the field that asks for the password of the Secret Key in an old window',
+      <SecretKeyOfWindow key="7" />,
+      'input[type="password"]',
     ],
     [
       'the recipient',

@@ -8,6 +8,7 @@ import { Button, Input } from '@leather.io/ui';
 import { decryptMnemonic } from '@shared/crypto/mnemonic-encryption';
 
 import { subscribeToLock } from '@app/common/after-other-window';
+import { asTyped } from '@app/common/as-typed';
 import { usePhraseOnScreen } from '@app/common/phrase-on-screen';
 import { ErrorLabel } from '@app/components/error-label';
 import { UnsavedSecretKey } from '@app/pages/onboarding/set-password/components/unsaved-secret-key';
@@ -65,8 +66,7 @@ function AsksPassword({ encryptedSecretKey }: { encryptedSecretKey: string }) {
           <Input.Field
             id={fieldId}
             autoFocus
-            autoCapitalize="off"
-            autoComplete="off"
+            {...asTyped}
             type="password"
             value={password}
             onChange={event => {
