@@ -650,7 +650,7 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
       await closeApp();
       const next = await enter(written);
       await submitPassword();
-      // The home page has the last word on the address once a wallet was set up.
+      // The home page ends the onboarding with a step of its own.
       await vi.waitFor(() => expect(next.state.location.state).toEqual({ fromOnboarding: false }), {
         timeout: 10_000,
       });
@@ -720,7 +720,7 @@ describe('a window whose wallet is not the stored one any more', { timeout: 180_
       await closeApp();
       const next = await cases['and stays'].enter(written);
       await submitPassword();
-      // The home page has the last word on the address once a wallet was set up.
+      // The home page ends the onboarding with a step of its own.
       await vi.waitFor(() => expect(next.state.location.state).toEqual({ fromOnboarding: false }), {
         timeout: 10_000,
       });
@@ -787,7 +787,7 @@ describe('"Forgot password?" in a new window of a locked wallet', { timeout: 180
     const button = screen.getByTestId<HTMLButtonElement>(OnboardingSelectors.SetPasswordBtn);
     await vi.waitFor(() => expect(button.disabled).toBe(false));
     fireEvent.click(button);
-    // The home page has the last word on the address once a wallet was set up.
+    // The home page ends the onboarding with a step of its own.
     await vi.waitFor(() => expect(router.state.location.state).toEqual({ fromOnboarding: false }), {
       timeout: 10_000,
     });

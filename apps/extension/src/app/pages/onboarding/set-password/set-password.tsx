@@ -23,6 +23,8 @@ import { useFinishAuthRequest } from '@app/common/authentication/use-finish-auth
 import { isBackedUp } from '@app/common/backed-up-key';
 import { useOnboardingState } from '@app/common/hooks/auth/use-onboarding-state';
 import { useKeyActions } from '@app/common/hooks/use-key-actions';
+// HACK -- Cat21: see `goOn`.
+import { openPath } from '@app/common/open-page';
 // HACK -- Cat21: see `failure`.
 import { usePhraseOnScreen } from '@app/common/phrase-on-screen';
 import { forgetPhraseToRestore, phraseToRestore } from '@app/common/phrase-to-restore';
@@ -121,7 +123,11 @@ export function SetPasswordPage() {
       } else {
         await finishSignIn(0);
       }
+      /* HACK -- Cat21: the gate of this page leads to Home as soon as the wallet is stored. What a
+         person opens from there stays open. Upstream:
     } else {
+      */
+    } else if (openPath() === RouteUrls.SetPassword || openPath() === RouteUrls.Home) {
       void navigate(RouteUrls.Home, { replace: true, state: { fromOnboarding: true } });
     }
   }, [decodedAuthRequest, stacksAccounts, navigate, finishSignIn]);
