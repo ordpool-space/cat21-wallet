@@ -119,7 +119,8 @@ async function answerOfClosedPopup(
   await closed;
   const action = cat21ActionForRoute(route);
   const end = await endUnsentCat21Request(storage, requestId).catch(() => null);
-  if (end === null) return outcomeUnknownResult(null, action);
+  // Nothing stored any more: nothing tells whether something left before that.
+  if (end === null || end.state === 'gone') return outcomeUnknownResult(null, action);
   if (end.state === 'out') return outcomeUnknownResult(end.txid, action);
   return {
     ok: false,

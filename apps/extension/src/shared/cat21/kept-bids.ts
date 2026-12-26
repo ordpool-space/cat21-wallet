@@ -73,4 +73,4 @@ export const BID_IS_KEPT =
  * same request would sign another one.
  */
 export const BID_MAY_BE_POSTED =
-  "The orderbook did not confirm the bid, so it may or may not be posted. Do not bid on this cat again on your own: orderbook_bids does not show bids you placed. Ask the person to check the open bids on the cat's page on cat21.space first.";
+  'The orderbook did not confirm the bid, so it may or may not be posted.';

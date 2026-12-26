@@ -2882,9 +2882,7 @@ describe('an action an agent asks for and a person confirms', () => {
   const WINDOW = 5;
   const MAY_HAVE_BEEN_SENT =
     'The transaction may have been sent. Check your activity before you try again.';
-  const MAY_BE_POSTED =
-    "The orderbook did not confirm the bid, so it may or may not be posted. Do not bid on this cat again on your own: orderbook_bids does not show bids you placed. Ask the person to check the open bids on the cat's page on cat21.space first.";
-
+  const MAY_BE_POSTED = 'The orderbook did not confirm the bid, so it may or may not be posted.';
   const MAY_BE_PUBLISHED =
     'The orderbook did not confirm the ask, so it may or may not be published.';
 
@@ -3344,6 +3342,50 @@ describe('an action an agent asks for and a person confirms', () => {
       expect(agent.answered).toHaveBeenCalledWith(mayBeOut(type, txid()));
     }, 30_000);
 
+    it.each([
+      ['another wallet is stored', false],
+      ['its wallet is removed', true],
+    ])(
+      'may have left, then %s: the agent never hears a refusal',
+      async (_then, isRemoved) => {
+        leaves().mockReturnValue(new Promise(() => undefined));
+        for (const way of ['Cancel', 'closed'] as const) {
+          const agent = await agentAsks(type, payload());
+          const open = await openWindow(agent.address);
+          fireEvent.click(await open.approvable());
+          await waitFor(() => expect(leaves()).toHaveBeenCalledTimes(1), SETTLED);
+          const again = await loadAgain(agent.address);
+          const reject = await again.page.findByTestId(
+            'cat21-confirmation-reject',
+            undefined,
+            SETTLED
+          );
+          const { stored: wallet } = mocks;
+          mocks.stored = { ...wallet, wallet: 'two' };
+          if (isRemoved) {
+            for (const key of stored.keys())
+              if (key.startsWith('cat21-request-')) stored.delete(key);
+          }
+          if (way === 'Cancel') fireEvent.click(reject);
+          else {
+            cleanup();
+            [...closeListeners].forEach(listener => listener(WINDOW));
+          }
+          await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+          expect(agent.answered).toHaveBeenCalledWith(
+            isRemoved
+              ? resultFor(type, { reason: 'result-unknown', detail: mayHaveLeft(type) })
+              : mayBeOut(type, txid())
+          );
+          cleanup();
+          mocks.stored = wallet;
+          leaves().mockClear();
+          mocks.note.mockClear();
+        }
+      },
+      60_000
+    );
+
     it('that cannot be stored does not leave', async () => {
       const agent = await agentAsks(type, payload());
       const open = await openWindow(agent.address);
@@ -3458,7 +3500,7 @@ describe('an action an agent asks for and a person confirms', () => {
 
   // The page can end with the way back, and what it has not told the agent by then is lost.
   describe('and the way back', () => {
-    describe.each([...windows, ask])('%s', (_name, { type, payload, leaves, taken }) => {
+    describe.each([...windows, ask])('%s', (_name, { type, payload, leaves, txid, taken }) => {
       const rejected = resultFor(type, {
         reason: 'transport-not-trusted-for-autonomous',
         detail: 'user-rejected',
@@ -3531,6 +3573,48 @@ describe('an action an agent asks for and a person confirms', () => {
           [expect.objectContaining({ payload: expect.objectContaining({ ok: true }) })],
         ]);
         expect(leaves()).toHaveBeenCalledTimes(1);
+      }, 30_000);
+
+      it.each([
+        ['is refused', () => Promise.reject(new Error('no receiver'))],
+        ['never settles', () => new Promise(() => undefined)],
+      ])(
+        'approved, and the message to the service worker %s: the agent hears that it may have left',
+        async (_way, lost) => {
+          leaves().mockImplementation(() => Promise.resolve(taken()));
+          const agent = await agentAsks(type, payload());
+          const open = await openWindow(agent.address);
+          mocks.sendMessage.mockImplementation(lost);
+          fireEvent.click(await open.approvable());
+          await open.left();
+          expect(leaves()).toHaveBeenCalledTimes(1);
+          expect(agent.answered).not.toHaveBeenCalled();
+          closeWindow();
+          await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+          await requestIsCleared();
+          expect(agent.answered.mock.calls).toEqual([
+            [
+              type === 'cat21_create_ask'
+                ? resultFor(type, { reason: 'result-unknown', detail: MAY_BE_PUBLISHED })
+                : mayBeOut(type, txid()),
+            ],
+          ]);
+        },
+        30_000
+      );
+
+      it('cancelled, and the message to the service worker is lost: the agent hears the refusal', async () => {
+        const agent = await agentAsks(type, payload());
+        const open = await openWindow(agent.address);
+        await open.approvable();
+        mocks.sendMessage.mockImplementation(() => Promise.reject(new Error('no receiver')));
+        await open.cancel();
+        expect(agent.answered).not.toHaveBeenCalled();
+        closeWindow();
+        await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+        await requestIsCleared();
+        expect(agent.answered.mock.calls).toEqual([[rejected]]);
+        expect(leaves()).not.toHaveBeenCalled();
       }, 30_000);
 
       it('cancelled while the storage says nothing: one answer, and the window goes back', async () => {
@@ -3794,7 +3878,7 @@ describe('an action an agent asks for and a person confirms', () => {
       return { agent, open };
     }
 
-    it('that does not confirm it: the agent hears that, and not to bid again by itself', async () => {
+    it('that does not confirm it: the agent hears that nobody knows the outcome', async () => {
       const { agent, open } = await bidWith({ ok: false, error: { code: 'network-error' } });
       expect(agent.answered).toHaveBeenCalledWith(
         resultFor('cat21_place_bid', {

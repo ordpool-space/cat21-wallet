@@ -240,8 +240,32 @@ describe('what a request sends', () => {
     const storage = await stashed();
     expect(await endUnsentCat21Request(storage, REQUEST_ID)).toEqual({ state: 'ended' });
     expect(await claimCat21Outgoing(storage, REQUEST_ID, TXID)).toBe('ended');
+    expect(await fetchCat21Request(storage, REQUEST_ID)).toBeNull();
+    expect(storage.state).toEqual({ [cat21RequestStorageKey(REQUEST_ID)]: { isUnsent: true } });
+    expect(await endUnsentCat21Request(storage, REQUEST_ID)).toEqual({ state: 'unsent' });
+    await clearCat21Request(storage, REQUEST_ID);
     expect(await endUnsentCat21Request(storage, REQUEST_ID)).toEqual({ state: 'gone' });
     expect(storage.state).toEqual({});
+  });
+
+  it('is nothing once the request is over in a storage that is full', async () => {
+    const storage = await stashed();
+    storage.set = () => Promise.reject(new Error('Session storage quota exceeded'));
+    expect(await endUnsentCat21Request(storage, REQUEST_ID)).toEqual({ state: 'ended' });
+    expect(await claimCat21Outgoing(storage, REQUEST_ID, TXID)).toBe('ended');
+    expect(storage.state).toEqual({});
+  });
+
+  it('stays when the request is to end in the same moment', async () => {
+    const storage = await stashed();
+    const [claim, end] = await Promise.all([
+      claimCat21Outgoing(storage, REQUEST_ID, TXID),
+      endUnsentCat21Request(storage, REQUEST_ID),
+    ]);
+    expect([claim, end]).toEqual(['claimed', { state: 'out', txid: TXID }]);
+    expect(storage.state[cat21RequestStorageKey(REQUEST_ID)]).toMatchObject({
+      outgoingTxid: TXID,
+    });
   });
 
   describe('while the storage takes its time', () => {

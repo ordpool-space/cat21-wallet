@@ -597,17 +597,21 @@ function Cat21ConfirmRoute() {
     if (transport === 'mcp-nmh') setIsAgentAnswered(true);
     const answer = agentAnswerOf(result);
     const heard = postCat21Result(msg => chrome.runtime.sendMessage(msg), requestId, answer);
-    void clearCat21Request(requestStorage(), requestId).catch(() => undefined);
-    await Promise.race([heard.catch(() => undefined), delay(ANSWER_TIMEOUT_MS)]);
+    // Cleared only once it is heard: a note of what left is what the service worker answers
+    // with when this window closes and its message did not arrive.
+    const over = heard
+      .then(() => void clearCat21Request(requestStorage(), requestId).catch(() => undefined))
+      .catch(() => undefined);
+    await Promise.race([over, delay(ANSWER_TIMEOUT_MS)]);
   }
 
   // Answers with what this window did, and resolves once the agent has it. Before
   // that the storage holds that the request takes no approval any more: by the claim of this
   // window, or by the end of a request nothing left for. Where another window may have sent,
-  // that one answers. A storage that does not answer can tell neither, and the agent hears so.
+  // that one answers. Where nothing tells whether something left, the agent hears so.
   async function finalisePath3(requestId: string, result: Cat21RpcResult): Promise<void> {
     if (outgoingRef.current !== 'claimed') {
-      const end = await endUnsentCat21Request(requestStorage(), requestId).catch(() => null);
+      const end = await endUnsent(requestId);
       if (end === null) {
         await answerAgent(requestId, outcomeUnknownResult(null, declaredAction));
         return;
@@ -617,16 +621,26 @@ function Cat21ConfirmRoute() {
     await answerAgent(requestId, result);
   }
 
-  // A request goes with its wallet. Then nobody answered it, and nobody sends for it.
+  // Ends the request, or gives null when nothing tells whether something left for it: the
+  // storage does not answer, or the request went with its wallet.
+  async function endUnsent(requestId: string) {
+    const end = await endUnsentCat21Request(requestStorage(), requestId).catch(() => null);
+    if (end?.state !== 'gone') return end;
+    // The window knows that it lost its wallet only once it looked.
+    await assertOwnWallet().catch(() => undefined);
+    return hasLostWallet() ? null : end;
+  }
+
+  // Whoever ended the request answers it.
   function wasAnswered({ state }: Awaited<ReturnType<typeof endUnsentCat21Request>>) {
-    return state === 'gone' && !hasLostWallet();
+    return state === 'unsent' || state === 'gone';
   }
 
   // The person's "Cancel". A request that may have sent something, from this
   // window before it was loaded again or from another one, is not refused by it.
   async function cancelPath3(requestId: string, value: Cat21RpcDenied): Promise<void> {
     const refusal: Cat21RpcResult = { ok: false, value };
-    const end = await endUnsentCat21Request(requestStorage(), requestId).catch(() => null);
+    const end = await endUnsent(requestId);
     if (end === null) {
       await answerAgent(requestId, outcomeUnknownResult(null, declaredAction));
       return;

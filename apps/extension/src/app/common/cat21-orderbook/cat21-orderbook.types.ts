@@ -150,8 +150,7 @@ export interface Cat21OrderbookError {
   detail?: string;
 }
 
-/** Told behind the code when nobody knows whether the ask arrived. */
-/** What an agent hears when nobody knows whether the orderbook took the ask. */
+/** Told behind the code, and to an agent, when nobody knows whether the orderbook took the ask. */
 export const ASK_IS_OPEN =
   'The orderbook did not confirm the ask, so it may or may not be published.';
 

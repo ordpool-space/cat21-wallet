@@ -90,6 +90,14 @@ interface Cat21StashedRequest {
 }
 
 /**
+ * Stored in place of a request that ended before anything left, until its answer is heard. To
+ * every window the request is over.
+ */
+interface UnsentRequest {
+  isUnsent: true;
+}
+
+/**
  * Minimal storage shim. Production passes the global
  * `chrome.storage.session`; specs pass an in-memory record. We deliberately
  * narrow the shape (only the three calls we use) so the production
@@ -188,11 +196,19 @@ export async function fetchCat21Request(
   storage: SessionStorageLike,
   requestId: string
 ): Promise<Cat21StashedRequest | null> {
+  const found = await readStored(storage, requestId);
+  if (!found || 'isUnsent' in found || found.walletId !== (await storedWalletId())) return null;
+  return found;
+}
+
+/** What is stored for a request, whichever wallet it is of. */
+async function readStored(
+  storage: SessionStorageLike,
+  requestId: string
+): Promise<Cat21StashedRequest | UnsentRequest | undefined> {
   const key = cat21RequestStorageKey(requestId);
   const result = await inTime(storage.get(key));
-  const found = result[key] as Cat21StashedRequest | undefined;
-  if (!found || found.walletId !== (await storedWalletId())) return null;
-  return found;
+  return result[key] as Cat21StashedRequest | UnsentRequest | undefined;
 }
 
 export async function clearCat21Request(
@@ -245,22 +261,34 @@ export function claimCat21Outgoing(
   });
 }
 
-/** How a request that is to end without a transaction was found. */
-type UnsentEnd = { state: 'ended' } | { state: 'gone' } | { state: 'out'; txid: string | null };
+/**
+ * How a request that is to end without a transaction was found: `unsent` if a window or the
+ * service worker ended it before, `gone` if nothing is stored that tells what became of it.
+ */
+type UnsentEnd =
+  | { state: 'ended' }
+  | { state: 'unsent' }
+  | { state: 'gone' }
+  | { state: 'out'; txid: string | null };
 
 /**
  * Ends a request that sent nothing, so that no window sends for it any more.
- * One that may have sent stays as it is, and one that is over was answered.
+ * One that may have sent stays as it is, also when another wallet is stored by now.
  */
 export function endUnsentCat21Request(
   storage: SessionStorageLike,
   requestId: string
 ): Promise<UnsentEnd> {
   return withCat21Request(requestId, async () => {
-    const stashed = await fetchCat21Request(storage, requestId);
-    if (!stashed) return { state: 'gone' };
-    if (stashed.outgoingTxid !== undefined) return { state: 'out', txid: stashed.outgoingTxid };
-    await clearCat21Request(storage, requestId);
+    const found = await readStored(storage, requestId);
+    if (!found) return { state: 'gone' };
+    if ('isUnsent' in found) return { state: 'unsent' };
+    if (found.outgoingTxid !== undefined) return { state: 'out', txid: found.outgoingTxid };
+    const unsent: UnsentRequest = { isUnsent: true };
+    // A full storage still removes, and that ends the request as well.
+    await storage
+      .set({ [cat21RequestStorageKey(requestId)]: unsent })
+      .catch(() => clearCat21Request(storage, requestId));
     return { state: 'ended' };
   });
 }

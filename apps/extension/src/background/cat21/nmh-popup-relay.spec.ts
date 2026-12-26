@@ -136,9 +136,9 @@ describe('relayNmhMessageThroughPopup', () => {
   ])('a window closed before anything left: %s', async (_name, isStorageBroken) => {
     const storage = makeFakeStorage();
     const port = { postMessage: vi.fn() };
-    let leftAtAnswer: string[] | null = null;
+    let storedAtAnswer: unknown[] = [];
     port.postMessage.mockImplementation(() => {
-      leftAtAnswer = Object.keys(storage.state);
+      storedAtAnswer = Object.values(storage.state);
     });
     await relayNmhMessageThroughPopup(
       { id: 'nmh-1', type: 'cat21_mint', payload: mintIntent },
@@ -167,7 +167,43 @@ describe('relayNmhMessageThroughPopup', () => {
           : { reason: 'transport-not-trusted-for-autonomous', detail: 'user-rejected' },
       },
     });
-    expect(leftAtAnswer).toHaveLength(isStorageBroken ? 1 : 0);
+    expect(storedAtAnswer).toEqual([
+      isStorageBroken ? expect.objectContaining({ intent: mintIntent }) : { isUnsent: true },
+    ]);
+    expect(storage.state).toEqual({});
+  });
+
+  it('a window closed after its request is gone: the agent hears that the outcome is unknown', async () => {
+    const storage = makeFakeStorage();
+    const port = { postMessage: vi.fn() };
+    await relayNmhMessageThroughPopup(
+      { id: 'nmh-1', type: 'cat21_mint', payload: mintIntent },
+      port,
+      {
+        storage,
+        triggerPopupOpen: () => Promise.resolve(),
+        async waitForPopupClose() {
+          for (const key of Object.keys(storage.state)) await storage.remove(key);
+        },
+        waitForPopupResult: () => new Promise<never>(() => undefined),
+      }
+    );
+    expect(port.postMessage.mock.calls).toEqual([
+      [
+        {
+          type: 'cat21_mint:result',
+          id: 'nmh-1',
+          payload: {
+            ok: false,
+            value: {
+              reason: 'result-unknown',
+              detail:
+                'The transaction may have been sent. Check your activity before you try again.',
+            },
+          },
+        },
+      ],
+    ]);
   });
 
   it('routes each cat21_* type to its dedicated confirm URL', async () => {
