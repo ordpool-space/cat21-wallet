@@ -98,7 +98,7 @@ test.describe('the closed window of a signPsbt request', () => {
   });
 
   async function serveCoin(context: BrowserContext, address = owner) {
-    await mockNothingSpent(context);
+    await mockNothingSpent(context, asked => asked === txid);
     await context.route(
       url => url.pathname.endsWith(`/tx/${txid}`),
       route =>

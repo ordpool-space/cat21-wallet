@@ -1,0 +1,11 @@
+{
+  "match": "exact",
+  "method": "GET",
+  "url": "https://api.ordpool.space/api/txs/outspends?txids=5cd38d0f61a04a77896288d63d429df20d1223d5762f3f137a5cae51c14de855,c55195cd8b6a94e79ea752b652b466531be04ec6d8b6fff852ba3abece4c47ef,8aa4a82ac9c15eccc76acdd5d2d96a2999b746ebae000aff019d0d2ab730cb50",
+  "source": "curl from the maintainer's workstation, request header Origin: chrome-extension://nbooeiaddbkoiekkahgekialhahgpboe",
+  "capturedAt": "2026-12-26T21:22:23Z",
+  "status": 200,
+  "contentType": "application/json",
+  "bodyEncoding": "utf8",
+  "body": "[[],[],[]]"
+}

@@ -129,13 +129,15 @@ export async function mockCoinsPaidBy(page: Page, txs: BitcoinTx[], addresses: s
   await mockCoinContents(page.context(), coins);
 }
 
-/** Collects the transactions the wallet posts, each answered with its id. */
-export async function keepPosted(context: BrowserContext) {
+/** Collects the transactions the wallet posts, each answered with its id, which `taken` gets. */
+export async function keepPosted(context: BrowserContext, taken = new Set<string>()) {
   const sent: string[] = [];
   await context.route('**/api/tx', async route => {
     const hex = route.request().postData() ?? '';
     sent.push(hex);
-    await route.fulfill({ body: btc.Transaction.fromRaw(hexToBytes(hex)).id });
+    const { id } = btc.Transaction.fromRaw(hexToBytes(hex));
+    taken.add(id);
+    await route.fulfill({ body: id });
   });
   return sent;
 }
@@ -149,7 +151,11 @@ export async function mockPlainSendAccount(context: BrowserContext, coins: Plain
   await mockEsploraAddressCoins(context, coins);
   await context.route('**/v1/fees/precise', route => route.fulfill({ json: preciseFeesFixture() }));
   await mockCoinContents(context, coins);
-  await mockNothingSpent(context);
+  const taken = new Set<string>();
+  await mockNothingSpent(
+    context,
+    txid => taken.has(txid) || coins.some(coin => coin.txid === txid)
+  );
   // Approving a site's request reads each coin's transaction from the network.
   await context.route('**/api/tx/*', route => {
     const txid = new URL(route.request().url()).pathname.split('/').pop() ?? '';
@@ -157,7 +163,7 @@ export async function mockPlainSendAccount(context: BrowserContext, coins: Plain
     if (!coin) return route.fulfill(esploraNotFound);
     return route.fulfill({ json: esploraTransaction(txid, [outputOf(coin)]) });
   });
-  return keepPosted(context);
+  return keepPosted(context, taken);
 }
 
 /**

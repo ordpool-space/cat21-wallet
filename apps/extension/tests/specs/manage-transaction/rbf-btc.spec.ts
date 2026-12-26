@@ -17,6 +17,7 @@ import { mockMixedUtxoRequests } from '@tests/mocks/mock-utxos';
 // HACK -- Cat21: the dialog reads the transaction from its bytes, so they are real ones.
 import { keepCopyOf, mockTransactionReads, signedBtcTx } from '@tests/mocks/signed-btc-tx';
 import { ActivitySelectors } from '@tests/selectors/activity.selectors';
+import { HomePageSelectors } from '@tests/selectors/home.selectors';
 
 import type { BitcoinTx } from '@leather.io/models';
 
@@ -384,10 +385,17 @@ test.describe('Bitcoin RBF increase fee', () => {
     await page.getByTestId(ActivitySelectors.TransactionActionFeeInput).fill('25');
     await page.getByTestId(ActivitySelectors.TransactionSubmitAction).click();
 
-    const message = page.getByRole('status').filter({ hasText: 'may have been sent' });
+    // The message at the top tells of this try until the person closes it.
+    const message = page.getByTestId('kept-toast');
     await expect(message).toContainText(
       'The transaction may have been sent. Check your activity before you try again.'
     );
+    // Home tells of the same transaction until its outcome is known, and offers it again.
+    const openSends = page.getByTestId(HomePageSelectors.OpenSends);
+    await expect(openSends).toHaveText(
+      /^The transaction from \d{2}:\d{2} may have been sent\. You can send the same transaction again\. It can go through only once\.Send again$/u
+    );
+    await expect(message).toBeVisible();
     const mint = page.getByTestId('cat21-mint-home-button');
     await expect(mint).toBeVisible();
 

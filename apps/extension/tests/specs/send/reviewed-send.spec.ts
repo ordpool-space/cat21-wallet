@@ -24,9 +24,9 @@ import { takeUxPicture } from '../../fixtures/ux-picture';
  * The review of a send in the popup page: it says before the button when one of its
  * coins was signed for before, and it belongs to the unlock it was signed in. After
  * the wallet was locked and unlocked the form is there with the same recipient and
- * amount. A review that was loaded again sends nothing and says so, and "Start again"
- * leads to the fee page, from where exactly one newly signed transaction goes out. When
- * its outcome is unknown, the page after it says so.
+ * amount. A review that is loaded again leads to the fee page, which says so and still has
+ * the recipient and the amount; from there exactly one newly signed transaction goes out.
+ * When its outcome is unknown, the page after it says so.
  *
  * The coins, the ords' answers for them, the fee rates and the broadcast are
  * answered by routes; the transaction is the one the wallet signed and posted.
@@ -111,27 +111,18 @@ test('a send reviewed before the wallet was locked starts again', async ({
   await sendPage.previewSendTxButton.click();
   await sendPage.feesListItem.filter({ hasText: 'High' }).click();
   await expect(sendPage.confirmationDetails).toBeVisible();
-  const reviewUrl = page.url();
+  await waitForOpenRequests(page, []);
   await page.reload();
-  await expect(sendPage.confirmationDetails).toBeVisible();
-  // The coins are read anew here too: the form tells when the wallet knows them, and the
-  // way back leads to the page that was reviewed.
-  await page.evaluate(() => (window.location.hash = '#/send/btc'));
-  await expect(sendPage.previewSendTxButton).toHaveText('Continue', { timeout: 60_000 });
-  await page.goBack();
-  await expect(sendPage.confirmationDetails).toBeVisible();
-  expect(page.url()).toBe(reviewUrl);
-  await sendPage.clickInfoCardButton();
-  await expect(
-    page.getByText(
-      'The wallet was locked or reloaded after this was signed, so nothing was sent. Start again.'
-    )
-  ).toBeVisible();
-  await expect(sendPage.infoCardButton).toBeDisabled();
+  await expect(page.getByTestId(SharedComponentsSelectors.StartAgain)).toHaveText(
+    'This page was loaded again. Check your activity before you start again.'
+  );
+  await expect(sendPage.confirmationDetails).toHaveCount(0);
   expect(sent).toEqual([]);
 
-  await page.getByRole('button', { name: 'Start again' }).click();
-  await sendPage.feesListItem.filter({ hasText: 'High' }).click();
+  // The coins are read anew here too, and the fees are there once the wallet knows them.
+  const high = sendPage.feesListItem.filter({ hasText: 'High' });
+  await expect(high).toBeVisible({ timeout: 60_000 });
+  await high.click();
   await expect(sendPage.confirmationDetails).toBeVisible();
   const review = await readReview(page);
   await sendPage.clickInfoCardButton();
