@@ -396,6 +396,27 @@ describe('usePlainSendCoins', () => {
     expect(result.current.spendable).toEqual([clean, inscribed, flaky]);
   });
 
+  it('scans a coin that was read in part again on Retry, and no coin that is known', async () => {
+    const partly = { ...assetDetails.inscription, incomplete: true };
+    mocks.classify.mockImplementation(outpoint =>
+      Promise.resolve(outpoint === coinOutpoint(inscribed) ? hasAssets(partly) : cleanScan)
+    );
+    const { result } = renderHook(() => usePlainSendCoins(), { wrapper });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.keptOut.assets).toEqual([{ coin: inscribed, assets: partly }]);
+
+    mocks.classify.mockResolvedValue(hasAssets(assetDetails.inscription));
+    act(() => result.current.retryScans());
+    // It pays for nothing meanwhile either.
+    expect(result.current.spendable).toEqual([clean, flaky]);
+    await waitFor(() =>
+      expect(result.current.keptOut.assets).toEqual([
+        { coin: inscribed, assets: assetDetails.inscription },
+      ])
+    );
+    expect([clean, inscribed, flaky].map(scansOf)).toEqual([1, 2, 1]);
+  });
+
   it('reads again: the coin set, and the content of the coins not known yet only', async () => {
     const unnamed = coin('4', paymentAddress, 40_000);
     mocks.coinSet = [clean, flaky, unnamed];

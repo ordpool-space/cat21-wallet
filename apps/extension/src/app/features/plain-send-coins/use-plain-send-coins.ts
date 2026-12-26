@@ -42,9 +42,10 @@ const notScanned = 'This coin was not scanned.';
 interface CoinScans {
   scanOf(outpoint: string): CoinScan;
   /**
-   * "Retry": scans every coin whose content is not known from the start. Such a
-   * coin counts as scanning again on every part of the screen, so whatever waits
-   * for the scans (each button of a send, Confirm of signPsbt) waits for these.
+   * "Retry": scans every coin whose content is not known, or known in part only,
+   * from the start. Such a coin counts as scanning again on every part of the
+   * screen, so whatever waits for the scans (each button of a send, Confirm of
+   * signPsbt) waits for these.
    */
   retryUnknown(): void;
   /** Scans the same coins again by itself; they stay named with their reason. */
@@ -96,13 +97,20 @@ function useCoinScans(outpoints: string[], endpoints: ContentIndexEndpoints | nu
   function isUnknown(index: number) {
     return coinVerdict(scans[index]).kind === 'unknown';
   }
+  /** Something was found on the coin, and the rest of it was not checked. */
+  function isKnownInPart(index: number) {
+    const verdict = coinVerdict(scans[index]);
+    return verdict.kind === 'assets' && verdict.assets.incomplete;
+  }
   const unknown = results.filter((_, index) => isUnknown(index));
   return {
     scanOf: outpoint =>
       scans[outpoints.indexOf(outpoint)] ?? { state: 'failed', reason: notScanned },
     retryUnknown() {
       queries.forEach(({ queryKey }, index) => {
-        if (isUnknown(index)) void queryClient.resetQueries({ queryKey, exact: true });
+        if (isUnknown(index) || isKnownInPart(index)) {
+          void queryClient.resetQueries({ queryKey, exact: true });
+        }
       });
     },
     scanUnknownAgain: () =>
@@ -183,7 +191,7 @@ export function usePlainSendCoins(): PlainSendCoinsView {
     ...plan,
     status: isReadAgain ? 'checking' : plan.status,
     isReadAgain,
-    // Retry scans the coins whose content is not known again, and reads the
+    // Retry scans the coins whose content is not fully known again, and reads the
     // coin set again when the cat probe could not check a coin.
     retryScans() {
       scans.retryUnknown();

@@ -2906,6 +2906,10 @@ describe('where the assets of a request go', () => {
   const inscribed = hasAssets(assetDetails.inscription);
   const foreignAddress = addressOf(foreignScript, 'mainnet');
   const all = { script: foreignScript, amount };
+  const partly = hasAssets({ ...assetDetails.inscription, incomplete: true });
+  const ids = [0, 1].map(index => `${'ab'.repeat(32)}i${index}`);
+  const two = { ...assetDetails.inscription, inscriptionIds: ids };
+  const twoNames = ids.map(id => `Inscription ${shortenIdentifier(id)}`).join(' and ');
   function assetBox() {
     return screen.getByRole<HTMLInputElement>('checkbox', { name: /^I (?:give|know|understand)/u });
   }
@@ -3050,6 +3054,29 @@ describe('where the assets of a request go', () => {
     await waitFor(() => expect(warning()).toBe(''));
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1]);
+  });
+
+  it.each([
+    ['nothing else', inscribed, `${name} goes to`],
+    ['another asset', hasAssets(two), `${twoNames} go to`],
+    ['no answer for the rest', partly, `${name} and whatever is on this coin go to`],
+  ])('is asked again when a coin was read in part: %s', async (_, answer, sentence) => {
+    scanFindsOnOrdinals(partly);
+    serveCoins([ordinalsInput]);
+    openTyped({ inputs: [ordinalsInput], outputs: [all] });
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+    fireEvent.click(assetBox());
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    const before = mocks.scan.mock.calls.length;
+    scanFindsOnOrdinals(answer);
+    fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.PsbtReadContentAgain));
+    await waitFor(() => expect(mocks.scan).toHaveBeenCalledTimes(before + 1));
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+    expect(warning()).toContain(sentence);
+    expect(assetBox().checked).toBe(false);
+    expect(screen.queryAllByTestId(SendCryptoAssetSelectors.PsbtReadContentAgain)).toHaveLength(
+      answer === partly ? 1 : 0
+    );
   });
 
   it('is asked again when the coin itself was not read', async () => {
