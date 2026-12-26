@@ -4859,6 +4859,8 @@ describe('a window writes only the wallet it was opened with', () => {
       '@shared/crypto/mnemonic-encryption',
       '@app/common/after-other-window',
       '@app/common/as-typed',
+      // Sentences alone: it logs nothing.
+      '@app/common/not-opened-text',
       '@app/common/phrase-on-screen',
       '@app/components/error-label',
       '@app/pages/onboarding/set-password/components/unsaved-secret-key',
@@ -4868,6 +4870,10 @@ describe('a window writes only the wallet it was opened with', () => {
     ]);
     expect(code).toContain("import { useSelector } from 'react-redux';");
     expect(code).not.toMatch(/\b(?:chrome|console|localStorage|sessionStorage|import\()/u);
+
+    expect(liveCode(read(join(SRC, 'app/common/not-opened-text.ts')))).not.toMatch(
+      /\b(?:chrome|console|logger|localStorage|sessionStorage|import\()/u
+    );
 
     // The same for a Secret Key that is stored nowhere. It reads whether a wallet is stored.
     const { code: unstored = '' } =

@@ -45,3 +45,13 @@ export function notOpenedText(error: unknown, hasTwoWallets: boolean) {
   if (reason === 'not-opened' && hasTwoWallets) return twoWalletsText;
   return reason === 'unknown' ? notFinishedText(error) : notOpenedTexts[reason];
 }
+
+/**
+ * The same where a window shows the Secret Key it holds: in the notice of an old window, and on
+ * the page after a crash. That copy may be the last one, so no sentence here leads out of the
+ * window or the browser.
+ */
+export function notOpenedInOldWindowText(error: unknown, hasTwoWallets: boolean) {
+  const text = notOpenedText(error, hasTwoWallets);
+  return text === storageUnreadableText ? notOpenedTexts.unreadable : text;
+}

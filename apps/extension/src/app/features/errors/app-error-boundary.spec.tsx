@@ -27,6 +27,7 @@ vi.mock('@app/store/software-keys/software-key.selectors', () => ({
     return { type: 'software', encryptedSecretKey: '00' };
   },
   selectWalletSalt: () => '00',
+  useHasTwoWallets: () => false,
 }));
 vi.mock('@app/store/in-memory-key/in-memory-key.selectors', () => ({
   useActiveWalletSecretKey: () => null,

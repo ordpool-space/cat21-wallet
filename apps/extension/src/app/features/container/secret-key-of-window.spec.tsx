@@ -9,12 +9,15 @@
  */
 import '@tests/unit/jsdom-bytes';
 
+import type { ReactNode } from 'react';
 import { Provider } from 'react-redux';
 
 import { sha512 } from '@noble/hashes/sha512';
 import { bytesToHex } from '@noble/hashes/utils';
+import { encryptMnemonic } from '@stacks/encryption';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
+import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
 import { storedRoot } from '@tests/unit/stored-root';
 import { givePagesTime } from '@tests/unit/whole-page';
@@ -34,6 +37,8 @@ vi.mock('@shared/crypto/generate-encryption-key', () => ({
     return bytesToHex(sha512(`${salt} ${password}`).slice(0, 48));
   },
 }));
+// Its services start with the app.
+vi.mock('@app/query/bitcoin/address-scan', () => ({ forgetAddressScanFrontiers: () => undefined }));
 vi.mock('@app/common/account-restoration/account-restore', () => ({
   recurseAccountsForActivity: () => Promise.resolve(0),
 }));
@@ -92,6 +97,12 @@ async function openWindow() {
           <OldWindow>
             <p>The page</p>
           </OldWindow>
+        </Provider>
+      ),
+    showPage: (page: ReactNode) =>
+      render(
+        <Provider store={store}>
+          <OldWindow>{page}</OldWindow>
         </Provider>
       ),
   };
@@ -164,6 +175,43 @@ afterEach(() => {
 });
 
 describe('an old window', { timeout: 60_000 }, () => {
+  it('takes the place of the password page when the unlock is the first to find it out', async () => {
+    await (await openWindow()).make(FIRST, 'first password');
+    const locked = await openWindow();
+    const { RequestPassword } = await import('@app/components/request-password');
+    const { MemoryRouter } = await import('react-router');
+    const { LeatherQueryProvider } = await import('@app/query/leather-query-provider');
+    const { defaultNetworksKeyedById } = await import('@leather.io/models');
+    const { QueryClient } = await import('@tanstack/react-query');
+    locked.showPage(
+      <LeatherQueryProvider
+        client={new QueryClient()}
+        network={defaultNetworksKeyedById.mainnet}
+        environment={{ env: 'testing', github: { org: '', repo: '' } }}
+      >
+        <MemoryRouter>
+          <RequestPassword />
+        </MemoryRouter>
+      </LeatherQueryProvider>
+    );
+    browser.stopTelling();
+    const { [ROOT]: root } = browser.local.all();
+    const { softwareKeys } = storedRoot({ wallet: 'another' });
+    await browser.local.put({ [ROOT]: Object.assign({}, root, { softwareKeys }) });
+    const before = everythingStored();
+    expect(screen.queryByTestId('old-window')).toBeNull();
+
+    fireEvent.change(screen.getByTestId(SettingsSelectors.EnterPasswordInput), {
+      target: { value: 'first password' },
+    });
+    fireEvent.click(screen.getByTestId(SettingsSelectors.UnlockWalletBtn));
+    const notice = await screen.findByTestId('old-window');
+    expect(notice.textContent).toContain('Another window changed the wallet in this browser.');
+    expect(screen.queryByTestId(SettingsSelectors.UnlockWalletBtn)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
+    expect(everythingStored()).toEqual(before);
+  });
+
   it.each([true, false])(
     'shows the Secret Key for the password, stores nothing and tells nobody; unlocked: %s',
     async isUnlocked => {
@@ -260,11 +308,155 @@ describe('an old window', { timeout: 60_000 }, () => {
   });
 });
 
-describe('the password of an old window', () => {
-  it.todo('is not called wrong when it was not checked, and opens the Secret Key with the next try');
-  it.todo('is not called wrong when it opened the Secret Key and a step after it failed');
-  it.todo('that opens nothing is told by what this window holds');
-  it.todo('that finds no encrypted Secret Key is told so, and nothing leads out of the window');
+describe('the password of an old window', { timeout: 60_000 }, () => {
+  const texts = {
+    invalid: 'The password you entered is invalid',
+    notChecked: 'The wallet could not check your password. Try again.',
+    damaged:
+      'The wallet could not read your encrypted Secret Key. This is not about your password. Do not remove or reset the wallet.',
+    noSalt:
+      'The wallet could not open your Secret Key with this password. If you are sure the password is right, do not remove or reset the wallet.',
+    notFinished:
+      'The wallet could not finish this step. This is not about your password. Do not remove or reset the wallet. Try again.',
+    twoWallets:
+      'Two wallets were saved in this browser at the same time, so your password may not open them. Do not remove or reset anything yet. First find the Secret Key you wrote down. If you wrote down two, keep both: only they can bring your wallets back.',
+  };
+  function noKey() {
+    return Promise.reject(new Error('no memory'));
+  }
+  function withoutSalt() {
+    return encryptMnemonic(FIRST, 'first password').then(bytesToHex);
+  }
+  function openWindowAfter(local: Record<string, unknown>) {
+    browser = browserStorage({ local });
+    vi.stubGlobal('chrome', { ...chrome, storage: browser.chromeStorage });
+    return openWindow();
+  }
+
+  interface OwnWallet {
+    /** In place of the entry the wallet made. */
+    entry?: string;
+    hasSalt?: boolean;
+    hasSecondEntry?: boolean;
+  }
+  /** A window with the first wallet, after another window stored one with the same password. */
+  async function openOldWindowWith({ entry, hasSalt = true, hasSecondEntry }: OwnWallet = {}) {
+    await (await openWindow()).make(SECOND, 'first password');
+    const { [ROOT]: another } = browser.local.all();
+    await (await openWindowAfter({})).make(FIRST, 'first password');
+    const root = JSON.parse(JSON.stringify(browser.local.all()[ROOT]));
+    const [id] = root.softwareKeys.ids;
+    if (entry !== undefined) root.softwareKeys.entities[id].encryptedSecretKey = entry;
+    if (!hasSalt) delete root.softwareKeys.salt;
+    if (hasSecondEntry) {
+      root.softwareKeys.ids.push('ffffffff');
+      root.softwareKeys.entities.ffffffff = { ...root.softwareKeys.entities[id], id: 'ffffffff' };
+    }
+    const old = await openWindowAfter({ [ROOT]: root });
+    old.show();
+    await act(() => browser.local.put({ [ROOT]: another }));
+    expect(old.wallet.oldWindow()).toBe('changed');
+    messages = [];
+    return old;
+  }
+  function continueButton() {
+    return screen.getByRole<HTMLButtonElement>('button', { name: 'Continue' });
+  }
+  function notice() {
+    return screen.getByTestId('old-window').textContent;
+  }
+  /** Beside the notice of the window, which is an alert too. */
+  async function sentence() {
+    return (await screen.findByText(text => Object.values(texts).includes(text))).textContent;
+  }
+
+  it('is not called wrong when it was not checked, and opens the Secret Key with the next try', async () => {
+    const old = await openOldWindowWith();
+    const before = everythingStored();
+    mocks.whileDeriving.current = noKey;
+    await askFor('first password');
+    expect(await sentence()).toBe(texts.notChecked);
+    expect(notice()).toContain('First write down the Secret Key of the wallet you see here');
+    expect(continueButton().disabled).toBe(false);
+    expect(everythingStored()).toEqual(before);
+
+    mocks.whileDeriving.current = () => Promise.resolve();
+    fireEvent.click(continueButton());
+    // The stored wallet opens with the same password: these are the words of this window.
+    expect(await shownWords()).toBe(FIRST);
+    expect(everythingStored()).toEqual(before);
+    expect(messages).toEqual([]);
+    expect(old.keysInMemory()).toBe(0);
+  });
+
+  it('is not called wrong when it opened the Secret Key and a step after it failed', async () => {
+    const old = await openOldWindowWith({ entry: await withoutSalt(), hasSalt: false });
+    const before = everythingStored();
+    mocks.whileDeriving.current = noKey;
+    await askFor('first password');
+    expect(await sentence()).toBe(texts.notFinished);
+    expect(notice()).toContain('First write down the Secret Key of the wallet you see here');
+    expect(continueButton().disabled).toBe(false);
+
+    mocks.whileDeriving.current = () => Promise.resolve();
+    fireEvent.click(continueButton());
+    expect(await shownWords()).toBe(FIRST);
+    expect(everythingStored()).toEqual(before);
+    expect(messages).toEqual([]);
+    expect(old.keysInMemory()).toBe(0);
+  });
+
+  it.each([
+    { what: 'a damaged entry', own: () => Promise.resolve({ entry: 'abcd' }), text: texts.damaged },
+    {
+      what: 'no salt',
+      own: async () => ({ entry: await withoutSalt(), hasSalt: false }),
+      text: texts.noSalt,
+    },
+    {
+      what: 'two wallets',
+      own: () => Promise.resolve({ hasSecondEntry: true }),
+      text: texts.twoWallets,
+    },
+    { what: 'one wallet', own: () => Promise.resolve({}), text: texts.invalid },
+  ])('that opens nothing is told by what this window holds: $what', async ({ own, text }) => {
+    const old = await openOldWindowWith(await own());
+    const before = everythingStored();
+    await askFor('another password');
+    expect(await sentence()).toBe(text);
+    expect(notice()).toContain('First write down the Secret Key of the wallet you see here');
+    expect(continueButton().disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Enter your password'), { target: { value: 'next' } });
+    expect(continueButton().disabled).toBe(false);
+    expect(everythingStored()).toEqual(before);
+    expect(messages).toEqual([]);
+    expect(old.keysInMemory()).toBe(0);
+  });
+
+  it('that finds no encrypted Secret Key is told so, and nothing leads out of the window', async () => {
+    await (await openWindow()).make(FIRST, 'first password');
+    const { store } = await import('@app/store');
+    const { SecretKeyOfWindow } = await import('./secret-key-of-window');
+    const { configureStore } = await import('@reduxjs/toolkit');
+    const state = JSON.parse(JSON.stringify(store.getState()));
+    delete state.softwareKeys.entities[state.softwareKeys.ids[0]].encryptedSecretKey;
+    const before = everythingStored();
+    messages = [];
+    render(
+      <Provider store={configureStore({ reducer: () => state })}>
+        <SecretKeyOfWindow />
+      </Provider>
+    );
+    fireEvent.change(await screen.findByLabelText('Enter your password'), {
+      target: { value: 'first password' },
+    });
+    fireEvent.click(continueButton());
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe(texts.damaged);
+    expect(continueButton().disabled).toBe(true);
+    expect(everythingStored()).toEqual(before);
+    expect(messages).toEqual([]);
+  });
 });
 
 it('a window with the stored wallet closes with a lock', async () => {

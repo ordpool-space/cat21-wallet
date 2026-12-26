@@ -9,6 +9,7 @@ import { decryptMnemonic } from '@shared/crypto/mnemonic-encryption';
 
 import { subscribeToLock } from '@app/common/after-other-window';
 import { asTyped } from '@app/common/as-typed';
+import { canBeSentAgain, notOpenedInOldWindowText } from '@app/common/not-opened-text';
 import { usePhraseOnScreen } from '@app/common/phrase-on-screen';
 import { ErrorLabel } from '@app/components/error-label';
 import { UnsavedSecretKey } from '@app/pages/onboarding/set-password/components/unsaved-secret-key';
@@ -16,15 +17,17 @@ import { useActiveWalletSecretKey } from '@app/store/in-memory-key/in-memory-key
 import {
   selectWalletSalt,
   useActiveSoftwareKey,
+  useHasTwoWallets,
 } from '@app/store/software-keys/software-key.selectors';
 
 import { NotShown, OrNotShown } from './or-not-shown';
 
 function AsksPassword({ encryptedSecretKey }: { encryptedSecretKey: string }) {
   const salt = useSelector(selectWalletSalt);
+  const hasTwoWallets = useHasTwoWallets();
   const [password, setPassword] = useState('');
   const [secretKey, setSecretKey] = useState<string | null>(null);
-  const [hasFailed, setHasFailed] = useState(false);
+  const [error, setError] = useState('');
   const [isRunning, setIsRunning] = useState(false);
   const locks = useRef(0);
   const fieldId = useId();
@@ -41,13 +44,14 @@ function AsksPassword({ encryptedSecretKey }: { encryptedSecretKey: string }) {
   async function show() {
     const locksBefore = locks.current;
     setIsRunning(true);
+    setError('');
     try {
       const decrypted = await decryptMnemonic({ encryptedSecretKey, password, salt });
       // The wallet was locked meanwhile: the password is asked again.
       if (locks.current === locksBefore) setSecretKey(decrypted.secretKey);
       setPassword('');
-    } catch {
-      setHasFailed(true);
+    } catch (error) {
+      setError(notOpenedInOldWindowText(error, hasTwoWallets));
     }
     setIsRunning(false);
   }
@@ -70,13 +74,17 @@ function AsksPassword({ encryptedSecretKey }: { encryptedSecretKey: string }) {
             type="password"
             value={password}
             onChange={event => {
-              setHasFailed(false);
+              setError('');
               setPassword(event.currentTarget.value);
             }}
           />
         </Input.Root>
-        {hasFailed && <ErrorLabel role="alert">The password you entered is invalid</ErrorLabel>}
-        <Button type="submit" aria-busy={isRunning} disabled={isRunning || hasFailed || !password}>
+        {error && <ErrorLabel role="alert">{error}</ErrorLabel>}
+        <Button
+          type="submit"
+          aria-busy={isRunning}
+          disabled={isRunning || !password || (!!error && !canBeSentAgain(error))}
+        >
           Continue
         </Button>
       </Stack>
