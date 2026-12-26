@@ -173,6 +173,19 @@ describe('"Forgot password?"', () => {
     );
     expect(phraseToRestore()).toBeNull();
   });
+
+  it('takes nothing over from a window that shows another wallet than the stored one', async () => {
+    // The words are those of the stored wallet, so they alone would need no question.
+    const { phraseToRestore } = await enterPhrase(softwareWallet('e87a850b'), {
+      storedMeanwhile: softwareWallet(FINGERPRINT),
+    });
+    expect(screen.getByRole('status').textContent).toBe(
+      'Your wallet was changed in another window.'
+    );
+    expect(phraseToRestore()).toBeNull();
+    expect(mocks.navigate).not.toHaveBeenCalled();
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
 });
 
 describe('"Use existing key"', () => {
