@@ -239,7 +239,6 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
       const waiting = waitingPayment(words);
       served.answers = {
         'sent-bytes': (_, reply) => reply({ kind: 'sent-bytes', rawTx: waiting.rawTx }),
-        touched: (_, reply) => reply({ kind: 'touched', held: [], freed: [] }),
         send(message, reply) {
           const { rawTx } = Object(message).order;
           const answer = { result: 'unknown', detail: 'no answer' };
