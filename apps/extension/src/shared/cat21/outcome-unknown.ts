@@ -26,6 +26,11 @@ export function isOutcomeUnknown(error: unknown): boolean {
   return error instanceof BroadcastOutcomeUnknownError;
 }
 
+/** Whether only an earlier try may have been sent: the network turned the last one down. */
+export function isLastTryTurnedDown(error: unknown): boolean {
+  return error instanceof BroadcastOutcomeUnknownError && isTurnedDown(error.cause);
+}
+
 /**
  * What the page after a send is opened with. The browser keeps this over a reload,
  * but not the type of the error, so an unknown outcome is named beside it, with the

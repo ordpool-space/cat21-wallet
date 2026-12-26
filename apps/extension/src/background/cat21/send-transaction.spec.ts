@@ -1072,6 +1072,130 @@ describe('a transaction whose earlier try may have been sent', () => {
   });
 });
 
+describe('a later try the node turns down', () => {
+  const tooLowFee = 'min relay fee not met';
+  const tooLowReplacement = 'insufficient fee, rejecting replacement';
+
+  function noAnswer() {
+    return Promise.resolve(new Response('oops', { status: 502 }));
+  }
+  /**
+   * The answer that an earlier try may be out, with the node's words about this one; null when
+   * it never came to the node.
+   */
+  function mayBeSent(words: string | null) {
+    return {
+      result: 'unknown',
+      detail: expect.stringContaining('may already be on its way'),
+      turnedDown: words === null ? null : expect.stringContaining(words),
+    };
+  }
+  function isTurnedDown(words: string) {
+    return { result: 'turned-down', message: expect.stringContaining(words) };
+  }
+
+  it.each([tooLowFee, 'too-long-mempool-chain', tooLowReplacement])(
+    'leaves an open one open, and its coin out, for every later one and worker: %s',
+    async words => {
+      const { post, startWorker } = browserSession();
+      post.mockImplementationOnce(noAnswer);
+      expect(await answerOf(startWorker().send(order(TX_A)))).toMatchObject({
+        result: 'unknown',
+        turnedDown: null,
+      });
+      for (const { heldNow, send } of [startWorker(), startWorker()]) {
+        post.mockResolvedValueOnce(nodeSays(words));
+        expect(await answerOf(send(order(TX_A)))).toEqual(mayBeSent(words));
+        expect(await heldNow()).toEqual({ [COIN]: 'unclear' });
+      }
+    }
+  );
+
+  it('leaves it open also when the network has freed its coin', async () => {
+    const { post, readSpend, startWorker } = browserSession();
+    const { heldNow, send } = startWorker();
+    post.mockImplementationOnce(noAnswer);
+    await answerOf(send(order(TX_A)));
+    readSpend.mockResolvedValue('unspent');
+    for (const ms of [RELEASE_MS, SECOND_LOOK_MS]) {
+      vi.advanceTimersByTime(ms);
+      await heldNow();
+    }
+    expect(await heldNow()).toEqual({});
+    const next = startWorker();
+    post.mockResolvedValueOnce(nodeSays(tooLowFee));
+    expect(await answerOf(next.send(order(TX_A)))).toEqual(mayBeSent(tooLowFee));
+    // The coin is as free as before.
+    expect(await next.heldNow()).toEqual({});
+  });
+
+  it.each<[string, () => Promise<Response>]>([
+    ['sent', () => Promise.resolve(new Response('ok'))],
+    ['open', noAnswer],
+  ])(
+    'leaves it open also when another transaction has its freed coin now: that one is %s',
+    async (_, answer) => {
+      const { post, readSpend, startWorker } = browserSession();
+      const { heldNow, send } = startWorker();
+      post.mockImplementationOnce(noAnswer);
+      await answerOf(send(order(TX_A)));
+      readSpend.mockResolvedValue('unspent');
+      for (const ms of [RELEASE_MS, SECOND_LOOK_MS]) {
+        vi.advanceTimersByTime(ms);
+        await heldNow();
+      }
+      post.mockImplementationOnce(answer);
+      await answerOf(startWorker().send(order(TX_B)));
+      expect(post.mock.lastCall?.[1]).toBe(TX_B);
+      expect(await answerOf(startWorker().send(order(TX_A)))).toEqual(mayBeSent(null));
+      // The wallet refused it, since the coin is in the other one.
+      expect(post).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it.each([
+    [tooLowFee, {}],
+    [tooLowReplacement, { [COIN]: 'unclear' }],
+  ])('after one it turned down too is just that: %s', async (words, held) => {
+    const { post, startWorker } = browserSession();
+    for (const { heldNow, send } of [startWorker(), startWorker()]) {
+      post.mockResolvedValueOnce(nodeSays(words));
+      expect(await answerOf(send(order(TX_A)))).toEqual(isTurnedDown(words));
+      expect(await heldNow()).toEqual(held);
+    }
+  });
+
+  it('after one it turned down and an open one leaves that one open', async () => {
+    const { post, startWorker } = browserSession();
+    const { send } = startWorker();
+    post.mockResolvedValueOnce(nodeSays(tooLowFee));
+    await answerOf(send(order(TX_A)));
+    post.mockImplementationOnce(noAnswer);
+    await answerOf(send(order(TX_A)));
+    post.mockResolvedValueOnce(nodeSays(tooLowFee));
+    expect(await answerOf(send(order(TX_A)))).toEqual(mayBeSent(tooLowFee));
+  });
+
+  it('is told as open when that could not be stored', async () => {
+    const { post, startWorker, storage } = browserSession();
+    const { heldNow, send } = startWorker();
+    post.mockImplementationOnce(() => {
+      storage.isFull = true;
+      return Promise.resolve(nodeSays(tooLowFee));
+    });
+    expect(await answerOf(send(order(TX_A)))).toEqual(mayBeSent(tooLowFee));
+    expect(await heldNow()).toEqual({ [COIN]: 'unclear' });
+  });
+
+  it('leaves what only a site got open', async () => {
+    const { post, startWorker } = browserSession();
+    const { note, send } = startWorker();
+    await note(order(TX_A), [COIN], OWN);
+    post.mockResolvedValueOnce(nodeSays(tooLowFee));
+    expect(await answerOf(send(order(TX_A)))).toEqual(mayBeSent(tooLowFee));
+  });
+});
+
 it('tells each end of an order as data', async () => {
   expect(await answerOf(Promise.resolve('cd'.repeat(32)))).toEqual({
     result: 'sent',

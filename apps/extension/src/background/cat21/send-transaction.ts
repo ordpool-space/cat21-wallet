@@ -137,6 +137,11 @@ function isOwnServer(bitcoinUrl: string): boolean {
   return bitcoinUrl === BITCOIN_API_BASE_URL_MAINNET;
 }
 
+/** Whether the node's own words turned a transaction down; a busy server has none. */
+function isTurnedDownByNode(err: unknown): boolean {
+  return !(err instanceof BroadcastNotSentError) && isTurnedDown(err);
+}
+
 /** A busy answer of any other server promises nothing. */
 function withoutPromise(err: unknown): unknown {
   return err instanceof BroadcastNotSentError
@@ -160,16 +165,18 @@ function attemptOf(
 }
 
 /**
- * What to tell when this try sent nothing: just that, or that it may have been sent,
- * when an earlier try of the same transaction may be out. When the notes cannot be read
- * nobody knows whether there was one, so that says it too.
+ * What to tell when this try sent nothing, whoever refused it, the wallet or the node: just
+ * that, or that it may have been sent, when an earlier try of the same transaction may be
+ * out. What a node says about this try says nothing about an earlier one. When the notes
+ * cannot be read nobody knows whether there was one, so that says it too. The refusal goes
+ * along as the cause.
  */
 async function toldWithEarlierTries(
   { mayBeOut }: Pick<SendDeps['coins'], 'mayBeOut'>,
   txid: string,
   err: unknown
 ): Promise<unknown> {
-  if (!(err instanceof SendRefusedError || err instanceof BroadcastNotSentError)) return err;
+  if (err instanceof BroadcastOutcomeUnknownError) return err;
   let isOut: boolean;
   try {
     isOut = await mayBeOut(txid);
@@ -298,8 +305,8 @@ export function createSendTransaction({
         const { entries, ifRefused } = await ownSends.recordOf(attempt, order);
         return { entries: { ...step.alsoStore, ...entries }, ifRefused };
       }
-      async function settle(outcome: BroadcastOutcome) {
-        await coins.settle(attempt, outcome, { replacedTxid });
+      async function settle(outcome: BroadcastOutcome, turnedDown = false) {
+        await coins.settle(attempt, outcome, { replacedTxid, isTurnedDown: turnedDown });
         await ownSends.settled(attempt, outcome, order);
       }
       try {
@@ -320,7 +327,7 @@ export function createSendTransaction({
       } catch (failure) {
         const err = isOwnServer(bitcoinUrl) ? failure : withoutPromise(failure);
         const outcome = outcomeOfFailure(err);
-        await settle(outcome);
+        await settle(outcome, isTurnedDown(err));
         if (outcome !== 'refused') await keepSent(attempt, rawTx);
         // The node has this very transaction already.
         if (outcome === 'sent') return spend.txid;
@@ -346,8 +353,8 @@ export function createSendTransaction({
 
   /**
    * Sends the transaction and answers its txid. Rejects with a `SendRefusedError`
-   * or `BroadcastNotSentError` when nothing was sent, also not by an earlier try, with the server's words when
-   * that turned it down, and else with a `BroadcastOutcomeUnknownError`.
+   * or `BroadcastNotSentError` when nothing was sent, with the server's words when that turned
+   * it down, each also not by an earlier try, and else with a `BroadcastOutcomeUnknownError`.
    *
    * A call for a transaction that is under way hears what becomes of it. Only the refusal of
    * another call's last look is no answer for one without such a look: nothing went out, so
@@ -403,7 +410,8 @@ export async function answerOf(sending: Promise<string>): Promise<SendAnswer> {
       return { result: 'busy', retryAfterSeconds: err.retryAfterSeconds };
     }
     if (err instanceof BroadcastOutcomeUnknownError) {
-      return { result: 'unknown', detail: err.detail };
+      const turnedDown = isTurnedDownByNode(err.cause) ? messageOf(err.cause) : null;
+      return { result: 'unknown', detail: err.detail, turnedDown };
     }
     return { result: 'turned-down', message: messageOf(err) };
   }

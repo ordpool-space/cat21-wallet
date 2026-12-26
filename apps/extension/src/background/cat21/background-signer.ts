@@ -36,7 +36,8 @@
  *      as spent, so a self-mint books its postage and a bid the seller's coin
  *      the cat sits on: spending stops early, never late. A sale (accept)
  *      spends nothing and books nothing. The booking stays when anything
- *      after it fails;
+ *      after it fails. A transaction that may be out already is booked once:
+ *      signed again it is the same one and can go through only once;
  *   7. the keys (`withAccountKeys`, pinned to the same account and network),
  *      checked to be the account of step 2, sign the list.
  *
@@ -55,6 +56,7 @@ import {
 import { getBtcSignerLibNetworkConfigByMode } from '@leather.io/bitcoin';
 
 import type { OpensAt } from '@shared/cat21/damaged-spend-record';
+import { spendOf } from '@shared/cat21/spent-outpoints';
 
 import { finalizeRemainingInputs } from '@app/pages/cat21-confirm/finalize-remaining-inputs';
 
@@ -132,6 +134,8 @@ interface BackgroundSignerDeps {
     ): Promise<T>;
   };
   ledger: Pick<SpendLedger, 'bookIfAllowed'>;
+  /** Whether a try of this very transaction may have gone out (`SpentCoins.mayBeOut`). */
+  mayBeOut(txid: string): Promise<boolean>;
   /** The account and network the pipeline checked mode and policy for. */
   expected(): ExpectedAccount;
   /**
@@ -498,6 +502,20 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
     return { expected, account, indexes, spendSats: ownSats - backSats, policy };
   }
 
+  /**
+   * Whether the wallet booked this very transaction already, because a try of it may be out.
+   * Asked only for one with no input of another party, which this wallet sends itself. When
+   * nobody can tell it is booked: that stops spending early, never late.
+   */
+  async function isBooked(tx: btc.Transaction, indexes: number[]): Promise<boolean> {
+    if (indexes.length !== tx.inputsLength) return false;
+    try {
+      return await deps.mayBeOut(spendOf(hex.encode(tx.unsignedTx)).txid);
+    } catch {
+      return false;
+    }
+  }
+
   async function sign(
     given: Uint8Array,
     inputIndexes: 'all' | number[],
@@ -511,7 +529,7 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
     // while the call built its transaction stops it here, and so does any other
     // change (limits, floor, allowlist), since the pipeline checked the old values.
     // A spend reads it in the step that books, so it holds until it is booked.
-    if (p.spendSats > 0) {
+    if (p.spendSats > 0 && !(await isBooked(readPsbt(psbt), p.indexes))) {
       const { accountId } = p.expected;
       async function allow(spentToday: number, sats: number) {
         return isWithinCaps(await activePolicy(accountId), spentToday, sats);
@@ -622,9 +640,10 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
         const psbt = given.slice();
         const expected = deps.expected();
         const account: OwnAccount = { ...own, network: expected.network };
-        const { ownSats, backSats } = ownSpend(readPsbt(psbt), inputIndexes, account);
+        const tx = readPsbt(psbt);
+        const { indexes, ownSats, backSats } = ownSpend(tx, inputIndexes, account);
         const spendSats = ownSats - backSats;
-        if (spendSats <= 0) return 0;
+        if (spendSats <= 0 || (await isBooked(tx, indexes))) return 0;
         // The policy is read in the step that books, so it holds until it is booked.
         async function assertWithinCaps(spentToday: number): Promise<{ hasLimits: boolean }> {
           const policy = await deps.policy(expected.accountId);

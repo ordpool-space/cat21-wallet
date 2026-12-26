@@ -80,6 +80,8 @@ interface SpendNote {
   outcome: NoteOutcome;
   /** The id of its line, the same for all transactions that replace one another. */
   line: string;
+  /** The node surely did not take this try, but another transaction holds the coin. */
+  isTurnedDown?: true;
 }
 
 /** The network's last answer about a coin, and since when it says so. */
@@ -146,7 +148,8 @@ function isSpendNote(value: unknown): value is SpendNote {
       value.outcome === 'replaced' ||
       value.outcome === 'refused' ||
       value.outcome === 'freed') &&
-    typeof value.line === 'string'
+    typeof value.line === 'string' &&
+    (value.isTurnedDown === undefined || value.isTurnedDown === true)
   );
 }
 
@@ -294,7 +297,7 @@ function heldAs(coin: SpentCoin): HeldAs | null {
 function withNote(
   coins: SpentCoinMap,
   { id, txid, accountId, network, outpoints }: SpendAttempt,
-  { outcome, at, line }: Pick<SpendNote, 'outcome' | 'at' | 'line'>
+  { outcome, at, line, isTurnedDown }: Pick<SpendNote, 'outcome' | 'at' | 'line' | 'isTurnedDown'>
 ): void {
   for (const outpoint of outpoints) {
     const coin = coins.get(outpoint);
@@ -302,7 +305,10 @@ function withNote(
     const answer = coin && isSpentOnNetwork(coin) ? coin.answer : null;
     coins.set(outpoint, {
       network,
-      notes: [...notes, { id, txid, accountId, at, outcome, line }],
+      notes: [
+        ...notes,
+        { id, txid, accountId, at, outcome, line, ...(isTurnedDown ? { isTurnedDown } : {}) },
+      ],
       answer,
       freedFrom: coin?.freedFrom ?? [],
     });
@@ -549,11 +555,15 @@ export function createSpentCoins({
     /**
      * Keeps what became of a try. It never rejects, since the transaction may be out: a
      * change the storage does not take leaves the note from before the request.
+     * `isTurnedDown`: the node surely did not take this try, also where its coins stay out.
      */
     async settle(
       attempt: SpendAttempt,
       outcome: BroadcastOutcome,
-      { replacedTxid = null }: Pick<HoldOptions, 'replacedTxid'> = {}
+      {
+        replacedTxid = null,
+        isTurnedDown = false,
+      }: Pick<HoldOptions, 'replacedTxid'> & { isTurnedDown?: boolean } = {}
     ): Promise<void> {
       try {
         await inTurn(async () => {
@@ -568,6 +578,7 @@ export function createSpentCoins({
             outcome: isReplaced ? 'replaced' : outcome,
             at: now(),
             line,
+            isTurnedDown: isTurnedDown || undefined,
           });
           if (outcome === 'sent' && replacedTxid !== null && !isReplaced) {
             changeNotes(coins, note =>
@@ -635,14 +646,21 @@ export function createSpentCoins({
     },
 
     /**
-     * Whether an earlier try of this very transaction may have gone out, on any network.
+     * Whether a try of this very transaction may have gone out, on any network. It asks for
+     * the transaction, not for its coins: a coin the network freed says nothing about that,
+     * and neither does a later try the node turned down. It reads what is stored now, without a
+     * turn, so that a signature waits for no other send: a try is noted before it leaves.
      * Rejects when that cannot be known.
      */
     async mayBeOut(txid: string): Promise<boolean> {
-      const coins = await inTurn(load);
-      return [...coins.values()]
-        .flatMap(holdingNotes)
-        .some(note => note.txid === txid && !refusedAtLast.has(note.id));
+      const coins = await load();
+      return [...coins.values()].some(
+        ({ notes, freedFrom }) =>
+          freedFrom.includes(txid) ||
+          holdingNotes({ notes }).some(
+            note => note.txid === txid && !note.isTurnedDown && !refusedAtLast.has(note.id)
+          )
+      );
     },
 
     /** Whether any coin has a note of `txid`, whatever became of it. */

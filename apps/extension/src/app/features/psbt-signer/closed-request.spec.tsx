@@ -42,6 +42,7 @@ import { it as vitestIt } from 'vitest';
 
 import { createMoney } from '@leather.io/utils';
 
+import { errorPageState } from '@shared/cat21/outcome-unknown';
 import {
   deliverKeptAnswer,
   forgetRequest,
@@ -454,6 +455,23 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('the window of a %s request'
     ]);
   });
 
+  // The address of a sendTransfer loses the request once its fee page was open, and a page
+  // without a request closes its window.
+  it('is loaded again without the request in its address while sending, and closes: not known', async () => {
+    mocks.post.mockReturnValue(new Promise(() => undefined));
+    await openRequest(method);
+    await approve(method);
+    const sent = await postedTxid();
+    cleanup();
+    mocks.params = new URLSearchParams();
+    vi.useFakeTimers();
+    browser.close();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(browser.answers).toEqual([
+      answered({ code: -32603, message: closedWhileSending, data: { txid: sent } }),
+    ]);
+  });
+
   it('is closed while sending, and the answer is about another transaction: not known', async () => {
     mocks.post.mockReturnValue(new Promise(() => undefined));
     await openRequest(method);
@@ -658,6 +676,38 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('the window of a %s request'
         code: -32603,
         message: 'It is not known whether the transaction was sent.',
         data: { txid: await postedTxid() },
+      }),
+    ]);
+  });
+
+  it('tells the site the same when the node turns down only a later try', async () => {
+    mocks.post.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await openRequest(method);
+    await approve(method);
+    await screen.findByTestId('next-page');
+    await closeWindow();
+    const { answers } = browser;
+    openBrowser();
+    mocks.post.mockResolvedValueOnce(new Response('min relay fee not met', { status: 400 }));
+    await openRequest(method);
+    // The window of a sendTransfer asks for a tick, since the address had a payment before.
+    if (method === 'sendTransfer') {
+      for (const box of await screen.findAllByRole('checkbox')) fireEvent.click(box);
+    }
+    await approve(method);
+    await screen.findByTestId('next-page');
+    await closeWindow();
+    const sent = mocks.post.mock.calls.map(
+      ([rawTx]) => btc.Transaction.fromRaw(Buffer.from(rawTx, 'hex')).id
+    );
+    expect(new Set(sent).size).toBe(1);
+    expect(sent).toHaveLength(2);
+    expect(browser.answers).toEqual(answers);
+    expect(answers).toEqual([
+      answered({
+        code: -32603,
+        message: 'It is not known whether the transaction was sent.',
+        data: { txid: sent[0] },
       }),
     ]);
   });
@@ -1635,14 +1685,14 @@ describe('a sendTransfer after a transaction whose outcome is not known', () => 
     return tx.hex;
   }
   /** The person sends in the wallet, as its review page does. */
-  async function sendByHand(address: string) {
+  async function sendByHand(address: string, onError?: (error: Error) => void) {
     mocks.params = new URLSearchParams();
     const { result, unmount } = renderHook(() => useBitcoinBroadcastTransaction(), {
       wrapper: walletWrapper(),
     });
     await act(async () => {
       const tx = signedPaymentTo(address);
-      await result.current.broadcastTx({ tx, skipTaprootWarning: true, delayTime: 0 });
+      await result.current.broadcastTx({ tx, skipTaprootWarning: true, delayTime: 0, onError });
     });
     unmount();
   }
@@ -1685,6 +1735,22 @@ describe('a sendTransfer after a transaction whose outcome is not known', () => 
     expect(mocks.post).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('checkbox', { name: boxText }));
     expect(approveButton()).toHaveProperty('disabled', false);
+  });
+
+  it('by hand ends as open again when the node turns down only a later try', async () => {
+    const ends: unknown[] = [];
+    function keepEnd(error: Error) {
+      ends.push(errorPageState(error, 'this wallet'));
+    }
+    mocks.post.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await sendByHand(other, keepEnd);
+    mocks.post.mockResolvedValueOnce(new Response('min relay fee not met', { status: 400 }));
+    await sendByHand(other, keepEnd);
+    expect(mocks.post.mock.calls[1]).toEqual(mocks.post.mock.calls[0]);
+    expect(ends).toEqual([
+      expect.objectContaining({ isOutcomeUnknown: true }),
+      expect.objectContaining({ isOutcomeUnknown: true }),
+    ]);
   });
 
   it('to one of its recipients waits for the box', async () => {

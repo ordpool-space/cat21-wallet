@@ -40,5 +40,8 @@ export type SendAnswer =
   | { result: 'busy'; retryAfterSeconds: number | null }
   /** The bitcoin API turned it down, in its words. */
   | { result: 'turned-down'; message: string }
-  /** It may have been sent. */
-  | { result: 'unknown'; detail: string };
+  /**
+   * It may have been sent. `turnedDown`: by an earlier try only, since the bitcoin API turned
+   * this one down, in its words; null when nobody knows about this one either.
+   */
+  | { result: 'unknown'; detail: string; turnedDown: string | null };

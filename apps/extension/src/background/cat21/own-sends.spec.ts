@@ -248,6 +248,18 @@ describe('the line on Home', () => {
     expect(await ownSends.triesTo(OWNER, ALICE)).toEqual({ open: [txid], ended: [] });
   });
 
+  it('stays when a try with the free coins was turned down, and a new send still hears of it', async () => {
+    const { letCoinsGoFree, ownSends, post, send, sendUnclear } = browserSession();
+    const txid = await sendUnclear(TO_ALICE);
+    await letCoinsGoFree();
+    post.mockResolvedValueOnce(
+      new Response('sendrawtransaction RPC error: {"code":-26,"message":"dust"}', { status: 400 })
+    );
+    await expect(send(order(TO_ALICE))).rejects.toBeInstanceOf(BroadcastOutcomeUnknownError);
+    expect(await ownSends.linesOf(OWNER)).toMatchObject([{ state: 'freed', txid }]);
+    expect(await ownSends.triesTo(OWNER, ALICE)).toEqual({ open: [txid], ended: [] });
+  });
+
   it('counts the minutes until the coins may be free, and offers the same transaction', async () => {
     const { ownSends, sendUnclear } = browserSession();
     const txid = await sendUnclear(TO_ALICE);

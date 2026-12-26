@@ -106,6 +106,7 @@ async function setup(
     policy?: AgentPolicy | undefined;
     root?: unknown;
     readPolicy?(): Promise<AgentPolicy | undefined>;
+    mayBeOut?(txid: string): Promise<boolean>;
   } = {}
 ) {
   const { session, local } = areas(opts.root ?? (await storedRoot()));
@@ -136,6 +137,7 @@ async function setup(
   const signer = createBackgroundSigner({
     keyAccess,
     ledger,
+    mayBeOut: opts.mayBeOut ?? (() => Promise.resolve(false)),
     expected: () => ACCOUNT_0,
     policy: opts.readPolicy ?? (() => Promise.resolve('policy' in opts ? opts.policy : POLICY)),
     checkedPolicy: 'policy' in opts ? (opts.policy ?? null) : POLICY,
@@ -1201,6 +1203,23 @@ describe('background signer: a manual signature books into the same ledger befor
     const { signer, ledger } = await setup({ policy: undefined });
     expect(await signer.bookManualSpend(manualSend(), 'all', await ownAccount())).toBe(20_000);
     expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(20_000);
+  });
+
+  it.each<[string, () => Promise<boolean>, number]>([
+    ['nothing for one that may be out', () => Promise.resolve(true), 0],
+    ['one that was not sent', () => Promise.resolve(false), 20_000],
+    ['one nobody can tell about', () => Promise.reject(new Error('unreadable')), 20_000],
+  ])('books %s, by hand and for an agent', async (_label, answer, sats) => {
+    const mayBeOut = vi.fn(answer);
+    const byHand = await setup({ mayBeOut });
+    expect(await byHand.signer.bookManualSpend(manualSend(), 'all', await ownAccount())).toBe(sats);
+    expect(await byHand.ledger.spentToday(ACCOUNT_0.accountId)).toBe(sats);
+    const agent = await setup({ mayBeOut });
+    const { hex: rawTx } = await agent.signer.signSilently(manualSend(), 'all', NO_CAT);
+    expect(await agent.ledger.spentToday(ACCOUNT_0.accountId)).toBe(sats);
+    // It asks for the id the signed transaction has.
+    const { id } = btc.Transaction.fromRaw(hex.decode(rawTx));
+    expect(mayBeOut.mock.calls).toEqual([[id], [id]]);
   });
 
   it('a sale books nothing', async () => {

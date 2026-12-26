@@ -155,7 +155,10 @@ function isAnswer(value: unknown): value is SendAnswer {
     case 'turned-down':
       return typeof value.message === 'string';
     case 'unknown':
-      return typeof value.detail === 'string';
+      return (
+        typeof value.detail === 'string' &&
+        (value.turnedDown === null || typeof value.turnedDown === 'string')
+      );
     default:
       return false;
   }
@@ -275,7 +278,10 @@ function txidOrThrow(reply: SendReply | undefined): string {
     case 'turned-down':
       throw new Error(answer.message);
     case 'unknown':
-      throw new BroadcastOutcomeUnknownError(answer.detail);
+      throw new BroadcastOutcomeUnknownError(
+        answer.detail,
+        answer.turnedDown === null ? undefined : { cause: new Error(answer.turnedDown) }
+      );
     default: {
       const exhaustive: never = answer;
       return exhaustive;

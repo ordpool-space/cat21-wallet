@@ -110,6 +110,7 @@ async function harness(
       createBackgroundSigner({
         keyAccess,
         ledger,
+        mayBeOut: () => Promise.resolve(false),
         expected: () => expected,
         policy: () => readPolicy(),
         checkedPolicy,

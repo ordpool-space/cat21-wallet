@@ -5,7 +5,7 @@ import { Flex, styled } from 'leather-styles/jsx';
 
 import { Button, Callout } from '@leather.io/ui';
 
-import { isOutcomeUnknown } from '@shared/cat21/outcome-unknown';
+import { isLastTryTurnedDown, isOutcomeUnknown } from '@shared/cat21/outcome-unknown';
 import type { OwnSendLine } from '@shared/cat21/own-send-lines';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 
@@ -102,7 +102,8 @@ export function OpenSends() {
       toast.success('The transaction was sent.');
     } catch (err) {
       // Everything else says that it may have been sent, and so does the line.
-      if (!isOutcomeUnknown(err) && !(err instanceof SendRefusedError)) setTurnedDown(txid);
+      const isTold = isOutcomeUnknown(err) || err instanceof SendRefusedError;
+      if (isLastTryTurnedDown(err) || !isTold) setTurnedDown(txid);
     } finally {
       setSendingAgain(null);
       readAgain();

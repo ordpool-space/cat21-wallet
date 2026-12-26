@@ -79,7 +79,11 @@ async function replyTo(
       // It may have been sent before, so its absence is no "not sent".
       const answer: SendAnswer = order
         ? await answerOf(sendTransaction(order))
-        : { result: 'unknown', detail: 'the signed transaction is not there any more' };
+        : {
+            result: 'unknown',
+            detail: 'the signed transaction is not there any more',
+            turnedDown: null,
+          };
       return { kind: 'send', answer };
     }
     case 'close-line':

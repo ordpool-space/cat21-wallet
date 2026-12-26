@@ -267,6 +267,17 @@ describe('"Send again"', () => {
     expect(asked.success).not.toHaveBeenCalled();
   });
 
+  it('says the same when it is told with the earlier try', async () => {
+    const { text } = await opened([unclear({ canSendAgain: true })]);
+    const cause = new Error(
+      'broadcast HTTP 400: sendrawtransaction RPC error: {"code":-26,"message":"min relay fee not met"}'
+    );
+    asked.sendAgain.mockRejectedValueOnce(new BroadcastOutcomeUnknownError('open', { cause }));
+    fireEvent.click(screen.getByText('Send again'));
+    await waitFor(() => expect(text()).toContain(turnedDown));
+    expect(text()).toContain('may have been sent. You can send');
+  });
+
   it('adds nothing when it is unknown again', async () => {
     const { text } = await opened([unclear({ canSendAgain: true })]);
     asked.sendAgain.mockRejectedValueOnce(new BroadcastOutcomeUnknownError('broken'));

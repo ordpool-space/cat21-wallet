@@ -3,8 +3,11 @@ import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { sendingWorker } from '@tests/unit/sending-worker';
 import { BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { sendOverPort } from '@shared/cat21/send-messages';
 
 import { otherOwnerText } from '@app/common/nothing-signed';
 import {
@@ -91,7 +94,10 @@ vi.mock('@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks', ()
     keyOrigin: 'abcd1234/84h/0h/0h/0/0',
   }),
 }));
-vi.mock('@shared/cat21/send-messages', () => ({ askSentBytes: collaborators.sentBytes }));
+vi.mock('@shared/cat21/send-messages', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  askSentBytes: collaborators.sentBytes,
+}));
 vi.mock('@app/features/psbt-signer/existing-signature', () => ({
   ecdsaSighashOf: (signature: Uint8Array) => signature.at(-1),
   verifyEcdsa: collaborators.verify,
@@ -206,6 +212,9 @@ function answerEveryRead({ rawTx }: Sent) {
     return Promise.resolve(signed);
   });
 }
+interface ErrorEnd {
+  onError(error: Error): void;
+}
 function openBump({ txid }: Sent) {
   return renderHook(() => useBtcIncreaseFee(txid), {
     wrapper: ({ children }) => (
@@ -223,6 +232,7 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   vi.clearAllMocks();
+  collaborators.broadcast.mockReset();
   collaborators.bitcoinMode.current = 'mainnet';
   collaborators.isOtherAccount.current = false;
 });
@@ -312,6 +322,38 @@ describe('useBtcIncreaseFee', () => {
       messages.map(message => ({ message, txids, sentFrom: 'the wallet at the click' }))
     );
     expect(collaborators.toastEndKept).not.toHaveBeenCalled();
+  });
+
+  it('says the same when the node turns down only a later try of the same replacement', async () => {
+    const answers = [
+      () => Promise.reject(new TypeError('Failed to fetch')),
+      () => Promise.resolve(new Response('min relay fee not met', { status: 400 })),
+    ];
+    const post = vi.fn(() => answers[post.mock.calls.length - 1]());
+    const { connect } = sendingWorker(post);
+    collaborators.broadcast.mockImplementation(
+      ({ tx, replacedTxid, onError }: Record<'tx' | 'replacedTxid', string> & ErrorEnd) =>
+        sendOverPort(connect, {
+          rawTx: tx,
+          accountId: 'abcd1234:0',
+          isAccountNamedByRequest: false,
+          unlockId: null,
+          walletId: 'this wallet',
+          networkId: 'mainnet',
+          isNetworkNamedBySite: false,
+          replacedTxid,
+        }).then(() => undefined, onError)
+    );
+    for (let count = 1; count <= 2; count++) {
+      const { result } = renderBump(original);
+      await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+      await result.current.onSubmit({ feeRate: '10' }, () => '10');
+      expect(post).toHaveBeenCalledTimes(count);
+      expect(collaborators.toastKeep).toHaveBeenCalledTimes(count);
+    }
+    const [first, second] = collaborators.toastKeep.mock.calls;
+    expect(second).toEqual(first);
+    expect(collaborators.toastError).not.toHaveBeenCalled();
   });
 
   it('takes the message of an earlier try away once a transaction was sent', async () => {

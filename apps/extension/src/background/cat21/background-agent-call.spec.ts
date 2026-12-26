@@ -161,13 +161,14 @@ async function harness(
     now: () => today.now,
     oneAtATime: createOneAtATime(),
   });
-  const broadcast = vi.fn((rawHex: string) =>
-    opts.broadcastOutcomeUnknown
-      ? Promise.reject(new BroadcastOutcomeUnknownError('broadcast HTTP 502: bad gateway'))
-      : Promise.resolve({
-          txid: btc.Transaction.fromRaw(hex.decode(rawHex)).id,
-          channel: 'mempool' as const,
-        })
+  /** What the server answers: the txid, or with a `status` its words. */
+  const broadcast = vi.fn(
+    (rawHex: string): Promise<{ txid: string; status?: number }> =>
+      opts.broadcastOutcomeUnknown
+        ? Promise.reject(new BroadcastOutcomeUnknownError('broadcast HTTP 502: bad gateway'))
+        : Promise.resolve({
+            txid: btc.Transaction.fromRaw(hex.decode(rawHex)).id,
+          })
   );
   const postBid = vi.fn((_bid: Parameters<Cat21RpcDeps['postBid']>[0]) => Promise.resolve());
   const publishAsk = vi.fn((_ask: Parameters<Cat21RpcDeps['publishAsk']>[0]) => Promise.resolve());
@@ -221,7 +222,10 @@ async function harness(
   const sendTransaction = createSendTransaction({
     ...sendDeps,
     ownSends,
-    post: async (_bitcoinUrl, rawTx) => new Response((await broadcast(rawTx)).txid),
+    post: async (_bitcoinUrl, rawTx) => {
+      const { txid, status } = await broadcast(rawTx);
+      return new Response(txid, { status });
+    },
     keepSent: () => Promise.resolve(),
   });
   const wires: AgentCallWires = {
@@ -236,6 +240,7 @@ async function harness(
       createBackgroundSigner({
         keyAccess,
         ledger,
+        mayBeOut: txid => spentCoins.mayBeOut(txid),
         expected: () => expected,
         policy: id => (id === expected.accountId ? readPolicy() : Promise.resolve(undefined)),
         checkedPolicy,
@@ -498,24 +503,154 @@ describe('a call while the spend ledger is damaged', () => {
 });
 
 describe('two calls at once', () => {
-  it('that fit the daily limit only singly: exactly one is signed and booked', async () => {
-    const mint = {
-      type: 'cat21_mint',
-      payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' as const },
-    };
+  const SECOND = { txid: 'ac'.repeat(32), vout: 0, value: 200_000 };
+  const mint = {
+    type: 'cat21_mint',
+    payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' as const },
+  };
+  const overLimit = {
+    ok: false,
+    value: { reason: 'broadcast-failed', detail: 'sign-failed: over-limit' },
+  };
+
+  /** An account whose daily limit holds one such spend and not two. */
+  async function accountForOne() {
     const alone = await harness();
     await runAutonomousCat21Call(mint, alone.wires);
-    const spend = await alone.ledger.spentToday(ACCOUNT_ID);
+    const [[rawHex]] = alone.broadcast.mock.calls;
+    const spend = spendOf(rawHex, FUNDING.value);
     expect(spend).toBeGreaterThan(0);
+    const account = await harness({ policy: { ...POLICY, dailyCapSats: spend * 2 - 1 } });
+    return { ...account, spend };
+  }
 
-    const { wires, ledger, broadcast } = await harness({
-      policy: { ...POLICY, dailyCapSats: spend * 2 - 1 },
+  /** The wires of a call that has its transaction ready and signs it once `turn` is there. */
+  function signingAfter(wires: AgentCallWires, turn: Promise<unknown>) {
+    const isReady = Promise.withResolvers<void>();
+    const held: AgentCallWires = {
+      ...wires,
+      signerFor(...args) {
+        const signer = wires.signerFor(...args);
+        return {
+          ...signer,
+          async signSilently(...signing) {
+            isReady.resolve();
+            await turn;
+            return signer.signSilently(...signing);
+          },
+        };
+      },
+    };
+    return { held, isReady: isReady.promise };
+  }
+
+  /** The wires of a call that hands its signed transaction over once `turn` is there. */
+  function sendingAfter(wires: AgentCallWires, turn: Promise<unknown>) {
+    const isSigned = Promise.withResolvers<void>();
+    const held: AgentCallWires = {
+      ...wires,
+      async sendTransaction(...sending) {
+        isSigned.resolve();
+        await turn;
+        return wires.sendTransaction(...sending);
+      },
+    };
+    return { held, isSigned: isSigned.promise };
+  }
+
+  /** The second call signs once the first one is booked, which is noted after the second's end. */
+  async function secondWhileFirstIsBooked(wires: AgentCallWires, wiresOfSecond: AgentCallWires) {
+    const isFirstBooked = Promise.withResolvers<void>();
+    const isSecondOver = Promise.withResolvers<void>();
+    const second = signingAfter(wiresOfSecond, isFirstBooked.promise);
+    const secondCall = runAutonomousCat21Call(mint, second.held);
+    await second.isReady;
+    const first = sendingAfter(wires, isSecondOver.promise);
+    const firstCall = runAutonomousCat21Call(mint, first.held);
+    await first.isSigned;
+    isFirstBooked.resolve();
+    const resultOfSecond = await secondCall;
+    isSecondOver.resolve();
+    return [await firstCall, resultOfSecond];
+  }
+
+  function txidsOf(broadcast: Awaited<ReturnType<typeof harness>>['broadcast']) {
+    return broadcast.mock.calls.map(([rawHex]) => btc.Transaction.fromRaw(hex.decode(rawHex)).id);
+  }
+
+  it('that fit the daily limit only singly: exactly one is signed and booked', async () => {
+    const { wires, ledger, broadcast, spend } = await accountForOne();
+    // Both ask for their booking before either has it. The check of a booking takes a moment,
+    // the second one's longer: read side by side, the total would let both through. Nothing
+    // is noted until both have their answer.
+    const areBothAsking = Promise.withResolvers<void>();
+    const areBothAnswered = Promise.withResolvers<void>();
+    const book = ledger.bookIfAllowed;
+    let asking = 0;
+    let answered = 0;
+    vi.spyOn(ledger, 'bookIfAllowed').mockImplementation(async (account, sats, allow, ...rest) => {
+      asking += 1;
+      const moment = asking * 20;
+      if (asking === 2) areBothAsking.resolve();
+      await areBothAsking.promise;
+      try {
+        return await book(
+          account,
+          sats,
+          async (...read) => {
+            await new Promise(resolve => setTimeout(resolve, moment));
+            return allow(...read);
+          },
+          ...rest
+        );
+      } finally {
+        answered += 1;
+        if (answered === 2) areBothAnswered.resolve();
+      }
     });
+    const { held } = sendingAfter(wires, areBothAnswered.promise);
     const results = await Promise.all([
-      runAutonomousCat21Call(mint, wires),
-      runAutonomousCat21Call(mint, wires),
+      runAutonomousCat21Call(mint, held),
+      runAutonomousCat21Call(mint, held),
     ]);
     expect(results.filter(result => result.ok)).toHaveLength(1);
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(spend);
+  });
+
+  it('that make the same transaction, the first one done: both name it, booked is one spend', async () => {
+    const { wires, ledger, broadcast, spend } = await accountForOne();
+    const isFirstDone = Promise.withResolvers<void>();
+    const second = signingAfter(wires, isFirstDone.promise);
+    const secondCall = runAutonomousCat21Call(mint, second.held);
+    await second.isReady;
+    const resultOfFirst = await runAutonomousCat21Call(mint, wires);
+    isFirstDone.resolve();
+    const results = [resultOfFirst, await secondCall];
+    const [txid] = txidsOf(broadcast);
+    expect(results).toEqual([
+      { ok: true, value: expect.objectContaining({ txid }) },
+      { ok: true, value: expect.objectContaining({ txid }) },
+    ]);
+    expect(txidsOf(broadcast)).toEqual([txid, txid]);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(spend);
+  });
+
+  it('that make the same transaction, the first one booked and not noted: only the first is signed', async () => {
+    const { wires, ledger, broadcast, spend } = await accountForOne();
+    const results = await secondWhileFirstIsBooked(wires, wires);
+    expect(results).toEqual([expect.objectContaining({ ok: true }), overLimit]);
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(spend);
+  });
+
+  it('that pay with two coins, the first one booked: the second is over the limit', async () => {
+    const { wires, ledger, broadcast, spend } = await accountForOne();
+    const results = await secondWhileFirstIsBooked(wires, {
+      ...wires,
+      availableUtxos: () => Promise.resolve([SECOND]),
+    });
+    expect(results).toEqual([expect.objectContaining({ ok: true }), overLimit]);
     expect(broadcast).toHaveBeenCalledTimes(1);
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(spend);
   });
@@ -558,6 +693,57 @@ describe('the booking of an autonomous call stays when the node may have taken i
     );
     expect(result).toMatchObject({ ok: false, value: { reason: 'result-unknown' } });
     expect(await unknown.ledger.spentToday(ACCOUNT_ID)).toBe(sentSats);
+  });
+});
+
+describe('an autonomous call after one whose outcome is open', () => {
+  const mint = {
+    type: 'cat21_mint',
+    payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' as const },
+  };
+  function turnedDown() {
+    return Promise.resolve({
+      txid: 'sendrawtransaction RPC error: {"code":-26,"message":"min relay fee not met"}',
+      status: 400,
+    });
+  }
+
+  it('signs nothing with its coins, and books nothing more', async () => {
+    const { wires, ledger, broadcast } = await harness({ broadcastOutcomeUnknown: true });
+    await runAutonomousCat21Call(mint, wires);
+    const booked = await ledger.spentToday(ACCOUNT_ID);
+    expect(booked).toBeGreaterThan(0);
+    expect(await runAutonomousCat21Call(mint, wires)).toMatchObject({ ok: false });
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(booked);
+  });
+
+  it('that makes the same transaction hears that it is open, and is booked once', async () => {
+    const { wires, ledger, broadcast, spentCoins } = await harness({
+      broadcastOutcomeUnknown: true,
+    });
+    // The two calls chose their coins at the same time.
+    const together = {
+      ...wires,
+      touchedAmong: () => Promise.resolve({ held: new Map(), freed: new Set<string>() }),
+    };
+    await runAutonomousCat21Call(mint, together);
+    const booked = await ledger.spentToday(ACCOUNT_ID);
+    broadcast.mockImplementationOnce(turnedDown);
+    expect(await runAutonomousCat21Call(mint, together)).toMatchObject({
+      ok: false,
+      value: {
+        reason: 'result-unknown',
+        detail: expect.stringContaining('may already be on its way'),
+      },
+    });
+    const [[first], [second]] = broadcast.mock.calls;
+    expect(btc.Transaction.fromRaw(hex.decode(second)).id).toBe(
+      btc.Transaction.fromRaw(hex.decode(first)).id
+    );
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(booked);
+    const coin = `${FUNDING.txid}:${FUNDING.vout}`;
+    expect([...(await spentCoins.touchedAmong([coin])).held]).toEqual([[coin, 'unclear']]);
   });
 });
 

@@ -363,6 +363,7 @@ function signerOnLedger(
   return createBackgroundSigner({
     keyAccess,
     ledger: spendLedger,
+    mayBeOut: txid => spentCoins.mayBeOut(txid),
     expected: () => expected,
     policy: accountId =>
       accountId === expected.accountId ? readPolicy() : Promise.resolve(undefined),
