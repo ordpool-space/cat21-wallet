@@ -809,7 +809,8 @@ describe('the age of the fee a sendTransfer shows', () => {
       row.rerender(buttons());
     }
     await vi.waitFor(() => expect(mocks.broadcast).toHaveBeenCalledTimes(1));
-  });
+    // It waits for the second before a press three times.
+  }, 20_000);
 
   it.each([
     ['slow', 10],
