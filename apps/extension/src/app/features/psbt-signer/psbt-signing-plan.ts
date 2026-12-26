@@ -238,3 +238,15 @@ export function planPsbtSigning(
     refusal: null,
   };
 }
+
+/**
+ * The coins the dialog compares with the network. A request refused as a hidden message has no
+ * coins in its plan, but what it says about them is still on screen.
+ */
+export function coinsToCompare(plan: PsbtSigningPlan, inputs: TransactionInput[]): SpentCoin[] {
+  if (plan.refusal !== signingPlanCopy.messageNotShown) return plan.coins;
+  return inputs.flatMap(input => {
+    const read = readSpentCoin(input);
+    return 'coin' in read ? [read.coin] : [];
+  });
+}

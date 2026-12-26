@@ -438,7 +438,9 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
               {review.standing.note}
             </Callout>
           ) : null}
-          {descriptor ? (
+          {/* HACK -- Cat21: no amount, not even a folded one, of a request that is refused
+              because of its coins: the site alone says it. */}
+          {descriptor && !review.areAmountsUnproven ? (
             <Psbt.PsbtDescriptorPolicy
               descriptor={descriptor}
               details={descriptorDetails}
@@ -447,15 +449,19 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
           ) : null}
           {/* HACK -- Cat21: the coins signed for, also with a descriptor. Upstream shows the
               totals only without one. */}
-          <Psbt.PsbtInputsOutputsTotals />
-          <Psbt.PsbtWhatCanChange
-            change={change}
-            given={consents}
-            onChange={given => onBoxClick(() => setConsents(given))}
-            isOff={signing.isRunning}
-            isUnread={named.isUnread}
-            onTryAgain={() => onReadAgain(named.readUnreadAgain)}
-          />
+          {review.areAmountsUnproven ? null : (
+            <>
+              <Psbt.PsbtInputsOutputsTotals />
+              <Psbt.PsbtWhatCanChange
+                change={change}
+                given={consents}
+                onChange={given => onBoxClick(() => setConsents(given))}
+                isOff={signing.isRunning}
+                isUnread={named.isUnread}
+                onTryAgain={() => onReadAgain(named.readUnreadAgain)}
+              />
+            </>
+          )}
           {/* HACK -- Cat21: what each input the wallet signs carries, always
           shown, with or without broadcast; it names and does not block. */}
           <PsbtSignedInputsContent
@@ -463,8 +469,12 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
             coins={review.coins}
             onRetry={onReadAgain}
           />
-          <Psbt.PsbtInputsAndOutputs />
-          {psbtRaw ? <Psbt.PsbtRequestRaw psbt={psbtRaw} /> : null}
+          {review.areAmountsUnproven ? null : (
+            <>
+              <Psbt.PsbtInputsAndOutputs />
+              {psbtRaw ? <Psbt.PsbtRequestRaw psbt={psbtRaw} /> : null}
+            </>
+          )}
           {/* HACK -- Cat21: a figure only when every coin is known, because the amounts
           of all inputs make the fee. Upstream: <Psbt.PsbtRequestFee fee={fee} /> */}
           {review.fee === 'known' ? (

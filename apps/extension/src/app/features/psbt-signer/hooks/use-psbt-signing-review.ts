@@ -10,7 +10,7 @@ import { inputsOnNetwork, isFeeKnownBy, mayReadAgain, refusalAfterRead } from '.
 import { refusalOfExistingSignatures } from '../existing-signature';
 import { highFeeFrom, highFeeOf } from '../high-fee';
 import { possibleTransactions } from '../possible-transactions';
-import { planPsbtSigning, signingRequestOf } from '../psbt-signing-plan';
+import { coinsToCompare, planPsbtSigning, signingRequestOf } from '../psbt-signing-plan';
 import type { ApprovedCoin, InputOnNetwork, ShownRequest } from '../psbt-signing.types';
 import { areCoinsFixedFor, signedAmounts, unsignedPositions } from '../signed-amounts';
 import { txidBeforeSigning } from '../transaction-to-note';
@@ -58,6 +58,11 @@ interface PsbtSigningReview {
   standing: ReturnType<typeof useCoinStanding>;
   /** Why the request is not signed, or `null`. */
   refusal: string | null;
+  /**
+   * Whether the network contradicts a coin of the request, or nobody confirms one, so that the
+   * request is refused and its amounts are only what the site says.
+   */
+  areAmountsUnproven: boolean;
   /** Whether another read of the coins may lift the refusal. */
   canReadAgain: boolean;
   fee: FeeKnowledge;
@@ -109,7 +114,8 @@ export function usePsbtSigningReview({
       : signingRequestOf(indexesToSign),
     allowedSighash
   );
-  const coins = useCoinsOnNetwork(plan.coins);
+  const compared = coinsToCompare(plan, inputs);
+  const coins = useCoinsOnNetwork(compared);
   const read = plan.coins.flatMap(({ outpoint }) => {
     const coin = coins.coinOf(outpoint);
     return coin ? [{ outpoint, state: coin.state }] : [];
@@ -246,6 +252,9 @@ export function usePsbtSigningReview({
     isReadingAddresses: addresses.isReading,
     coins,
     refusal,
+    areAmountsUnproven:
+      refusalOfCoins !== null ||
+      compared.some(({ outpoint }) => coins.coinOf(outpoint)?.state === 'mismatch'),
     canReadAgain: mayReadAgain(refusal) || (standing.canReadAgain && refusal === standing.refusal),
     standing,
     fee: feeKnowledge(),
