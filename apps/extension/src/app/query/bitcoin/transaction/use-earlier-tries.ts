@@ -13,6 +13,8 @@ import { LOOK_AGAIN_MS, connect, useOnSendRecordsChange, useShownWallet } from '
 /** Starts with `cat21-ord-`, so the persisted query cache leaves it out: the key holds a script. */
 const earlierTriesQuery = 'cat21-ord-earlier-tries';
 
+const ASK_AGAIN_MS = 1_000;
+
 /** What the person is about to do; `signature`: a site's transaction, which the wallet sends. */
 export type NextSend = 'mint' | 'payment' | 'signature';
 
@@ -89,11 +91,14 @@ export function useEarlierTries({ recipients, next, isPaused }: EarlierTriesArgs
     return { same, elsewhere, told: [...new Set([...told, ...same, ...elsewhere])], isSent };
   }
 
-  const { data, error, isPending, refetch } = useQuery({
+  const { data, error, errorUpdateCount, isPending, refetch } = useQuery({
     queryKey,
     queryFn: read,
     enabled: isAsked && !isPaused,
-    retry: false,
+    // A site's transaction has no box to tick, so one lost answer is asked for again before it
+    // counts as unreadable.
+    retry: next === 'signature' ? 1 : false,
+    retryDelay: ASK_AGAIN_MS,
     gcTime: 0,
     staleTime: 0,
     refetchInterval: LOOK_AGAIN_MS,
@@ -106,7 +111,10 @@ export function useEarlierTries({ recipients, next, isPaused }: EarlierTriesArgs
   }, [isAsked, isPaused, refetch]);
   useOnSendRecordsChange(readAgain);
 
-  const found = error ? 'unreadable' : earlierTryOf(data);
+  // Asked again after no answer at all, the query is pending as at first. What the window said
+  // stands until the new answer is in.
+  const isUnreadable = error !== null || (isPending && errorUpdateCount > 0);
+  const found = isUnreadable ? 'unreadable' : earlierTryOf(data);
   const isTickNeeded = found === 'same-recipient' || found === 'unreadable';
 
   const about = JSON.stringify([wallet, scripts, found, data?.same]);
@@ -114,7 +122,7 @@ export function useEarlierTries({ recipients, next, isPaused }: EarlierTriesArgs
   if (tick.about !== about) setTick({ about, isTicked: false });
   const isTicked = tick.about === about && tick.isTicked;
 
-  const isReading = isAsked && isPending && !error;
+  const isReading = isAsked && isPending && !isUnreadable;
 
   return {
     found,

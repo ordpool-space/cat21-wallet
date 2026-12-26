@@ -5014,28 +5014,84 @@ describe('a request the wallet sends itself, after a transaction whose outcome i
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
-  it('is not confirmed before that is known', async () => {
-    const held: (() => void)[] = [];
+  /** Questions about earlier transactions wait here: each is asked or cut by the case. */
+  function holdQuestions() {
+    const held: { ask(): void; cut(): void }[] = [];
     const { connect } = worker;
     Object.assign(chrome.runtime, {
       connect(info: { name: string }) {
         const port = connect(info);
+        const ends: (() => void)[] = [];
         return {
           ...port,
+          onDisconnect: { addListener: (listener: () => void) => ends.push(listener) },
           postMessage(message: unknown) {
-            if (JSON.stringify(message).includes('tries-to'))
-              held.push(() => port.postMessage(message));
-            else port.postMessage(message);
+            if (!JSON.stringify(message).includes('tries-to')) {
+              port.postMessage(message);
+              return;
+            }
+            held.push({
+              ask: () => port.postMessage(message),
+              cut: () => ends.forEach(end => end()),
+            });
           },
         };
       },
     });
+    return held;
+  }
+
+  it('is told that this could not be checked, also while it is asked again', async () => {
+    const told = 'The wallet could not check whether an earlier transaction was sent.';
+    const recordsChange = followSendRecords();
+    const held = holdQuestions();
+    open(true);
+    await waitFor(() => expect(held).toHaveLength(1));
+    act(() => held[0].cut());
+    await waitFor(() => expect(held).toHaveLength(2), { timeout: 3_000 });
+    expect(notice()).toBeNull();
+    act(() => held[1].cut());
+    await waitFor(() => expect(notice()).toBe(told));
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+
+    recordsChange();
+    await waitFor(() => expect(held).toHaveLength(3));
+    expect(notice()).toBe(told);
+    expect(confirmButton()).toHaveProperty('disabled', false);
+    expect(descriptionOfConfirm()).toBeNull();
+
+    act(() => held[2].ask());
+    await waitFor(() => expect(notice()).toBeNull());
+  });
+
+  it('is asked about once more when the connection was cut', async () => {
+    await sendToAlice();
+    const held = holdQuestions();
+    open(true);
+    await waitFor(() => expect(held).toHaveLength(1));
+    act(() => held[0].cut());
+    await waitFor(() => expect(held).toHaveLength(2), { timeout: 3_000 });
+    expect(notice()).toBeNull();
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    expect(descriptionOfConfirm()).toBe(checkingCoins);
+    act(() => held[1].ask());
+    await waitFor(() =>
+      expect(notice()).toBe(
+        'The transaction may have been sent. Check your activity before you try again.'
+      )
+    );
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+  });
+
+  it('is not confirmed before that is known', async () => {
+    const held = holdQuestions();
     open(true);
     await waitFor(() => expect(held).toHaveLength(1));
     await waitFor(() => expect(mocks.scan).toHaveBeenCalled());
     await act(() => new Promise(resolve => setTimeout(resolve, 100)));
     expect(confirmButton()).toHaveProperty('disabled', true);
-    act(() => held.forEach(ask => ask()));
+    act(() => held.forEach(({ ask }) => ask()));
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
   });
 });

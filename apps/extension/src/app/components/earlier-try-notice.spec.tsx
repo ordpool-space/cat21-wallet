@@ -229,6 +229,26 @@ describe('before the next one leaves, an earlier transaction that may have been 
     expect(isHeld()).toBe(false);
   });
 
+  it('that could not be read stays said, with its tick, while it is asked again', async () => {
+    asked.tries.mockRejectedValue(new Error('unreadable'));
+    open({ next: 'mint' });
+    await isSaid(`${UNREADABLE}${MINT_BOX}`);
+    tickBox();
+
+    const next = Promise.withResolvers<TriesToScript>();
+    asked.tries.mockReturnValue(next.promise);
+    await recordsChange();
+    expect(asked.tries).toHaveBeenCalledTimes(2);
+    expect(said()).toBe(`${UNREADABLE}${MINT_BOX}`);
+    expect(box()?.checked).toBe(true);
+    expect(isHeld()).toBe(false);
+
+    next.resolve({ open: [FIRST], ended: [] });
+    await isSaid(`${MINT}${MINT_BOX}`);
+    expect(box()?.checked).toBe(false);
+    expect(isHeld()).toBe(true);
+  });
+
   it('a signature that pays the same address: the notice, and no box', async () => {
     answers(onHome(FIRST), { open: [FIRST] });
     open({ next: 'signature' });

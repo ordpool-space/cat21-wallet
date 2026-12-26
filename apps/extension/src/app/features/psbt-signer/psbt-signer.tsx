@@ -475,11 +475,8 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
               onTryAgain={() => onReadAgain(review.standing.readAgain)}
             />
           ) : null}
-          {/* HACK -- Cat21: said, and not asked. A record nobody can read stops the sending by
-              itself. */}
-          {earlier.found !== 'unreadable' && !isRefused ? (
-            <EarlierTryNotice earlier={earlier} next="signature" />
-          ) : null}
+          {/* HACK -- Cat21: said, and not asked. */}
+          {isRefused ? null : <EarlierTryNotice earlier={earlier} next="signature" />}
           {/* HACK -- Cat21: no amount, not even a folded one, of a request that is refused
               because of its coins: the site alone says it. */}
           {descriptor && !review.areAmountsUnproven ? (
