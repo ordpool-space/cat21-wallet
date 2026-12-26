@@ -13,6 +13,8 @@ import { createMoney, getAssetId, isSameAsset, isSameAssetId } from '@leather.io
 
 import { EmilyApiClient } from '../infrastructure/api/emily/emily-api.client';
 import { LeatherApiClient } from '../infrastructure/api/leather/leather-api.client';
+/* HACK -- Cat21: the bitcoin fee rates come from `OrdpoolFeeRatesClient`. */
+import { OrdpoolFeeRatesClient } from '../infrastructure/api/ordpool/ordpool-fee-rates.client';
 import { selectBitcoinNetworkMode } from '../infrastructure/settings/settings.selectors';
 import type { SettingsService } from '../infrastructure/settings/settings.service';
 import { Types } from '../inversify.types';
@@ -42,6 +44,7 @@ export class SbtcBridgeSwapProviderService implements SwapProviderService {
 
   constructor(
     private readonly leatherApiClient: LeatherApiClient,
+    private readonly feeRatesClient: OrdpoolFeeRatesClient,
     private readonly emilyApiClient: EmilyApiClient,
     @inject(Types.SettingsService) private readonly settingsService: SettingsService
   ) {}
@@ -84,7 +87,7 @@ export class SbtcBridgeSwapProviderService implements SwapProviderService {
     const [swapDexMap, sbtcLimits, btcFeeRates] = await Promise.all([
       this.leatherApiClient.fetchSwapDexes({ signal }),
       this.emilyApiClient.getSbtcLimits({ signal }),
-      this.leatherApiClient.fetchBitcoinFeeRates(),
+      this.feeRatesClient.fetchBitcoinFeeRates(),
     ]);
     const bridgeTxType = baseAsset.symbol === btcAsset.symbol ? 'deposit' : 'withdrawal';
 

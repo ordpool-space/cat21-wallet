@@ -9,7 +9,6 @@ import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
 import {
   useGetSip10AccountBalanceQuery,
-  useGetSip10AddressBalanceQuery,
   useGetSip10BalanceByAssetIdQuery,
 } from './sip10-balance.query';
 
@@ -31,22 +30,6 @@ export function useUsdcxAccountBalance(accountId: AccountId) {
   );
 }
 
-export function useSip10AddressTransferableTokenBalances(address: string) {
-  const balance = useSip10AddressBalance(address);
-  if (balance.state !== 'success') {
-    return {
-      isLoading: true,
-      sip10s: [],
-    };
-  }
-  return {
-    isLoading: false,
-    sip10s: balance.value.sip10s.filter(
-      t => t.crypto.availableBalance.amount.isGreaterThan(0) && t.asset.canTransfer
-    ),
-  };
-}
-
 export function useManagedSip10Tools(accountId: AccountId) {
   const enabledSip10s = useSip10AccountBalance(accountId);
 
@@ -54,10 +37,6 @@ export function useManagedSip10Tools(accountId: AccountId) {
     isEnabled: (token: Sip10Balance) =>
       !!enabledSip10s.value?.sip10s.find(sip10 => isSameAsset(sip10.asset, token.asset)),
   };
-}
-
-function useSip10AddressBalance(address: string) {
-  return toFetchState(useGetSip10AddressBalanceQuery(address));
 }
 
 export function useSip10AccountBalance(

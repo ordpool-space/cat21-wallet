@@ -1,0 +1,225 @@
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
+import { type BrowserContext, type Page, expect } from '@playwright/test';
+import * as btc from '@scure/btc-signer';
+import { preciseFeesFixture } from 'ordpool-sdk/testing';
+
+import type { BitcoinTx } from '@leather.io/models';
+
+import { closeOnceAnswered, followRequests } from '../fixtures/close-once-answered';
+import { SendCryptoAssetSelectors } from '../selectors/send.selectors';
+import { esploraNotFound, esploraTransaction, sentTransaction } from '../unit/esplora-tx-fetch';
+import { type AddressCoinMock, mockEsploraAddressCoins } from './mock-utxos';
+
+/**
+ * A test account whose plain sends can be followed to the last sat: its coins,
+ * the ords' answers for them and the fee rates are answered by routes, and the
+ * transactions it posts are kept.
+ */
+
+/** The test account's native segwit (payment) address. */
+export const PAYMENT_ADDRESS = 'bc1q530dz4h80kwlzywlhx2qn0k6vdtftd93c499yq';
+export const RECIPIENT = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+
+interface PlainSendCoin extends AddressCoinMock {
+  /** The coin carries an inscription. */
+  inscribed: boolean;
+  /** The coin is the output of a mint and carries its cat. */
+  hasCat?: boolean;
+}
+
+/** The transaction output a coin is, as the network lists it. */
+function outputOf({ address, value }: Pick<PlainSendCoin, 'address' | 'value'>) {
+  const script = btc.OutScript.encode(btc.Address().decode(address));
+  return { scriptpubkey: bytesToHex(script), scriptpubkey_address: address, value };
+}
+
+/**
+ * A coin on the payment address, the output of a transaction whose txid fits it;
+ * coins with another `tag`, a hex byte, come from other transactions.
+ */
+export function paymentCoin(tag: string, value: number, inscribed = false): PlainSendCoin {
+  return { ...coinAt(PAYMENT_ADDRESS, tag, value), inscribed };
+}
+
+/** A cat's coin on `address`, as its mint leaves it: 546 sats, and the txid is the cat's id. */
+export function catCoin(tag: string, address: string): PlainSendCoin {
+  return { ...coinAt(address, tag, 546), hasCat: true };
+}
+
+function coinAt(address: string, tag: string, value: number): PlainSendCoin {
+  return {
+    txid: sentTransaction(tag.repeat(32), [outputOf({ address, value })]),
+    vout: 0,
+    value,
+    height: 850_000,
+    address,
+    inscribed: false,
+  };
+}
+
+function isOrdOutputLookup(url: URL) {
+  return /^ord\.(cat21|ordpool)\.space$/.test(url.hostname) && url.pathname.startsWith('/output/');
+}
+
+/** Both ords' answers for `coins`; a read of any other output is left to the next route. */
+export async function mockOrdOutputs(context: BrowserContext, coins: PlainSendCoin[]) {
+  await context.route(isOrdOutputLookup, route => {
+    const url = new URL(route.request().url());
+    const outpoint = decodeURIComponent(url.pathname.slice('/output/'.length));
+    const coin = coins.find(c => `${c.txid}:${c.vout}` === outpoint);
+    if (!coin) return route.fallback();
+    const answer = {
+      address: coin.address,
+      indexed: true,
+      value: coin.value,
+      // Common sats, inside one block's subsidy.
+      sat_ranges: [[1953000000001000, 1953000000001000 + coin.value]],
+    };
+    if (url.hostname === 'ord.cat21.space') {
+      return route.fulfill({
+        json: { ...answer, cats: coin.hasCat ? [`${coin.txid}i0`] : [], runes: null },
+      });
+    }
+    const inscriptions = coin.inscribed ? [`${coin.txid}i0`] : [];
+    return route.fulfill({ json: { ...answer, inscriptions, runes: {} } });
+  });
+}
+
+/** The ords' answers for `coins`: common sats, no cat, and an inscription where a coin has one. */
+export async function mockCoinContents(context: BrowserContext, coins: PlainSendCoin[]) {
+  await context.route(isOrdOutputLookup, route =>
+    route.fulfill({ status: 404, body: 'unknown output' })
+  );
+  await mockOrdOutputs(context, coins);
+}
+
+/** `addresses` hold what `txs` pay to them, common sats, and nothing else. */
+export async function mockCoinsPaidBy(page: Page, txs: BitcoinTx[], addresses: string[]) {
+  const coins = txs.flatMap(({ txid, vout, status }) =>
+    vout.flatMap(({ scriptpubkey_address: address, value }, index) =>
+      address && addresses.includes(address)
+        ? [{ txid, vout: index, value, status, address, height: 0, inscribed: false }]
+        : []
+    )
+  );
+  for (const address of addresses) {
+    await page.route(`**/api.ordpool.space/api/address/${address}/utxo`, route =>
+      route.fulfill({ json: coins.filter(coin => coin.address === address) })
+    );
+  }
+  await mockCoinContents(page.context(), coins);
+}
+
+/** Collects the transactions the wallet posts, each answered with its id. */
+export async function keepPosted(context: BrowserContext) {
+  const sent: string[] = [];
+  await context.route('**/api/tx', async route => {
+    const hex = route.request().postData() ?? '';
+    sent.push(hex);
+    await route.fulfill({ body: btc.Transaction.fromRaw(hexToBytes(hex)).id });
+  });
+  return sent;
+}
+
+/**
+ * Answers the account's reads from `coins` and collects what it posts. `coins`
+ * is read on every request, so a spec can change it while the wallet is open.
+ */
+export async function mockPlainSendAccount(context: BrowserContext, coins: PlainSendCoin[]) {
+  followRequests(context);
+  await mockEsploraAddressCoins(context, coins);
+  await context.route('**/v1/fees/precise', route => route.fulfill({ json: preciseFeesFixture() }));
+  await mockCoinContents(context, coins);
+  // Approving a site's request reads each coin's transaction from the network.
+  await context.route('**/api/tx/*', route => {
+    const txid = new URL(route.request().url()).pathname.split('/').pop() ?? '';
+    const coin = coins.find(c => c.txid === txid);
+    if (!coin) return route.fulfill(esploraNotFound);
+    return route.fulfill({ json: esploraTransaction(txid, [outputOf(coin)]) });
+  });
+  return keepPosted(context);
+}
+
+/**
+ * A window the extension opens can send its first requests before the routes
+ * reach it. No host has a name in the test browser, so such a read ends without
+ * an answer, the window says so, and the person presses "Try again". Any other
+ * failed read stays on the screen.
+ */
+async function readAgainWhenUnrouted(popup: Page) {
+  const retry = popup.getByTestId(SendCryptoAssetSelectors.BtcBalanceRetry);
+  await popup.addLocatorHandler(
+    retry,
+    async () => {
+      const messages = (await popup.consoleMessages()).map(message => message.text());
+      if (!messages.some(text => text.includes('net::ERR_NAME_NOT_RESOLVED')))
+        throw new Error('the coins could not be read although every request had its route');
+      await retry.click();
+    },
+    { times: 1 }
+  );
+}
+
+/**
+ * A site asks for a send of `amountSats` to `RECIPIENT`. The request's window
+ * does not close itself: `close` ends it once its requests have their answers,
+ * and gives what the site hears. An answer still under way when a test ends
+ * makes the test fail, so every test ends with one that has arrived.
+ */
+export async function openSendRequest(context: BrowserContext, site: Page, amountSats: number) {
+  await site.goto('localhost:3000', { waitUntil: 'networkidle' });
+  const popupOpened = context.waitForEvent('page');
+  const request = JSON.stringify({
+    recipients: [{ address: RECIPIENT, amount: String(amountSats) }],
+    network: 'mainnet',
+  });
+  const answer = site.evaluate(
+    `window.LeatherProvider.request('sendTransfer', ${request}).catch(error => error)`
+  );
+  const popup = await popupOpened;
+  await popup.evaluate(() => {
+    window.close = () => undefined;
+  });
+  await readAgainWhenUnrouted(popup);
+  return {
+    popup,
+    approve: popup.getByRole('button', { name: 'Approve' }),
+    answer,
+    async close() {
+      await closeOnceAnswered(popup);
+      return await answer;
+    },
+  };
+}
+
+/** A posted transaction: its inputs as outpoints and its outputs. */
+export function readTransaction(hex: string) {
+  const tx = btc.Transaction.fromRaw(hexToBytes(hex));
+  const inputs = Array.from({ length: tx.inputsLength }, (_, i) => {
+    const { txid, index } = tx.getInput(i);
+    if (!txid) throw new Error(`Input ${i} names no transaction`);
+    return `${Buffer.from(txid).toString('hex')}:${index}`;
+  });
+  const outputs = Array.from({ length: tx.outputsLength }, (_, i) => ({
+    address: tx.getOutputAddress(i),
+    sats: Number(tx.getOutput(i).amount),
+  }));
+  return { txid: tx.id, vsize: tx.vsize, inputs, outputs };
+}
+
+/** The one transaction an account posted, once it has. */
+export async function readOnlyPosted(sent: string[]) {
+  await expect.poll(() => sent.length).toBe(1);
+  return readTransaction(sent[0]);
+}
+
+/** What a posted transaction pays: its inputs, valued from `coins`, minus its outputs. */
+export function paidFee(hex: string, coins: PlainSendCoin[]) {
+  const { inputs, outputs } = readTransaction(hex);
+  const inputSats = inputs.reduce((total, input) => {
+    const coin = coins.find(c => `${c.txid}:${c.vout}` === input);
+    if (!coin) throw new Error(`Input ${input} is not a coin of the account`);
+    return total + coin.value;
+  }, 0);
+  return inputSats - outputs.reduce((total, output) => total + output.sats, 0);
+}

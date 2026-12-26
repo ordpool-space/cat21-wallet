@@ -35,13 +35,6 @@ export const settingsSlice = createSlice({
     resetMessages(state) {
       state.dismissedMessages = [];
     },
-    promoDismissed(state, action: PayloadAction<number>) {
-      if (!Array.isArray(state.dismissedPromoIndexes)) state.dismissedPromoIndexes = [];
-      state.dismissedPromoIndexes = [...state.dismissedPromoIndexes, action.payload];
-    },
-    resetPromoBanner(state) {
-      state.dismissedPromoIndexes = [];
-    },
     togglePrivateMode(state) {
       state.isPrivateMode = !state.isPrivateMode;
     },

@@ -1,5 +1,7 @@
 <!doctype html>
-<html class="mode__full-page light">
+<!-- HACK -- Cat21: text fields are not spell checked, each field inherits it. Upstream:
+  <html class="mode__full-page light"> -->
+<html class="mode__full-page light" spellcheck="false">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -8,7 +10,7 @@
   <body style="padding: 50px">
     <form class="decrypt-mnemonic-form">
       <fieldset>
-        <legend>Decrypt Leather mnemonic</legend>
+        <legend>Decrypt mnemonic</legend>
         <p>
           <label
             >Encrypted Secret Key<br />

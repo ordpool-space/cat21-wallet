@@ -4,6 +4,9 @@ import { BackgroundMessages } from '@shared/messages';
 
 import { syncAddressMonitor } from '@background/monitors/address-monitor';
 
+// HACK -- Cat21: see the three methods below.
+import { endWalletUse, removeDamagedWallet, removeWallet } from './end-wallet';
+
 function validateMessagesAreFromExtension(sender: chrome.runtime.MessageSender) {
   // Only respond to internal messages from our UI, not content scripts in other applications
   return sender.url?.startsWith(chrome.runtime.getURL(''));
@@ -22,7 +25,10 @@ chrome.tabs.onRemoved.addListener(tabId => removeFormState(tabId));
 
 function logInternalMessage(message: { method: string }) {
   if (['persist/REHYDRATE', 'persist/PERSIST'].includes(message.method)) return;
-  logger.debug('Internal message', message);
+  // HACK -- Cat21 (audit H3): log the method name only; the full message
+  // can carry payloads (seed, PSBT, signing material) that should NOT
+  // land in the persisted log ring buffer.
+  logger.debug(`Internal message ${message.method}`);
 }
 
 export async function internalBackgroundMessageHandler(
@@ -40,15 +46,33 @@ export async function internalBackgroundMessageHandler(
 
   switch (message.method) {
     case InternalMethods.AddressMonitorUpdated:
+      /* HACK -- Cat21: a window that shows a wallet that is gone changes nothing. Upstream:
       await syncAddressMonitor(message.payload.addresses);
+      */
+      await syncAddressMonitor(message.payload.addresses, message.payload.walletId).catch(
+        (error: unknown) =>
+          logger.error('The addresses of a window were not taken', { error: String(error) })
+      );
       break;
+    // HACK -- Cat21: the answer says whether the wallet is gone.
+    case InternalMethods.RemoveWallet:
+      sendResponse(await removeWallet(message.payload.walletId));
+      return;
+    case InternalMethods.RemoveDamagedWallet:
+      sendResponse(await removeDamagedWallet());
+      return;
+    case InternalMethods.EndWalletUse:
+      sendResponse(await endWalletUse(message.payload.walletId));
+      return;
     default:
       break;
   }
 
+  /* HACK -- Cat21: the removal itself ends it (`end-wallet.ts`). Upstream:
   if (message.method.includes('bitcoinKeys/signOut')) {
     await syncAddressMonitor([]);
   }
+  */
 
   sendResponse();
 }

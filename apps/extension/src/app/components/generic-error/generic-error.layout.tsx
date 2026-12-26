@@ -5,6 +5,8 @@ import { Flex, FlexProps, HStack, styled } from 'leather-styles/jsx';
 
 import { ExternalLinkIcon, Link } from '@leather.io/ui';
 
+import { stacksSwitchedOff } from '@shared/stacks-switched-off';
+
 import { openInNewTab } from '@app/common/utils/open-in-new-tab';
 
 const supportUrl =
@@ -13,15 +15,17 @@ const supportUrl =
 interface GenericErrorProps extends FlexProps {
   body: string;
   helpTextList?: ReactNode[];
+  /** HACK -- Cat21: what the picture is called. */
+  imageAlt?: string;
   onClose(): void;
   title: string;
 }
 export function GenericErrorLayout(props: GenericErrorProps) {
-  const { body, helpTextList, onClose, title, ...rest } = props;
+  const { body, children, helpTextList, imageAlt = 'Error', onClose, title, ...rest } = props;
 
   return (
     <Flex alignItems="center" flexDirection="column" px="space.05" width="100%" {...rest}>
-      <styled.img src={GenericError} width="106px" height="72px" alt="Error" mt="space.06" />
+      <styled.img src={GenericError} width="106px" height="72px" alt={imageAlt} mt="space.06" />
       <styled.h1 mt="space.05" textStyle="heading.04">
         {title}
       </styled.h1>
@@ -34,6 +38,12 @@ export function GenericErrorLayout(props: GenericErrorProps) {
       >
         {body}
       </styled.h2>
+      {/* HACK -- Cat21: more below it. */}
+      {children && (
+        <styled.p mt="space.04" textAlign="center" textStyle="body.02">
+          {children}
+        </styled.p>
+      )}
       {helpTextList && (
         <styled.ul
           border="default"
@@ -50,14 +60,18 @@ export function GenericErrorLayout(props: GenericErrorProps) {
           width="100%"
         >
           {helpTextList}
-          <styled.li mt="space.04" textAlign="left">
-            <HStack alignItems="center">
-              <styled.span textStyle="label.02">Reach out to our support team</styled.span>
-              <styled.button onClick={() => openInNewTab(supportUrl)} type="button">
-                <ExternalLinkIcon />
-              </styled.button>
-            </HStack>
-          </styled.li>
+          {/* HACK -- Cat21: Stacks off in cat21-wallet. The support link opens
+              Hiro's Stacks-wallet FAQ, so it is not shown. */}
+          {!stacksSwitchedOff && (
+            <styled.li mt="space.04" textAlign="left">
+              <HStack alignItems="center">
+                <styled.span textStyle="label.02">Reach out to our support team</styled.span>
+                <styled.button onClick={() => openInNewTab(supportUrl)} type="button">
+                  <ExternalLinkIcon />
+                </styled.button>
+              </HStack>
+            </styled.li>
+          )}
         </styled.ul>
       )}
       <Link fontSize="14px" mt="space.05" onClick={onClose}>

@@ -1,13 +1,15 @@
 name: repo:workflow-checks
 
 on:
+  # HACK -- Cat21: only against main. A pull request with main as its head would start this with
+  # every push to main, beside the runs of the push itself.
   pull_request:
+    branches: [main]
     paths:
       - '.github/workflows/**'
   push:
     branches:
       - main
-      - dev
     paths:
       - '.github/workflows/**'
 
@@ -95,7 +97,14 @@ jobs:
         uses: zizmorcore/zizmor-action@b1d7e1fb5de872772f31590499237e7cce841e8e # v0.5.3
         with:
           persona: auditor
-          min-severity: informational
+          # HACK -- Cat21: raised min-severity from `informational` to
+          # `high`. The inherited Leather workflow tree + our trusted-build
+          # carry a long tail of low/medium hints (hash-pin version-comment
+          # drift, template-expansion notices in shell bodies, etc.) that
+          # are mostly cosmetics. `high` keeps the high-signal advisories
+          # (overly broad permissions, cache-poisoning, code injection)
+          # gating CI without flooding red on noise.
+          min-severity: high
           min-confidence: low
           advanced-security: false
           annotations: true

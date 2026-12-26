@@ -1,27 +1,15 @@
 import { BitcoinTransaction, OwnedUtxo, Utxo, UtxoId } from '@leather.io/models';
-import { isDefined, sumNumbers } from '@leather.io/utils';
+import { sumNumbers } from '@leather.io/utils';
 
-import {
-  BisInscription,
-  BisRuneValidOutput,
-} from '../infrastructure/api/best-in-slot/best-in-slot-api.client';
-import { LeatherApiUtxo } from '../infrastructure/api/leather/leather-api.client';
+import type { CatProbeOutcome } from '../infrastructure/api/cat21-ord/fetch-cat-bearing-utxo-ids';
 import { MempoolDescriptorUtxo } from '../infrastructure/api/mempool/mempool-api.schema';
 import {
   isOutboundTx,
   isPendingTx,
   readTxOwnedVins,
 } from '../transactions/bitcoin-transactions.utils';
-import { UtxoTotals } from './utxos.service';
-
-export function getUtxoIdFromSatpoint(satpoint: string) {
-  const splits = satpoint?.split(':');
-  if (!splits || splits.length !== 3) return; // invalid satpoint
-  return {
-    txid: splits[0],
-    vout: Number(splits[1]),
-  };
-}
+/* HACK -- Cat21: the bucket types come from utxos.types.ts (no import cycle). */
+import type { UncheckedUtxo, UtxoTotals } from './utxos.types';
 
 export function getUtxoIdFromOutpoint(outpoint: string) {
   const splits = outpoint?.split(':');
@@ -102,48 +90,22 @@ export function createOwnedUtxoFromMempool(
   };
 }
 
-export function createOwnedUtxoFromLeather(
-  utxo: LeatherApiUtxo,
-  masterFingerprint: string
-): OwnedUtxo {
-  return {
-    ...utxo,
-    value: Number(utxo.value),
-    keyOrigin: getKeyOrigin(masterFingerprint, utxo.path),
-  };
-}
-
 export function getKeyOrigin(fingerprint: string, path: string) {
   return `${fingerprint}/${path.replace('m/', '')}`;
-}
-
-export function getInscriptionProtectedUtxoIds(
-  inscriptions: BisInscription[],
-  discardedInscriptions: string[]
-) {
-  const protectedInscriptions = inscriptions.filter(
-    inscription => !discardedInscriptions.includes(inscription.satpoint)
-  );
-  const protectedUtxoIds = protectedInscriptions
-    .map(inscription => getUtxoIdFromSatpoint(inscription.satpoint))
-    .filter(isDefined);
-  return selectUniqueUtxoIds(protectedUtxoIds);
-}
-
-export function getRuneProtectedUtxoIds(
-  runeOutputs: BisRuneValidOutput[],
-  discardAllRunes: boolean
-) {
-  return discardAllRunes
-    ? []
-    : selectUniqueUtxoIds(runeOutputs.map(r => getUtxoIdFromOutpoint(r.output)).filter(isDefined));
 }
 
 export function getUtxoTotals(
   accountFingerprint: string,
   totalUtxos: OwnedUtxo[],
-  protectedUtxos: OwnedUtxo[],
-  btcTxs: BitcoinTransaction[]
+  btcTxs: BitcoinTransaction[],
+  /* HACK -- Cat21: required cat probe outcome per ADR-12 + Phase 3.0 safety.
+   * UTXOs cat21-ord names as holding a cat, and UTXOs it could not check, are
+   * routed into the `protected` bucket and removed from `available`, so the BTC
+   * send flow cannot accidentally spend a cat. Required, not defaulted: a
+   * 546-sat cat is above the dust threshold, so a caller that forgot the
+   * outcome would leave every cat spendable. Pass `{ catBearing: [],
+   * unchecked: [] }` only where no cat probe applies. */
+  catProbe: CatProbeOutcome
 ): UtxoTotals {
   const outboundUtxos = getOutboundUtxos(btcTxs, accountFingerprint);
   const unconfirmedUtxos = totalUtxos.filter(isUnconfirmedUtxo);
@@ -152,7 +114,9 @@ export function getUtxoTotals(
     ...outboundUtxos,
   ];
   const dustUtxos = confirmedUtxos.filter(isDustUtxo);
-  const unspendableUtxos = selectUniqueUtxoIds([...outboundUtxos, ...protectedUtxos, ...dustUtxos]);
+  const heldBackIds = [...catProbe.catBearing, ...catProbe.unchecked.map(({ id }) => id)];
+  const protectedUtxos = confirmedUtxos.filter(filterMatchesAnyUtxoId(heldBackIds));
+  const unspendableUtxos = selectUniqueUtxoIds([...outboundUtxos, ...dustUtxos, ...protectedUtxos]);
   const availableUtxos = confirmedUtxos.filter(filterOutMatchesAnyUtxoId(unspendableUtxos));
   return {
     confirmed: confirmedUtxos,
@@ -162,5 +126,25 @@ export function getUtxoTotals(
     dust: dustUtxos,
     unspendable: unspendableUtxos,
     available: availableUtxos,
+    unchecked: uncheckedOf(catProbe, confirmedUtxos, [...outboundUtxos, ...dustUtxos]),
   };
+}
+
+/* HACK -- Cat21: the unchecked coins that would count as available had the
+ * probe answered: confirmed, not outbound, not dust. Each is listed once, with
+ * its probe cause. */
+function uncheckedOf(
+  catProbe: CatProbeOutcome,
+  confirmedUtxos: OwnedUtxo[],
+  heldAnyway: OwnedUtxo[]
+): UncheckedUtxo[] {
+  const candidates = selectUniqueUtxoIds(confirmedUtxos).filter(
+    filterOutMatchesAnyUtxoId(heldAnyway)
+  );
+  return candidates.flatMap(utxo => {
+    const probed = catProbe.unchecked.find(
+      ({ id }) => id.txid === utxo.txid && id.vout === utxo.vout
+    );
+    return probed ? [{ utxo, cause: probed.cause }] : [];
+  });
 }

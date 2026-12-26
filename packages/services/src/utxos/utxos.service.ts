@@ -1,25 +1,33 @@
 import { inject, injectable } from 'inversify';
+/* HACK -- Cat21: one coin per outpoint, from the SDK's shared helper. */
+import { dedupeUtxosByOutpoint } from 'ordpool-sdk/core';
 
 import { OwnedUtxo } from '@leather.io/models';
 import { hasBitcoinAddress } from '@leather.io/utils';
 
-import { BestInSlotApiClient } from '../infrastructure/api/best-in-slot/best-in-slot-api.client';
-import { LeatherApiClient } from '../infrastructure/api/leather/leather-api.client';
-import { MempoolApiClient } from '../infrastructure/api/mempool/mempool-api.client';
+/* HACK -- Cat21: Cat21OrdApiClient + fetchCatBearingUtxoIds imports per
+ * Phase 3.0 safety. Without these, BtcBalancesService cannot route cat-bearing
+ * UTXOs out of the `available` bucket. */
+import {
+  Cat21OrdApiClient,
+  fetchCatBearingUtxoIds,
+} from '../infrastructure/api/cat21-ord/cat21-ord-api.client';
+import type { CatProbeOutcome } from '../infrastructure/api/cat21-ord/fetch-cat-bearing-utxo-ids';
+/* HACK -- Cat21: the account's coins and history come from the network's own
+ * Esplora API, address by address (`AddressScanService`), on every network. */
+import type { DescriptorScan } from '../infrastructure/api/esplora/address-scan';
+import { AddressScanService } from '../infrastructure/api/esplora/address-scan.service';
 import { selectBitcoinNetworkMode } from '../infrastructure/settings/settings.selectors';
 import type { SettingsService } from '../infrastructure/settings/settings.service';
 import { Types } from '../inversify.types';
-import { BitcoinTransactionsService } from '../transactions/bitcoin-transactions.service';
-import { AccountRequest, AccountRequestUtxoProtectionOptions } from '../types/request.types';
-import {
-  createOwnedUtxoFromLeather,
-  createOwnedUtxoFromMempool,
-  filterMatchesAnyUtxoId,
-  getInscriptionProtectedUtxoIds,
-  getRuneProtectedUtxoIds,
-  getUtxoTotals,
-} from './utxos.utils';
+import { accountTransactionsOf } from '../transactions/bitcoin-transactions.service';
+import { AccountRequest } from '../types/request.types';
+import type { UtxoTotals } from './utxos.types';
+import { createOwnedUtxoFromMempool, getUtxoTotals } from './utxos.utils';
 
+/* HACK -- Cat21: `UtxoTotals` and `UncheckedUtxo` live in utxos.types.ts, which
+ * this service and utxos.utils.ts both import, so neither imports the other's
+ * types (no import cycle). They are exported from here as before. Upstream:
 export interface UtxoTotals {
   confirmed: OwnedUtxo[];
   inbound: OwnedUtxo[];
@@ -29,6 +37,8 @@ export interface UtxoTotals {
   unspendable: OwnedUtxo[];
   available: OwnedUtxo[];
 }
+ */
+export type { UncheckedUtxo, UtxoTotals } from './utxos.types';
 
 export const emptyUtxos: UtxoTotals = {
   confirmed: [],
@@ -38,123 +48,118 @@ export const emptyUtxos: UtxoTotals = {
   dust: [],
   unspendable: [],
   available: [],
+  unchecked: [],
 };
 
 @injectable()
 export class UtxosService {
   constructor(
-    private readonly leatherApiClient: LeatherApiClient,
-    private readonly bisApiClient: BestInSlotApiClient,
-    private readonly mempoolApiClient: MempoolApiClient,
-    private readonly bitcoinTransactionsService: BitcoinTransactionsService,
-    @inject(Types.SettingsService) private readonly settings: SettingsService
+    /* HACK -- Cat21: the address scan is the one source of the account's coins
+     * and history. */
+    private readonly addressScanService: AddressScanService,
+    @inject(Types.SettingsService) private readonly settings: SettingsService,
+    /* HACK -- Cat21: Cat21OrdApiClient injected for per-UTXO cat probing per
+     * Phase 3.0 safety. Used on mainnet only; on every other network no probe runs. */
+    private readonly cat21OrdClient: Cat21OrdApiClient
   ) {}
   /**
    * Retrieve categorized UTXO lists for given Bitcoin account.
-   *
-   * An optional list of unprotected UTXOs can be provided on request to selectively move UTXO values from protected to available.
    */
   public async getAccountUtxos(
-    { account, protections, exclusions }: AccountRequest,
+    { account, exclusions }: AccountRequest,
     signal?: AbortSignal
   ): Promise<UtxoTotals> {
     if (!hasBitcoinAddress(account)) return emptyUtxos;
 
-    const [nativeSegwitUtxos, taprootUtxos] = await Promise.all([
-      !exclusions?.nativeSegwitAddresses
-        ? this.getDescriptorUtxos(
-            account.id.fingerprint,
-            account.bitcoin.nativeSegwitDescriptor,
-            protections,
-            signal
-          )
-        : Promise.resolve(emptyUtxos),
-      !exclusions?.taprootAddresses
-        ? this.getDescriptorUtxos(
-            account.id.fingerprint,
-            account.bitcoin.taprootDescriptor,
-            protections,
-            signal
-          )
-        : Promise.resolve(emptyUtxos),
-    ]);
-    return {
-      confirmed: [...nativeSegwitUtxos.confirmed, ...taprootUtxos.confirmed],
-      inbound: [...nativeSegwitUtxos.inbound, ...taprootUtxos.inbound],
-      outbound: [...nativeSegwitUtxos.outbound, ...taprootUtxos.outbound],
-      protected: [...nativeSegwitUtxos.protected, ...taprootUtxos.protected],
-      dust: [...nativeSegwitUtxos.dust, ...taprootUtxos.dust],
-      unspendable: [...nativeSegwitUtxos.unspendable, ...taprootUtxos.unspendable],
-      available: [...nativeSegwitUtxos.available, ...taprootUtxos.available],
-    };
+    /* HACK -- Cat21: one set for the account, so a transaction that spends
+     * from both of its descriptors is read once and its owned inputs are
+     * marked against all of the account's addresses. */
+    const descriptors = [
+      ...(!exclusions?.nativeSegwitAddresses ? [account.bitcoin.nativeSegwitDescriptor] : []),
+      ...(!exclusions?.taprootAddresses ? [account.bitcoin.taprootDescriptor] : []),
+    ];
+    return this.getUtxoTotalsOf(account.id.fingerprint, descriptors, signal);
   }
 
   /**
    * Retrieve categorized UTXO lists for given Bitcoin xpub descriptor.
-   *
-   * An optional list of unprotected UTXOs can be provided on request to selectively move UTXO values from protected to available.
    */
   public async getDescriptorUtxos(
     fingerprint: string,
     descriptor: string,
-    protections: AccountRequestUtxoProtectionOptions = {},
     signal?: AbortSignal
   ): Promise<UtxoTotals> {
-    const [totalUtxos, protectedUtxos, btcTxs] = await Promise.all([
-      this.getDescriptorTotalUtxos(descriptor, fingerprint, signal),
-      this.getDescriptorProtectedUtxos(fingerprint, descriptor, protections, signal),
-      this.bitcoinTransactionsService.getDescriptorTransactions(descriptor, signal),
-    ]);
-    return getUtxoTotals(fingerprint, totalUtxos, protectedUtxos, btcTxs);
+    return this.getUtxoTotalsOf(fingerprint, [descriptor], signal);
   }
 
-  private async getDescriptorProtectedUtxos(
+  /* HACK -- Cat21: the coins and history of the given descriptors, from one
+   * address scan each. A failed scan rejects: there is no partial and no empty
+   * set. The first failure also stops this call's wait for the other scans,
+   * which ends a scan nobody else waits for (`AddressScanService.scan`). */
+  private async getUtxoTotalsOf(
     fingerprint: string,
-    descriptor: string,
-    {
-      discardedInscriptions = [],
-      discardRunes = false,
-      isRunesActive = false,
-      isOrdinalsActive = false,
-    }: AccountRequestUtxoProtectionOptions,
+    descriptors: string[],
     signal?: AbortSignal
-  ): Promise<OwnedUtxo[]> {
+  ): Promise<UtxoTotals> {
+    const scans = await scanAllOrNone(descriptors, signal, (descriptor, scanSignal) =>
+      this.addressScanService.scan(descriptor, scanSignal)
+    );
+    const totalUtxos = ownedUtxosOf(scans, fingerprint);
+    const btcTxs = accountTransactionsOf(scans);
+    /* HACK -- Cat21: cat-bearing UTXO probe per Phase 3.0 safety. Per-output
+     * /output query on cat21-ord, rate-limited. A coin the probe names a cat on
+     * and a coin it could not check (see fetchCatBearingUtxoIds doc) both land
+     * in the `protected` bucket and never reach `available`. */
     const networkMode = selectBitcoinNetworkMode(this.settings.getSettings());
-    if (networkMode === 'regtest') {
-      return []; // short-circuit on regtest mode
-    }
-    const [utxos, inscriptions, runeOutputs] = await Promise.all([
-      this.getDescriptorTotalUtxos(descriptor, fingerprint, signal),
-      isOrdinalsActive
-        ? this.bisApiClient.fetchInscriptions(descriptor, { signal, isOrdinalsActive })
-        : Promise.resolve([]),
-      isRunesActive
-        ? this.bisApiClient.fetchRunesValidOutputs(descriptor, { signal, isRunesActive })
-        : Promise.resolve([]),
-    ]);
-    const inscriptionProtectedUtxoIds = getInscriptionProtectedUtxoIds(
-      inscriptions,
-      discardedInscriptions
-    );
-    const runesProtectedUtxoIds = getRuneProtectedUtxoIds(runeOutputs, discardRunes);
-    return utxos.filter(
-      filterMatchesAnyUtxoId([...inscriptionProtectedUtxoIds, ...runesProtectedUtxoIds])
-    );
+    const catProbe: CatProbeOutcome =
+      networkMode === 'mainnet'
+        ? await fetchCatBearingUtxoIds(this.cat21OrdClient, totalUtxos, { signal })
+        : { catBearing: [], unchecked: [] };
+    return getUtxoTotals(fingerprint, totalUtxos, btcTxs, catProbe);
   }
+}
 
-  private async getDescriptorTotalUtxos(
-    descriptor: string,
-    fingerprint: string,
-    signal?: AbortSignal
-  ): Promise<OwnedUtxo[]> {
-    const networkMode = selectBitcoinNetworkMode(this.settings.getSettings());
-    if (networkMode === 'regtest') {
-      const mempoolApiUtxos = await this.mempoolApiClient.fetchDescriptorUtxos(descriptor, {
-        signal,
-      });
-      return mempoolApiUtxos.map(utxo => createOwnedUtxoFromMempool(utxo, fingerprint));
-    }
-    const leatherApiUtxos = await this.leatherApiClient.fetchUtxos(descriptor, { signal });
-    return leatherApiUtxos.map(utxo => createOwnedUtxoFromLeather(utxo, fingerprint));
+/* HACK -- Cat21: every descriptor's scan, or the first failure. On that
+ * failure the wait for the others ends at once (their scans see an abort), so
+ * no request is spent on an account read that has already failed. */
+async function scanAllOrNone(
+  descriptors: string[],
+  signal: AbortSignal | undefined,
+  scan: (descriptor: string, signal: AbortSignal) => Promise<DescriptorScan>
+): Promise<DescriptorScan[]> {
+  const siblings = new AbortController();
+  function forwardAbort() {
+    siblings.abort(signal?.reason);
   }
+  if (signal?.aborted) siblings.abort(signal.reason);
+  signal?.addEventListener('abort', forwardAbort, { once: true });
+  try {
+    return await Promise.all(
+      descriptors.map(descriptor =>
+        scan(descriptor, siblings.signal).catch((error: unknown) => {
+          siblings.abort();
+          throw error;
+        })
+      )
+    );
+  } finally {
+    signal?.removeEventListener('abort', forwardAbort);
+  }
+}
+
+/* HACK -- Cat21: the coins of every used address the scans found, with the
+ * address and derivation path they were read for, one per outpoint. Around a
+ * confirmation electrs lists the same outpoint twice on `/address/<a>/utxo`,
+ * once confirmed and once not; `dedupeUtxosByOutpoint` keeps the confirmed
+ * copy, so the cat probe asks each outpoint once and `getUtxoTotals` counts it
+ * once. */
+function ownedUtxosOf(scans: DescriptorScan[], fingerprint: string): OwnedUtxo[] {
+  const coins = dedupeUtxosByOutpoint(
+    scans.flatMap(scan =>
+      scan.used.flatMap(found =>
+        found.utxos.map(utxo => ({ ...utxo, address: found.address, path: found.path }))
+      )
+    )
+  );
+  return coins.map(coin => createOwnedUtxoFromMempool(coin, fingerprint));
 }

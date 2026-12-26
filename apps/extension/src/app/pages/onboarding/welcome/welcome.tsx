@@ -7,8 +7,12 @@ import { analytics } from '@shared/utils/analytics';
 
 import { useOnboardingState } from '@app/common/hooks/auth/use-onboarding-state';
 import { useKeyActions } from '@app/common/hooks/use-key-actions';
+// HACK -- Cat21: see startOnboarding.
+import { StoredWalletNotice, useOnlyWithoutWallet } from '@app/common/stored-wallet-notice';
 import { doesBrowserSupportWebUsbApi, isPopupMode, whenPageMode } from '@app/common/utils';
 import { openIndexPageInNewTab } from '@app/common/utils/open-in-new-tab';
+// HACK -- Cat21: see its use below.
+import { useActiveWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
 
 import { WelcomeLayout } from './welcome.layout';
 
@@ -17,6 +21,10 @@ export function WelcomePage() {
   const { decodedAuthRequest } = useOnboardingState();
 
   const keyActions = useKeyActions();
+  // HACK -- Cat21: see startOnboarding.
+  const onlyWithoutWallet = useOnlyWithoutWallet();
+  // HACK -- Cat21: this page opens only in a window without a wallet, see `OnboardingGate`.
+  const unsavedSecretKey = useActiveWalletSecretKey();
 
   const [isGeneratingWallet, setIsGeneratingWallet] = useState(false);
 
@@ -28,14 +36,20 @@ export function WelcomePage() {
     }
     setIsGeneratingWallet(true);
     // #4517 signout other tabs on wallet create
+    /* HACK -- Cat21: a stored wallet stays, whichever window it was made in. Upstream:
     await keyActions.signOut();
+    */
+    if (!(await onlyWithoutWallet.isFree())) {
+      setIsGeneratingWallet(false);
+      return;
+    }
     keyActions.generateWalletKey();
     analytics.track('generate_new_secret_key');
     if (decodedAuthRequest) {
       return navigate(RouteUrls.SetPassword);
     }
     return navigate(RouteUrls.BackUpSecretKey);
-  }, [keyActions, decodedAuthRequest, navigate]);
+  }, [keyActions, decodedAuthRequest, navigate, onlyWithoutWallet]);
 
   useEffect(() => {
     return () => setIsGeneratingWallet(false);
@@ -63,13 +77,16 @@ export function WelcomePage() {
   const restoreWallet = pageModeRoutingAction(RouteUrls.SignIn);
 
   const onSelectConnectLedger = useCallback(async () => {
+    /* HACK -- Cat21: see startOnboarding. Upstream:
     await keyActions.signOut();
+    */
+    if (!(await onlyWithoutWallet.isFree())) return;
     if (doesBrowserSupportWebUsbApi()) {
       return supportsWebUsbAction();
     } else {
       return doesNotSupportWebUsbAction();
     }
-  }, [doesNotSupportWebUsbAction, keyActions, supportsWebUsbAction]);
+  }, [doesNotSupportWebUsbAction, onlyWithoutWallet, supportsWebUsbAction]);
 
   return (
     <>
@@ -78,6 +95,10 @@ export function WelcomePage() {
         onSelectConnectLedger={onSelectConnectLedger}
         onStartOnboarding={() => startOnboarding()}
         onRestoreWallet={() => restoreWallet()}
+        // HACK -- Cat21: why no wallet is made.
+        notice={
+          <StoredWalletNotice stop={onlyWithoutWallet.stop} unsavedSecretKey={unsavedSecretKey} />
+        }
       />
       <Outlet />
     </>

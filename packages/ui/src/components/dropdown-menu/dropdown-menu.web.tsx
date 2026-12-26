@@ -6,6 +6,7 @@ import { DropdownMenu as RadixDropdownMenu } from 'radix-ui';
 
 import { pressableBaseStyles, pressableStyles } from '../../components/pressable/pressable.web';
 import { ChevronDownIcon } from '../../icons/index.web';
+import { closablePortal } from '../../utils/closable-portal.web';
 import { Flag } from '../flag/flag.web';
 
 const dropdownButtonStyles = css({
@@ -149,7 +150,8 @@ Group.displayName = 'DropdownMenu.Group';
 export const DropdownMenu = {
   Root: RadixDropdownMenu.Root,
   Group,
-  Portal: RadixDropdownMenu.Portal,
+  // HACK -- Cat21: closes with the page, see ClosedOverlays. Upstream: RadixDropdownMenu.Portal
+  Portal: closablePortal(RadixDropdownMenu.Portal),
   Trigger,
   Button,
   IconButton,

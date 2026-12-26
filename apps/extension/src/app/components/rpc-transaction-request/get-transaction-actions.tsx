@@ -1,3 +1,5 @@
+import type { ButtonHTMLAttributes } from 'react';
+
 import { HStack, styled } from 'leather-styles/jsx';
 
 import { Button, CheckmarkIcon, SkeletonLoader } from '@leather.io/ui';
@@ -7,6 +9,13 @@ interface GetTransactionActionsArgs {
   isError: boolean;
   isBroadcasting: boolean;
   isSubmitted: boolean;
+  /* HACK -- Cat21: a window that cannot be approved keeps "Cancel". */
+  isCancelKept?: boolean;
+  /* HACK -- Cat21: names the action, and does not take it. */
+  isApproveOff?: boolean;
+  /* HACK -- Cat21: the handlers of "Approve", for a window whose fee can be
+     calculated anew under the pointer. */
+  approveProps?: Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'onKeyDown'>;
   onCancel(): void;
   onApprove(): Promise<void> | void;
 }
@@ -15,6 +24,9 @@ export function getTransactionActions({
   isLoading,
   isBroadcasting,
   isSubmitted,
+  isCancelKept = false,
+  isApproveOff = false,
+  approveProps,
   onCancel,
   onApprove,
 }: GetTransactionActionsArgs) {
@@ -25,7 +37,16 @@ export function getTransactionActions({
     ];
   }
 
+  // HACK -- Cat21: "Cancel" by itself, for a window that cannot be approved.
+  const cancel = (
+    <Button key="cancel" onClick={onCancel} fullWidth variant="outline">
+      <styled.span textStyle="label.02">Cancel</styled.span>
+    </Button>
+  );
+  /* HACK -- Cat21: Upstream:
   if (isError) return [];
+  */
+  if (isError) return isCancelKept ? [cancel] : [];
 
   if (isBroadcasting) {
     return [
@@ -47,10 +68,21 @@ export function getTransactionActions({
   }
 
   return [
+    /* HACK -- Cat21: see `cancel`. Upstream:
     <Button key="cancel" onClick={onCancel} fullWidth variant="outline">
       <styled.span textStyle="label.02">Cancel</styled.span>
     </Button>,
-    <Button type="submit" key="approve" onClick={onApprove} fullWidth>
+    */
+    cancel,
+    // HACK -- Cat21: upstream has no `disabled` and no `approveProps`.
+    <Button
+      type="submit"
+      key="approve"
+      onClick={onApprove}
+      disabled={isApproveOff}
+      fullWidth
+      {...approveProps}
+    >
       <styled.span textStyle="label.02">Approve</styled.span>
     </Button>,
   ];

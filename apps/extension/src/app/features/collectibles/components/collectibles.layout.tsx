@@ -16,7 +16,6 @@ import {
 import { BasicTooltip } from '@app/ui/components/tooltip/basic-tooltip';
 
 import { CollectiblesEmpty } from './collectibles-empty';
-import { CollectiblesLearn } from './collectibles-learn';
 import { CollectiblesLoading } from './collectibles-loading';
 
 interface CollectiblesLayoutProps {
@@ -119,11 +118,7 @@ export function CollectiblesLayout({
         </Box>
       ) : null}
 
-      {isReady && (
-        <Stack gap="space.05" pt="space.06">
-          <CollectiblesLearn />
-        </Stack>
-      )}
+      {/* HACK -- Cat21: the collectibles tab carries no learn section. */}
     </Stack>
   );
 }

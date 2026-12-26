@@ -12,7 +12,6 @@ export class HomePage {
   readonly headerActionButton: Locator;
   readonly receiveButton: Locator;
   readonly sendButton: Locator;
-  readonly swapButton: Locator;
   readonly settingsButton: Locator;
   readonly signOutConfirmHasBackupCheckbox: Locator;
   readonly signOutConfirmPasswordDisable: Locator;
@@ -38,7 +37,6 @@ export class HomePage {
     this.headerActionButton = page.getByTestId(SharedComponentsSelectors.HeaderBackBtn);
     this.receiveButton = page.getByTestId(HomePageSelectors.ReceiveCryptoAssetBtn);
     this.sendButton = page.getByTestId(HomePageSelectors.SendCryptoAssetBtn);
-    this.swapButton = page.getByTestId(HomePageSelectors.SwapBtn);
     this.settingsButton = page.getByTestId(SettingsSelectors.SettingsMenuBtn);
     this.signOutConfirmHasBackupCheckbox = page.getByTestId(
       SettingsSelectors.SignOutConfirmHasBackupCheckbox
@@ -112,9 +110,11 @@ export class HomePage {
     await this.signOutDeleteWalletBtn.click();
   }
 
+  // HACK -- Cat21: a lock loads the page anew, and that load would end a navigation a
+  // spec begins right after the click. Upstream: await this.lockSettingsListItem.click();
   async lock() {
     await this.clickSettingsButton();
-    await this.lockSettingsListItem.click();
+    await Promise.all([this.page.waitForEvent('load'), this.lockSettingsListItem.click()]);
   }
 
   async goToFundChooseCurrencyPage() {

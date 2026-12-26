@@ -1,9 +1,10 @@
-import { HARDENED_OFFSET, HDKey } from '@scure/bip32';
-import { makeTaprootAddressIndexDerivationPath } from 'payments/p2tr-address-gen';
-import { makeNativeSegwitAddressIndexDerivationPath } from 'payments/p2wpkh-address-gen';
+import { HARDENED_OFFSET } from '@scure/bip32';
 
+import { deriveKeychainFromXpub } from '@leather.io/crypto';
 import { BitcoinNetworkModes } from '@leather.io/models';
 
+import { makeTaprootAddressIndexDerivationPath } from '../payments/p2tr-address-gen';
+import { makeNativeSegwitAddressIndexDerivationPath } from '../payments/p2wpkh-address-gen';
 import {
   SupportedPaymentType,
   getNativeSegwitAddress,
@@ -38,7 +39,7 @@ export function inferPaymentTypeFromDescriptor(descriptor: string): SupportedPay
 }
 
 export function extractXpubFromDescriptor(descriptor: string) {
-  const match = descriptor.match(/\((xpub[0-9A-Za-z]+)\)/);
+  const match = descriptor.match(/\(([xt]pub[0-9A-Za-z]+)\)/);
   if (match && match[1]) {
     return match[1];
   }
@@ -56,12 +57,49 @@ export interface DeriveAddressesFromDescriptorResult {
   path: string;
 }
 
+/* HACK -- Cat21: one address of an account descriptor, by chain (0 receive,
+   1 change) and index, for the wallet's own gap-limit scan on the network's
+   Esplora API, which asks one derived address per request. */
+export interface DeriveAddressAtArgs {
+  accountDescriptor: string;
+  network: BitcoinNetworkModes;
+  changeIndex: 0 | 1;
+  addressIndex: number;
+}
+
+export function deriveAddressAt({
+  accountDescriptor,
+  network,
+  changeIndex,
+  addressIndex,
+}: DeriveAddressAtArgs): DeriveAddressesFromDescriptorResult {
+  const accountKeychain = deriveKeychainFromXpub(extractXpubFromDescriptor(accountDescriptor));
+  const paymentType = inferPaymentTypeFromDescriptor(accountDescriptor);
+  const derivationPathFn = whenSupportedPaymentType(paymentType)({
+    p2tr: makeTaprootAddressIndexDerivationPath,
+    p2wpkh: makeNativeSegwitAddressIndexDerivationPath,
+  });
+  const deriveAddress = whenSupportedPaymentType(paymentType)({
+    p2tr: getTaprootAddress,
+    p2wpkh: getNativeSegwitAddress,
+  });
+  return {
+    address: deriveAddress({ addressIndex, changeIndex, keychain: accountKeychain, network }),
+    path: derivationPathFn({
+      network,
+      accountIndex: accountKeychain.index - HARDENED_OFFSET,
+      addressIndex,
+      changeIndex,
+    }),
+  };
+}
+
 export function deriveAddressesFromDescriptor({
   accountDescriptor,
   network,
   limit = 1,
 }: DeriveAddressesFromDescriptorArgs): DeriveAddressesFromDescriptorResult[] {
-  const accountKeychain = HDKey.fromExtendedKey(extractXpubFromDescriptor(accountDescriptor));
+  const accountKeychain = deriveKeychainFromXpub(extractXpubFromDescriptor(accountDescriptor));
   const paymentType = inferPaymentTypeFromDescriptor(accountDescriptor);
 
   const derivationPathFn = whenSupportedPaymentType(paymentType)({

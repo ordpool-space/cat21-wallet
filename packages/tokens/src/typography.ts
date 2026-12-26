@@ -2,19 +2,19 @@ function assertUnreachable(value: never): never {
   throw new Error(`Unexpected value: ${JSON.stringify(value)}`);
 }
 
+/* HACK -- Cat21: text uses the font of the system, in titles and text. */
 const fontMap = {
   web: {
     firaCode: 'Fira Code',
-    diatype: 'Diatype',
-    marchePro: 'Marche',
+    system: 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
   },
   mobile: {
     // please, remember to use PostScript name of the font on mobile
     // Ref: https://docs.expo.dev/develop/user-interface/fonts/#what-is-postscript-name-of-a-font
     firaCode: 'FiraCode-Retina',
-    diatype: 'ABCDiatype-Regular',
     spaceMono: 'SpaceMono-Regular',
-    marchePro: 'MarchePro-Super',
+    // The name React Native gives the font of the system.
+    system: 'System',
   },
 };
 
@@ -22,13 +22,13 @@ const fontMap = {
 type Platform = 'mobile' | 'web';
 
 function getTextVariants({ platform }: { platform: Platform }) {
-  const commonMarcheProStyles = {
-    fontFamily: fontMap[platform].marchePro,
-    textTransform: 'uppercase',
+  const commonTitleStyles = {
+    fontFamily: fontMap[platform].system,
+    fontWeight: transformWeight(700),
   };
 
-  const commonDiatypeStyles = {
-    fontFamily: fontMap[platform].diatype,
+  const commonTextStyles = {
+    fontFamily: fontMap[platform].system,
   };
   const webFontLigatures =
     platform === 'web'
@@ -64,46 +64,45 @@ function getTextVariants({ platform }: { platform: Platform }) {
   }
 
   const display01 = {
-    ...commonMarcheProStyles,
+    ...commonTitleStyles,
     fontSize: transformSize(150),
     lineHeight: transformSize(120),
   };
   const display02 = {
-    ...commonMarcheProStyles,
-    fontSize: transformSize(64),
+    ...commonTitleStyles,
+    fontSize: transformSize(48),
     lineHeight: transformSize(56),
   };
   const heading01 = {
-    ...commonDiatypeStyles,
+    ...commonTextStyles,
     fontSize: transformSize(53),
     fontWeight: transformWeight(500),
     lineHeight: transformSize(60),
   };
   const heading02 = {
-    ...commonMarcheProStyles,
+    ...commonTitleStyles,
     fontSize: transformSize(44),
     lineHeight: transformSize(44),
   };
   const heading03 = {
-    ...commonMarcheProStyles,
-    fontSize: transformSize(32),
-    lineHeight: transformSize(35),
-    letterSpacing: 0.64,
+    ...commonTitleStyles,
+    fontSize: transformSize(28),
+    lineHeight: transformSize(34),
   };
   const heading04 = {
-    ...commonDiatypeStyles,
+    ...commonTextStyles,
     fontSize: transformSize(26),
     fontWeight: transformWeight(500),
     lineHeight: transformSize(36),
   };
   const heading05 = {
-    ...commonDiatypeStyles,
+    ...commonTextStyles,
     fontSize: transformSize(21),
     fontWeight: transformWeight(500),
     lineHeight: transformSize(28),
   };
   const label01 = {
-    ...commonDiatypeStyles,
+    ...commonTextStyles,
     fontSize: transformSize(17),
     fontWeight: transformWeight(500),
     lineHeight: transformSize(24),
@@ -111,35 +110,35 @@ function getTextVariants({ platform }: { platform: Platform }) {
     ...webFontLigatures,
   };
   const label02 = {
-    ...commonDiatypeStyles,
+    ...commonTextStyles,
     fontSize: transformSize(15),
     fontWeight: transformWeight(500),
     lineHeight: transformSize(20),
     ...webFontLigatures,
   };
   const label03 = {
-    ...commonDiatypeStyles,
+    ...commonTextStyles,
     fontSize: transformSize(13),
     fontWeight: transformWeight(500),
     lineHeight: transformSize(16),
     ...webFontLigatures,
   };
   const body01 = {
-    ...commonDiatypeStyles,
+    ...commonTextStyles,
     fontSize: transformSize(17),
     fontWeight: transformWeight(400),
     lineHeight: transformSize(24),
     ...webFontLigatures,
   };
   const body02 = {
-    ...commonDiatypeStyles,
+    ...commonTextStyles,
     fontSize: transformSize(15),
     fontWeight: transformWeight(400),
     lineHeight: transformSize(20),
     ...webFontLigatures,
   };
   const caption01 = {
-    ...commonDiatypeStyles,
+    ...commonTextStyles,
     fontSize: transformSize(13),
     fontWeight: transformWeight(400),
     lineHeight: transformSize(20),

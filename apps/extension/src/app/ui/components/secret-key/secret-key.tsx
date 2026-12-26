@@ -10,6 +10,8 @@ import { Button, CopyIcon, Eye1ClosedIcon, Eye1Icon } from '@leather.io/ui';
 import { RouteUrls } from '@shared/route-urls';
 import { analytics } from '@shared/utils/analytics';
 
+// HACK -- Cat21: see onBackedUpSecretKey.
+import { keepBackedUp } from '@app/common/backed-up-key';
 import { useClipboard } from '@app/common/hooks/use-copy-to-clipboard';
 
 import { SecretKeyGrid } from './secret-key-grid';
@@ -20,19 +22,33 @@ interface SecretKeyProps {
 }
 export function SecretKey({ secretKey }: SecretKeyProps) {
   const { onCopy, hasCopied } = useClipboard(secretKey || '');
+  /* HACK -- Cat21: the words on the page, and those the backup button is ready for: they were
+     shown or copied here. Other words are hidden at first. Upstream:
   const [showSecretKey, setShowSecretKey] = useState(false);
+  */
+  const [shownKey, setShownKey] = useState<string | null>(null);
+  const [readyKey, setReadyKey] = useState<string | null>(null);
+  const showSecretKey = shownKey === secretKey;
 
   const navigate = useNavigate();
 
   function copyToClipboard() {
     analytics.track('copy_secret_key_to_clipboard');
-    onCopy();
+    // HACK -- Cat21: see `readyKey`. Upstream: onCopy();
+    if (onCopy()) setReadyKey(secretKey);
   }
 
   const secretKeyWords = useMemo(() => secretKey?.split(' '), [secretKey]);
 
   const onCopyToClipboard = copyToClipboard;
+  // HACK -- Cat21: see `readyKey`.
+  function toggleSecretKey() {
+    setShownKey(showSecretKey ? null : secretKey);
+    setReadyKey(secretKey);
+  }
   function onBackedUpSecretKey() {
+    // HACK -- Cat21: the page for the password asks for it.
+    keepBackedUp(secretKey);
     return navigate(RouteUrls.SetPassword);
   }
 
@@ -40,7 +56,8 @@ export function SecretKey({ secretKey }: SecretKeyProps) {
     <Stack gap="space.05">
       <SecretKeyGrid>
         {secretKeyWords?.map((word, index) => (
-          <SecretKeyWord key={word} word={showSecretKey ? word : '******'} num={index + 1} />
+          // HACK -- Cat21: a Secret Key can have a word twice. Upstream: key={word}
+          <SecretKeyWord key={index} word={showSecretKey ? word : '******'} num={index + 1} />
         ))}
       </SecretKeyGrid>
       <Flex
@@ -60,7 +77,7 @@ export function SecretKey({ secretKey }: SecretKeyProps) {
             flex="1"
             p="space.03"
             data-testid={SettingsSelectors.ShowSecretKeyBtn}
-            onClick={() => setShowSecretKey(!showSecretKey)}
+            onClick={toggleSecretKey}
           >
             {showSecretKey ? 'Hide key' : 'Show key'}
           </Button>
@@ -79,6 +96,8 @@ export function SecretKey({ secretKey }: SecretKeyProps) {
           variant="solid"
           fullWidth
           data-testid={OnboardingSelectors.BackUpSecretKeyBtn}
+          // HACK -- Cat21: see `readyKey`.
+          disabled={readyKey !== secretKey}
           onClick={onBackedUpSecretKey}
         >
           I've backed it up

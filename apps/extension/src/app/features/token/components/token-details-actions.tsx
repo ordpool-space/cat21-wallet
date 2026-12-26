@@ -41,22 +41,14 @@ function TokenDetailsPillButton({ label, onClick, disabled, testId }: TokenDetai
   );
 }
 
-export type SwapChain = 'bitcoin' | 'stacks';
-
 interface TokenDetailsActionsRowProps {
-  symbol: string;
   receivePath: string;
-  swapChain: SwapChain;
   isBuyEnabled?: boolean;
-  isSwapEnabled?: boolean;
 }
 
 export function TokenDetailsActionsRow({
-  symbol,
   receivePath,
-  swapChain,
   isBuyEnabled = true,
-  isSwapEnabled = true,
 }: TokenDetailsActionsRowProps) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -105,18 +97,6 @@ export function TokenDetailsActionsRow({
           testId="token-details-buy-btn"
         />
       )}
-      <TokenDetailsPillButton
-        label="Swap"
-        disabled={!isSwapEnabled}
-        onClick={() =>
-          void navigate(
-            RouteUrls.Swap.replace('{chain}', swapChain)
-              .replace(':base', symbol)
-              .replace(':quote?', '')
-          )
-        }
-        testId="token-details-swap-btn"
-      />
     </Flex>
   );
 }

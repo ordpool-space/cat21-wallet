@@ -14,6 +14,8 @@ import { BRANCH_NAME, WALLET_ENVIRONMENT } from '@shared/environment';
 import { queryClient } from '@app/common/persistence';
 import { ThemeSwitcherProvider } from '@app/common/theme-provider';
 import { FullPageLoadingSpinner } from '@app/components/loading-spinner';
+// HACK -- Cat21: see `StoredState` below.
+import { StoredState } from '@app/features/container/stored-state';
 import { Devtools } from '@app/features/devtool/devtools';
 import { HeadProvider } from '@app/features/html-head/head-provider';
 import { ToastsProvider } from '@app/features/toasts/toasts-provider';
@@ -66,16 +68,19 @@ function ConnectedApp() {
 export function App() {
   return (
     <ReduxProvider store={store}>
-      <PersistGate loading={<FullPageLoadingSpinner />} persistor={persistor}>
-        <HeadProvider />
-        <ToastsProvider>
-          <ThemeSwitcherProvider>
-            <Tooltip.Provider>
-              <ConnectedApp />
-            </Tooltip.Provider>
-          </ThemeSwitcherProvider>
-        </ToastsProvider>
-      </PersistGate>
+      {/* HACK -- Cat21: `StoredState` stands in front of every route. */}
+      <StoredState>
+        <PersistGate loading={<FullPageLoadingSpinner />} persistor={persistor}>
+          <HeadProvider />
+          <ToastsProvider>
+            <ThemeSwitcherProvider>
+              <Tooltip.Provider>
+                <ConnectedApp />
+              </Tooltip.Provider>
+            </ThemeSwitcherProvider>
+          </ToastsProvider>
+        </PersistGate>
+      </StoredState>
     </ReduxProvider>
   );
 }

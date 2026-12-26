@@ -10,23 +10,30 @@ export function useOnOriginTabClose(handler: () => void) {
   const { tabId } = useDefaultRequestParams();
 
   useEffect(() => {
+    /* HACK -- Cat21: only the service worker answers a message. Upstream:
     function messageHandler(
       message: BackgroundMessages,
       _sender: chrome.runtime.MessageSender,
       sendResponse: () => void
     ) {
+    */
+    function messageHandler(message: BackgroundMessages) {
       if (message.method !== InternalMethods.OriginatingTabClosed) return;
 
       if (message.payload.tabId === tabId) {
         handler();
         analytics.track('requesting_origin_tab_closed_with_pending_action');
       }
+      /* HACK -- Cat21: see above. Upstream:
       sendResponse();
+      */
     }
 
     chrome.runtime.onMessage.addListener(messageHandler);
 
-    return () => chrome.runtime.onMessage.removeListener(handler);
+    // HACK -- Cat21: another page of this window does not close it. Upstream:
+    // return () => chrome.runtime.onMessage.removeListener(handler);
+    return () => chrome.runtime.onMessage.removeListener(messageHandler);
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

@@ -14,6 +14,8 @@ export function PsbtRequest() {
 
   return (
     <PsbtSigner
+      // HACK -- Cat21: the legacy popup allows the default sighash types only.
+      allowedSighash={undefined}
       banner={flow ? <LegacyRequestCallout origin={origin} method={flow} /> : undefined}
       name={appName ?? ''}
       indexesToSign={indexesToSign}

@@ -41,7 +41,9 @@ export function TargetAmountPreview({
   return (
     <AnimatedBox style={pulsingStyle} gap="3">
       <Text
-        fontFamily="MarchePro-Super"
+        // HACK -- Cat21: text uses the font of the system.
+        fontFamily="System"
+        fontWeight="700"
         fontSize={24}
         lineHeight={32}
         style={{ paddingTop: 1, marginBottom: -1 }}

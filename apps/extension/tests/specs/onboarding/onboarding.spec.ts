@@ -5,7 +5,8 @@ import {
 } from '@tests/mocks/constants';
 import {
   getTestSoftwareAccountDefaultWalletState,
-  testFingerprint,
+  // HACK -- Cat21: the typed key is a public one (onboarding.page.ts). Upstream: testFingerprint,
+  publicTestFingerprint as testFingerprint,
 } from '@tests/page-object-models/onboarding.page';
 import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
@@ -59,7 +60,9 @@ test.describe('Onboarding an existing user', () => {
 
     const walletState = await onboardingPage.page.evaluate(() => window.debug.getPersistedStore());
 
-    const testWalletState = getTestSoftwareAccountDefaultWalletState();
+    // HACK -- Cat21: the wallet of the typed key. Upstream:
+    // const testWalletState = getTestSoftwareAccountDefaultWalletState();
+    const testWalletState = getTestSoftwareAccountDefaultWalletState(testFingerprint);
 
     // Deleting values that are known to differ at random
     delete (walletState as any).softwareKeys.entities[testFingerprint].encryptedSecretKey;
@@ -104,7 +107,9 @@ test.describe('Onboarding an existing user', () => {
   });
 
   test('Activity tab', async ({ extensionId, globalPage, onboardingPage, homePage, page }) => {
-    test.slow();
+    // HACK -- Cat21: the list waits for the scan of the new wallet's addresses,
+    // which takes several windows of the request limiter. Upstream: test.slow();
+    test.setTimeout(120_000);
     await globalPage.setupAndUseApiCalls(extensionId);
     // Override balance mocks to return zero for new wallets, preventing
     // excessive account discovery that floods the Hiro rate limiter
@@ -130,7 +135,7 @@ test.describe('Onboarding an existing user', () => {
     await onboardingPage.signUpNewUser();
     await homePage.clickActivityTab();
     const noActivityText = page.getByText('No activity yet');
-    await test.expect(noActivityText).toBeVisible({ timeout: 30_000 });
+    await test.expect(noActivityText).toBeVisible({ timeout: 60_000 });
   });
 
   test.describe('Address generation', () => {

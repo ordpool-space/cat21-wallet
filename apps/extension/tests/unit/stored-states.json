@@ -1,0 +1,491 @@
+{
+  "a new wallet": {
+    "active": {
+      "account": {
+        "fingerprint": "73c5da0a",
+        "accountIndex": 0
+      }
+    },
+    "agentPolicy": {
+      "policies": {},
+      "spentToday": {}
+    },
+    "appPermissions": {
+      "ids": [],
+      "entities": {}
+    },
+    "chains": {
+      "stx": {
+        "73c5da0a": {
+          "highestAccountIndex": 0,
+          "currentAccountStacksDescriptor": ""
+        }
+      }
+    },
+    "keychains": {
+      "ids": [],
+      "entities": {}
+    },
+    "wallets": {
+      "ids": ["73c5da0a"],
+      "entities": {
+        "73c5da0a": {
+          "createdOn": "2026-12-24T22:58:31.995Z",
+          "fingerprint": "73c5da0a",
+          "type": "software",
+          "name": "Wallet 1"
+        }
+      }
+    },
+    "softwareKeys": {
+      "ids": ["73c5da0a"],
+      "entities": {
+        "73c5da0a": {
+          "type": "software",
+          "id": "73c5da0a",
+          "encryptedSecretKey": "3e01ef158f357380990cac59c350c8127c87c252f66a39638929d7e162722e53b798ba806939782f57851592a782670a06faf68455544172dc53737cf490bd63d60e22d3df8504cd79db455268fb4a96"
+        }
+      },
+      "salt": "2a8e834a0819a374629905ba29f4b5c4"
+    },
+    "networks": {
+      "ids": [],
+      "entities": {},
+      "currentNetworkId": "mainnet"
+    },
+    "settings": {
+      "userSelectedTheme": "system",
+      "dismissedMessages": [],
+      "dismissedPromoIndexes": [],
+      "discardedInscriptions": [],
+      "isNotificationsEnabled": true
+    },
+    "manageTokens": {
+      "ids": [],
+      "entities": {}
+    },
+    "_persist": {
+      "version": 3,
+      "rehydrated": true
+    }
+  },
+  "a wallet on its second account and a test network": {
+    "active": {
+      "account": {
+        "fingerprint": "73c5da0a",
+        "accountIndex": 1
+      }
+    },
+    "agentPolicy": {
+      "policies": {},
+      "spentToday": {}
+    },
+    "appPermissions": {
+      "ids": [],
+      "entities": {}
+    },
+    "chains": {
+      "stx": {
+        "73c5da0a": {
+          "highestAccountIndex": 1,
+          "currentAccountStacksDescriptor": "[73c5da0a/44'/5757'/0'/0/1]03121507b88c654be90c0973965b73f5b25597c393eb95b0a206d4217ee725582a"
+        }
+      }
+    },
+    "keychains": {
+      "ids": [],
+      "entities": {}
+    },
+    "wallets": {
+      "ids": ["73c5da0a"],
+      "entities": {
+        "73c5da0a": {
+          "createdOn": "2026-12-24T22:58:31.995Z",
+          "fingerprint": "73c5da0a",
+          "type": "software",
+          "name": "Wallet 1"
+        }
+      }
+    },
+    "softwareKeys": {
+      "ids": ["73c5da0a"],
+      "entities": {
+        "73c5da0a": {
+          "type": "software",
+          "id": "73c5da0a",
+          "encryptedSecretKey": "b7b2fa5a2a7fd5e5f66569604187d3170184873e6643d124918d351447f8f64cfb3373deac52e1679904b7f4a478f7d71582382425c3fe9d7d08f6d6e70efb0cd207156b6d1f8d7130a98cbc5e27515e"
+        }
+      },
+      "salt": "2d0792e82f08e04ec55e816cf17eea8d"
+    },
+    "networks": {
+      "ids": [],
+      "entities": {},
+      "currentNetworkId": "testnet4"
+    },
+    "settings": {
+      "userSelectedTheme": "system",
+      "dismissedMessages": [],
+      "dismissedPromoIndexes": [],
+      "discardedInscriptions": [],
+      "isNotificationsEnabled": true
+    },
+    "manageTokens": {
+      "ids": [],
+      "entities": {}
+    },
+    "_persist": {
+      "version": 3,
+      "rehydrated": true
+    }
+  },
+  "layout 2, opened": {
+    "active": {
+      "account": {
+        "fingerprint": "73c5da0a",
+        "accountIndex": 1
+      }
+    },
+    "agentPolicy": {
+      "policies": {},
+      "spentToday": {}
+    },
+    "appPermissions": {
+      "ids": [],
+      "entities": {}
+    },
+    "chains": {
+      "stx": {
+        "73c5da0a": {
+          "currentAccountIndex": 1,
+          "currentAccountStacksDescriptor": "[73c5da0a/44'/5757'/0'/0/1]026c0e199cc820a1e9768ea27bfcce1e953a649140e20baec7731c617cfea15d93",
+          "highestAccountIndex": 3
+        }
+      }
+    },
+    "keychains": {
+      "ids": [],
+      "entities": {}
+    },
+    "wallets": {
+      "ids": ["73c5da0a"],
+      "entities": {
+        "73c5da0a": {
+          "fingerprint": "73c5da0a",
+          "name": "Wallet 1",
+          "type": "software",
+          "createdOn": null
+        }
+      }
+    },
+    "softwareKeys": {
+      "ids": ["73c5da0a"],
+      "entities": {
+        "73c5da0a": {
+          "type": "software",
+          "id": "73c5da0a",
+          "encryptedSecretKey": "3e01ef158f357380990cac59c350c8127c87c252f66a39638929d7e162722e53b798ba806939782f57851592a782670a06faf68455544172dc53737cf490bd63d60e22d3df8504cd79db455268fb4a96"
+        }
+      },
+      "salt": "2a8e834a0819a374629905ba29f4b5c4"
+    },
+    "networks": {
+      "ids": [],
+      "entities": {},
+      "currentNetworkId": "mainnet"
+    },
+    "settings": {
+      "userSelectedTheme": "system",
+      "dismissedMessages": [],
+      "dismissedPromoIndexes": [],
+      "discardedInscriptions": [],
+      "isNotificationsEnabled": true
+    },
+    "manageTokens": {
+      "ids": [],
+      "entities": {}
+    },
+    "_persist": {
+      "version": 3,
+      "rehydrated": true
+    }
+  },
+  "layout 2, unlocked": {
+    "active": {
+      "account": {
+        "fingerprint": "73c5da0a",
+        "accountIndex": 1
+      }
+    },
+    "agentPolicy": {
+      "policies": {},
+      "spentToday": {}
+    },
+    "appPermissions": {
+      "ids": [],
+      "entities": {}
+    },
+    "chains": {
+      "stx": {
+        "73c5da0a": {
+          "currentAccountIndex": 1,
+          "currentAccountStacksDescriptor": "[73c5da0a/44'/5757'/0'/0/1]026c0e199cc820a1e9768ea27bfcce1e953a649140e20baec7731c617cfea15d93",
+          "highestAccountIndex": 3
+        }
+      }
+    },
+    "keychains": {
+      "ids": [],
+      "entities": {}
+    },
+    "wallets": {
+      "ids": ["73c5da0a"],
+      "entities": {
+        "73c5da0a": {
+          "fingerprint": "73c5da0a",
+          "name": "Wallet 1",
+          "type": "software",
+          "createdOn": null
+        }
+      }
+    },
+    "softwareKeys": {
+      "ids": ["73c5da0a"],
+      "entities": {
+        "73c5da0a": {
+          "type": "software",
+          "id": "73c5da0a",
+          "encryptedSecretKey": "3e01ef158f357380990cac59c350c8127c87c252f66a39638929d7e162722e53b798ba806939782f57851592a782670a06faf68455544172dc53737cf490bd63d60e22d3df8504cd79db455268fb4a96"
+        }
+      },
+      "salt": "2a8e834a0819a374629905ba29f4b5c4"
+    },
+    "networks": {
+      "ids": [],
+      "entities": {},
+      "currentNetworkId": "mainnet"
+    },
+    "settings": {
+      "userSelectedTheme": "system",
+      "dismissedMessages": [],
+      "dismissedPromoIndexes": [],
+      "discardedInscriptions": [],
+      "isNotificationsEnabled": true
+    },
+    "manageTokens": {
+      "ids": [],
+      "entities": {}
+    },
+    "_persist": {
+      "version": 3,
+      "rehydrated": true
+    }
+  },
+  "layout 0, opened": {
+    "active": {
+      "account": {
+        "fingerprint": "00000000",
+        "accountIndex": 0
+      }
+    },
+    "agentPolicy": {
+      "policies": {},
+      "spentToday": {}
+    },
+    "appPermissions": {
+      "ids": [],
+      "entities": {}
+    },
+    "chains": {
+      "stx": {
+        "00000000": {
+          "highestAccountIndex": 16,
+          "currentAccountIndex": 0
+        }
+      }
+    },
+    "keychains": {
+      "ids": [],
+      "entities": {}
+    },
+    "wallets": {
+      "ids": ["00000000"],
+      "entities": {
+        "00000000": {
+          "fingerprint": "00000000",
+          "name": "Wallet 1",
+          "type": "software",
+          "createdOn": null
+        }
+      }
+    },
+    "softwareKeys": {
+      "ids": ["00000000"],
+      "entities": {
+        "00000000": {
+          "type": "software",
+          "id": "00000000",
+          "encryptedSecretKey": "3e01ef158f357380990cac59c350c8127c87c252f66a39638929d7e162722e53b798ba806939782f57851592a782670a06faf68455544172dc53737cf490bd63d60e22d3df8504cd79db455268fb4a96"
+        }
+      },
+      "salt": "2a8e834a0819a374629905ba29f4b5c4"
+    },
+    "networks": {
+      "ids": [],
+      "entities": {},
+      "currentNetworkId": "mainnet"
+    },
+    "settings": {
+      "userSelectedTheme": "system",
+      "dismissedMessages": [],
+      "dismissedPromoIndexes": [],
+      "discardedInscriptions": [],
+      "isNotificationsEnabled": true
+    },
+    "manageTokens": {
+      "ids": [],
+      "entities": {}
+    },
+    "_persist": {
+      "version": 3,
+      "rehydrated": true
+    }
+  },
+  "layout 0, unlocked": {
+    "active": {
+      "account": {
+        "fingerprint": "73c5da0a",
+        "accountIndex": 0
+      }
+    },
+    "agentPolicy": {
+      "policies": {},
+      "spentToday": {}
+    },
+    "appPermissions": {
+      "ids": [],
+      "entities": {}
+    },
+    "chains": {
+      "stx": {
+        "73c5da0a": {
+          "highestAccountIndex": 16,
+          "currentAccountIndex": 0
+        }
+      }
+    },
+    "keychains": {
+      "ids": [],
+      "entities": {}
+    },
+    "wallets": {
+      "ids": ["73c5da0a"],
+      "entities": {
+        "73c5da0a": {
+          "fingerprint": "73c5da0a",
+          "name": "Wallet 1",
+          "type": "software",
+          "createdOn": null
+        }
+      }
+    },
+    "softwareKeys": {
+      "ids": ["73c5da0a"],
+      "entities": {
+        "73c5da0a": {
+          "type": "software",
+          "id": "73c5da0a",
+          "encryptedSecretKey": "3e01ef158f357380990cac59c350c8127c87c252f66a39638929d7e162722e53b798ba806939782f57851592a782670a06faf68455544172dc53737cf490bd63d60e22d3df8504cd79db455268fb4a96"
+        }
+      },
+      "salt": "2a8e834a0819a374629905ba29f4b5c4"
+    },
+    "networks": {
+      "ids": [],
+      "entities": {},
+      "currentNetworkId": "mainnet"
+    },
+    "settings": {
+      "userSelectedTheme": "system",
+      "dismissedMessages": [],
+      "dismissedPromoIndexes": [],
+      "discardedInscriptions": [],
+      "isNotificationsEnabled": true
+    },
+    "manageTokens": {
+      "ids": [],
+      "entities": {}
+    },
+    "_persist": {
+      "version": 3,
+      "rehydrated": true
+    }
+  },
+  "a wallet on a Ledger": {
+    "active": {
+      "account": {
+        "fingerprint": "73c5da0a",
+        "accountIndex": 0
+      }
+    },
+    "agentPolicy": {
+      "policies": {},
+      "spentToday": {}
+    },
+    "appPermissions": {
+      "ids": [],
+      "entities": {}
+    },
+    "chains": {
+      "stx": {
+        "73c5da0a": {
+          "highestAccountIndex": 0,
+          "currentAccountStacksDescriptor": ""
+        }
+      }
+    },
+    "keychains": {
+      "ids": ["73c5da0a/84'/0'/0'"],
+      "entities": {
+        "73c5da0a/84'/0'/0'": {
+          "descriptor": "[73c5da0a/84'/0'/0']xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V"
+        }
+      }
+    },
+    "wallets": {
+      "ids": ["73c5da0a"],
+      "entities": {
+        "73c5da0a": {
+          "createdOn": "2026-12-24T00:00:00.000Z",
+          "fingerprint": "73c5da0a",
+          "type": "ledger",
+          "name": "Wallet 1"
+        }
+      }
+    },
+    "softwareKeys": {
+      "ids": [],
+      "entities": {}
+    },
+    "networks": {
+      "ids": [],
+      "entities": {},
+      "currentNetworkId": "mainnet"
+    },
+    "settings": {
+      "userSelectedTheme": "system",
+      "dismissedMessages": [],
+      "dismissedPromoIndexes": [],
+      "discardedInscriptions": [],
+      "isNotificationsEnabled": true
+    },
+    "manageTokens": {
+      "ids": [],
+      "entities": {}
+    },
+    "_persist": {
+      "version": 3,
+      "rehydrated": true
+    }
+  }
+}

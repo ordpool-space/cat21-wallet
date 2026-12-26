@@ -18,25 +18,40 @@ function AccountNameTitle({ children, ...props }: HasChildren & BoxProps) {
   );
 }
 
-const AccountNameSuspense = memo(function AccountNameSuspense(props: BoxProps) {
+interface CurrentAccountNameProps {
+  /* HACK -- Cat21: names the account, and does not switch it. */
+  isSwitchAccountOff?: boolean;
+}
+
+const AccountNameSuspense = memo(function AccountNameSuspense({
+  isSwitchAccountOff,
+  ...props
+}: BoxProps & CurrentAccountNameProps) {
   const { data: name = 'Account' } = useCurrentAccountDisplayName();
   // FIXME: The name is truncated here with JS but we could just use CSS to do this
   const nameCharLimit = 18;
   const isLong = name.length > nameCharLimit;
   const displayName = truncateString(name, nameCharLimit);
   return (
-    <BasicTooltip label={isLong ? name : undefined}>
+    // HACK -- Cat21: the name is a button that opens the account list. Upstream:
+    // <BasicTooltip label={isLong ? name : undefined}>
+    <BasicTooltip
+      label={isLong ? name : undefined}
+      aria-disabled={isSwitchAccountOff || undefined}
+      style={isSwitchAccountOff ? { cursor: 'default' } : undefined}
+    >
       <AccountNameTitle {...props}>{displayName}</AccountNameTitle>
     </BasicTooltip>
   );
 });
 
-export function CurrentAccountName() {
+// HACK -- Cat21: upstream: export function CurrentAccountName() {
+export function CurrentAccountName({ isSwitchAccountOff }: CurrentAccountNameProps) {
   const { data: defaultName = 'Account' } = useCurrentAccountDisplayName();
   const fallback = <AccountNameTitle>{defaultName}</AccountNameTitle>;
   return (
     <Suspense fallback={fallback}>
-      <AccountNameSuspense />
+      <AccountNameSuspense isSwitchAccountOff={isSwitchAccountOff} />
     </Suspense>
   );
 }

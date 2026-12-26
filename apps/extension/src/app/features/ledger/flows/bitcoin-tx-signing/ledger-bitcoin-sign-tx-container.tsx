@@ -7,7 +7,7 @@ import { hexToBytes } from '@stacks/common';
 import BitcoinApp from 'ledger-bitcoin';
 import get from 'lodash.get';
 
-import { delay } from '@leather.io/utils';
+import { delay, isError } from '@leather.io/utils';
 
 import { BitcoinInputSigningConfig } from '@shared/crypto/bitcoin/signer-config';
 import { logger } from '@shared/logger';
@@ -15,6 +15,8 @@ import { RouteUrls } from '@shared/route-urls';
 
 import { useLocationStateWithCache } from '@app/common/hooks/use-location-state';
 import { useScrollLock } from '@app/common/hooks/use-scroll-lock';
+// HACK -- Cat21: the sentence is compared in `whyNotSigned`.
+import { deviceRefusedText } from '@app/common/nothing-signed';
 import { appEvents } from '@app/common/publish-subscribe';
 import { ApproveSignLedgerBitcoinTx } from '@app/features/ledger/flows/bitcoin-tx-signing/steps/approve-bitcoin-sign-ledger-tx';
 import { ledgerSignTxRoutes } from '@app/features/ledger/generic-flows/tx-signing/ledger-sign-tx-route-generator';
@@ -33,6 +35,11 @@ import { useToast } from '@app/features/toasts/use-toast';
 import { useSignLedgerBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
+import { useSignLedgerDescriptorTx } from './use-sign-ledger-descriptor-tx';
+
+/** HACK -- Cat21: the status word a Ledger answers when the person declines. */
+const deniedOnDevice = '0x6985';
+
 export const ledgerBitcoinTxSigningRoutes = ledgerSignTxRoutes({
   component: <LedgerSignBitcoinTxContainer />,
   customRoutes: (
@@ -50,9 +57,11 @@ function LedgerSignBitcoinTxContainer() {
   const [unsignedTransactionRaw, setUnsignedTransactionRaw] = useState<null | string>(null);
   const [unsignedTransaction, setUnsignedTransaction] = useState<null | btc.Transaction>(null);
   const signLedger = useSignLedgerBitcoinTx();
+  const signLedgerDescriptor = useSignLedgerDescriptorTx();
   const network = useCurrentNetwork();
 
   const inputsToSign = useLocationStateWithCache<BitcoinInputSigningConfig[]>('inputsToSign');
+  const descriptor = useLocationStateWithCache<string>('descriptor');
 
   useEffect(() => {
     const tx = get(location.state, 'tx');
@@ -88,7 +97,14 @@ function LedgerSignBitcoinTxContainer() {
         void ledgerNavigate.toAwaitingDeviceOperation({ hasApprovedOperation: false });
 
         try {
-          const btcTx = await signLedger(bitcoinApp, unsignedTransaction.toPSBT(), inputsToSign);
+          const btcTx = descriptor
+            ? await signLedgerDescriptor(
+                bitcoinApp,
+                unsignedTransaction.toPSBT(),
+                descriptor,
+                inputsToSign
+              )
+            : await signLedger(bitcoinApp, unsignedTransaction.toPSBT(), inputsToSign);
 
           if (!btcTx || !unsignedTransactionRaw) throw new Error('No tx returned');
           void ledgerNavigate.toAwaitingDeviceOperation({ hasApprovedOperation: true });
@@ -100,7 +116,28 @@ function LedgerSignBitcoinTxContainer() {
         } catch (e) {
           logger.error('Unable to sign tx with ledger', e);
           ledgerAnalytics.transactionSignedOnLedgerRejected();
-          void ledgerNavigate.toOperationRejectedStep();
+          // Descriptor signing is awaited by the rpc popup, which owns the error
+          // UI and the dApp response. Settle that promise with the error rather
+          // than leaving it to hang forever. Other flows keep the standard
+          // on-device rejection screen.
+          if (descriptor) {
+            appEvents.publish('ledgerBitcoinTxSigningCancelled', {
+              unsignedPsbt: unsignedTransactionRaw ?? '',
+              error: isError(e) ? e.message : undefined,
+            });
+          } else {
+            /* HACK -- Cat21: the screen says why, and the caller's promise settles
+             * with the same reason, as it does when the person closes the flow. A
+             * "no" on the device keeps the standard text. Upstream:
+            void ledgerNavigate.toOperationRejectedStep(); */
+            const reason =
+              isError(e) && !e.message.includes(deniedOnDevice) ? e.message : undefined;
+            void ledgerNavigate.toOperationRejectedStep(reason);
+            appEvents.publish('ledgerBitcoinTxSigningCancelled', {
+              unsignedPsbt: unsignedTransactionRaw ?? '',
+              error: reason ?? deviceRefusedText,
+            });
+          }
         } finally {
           void bitcoinApp.transport.close();
         }

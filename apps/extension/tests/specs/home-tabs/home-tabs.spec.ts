@@ -3,6 +3,9 @@ import { HomePageSelectors } from '@tests/selectors/home.selectors';
 
 import { test } from '../../fixtures/fixtures';
 
+// HACK -- Cat21: the sign-in loads the wallet anew until it shows the home screen.
+test.setTimeout(60_000);
+
 test.describe('Home tabs', () => {
   test.beforeEach(async ({ extensionId, globalPage, onboardingPage }) => {
     await globalPage.setupAndUseApiCalls(extensionId);

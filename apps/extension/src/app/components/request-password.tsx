@@ -4,15 +4,24 @@ import { useNavigate } from 'react-router';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { Box, Stack, styled } from 'leather-styles/jsx';
 
-import { Button, Input, Link, Logo } from '@leather.io/ui';
+import { Button, Input, Link } from '@leather.io/ui';
 
+// HACK -- Cat21: see logNotOpened.
+import { SecretKeyNotOpenedError } from '@shared/crypto/secret-key-not-opened';
+import { logger } from '@shared/logger';
 import { RouteUrls } from '@shared/route-urls';
 import { analytics } from '@shared/utils/analytics';
 
+import { asTyped } from '@app/common/as-typed';
 import { useKeyActions } from '@app/common/hooks/use-key-actions';
 import { buildEnterKeyEvent } from '@app/common/hooks/use-modifier-key';
 import { WaitingMessages, useWaitingMessage } from '@app/common/hooks/use-waiting-message';
+// HACK -- Cat21: see submit.
+import { canBeSentAgain, notOpenedText } from '@app/common/not-opened-text';
 import { Card, Page } from '@app/components/layout';
+import { WalletName } from '@app/components/wallet-name';
+// HACK -- Cat21: see submit.
+import { useHasTwoWallets } from '@app/store/software-keys/software-key.selectors';
 
 import { ErrorLabel } from './error-label';
 
@@ -25,14 +34,28 @@ const waitingMessages: WaitingMessages = {
 const caption =
   'Your password is used to secure your Secret Key and is only used locally on your device.';
 
+/* HACK -- Cat21: a wrong password is no error. Of any other reason only the kind is logged:
+   the text of an error can name what it failed on. */
+function logNotOpened(error: unknown) {
+  const reason = error instanceof SecretKeyNotOpenedError ? error.reason : 'unknown';
+  if (reason === 'not-opened') return;
+  logger.error('The wallet was not unlocked', {
+    reason,
+    error: error instanceof Error ? error.name : typeof error,
+  });
+}
+
 interface RequestPasswordProps {
-  onSuccess(): void;
+  // HACK -- Cat21: the password page goes on by itself. Upstream: onSuccess(): void;
+  onSuccess?(): void;
   showForgotPassword?: boolean;
 }
 export function RequestPassword({ onSuccess, showForgotPassword = false }: RequestPasswordProps) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const { unlockWallet } = useKeyActions();
+  // HACK -- Cat21: see submit.
+  const hasTwoWallets = useHasTwoWallets();
   const navigate = useNavigate();
 
   const [isRunning, waitingMessage, startWaitingMessage, stopWaitingMessage] =
@@ -45,16 +68,20 @@ export function RequestPassword({ onSuccess, showForgotPassword = false }: Reque
     setError('');
     try {
       await unlockWallet(password);
-      onSuccess();
-    } catch {
+      onSuccess?.();
+    } catch (error) {
+      /* HACK -- Cat21: see notOpenedText. Upstream:
       setError('The password you entered is invalid');
+      */
+      logNotOpened(error);
+      setError(notOpenedText(error, hasTwoWallets));
     }
     stopWaitingMessage();
     const unlockSuccessTimeMs = performance.now();
     analytics.track('complete_unlock', {
       durationMs: unlockSuccessTimeMs - startUnlockTimeMs,
     });
-  }, [startWaitingMessage, stopWaitingMessage, unlockWallet, password, onSuccess]);
+  }, [startWaitingMessage, stopWaitingMessage, unlockWallet, password, hasTwoWallets, onSuccess]);
 
   return (
     <Page>
@@ -65,14 +92,17 @@ export function RequestPassword({ onSuccess, showForgotPassword = false }: Reque
         header={
           <styled.h1 p="space.04" hideBelow="sm">
             <Box px="space.02">
-              <Logo />
+              {/* HACK -- Cat21: this wallet's name. Upstream: <Logo /> */}
+              <WalletName />
             </Box>
           </styled.h1>
         }
         footer={
           <Button
             data-testid={SettingsSelectors.UnlockWalletBtn}
-            disabled={isRunning || !!error}
+            // HACK -- Cat21: see canBeSentAgain. Upstream:
+            // disabled={isRunning || !!error}
+            disabled={isRunning || (!!error && !canBeSentAgain(error))}
             aria-busy={isRunning}
             onClick={submit}
             variant="solid"
@@ -89,8 +119,10 @@ export function RequestPassword({ onSuccess, showForgotPassword = false }: Reque
             <Input.Label>Enter your password</Input.Label>
             <Input.Field
               autoFocus
+              /* HACK -- Cat21: with the spell check off too. Upstream:
               autoCapitalize="off"
-              autoComplete="off"
+              autoComplete="off" */
+              {...asTyped}
               type="password"
               data-testid={SettingsSelectors.EnterPasswordInput}
               value={password}

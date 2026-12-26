@@ -1,0 +1,45 @@
+# Spec files no workflow runs and tests switched off in a file, read by
+# scripts/check-idle-specs.mjs.
+# <path>|<full title, or * for the whole file>|<reason>
+# <path>|skips <number of skips in the file>|<reason>
+# The reason is one of:
+#   stacks                its subject is Stacks
+#   red, needs repair     it fails, and its feature is there
+#   feature removed       the wallet does not show what it tests
+#   plan                  its feature does not exist yet
+#   not a test            a tool that takes pictures
+#   goes with apps/web    its subject is apps/web, it stays or goes with that app
+#   one case of a table   a case of a table of tests that does not apply to one row
+# The list only shrinks: a new spec file belongs in a workflow, not here. The
+# number of exceptions stands in idle-specs-ceiling.txt and goes down with it.
+apps/extension/src/app/features/psbt-signer/psbt-signer.spec.tsx|skips 1|one case of a table
+apps/extension/src/background/messaging/window-not-opened.spec.ts|skips 1|one case of a table
+apps/extension/tests/picture-tools/inherited-approvals-pictures.spec.ts|*|not a test
+apps/extension/tests/specs/bns-names/bns-names.spec.ts|*|stacks
+apps/extension/tests/specs/cat21-chain/cat21-two-agent-trade-chain.spec.ts|*|plan
+apps/extension/tests/specs/fund/fund.spec.ts|*|red, needs repair
+apps/extension/tests/specs/ledger/ledger.spec.ts|*|red, needs repair
+apps/extension/tests/specs/manage-tokens/manage-tokens.spec.ts|*|stacks
+apps/extension/tests/specs/manage-transaction/manage-transaction.spec.ts|*|stacks
+apps/extension/tests/specs/network/add-network.spec.ts|*|feature removed
+apps/extension/tests/specs/onboarding/onboarding.spec.ts|Onboarding an existing user > Address generation > Stacks > that restoring a wallet generates the correct stacks address|stacks
+apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-call-contract.spec.ts|*|stacks
+apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-deploy-contract.spec.ts|*|stacks
+apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-message-signing.spec.ts|*|stacks
+apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-sign-transaction.spec.ts|*|stacks
+apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-transfer-sip10-ft.spec.ts|*|stacks
+apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-transfer-sip9-nft.spec.ts|*|stacks
+apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-transfer-stx.spec.tsx|*|stacks
+apps/extension/tests/specs/send/send-sip10.spec.ts|*|stacks
+apps/extension/tests/specs/send/send-stx.spec.ts|*|stacks
+apps/extension/tests/specs/token-details/token-details.spec.ts|*|red, needs repair
+apps/extension/tests/specs/tokens/tokens-tab.spec.ts|*|red, needs repair
+apps/extension/tests/specs/transactions/transactions.spec.ts|*|stacks
+apps/extension/tests/specs/trending-tokens/trending-tokens.spec.ts|*|feature removed
+apps/mobile/src/queries/stacks/use-transactions-with-transfers.query.spec.ts|*|stacks
+apps/web/app/pages/sbtc/sbtc-rewards.test.tsx|*|stacks
+apps/web/tests/help-center-redirects.spec.ts|*|goes with apps/web
+apps/web/tests/mode-fixture.spec.ts|*|goes with apps/web
+apps/web/tests/pooled-stacking.spec.ts|*|stacks
+apps/web/tests/protocol-overview.spec.ts|*|stacks
+apps/web/tests/xss-protection.spec.ts|*|goes with apps/web

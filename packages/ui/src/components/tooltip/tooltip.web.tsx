@@ -3,13 +3,18 @@ import { forwardRef } from 'react';
 import { css } from 'leather-styles/css';
 import { Tooltip as RadixTooltip } from 'radix-ui';
 
+import { closablePortal } from '../../utils/closable-portal.web';
+
 function Root(props: RadixTooltip.TooltipProps) {
   return <RadixTooltip.Root {...props} />;
 }
 
+/* HACK -- Cat21: closes with the page, see ClosedOverlays. Upstream:
 function Portal(props: RadixTooltip.TooltipPortalProps) {
   return <RadixTooltip.Portal {...props} />;
 }
+*/
+const Portal = closablePortal(RadixTooltip.Portal);
 
 const Trigger: typeof RadixTooltip.Trigger = forwardRef((props, ref) => (
   <RadixTooltip.Trigger ref={ref} {...props} />

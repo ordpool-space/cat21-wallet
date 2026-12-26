@@ -6,15 +6,17 @@ import { trackRpcRequestSuccess } from '../rpc-helpers';
 import { defineRpcRequestHandler } from '../rpc-message-handler';
 import {
   createConnectingAppMetadataSearchParams,
+  openRequestWindow,
   sendErrorResponseOnUserPopupClose,
-  triggerRequestPopupWindowOpen,
 } from '../rpc-request-utils';
 
+/* HACK -- Cat21: carries the requesting document's documentId (upstream 2fd3af365 carries the
+ * frameId) so the answer reaches only that document, not every frame of the tab. */
 async function sharedGetAddressesHandler(
   request: RpcRequest<typeof getAddresses> | RpcRequest<typeof stxGetAddresses>,
   port: chrome.runtime.Port
 ) {
-  const { urlParams, tabId } = createConnectingAppMetadataSearchParams(port, [
+  const { documentId, origin, urlParams, tabId } = createConnectingAppMetadataSearchParams(port, [
     ['requestId', request.id],
     ['rpcRequest', encodeBase64Json(request)],
   ]);
@@ -23,10 +25,19 @@ async function sharedGetAddressesHandler(
     urlParams.append('network', request.params.network);
   }
 
-  const { id } = await triggerRequestPopupWindowOpen(RouteUrls.RpcGetAddresses, urlParams);
+  /* HACK -- Cat21: the site is told when the browser opens no window. Upstream:
+  const { id } = await triggerRequestPopupWindowOpen(RouteUrls.RpcGetAddresses, urlParams); */
+  const id = await openRequestWindow({
+    path: RouteUrls.RpcGetAddresses,
+    urlParams,
+    documentId,
+    tabId,
+    request,
+  });
+  if (id === null) return;
   void trackRpcRequestSuccess({ endpoint: request.method });
 
-  sendErrorResponseOnUserPopupClose({ tabId, id, request });
+  sendErrorResponseOnUserPopupClose({ documentId, origin, tabId, id, request });
 }
 
 export const getAddressesHandler = defineRpcRequestHandler(
@@ -34,7 +45,10 @@ export const getAddressesHandler = defineRpcRequestHandler(
   sharedGetAddressesHandler
 );
 
-export const stxGetAddressesHandler = defineRpcRequestHandler(
+// HACK -- Cat21: removed `export` (upstream Stacks/Ledger/Network/Swap surface unrouted by ADR-1 BTC-L1-only scope). HARD RULE #5 — restore on consumer wire-up.
+// @ts-expect-error TS6133 -- HACK keeps declaration alive; remove with the `export` restore.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- HACK companion to the @ts-expect-error above.
+const stxGetAddressesHandler = defineRpcRequestHandler(
   stxGetAddresses.method,
   sharedGetAddressesHandler
 );

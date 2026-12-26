@@ -1,52 +1,23 @@
-import { Utxo, UtxoId } from '@leather.io/models';
+import { type BitcoinTransaction, OwnedUtxo, Utxo, UtxoId } from '@leather.io/models';
 import { initBigNumber } from '@leather.io/utils';
 
+/* HACK -- Cat21: the coins come from the network's Esplora API; the mapping
+   of an Esplora coin to an owned UTXO is pinned in `utxos.service.spec.ts`. */
 import {
-  BisInscription,
-  BisRuneValidOutput,
-} from '../infrastructure/api/best-in-slot/best-in-slot-api.client';
-import {
-  LeatherApiBitcoinTransaction,
-  LeatherApiUtxo,
-} from '../infrastructure/api/leather/leather-api.client';
-import {
-  createOwnedUtxoFromLeather,
   dustSatThreshold,
   fallbackUtxoHeight,
   filterMatchesAnyUtxoId,
   filterOutMatchesAnyUtxoId,
-  getInscriptionProtectedUtxoIds,
   getKeyOrigin,
   getOutboundUtxos,
-  getRuneProtectedUtxoIds,
   getUtxoIdFromOutpoint,
-  getUtxoIdFromSatpoint,
+  getUtxoTotals,
   isDustUtxo,
   isUnconfirmedUtxo,
   selectUniqueUtxoIds,
   sumUtxoValues,
   utxoToId,
 } from './utxos.utils';
-
-describe(getUtxoIdFromSatpoint.name, () => {
-  it('splits a valid satpoint and produces a corresponding utxo id', () => {
-    const txid = 'abcdef12345';
-    const vout = '0';
-    const offset = '0';
-    const satpoint = `${txid}:${vout}:${offset}`;
-    const utxoId = getUtxoIdFromSatpoint(satpoint);
-    expect(utxoId?.txid).toEqual(txid);
-    expect(utxoId?.vout).toEqual(Number(vout));
-  });
-
-  it('returns undefined for invalid satpoints', () => {
-    expect(getUtxoIdFromSatpoint('abcdef12345:0')).toEqual(undefined);
-    expect(getUtxoIdFromSatpoint('abcdef:abcdef')).toEqual(undefined);
-    expect(getUtxoIdFromSatpoint('')).toEqual(undefined);
-    expect(getUtxoIdFromSatpoint(null!)).toEqual(undefined);
-    expect(getUtxoIdFromSatpoint(undefined!)).toEqual(undefined);
-  });
-});
 
 describe(getUtxoIdFromOutpoint.name, () => {
   it('splits a valid outpoint and produces a corresponding utxo id', () => {
@@ -357,7 +328,7 @@ describe(getOutboundUtxos.name, () => {
     owned: true,
     path: 'bc1q369-path',
   };
-  const txs: LeatherApiBitcoinTransaction[] = [
+  const txs: BitcoinTransaction[] = [
     {
       txid: '1',
       vin: [ownedVin],
@@ -403,26 +374,6 @@ describe(getOutboundUtxos.name, () => {
   });
 });
 
-describe(createOwnedUtxoFromLeather.name, () => {
-  it('maps a Leather API UTXO to an Owned UTXO', () => {
-    const fingerprint = 'deadbeef';
-    const utxo = {
-      txid: '1234',
-      vout: 0,
-      value: 100000,
-      address: 'bc1q123',
-      path: 'bc1q123-path',
-    } as unknown as LeatherApiUtxo;
-    const ownedUtxo = createOwnedUtxoFromLeather(utxo, fingerprint);
-    expect(ownedUtxo.txid).toEqual(utxo.txid);
-    expect(ownedUtxo.vout).toEqual(utxo.vout);
-    expect(ownedUtxo.value).toEqual(utxo.value);
-    expect(ownedUtxo.address).toEqual(utxo.address);
-    expect(ownedUtxo.path).toEqual(utxo.path);
-    expect(ownedUtxo.keyOrigin).toEqual('deadbeef/bc1q123-path');
-  });
-});
-
 describe(getKeyOrigin.name, () => {
   it('returns the key origin for a given fingerprint and path', () => {
     const fingerprint = 'deadbeef';
@@ -432,88 +383,98 @@ describe(getKeyOrigin.name, () => {
   });
 });
 
-describe(getInscriptionProtectedUtxoIds.name, () => {
-  const inscriptions = [
-    {
-      satpoint: 'txn:0:0',
-    },
-    {
-      satpoint: 'txn:1:0',
-    },
-    {
-      satpoint: 'txn:2:0',
-    },
-    {
-      satpoint: 'txn:3:0',
-    },
-    {
-      satpoint: 'txn:3:1',
-    },
-    {
-      satpoint: 'txn:4:0',
-    },
-    {
-      satpoint: 'txn:4:1',
-    },
-  ] as BisInscription[];
+describe(getUtxoTotals.name, () => {
+  // A cat lives on a 546-sat UTXO, which the dust filter (< dustSatThreshold)
+  // does NOT catch: the `protected` routing is the only thing that keeps the
+  // BTC send flow off it (WAL HARD RULE #2).
+  function owned(txid: string, vout: number, value: number, height?: number): OwnedUtxo {
+    return {
+      txid,
+      vout,
+      value,
+      height,
+      address: 'bc1qtest',
+      path: 'm/84/0/0/0/0',
+      keyOrigin: 'f/84/0/0/0/0',
+    };
+  }
+  const cat = owned('c'.repeat(64), 0, 546, 840_000);
+  const plain = owned('a'.repeat(64), 1, 50_000, 840_000);
 
-  it('should return unique id list of inscribed utxos', () => {
-    expect(getInscriptionProtectedUtxoIds(inscriptions, [])).toEqual([
-      getUtxoIdFromOutpoint('txn:0'),
-      getUtxoIdFromOutpoint('txn:1'),
-      getUtxoIdFromOutpoint('txn:2'),
-      getUtxoIdFromOutpoint('txn:3'),
-      getUtxoIdFromOutpoint('txn:4'),
-    ]);
-  });
-
-  it('should filter out utxos if ALL inscriptions are discarded', () => {
-    const discardedInscriptions = ['txn:2:0', 'txn:1:0', 'txn:3:0', 'txn:4:1'];
-    const result = getInscriptionProtectedUtxoIds(inscriptions, discardedInscriptions);
-    expect(result).toEqual([
-      getUtxoIdFromOutpoint('txn:0'),
-      getUtxoIdFromOutpoint('txn:3'),
-      getUtxoIdFromOutpoint('txn:4'),
-    ]);
+  it('routes a confirmed 546-sat cat UTXO into protected and unspendable, never available', () => {
+    expect(cat.value).toBeGreaterThanOrEqual(dustSatThreshold);
+    const totals = getUtxoTotals('f', [cat, plain], [], {
+      catBearing: [{ txid: cat.txid, vout: cat.vout }],
+      unchecked: [],
+    });
+    expect(totals.protected).toEqual([cat]);
+    expect(totals.unspendable).toContainEqual(expect.objectContaining({ txid: cat.txid, vout: 0 }));
+    expect(totals.available).toEqual([plain]);
   });
 });
 
-describe(getRuneProtectedUtxoIds.name, () => {
-  const runeOutputs = [
-    {
-      output: 'txn:0',
-    },
-    {
-      output: 'txn:1',
-    },
-    {
-      output: 'txn:2',
-    },
-    {
-      output: 'txn:3',
-    },
-    {
-      output: 'txn:3',
-    },
-    {
-      output: 'txn:4',
-    },
-    {
-      output: 'txn:4',
-    },
-  ] as BisRuneValidOutput[];
+describe('getUtxoTotals: the unchecked bucket', () => {
+  function owned(txid: string, vout: number, value: number, height?: number): OwnedUtxo {
+    return {
+      txid,
+      vout,
+      value,
+      ...(height === undefined ? {} : { height }),
+      address: 'bc1qtest',
+      path: 'm/84/0/0/0/0',
+      keyOrigin: 'f/84/0/0/0/0',
+    };
+  }
+  const coin = owned('d'.repeat(64), 0, 50_000, 840_000);
+  const plain = owned('a'.repeat(64), 1, 30_000, 840_000);
+  const cause = 'cat21-ord answered HTTP 503';
+  function probeOf(...coins: OwnedUtxo[]) {
+    return {
+      catBearing: [],
+      unchecked: coins.map(c => ({ id: { txid: c.txid, vout: c.vout }, cause })),
+    };
+  }
 
-  it('should return a list of unique utxo ids corresponding to rune outputs', () => {
-    expect(getRuneProtectedUtxoIds(runeOutputs, false)).toEqual([
-      getUtxoIdFromOutpoint('txn:0'),
-      getUtxoIdFromOutpoint('txn:1'),
-      getUtxoIdFromOutpoint('txn:2'),
-      getUtxoIdFromOutpoint('txn:3'),
-      getUtxoIdFromOutpoint('txn:4'),
-    ]);
+  it('an unchecked coin is held back in protected and unspendable, never available', () => {
+    const totals = getUtxoTotals('f', [coin, plain], [], probeOf(coin));
+    expect(totals.protected).toEqual([coin]);
+    expect(totals.unspendable).toEqual([coin]);
+    expect(totals.available).toEqual([plain]);
   });
 
-  it('should return an empty array when all runes are discarded', () => {
-    expect(getRuneProtectedUtxoIds(runeOutputs, true)).toEqual([]);
+  it('an unchecked coin is listed in unchecked with its cause', () => {
+    const totals = getUtxoTotals('f', [coin, plain], [], probeOf(coin));
+    expect(totals.unchecked).toEqual([{ utxo: coin, cause }]);
+  });
+
+  it('an unchecked dust, outbound or unconfirmed coin is not listed: it would not be available anyway', () => {
+    const dust = owned('e'.repeat(64), 0, dustSatThreshold - 1, 840_000);
+    const pending = owned('f'.repeat(64), 0, 40_000);
+    const spentTxid = 'b'.repeat(64);
+    const pendingSpend: BitcoinTransaction = {
+      txid: '9'.repeat(64),
+      vin: [{ txid: spentTxid, n: 0, value: '20000', address: 'bc1qtest', owned: true, path: 'p' }],
+      vout: [],
+    };
+    const outbound = { txid: spentTxid, vout: 0 };
+    const totals = getUtxoTotals('f', [dust, pending, coin], [pendingSpend], {
+      catBearing: [],
+      unchecked: [dust, pending, outbound, coin].map(c => ({
+        id: { txid: c.txid, vout: c.vout },
+        cause,
+      })),
+    });
+    expect(totals.unchecked).toEqual([{ utxo: coin, cause }]);
+    expect(totals.available).toEqual([]);
+  });
+
+  it('protected is part of unspendable', () => {
+    const cat = owned('c'.repeat(64), 0, 546, 840_000);
+    const totals = getUtxoTotals('f', [cat, coin, plain], [], {
+      catBearing: [{ txid: cat.txid, vout: cat.vout }],
+      unchecked: [{ id: { txid: coin.txid, vout: coin.vout }, cause }],
+    });
+    expect(totals.protected).toEqual([cat, coin]);
+    for (const held of totals.protected) expect(totals.unspendable).toContainEqual(held);
   });
 });

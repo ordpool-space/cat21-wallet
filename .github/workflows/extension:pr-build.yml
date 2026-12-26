@@ -1,7 +1,17 @@
 name: extension:pr-build
 
 on:
+  # HACK -- Cat21: also with a push to main, and pull requests only against main. Before a
+  # release no other lane runs check:built on a finished build.
+  push:
+    branches: [main]
+    paths:
+      - 'apps/extension/**'
+      - 'packages/**'
+      - '!packages/ui/**/*.native.ts'
+      - '!packages/ui/**/*.native.tsx'
   pull_request:
+    branches: [main]
     paths:
       - 'apps/extension/**'
       - 'packages/**'
@@ -30,7 +40,7 @@ jobs:
       - name: make-short-commit-sha
         id: short-sha
         env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: echo "SHORT_SHA=$(echo "$HEAD_SHA" | cut -c1-7)" >> "$GITHUB_OUTPUT"
 
   set-in-progress-message:
@@ -70,12 +80,10 @@ jobs:
       - name: build-project
         working-directory: apps/extension
         run: pnpm build
+        # HACK -- Cat21 (audit C1): this env carries no Sentry, Mixpanel or LaunchDarkly value; this fork ships zero telemetry (PRIVACY-POLICY.md).
         env:
           WALLET_ENVIRONMENT: feature
           TARGET_BROWSER: ${{ matrix.target }}
-          SENTRY_DSN: ${{ vars.PUBLIC_SENTRY_DSN }}
-          MIXPANEL_TOKEN: ${{ vars.PUBLIC_MIXPANEL_TOKEN_STAGING }}
-          LAUNCH_DARKLY_KEY: ${{ vars.PUBLIC_EXTENSION_LAUNCH_DARKLY_KEY}}
           BITFLOW_API_HOST: ${{ vars.PUBLIC_BITFLOW_API_HOST }}
           BITFLOW_API_KEY: ${{ vars.PUBLIC_BITFLOW_API_KEY }}
           BITFLOW_READONLY_CALL_API_HOST: ${{ vars.PUBLIC_BITFLOW_READONLY_CALL_API_HOST }}
@@ -88,6 +96,10 @@ jobs:
           ONRAMPER_API_KEY: ${{ vars.PUBLIC_ONRAMPER_API_KEY }}
           ONRAMPER_WIDGET_HOST: ${{ vars.PUBLIC_ONRAMPER_WIDGET_HOST }}
           ONRAMPER_SIGNING_SECRET: ${{ vars.PUBLIC_ONRAMPER_SIGNING_SECRET }}
+
+      - name: check-built-extension
+        working-directory: apps/extension
+        run: pnpm --filter @leather.io/extension run check:built
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         name: Upload ${{ matrix.target }} extension zip

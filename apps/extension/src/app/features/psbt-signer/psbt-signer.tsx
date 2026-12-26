@@ -1,11 +1,14 @@
-import { type ReactNode, useMemo } from 'react';
-import { useNavigate } from 'react-router';
+import { type ReactNode, useId, useMemo, useState } from 'react';
+import { Navigate, useNavigate } from 'react-router';
 
 import { PsbtSelectors } from '@tests/selectors/requests.selectors';
+import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+import { Box, styled } from 'leather-styles/jsx';
+import { type AssetConsent, consentGiven } from 'ordpool-sdk/core';
 
 import { getPsbtTxInputs, getPsbtTxOutputs } from '@leather.io/bitcoin';
-import { Button } from '@leather.io/ui';
-import { isError } from '@leather.io/utils';
+import { Button, Callout } from '@leather.io/ui';
+import { createMoney, isError } from '@leather.io/utils';
 
 import { RouteUrls } from '@shared/route-urls';
 import { closeWindow } from '@shared/utils';
@@ -13,33 +16,101 @@ import { closeWindow } from '@shared/utils';
 import { SignPsbtArgs } from '@app/common/psbt/requests';
 import { ButtonRow, Card } from '@app/components/layout';
 import { PopupHeader } from '@app/features/container/headers/popup.header';
+// HACK -- Cat21: names what each signed input carries, from the coin scan.
+import {
+  PsbtSignedInputsContent,
+  inputsTheWalletNames,
+  useNamedContents,
+} from '@app/features/plain-send-coins/psbt-signed-inputs-content';
 import { useBreakOnNonCompliantEntity } from '@app/query/common/compliance-checker/compliance-checker.query';
 import { useOnOriginTabClose } from '@app/routes/hooks/use-on-tab-closed';
 import { useCurrentAccountNativeSegwitIndexZeroPayer } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 import { useCurrentAccountTaprootIndexZeroPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
 
 import * as Psbt from './components';
+import { useDescriptorPsbtDetails } from './hooks/use-descriptor-psbt-details';
+import { useIsInDescriptor } from './hooks/use-is-in-descriptor';
 import { usePsbtDetails } from './hooks/use-psbt-details';
 import { usePsbtSigner } from './hooks/use-psbt-signer';
+import { usePsbtSigningReview } from './hooks/use-psbt-signing-review';
+import { useRunOnce } from './hooks/use-run-once';
+import { useSeen } from './hooks/use-seen';
+import { useTellRefusal } from './hooks/use-tell-refusal';
+import { PsbtRefusal, PsbtRequestNetwork } from './psbt-request-network';
 import { PsbtSignerContext, PsbtSignerProvider } from './psbt-signer.context';
 
 interface PsbtSignerProps {
+  /* HACK -- Cat21: the sighash types the request may use besides the default ones. */
+  allowedSighash: number[] | undefined;
   banner?: ReactNode;
+  descriptor?: string;
   indexesToSign?: number[];
   isBroadcasting?: boolean;
   name?: string;
   origin: string;
-  onCancel(): void;
-  onSignPsbt({ addressNativeSegwitTotal, addressTaprootTotal, fee, inputs }: SignPsbtArgs): void;
+  /* HACK -- Cat21: told whether the dialog refuses the request. Upstream: onCancel(): void; */
+  onCancel(dialog: { isRefused: boolean }): unknown;
+  /** HACK -- Cat21: told when the dialog starts or stops refusing the request. */
+  onRefusalShown?(isRefused: boolean): void;
+  /* HACK -- Cat21: settles when the request is answered, so Confirm is busy until then. Upstream:
+  onSignPsbt({ addressNativeSegwitTotal, addressTaprootTotal, fee, inputs }: SignPsbtArgs): void; */
+  onSignPsbt(args: SignPsbtArgs): Promise<unknown>;
   psbtHex: string;
+  /** HACK -- Cat21: why the request takes no approval any more; it is read as the page loads. */
+  requestEnd?: { isReading: boolean; reason: string | null };
+  willBroadcast?: boolean;
 }
+
+/* HACK -- Cat21: a PSBT the library does not decode ends on the error page with
+ * its reason; the dialog itself starts from a decoded one. Upstream exports the
+ * dialog below as `PsbtSigner`. */
 export function PsbtSigner(props: PsbtSignerProps) {
-  const { banner, indexesToSign, isBroadcasting, name, origin, onCancel, onSignPsbt, psbtHex } =
-    props;
+  const { onRefusalShown, psbtHex } = props;
+  const { getPsbtAsTransaction } = usePsbtSigner();
+  const decodeError = useMemo(() => {
+    try {
+      getPsbtAsTransaction(psbtHex);
+      return null;
+    } catch (e) {
+      return isError(e) ? e.message : 'The PSBT cannot be read.';
+    }
+  }, [getPsbtAsTransaction, psbtHex]);
+  useTellRefusal(decodeError !== null, onRefusalShown);
+  if (decodeError !== null) {
+    return (
+      <Navigate
+        replace
+        to={RouteUrls.RequestError}
+        state={{ message: decodeError, title: 'Failed request' }}
+      />
+    );
+  }
+  return <PsbtSignerDialog {...props} />;
+}
+
+function PsbtSignerDialog(props: PsbtSignerProps) {
+  const {
+    allowedSighash,
+    banner,
+    descriptor,
+    indexesToSign,
+    isBroadcasting,
+    name,
+    origin,
+    onCancel,
+    onRefusalShown,
+    onSignPsbt,
+    psbtHex,
+    requestEnd = { isReading: false, reason: null },
+    willBroadcast,
+  } = props;
   const navigate = useNavigate();
   const { address: addressNativeSegwit } = useCurrentAccountNativeSegwitIndexZeroPayer();
   const { address: addressTaproot } = useCurrentAccountTaprootIndexZeroPayer();
   const { getRawPsbt, getPsbtAsTransaction } = usePsbtSigner();
+
+  // HACK -- Cat21: busy from the click until the request is answered.
+  const signing = useRunOnce();
 
   useOnOriginTabClose(() => closeWindow());
 
@@ -48,6 +119,8 @@ export function PsbtSigner(props: PsbtSignerProps) {
       return getRawPsbt(psbtHex);
     } catch (e) {
       void navigate(RouteUrls.RequestError, {
+        // HACK -- Cat21: the way back does not lead to the request.
+        replace: true,
         state: { message: isError(e) ? e.message : '', title: 'Failed request' },
       });
       return;
@@ -58,63 +131,188 @@ export function PsbtSigner(props: PsbtSignerProps) {
   const psbtTxInputs = useMemo(() => getPsbtTxInputs(psbtTx), [psbtTx]);
   const psbtTxOutputs = useMemo(() => getPsbtTxOutputs(psbtTx), [psbtTx]);
 
-  const {
-    addressNativeSegwitTotal,
-    addressTaprootTotal,
-    fee,
-    isPsbtMutable,
-    psbtInputs,
-    psbtOutputs,
-    shouldDefaultToAdvancedView,
-  } = usePsbtDetails({
+  const { fee, psbtInputs, psbtOutputs, shouldDefaultToAdvancedView } = usePsbtDetails({
     inputs: psbtTxInputs,
     indexesToSign,
     outputs: psbtTxOutputs,
   });
 
+  const descriptorDetails = useDescriptorPsbtDetails(psbtHex, descriptor ?? '');
+
+  // HACK -- Cat21: what the wallet will sign, and what the network says about it.
+  const ownAddresses = [addressNativeSegwit, addressTaproot];
+  const isInDescriptor = useIsInDescriptor(descriptor);
+  const review = usePsbtSigningReview({
+    psbtHex,
+    tx: psbtTx,
+    inputs: psbtTxInputs,
+    outputs: psbtTxOutputs,
+    ownAddresses,
+    isInDescriptor,
+    allowedSighash,
+    indexesToSign,
+    descriptorIndexes: descriptor ? (descriptorDetails?.signedInputIndexes ?? []) : undefined,
+    willBroadcast: willBroadcast ?? false,
+  });
+  const namedInputs = inputsTheWalletNames(psbtInputs, {
+    signedInputIndexes: descriptorDetails?.signedInputIndexes ?? [],
+    ownAddresses,
+    ownInputs: review.ownInputs,
+  });
+  const named = useNamedContents(namedInputs, review.coins);
+  // HACK -- Cat21: an asset whose way stays open needs a tick of its own. A tick is for one
+  // statement (its token), so another request or another content shows an unticked box.
+  const [consents, setConsents] = useState<AssetConsent[]>([]);
+  const { amounts, change } = review.shown;
+  const isEveryAssetTicked = change.assets.every(asset => consentGiven(asset, consents));
+  const isRefused = review.refusal !== null;
+  // HACK -- Cat21: Confirm waits until the end of the request was in the window, as the request is
+  // now: anything else on screen starts unseen, a refusal that is gone too. What is folded is not
+  // part of it, and a new fiat price is not either.
+  const isReading =
+    review.coins.isReading ||
+    review.coins.isReadingAgain ||
+    review.standing.isReading ||
+    review.standing.isReadingAgain ||
+    review.isReadingAddresses ||
+    named.isChecking;
+  const { setEnd, isSeen } = useSeen(
+    isReading
+      ? null
+      : JSON.stringify(
+          [psbtHex, review.refusal, review.standing.note, review.fee, review.shown, named.contents],
+          (_, value: unknown) => (typeof value === 'bigint' ? value.toString() : value)
+        )
+  );
+  const waitsFor = whatConfirmWaitsFor();
+  const waitId = useId();
+  useTellRefusal(isRefused, onRefusalShown);
+
   useBreakOnNonCompliantEntity(psbtOutputs.map(output => output.address ?? ''));
 
   const psbtSignerContext: PsbtSignerContext = {
-    addressNativeSegwit,
-    addressTaproot,
-    addressNativeSegwitTotal,
-    addressTaprootTotal,
+    amounts,
     fee,
-    isPsbtMutable,
     psbtInputs,
     psbtOutputs,
     shouldDefaultToAdvancedView,
   };
 
+  /**
+   * What Confirm waits for, said right above it: the first of these that is not
+   * done. A refusal says itself why nothing can be signed.
+   */
+  function whatConfirmWaitsFor() {
+    if (isRefused || requestEnd.reason !== null) return null;
+    if (review.isReadingAddresses) return 'Checking your addresses.';
+    if (isReading) return 'Checking your coins.';
+    if (!isSeen) return 'Scroll down to see the whole request.';
+    if (!isEveryAssetTicked) {
+      return `Tick ${change.assets.length === 1 ? 'the' : 'every'} box above before you confirm.`;
+    }
+    return null;
+  }
+
+  /**
+   * The coins of the request, or what they carry, are read again, which only a
+   * press starts: what was ticked before counts for nothing, whatever comes.
+   */
+  function onReadAgain(read: () => void) {
+    setConsents([]);
+    read();
+  }
+
+  async function onConfirm() {
+    await signing.run(() =>
+      onSignPsbt({
+        amountSent: createMoney(Number(amounts.sent), 'BTC'),
+        fee,
+        inputs: psbtTxInputs,
+        // HACK -- Cat21: the coins of this dialog, for the signer.
+        approvedCoins: review.approvedCoins,
+        shown: {
+          ...review.shown,
+          contents: named.contents,
+          ticked: change.assets
+            .filter(asset => consentGiven(asset, consents))
+            .map(({ token }) => token),
+        },
+      })
+    );
+  }
+
   if (shouldDefaultToAdvancedView && psbtRaw) return <Psbt.PsbtRequestRaw psbt={psbtRaw} />;
 
   return (
     <PsbtSignerProvider value={psbtSignerContext}>
-      <PopupHeader showSwitchAccount balance="all" />
+      {/* HACK -- Cat21: the account stays the one that signs. Upstream:
+      <PopupHeader showSwitchAccount balance="all" /> */}
+      <PopupHeader
+        showSwitchAccount
+        balance="all"
+        isSwitchAccountOff={signing.isRunning || isBroadcasting}
+      />
       {banner}
       <Card
         dataTestId={PsbtSelectors.PsbtSignerCard}
         contentStyle={{
           maxHeight: '80vh',
+          // HACK -- Cat21: the arrow keys scroll it too, so all of it can be seen without a mouse.
+          role: 'region',
+          'aria-label': 'Transaction',
+          tabIndex: 0,
         }}
         overflow="hidden"
         footerBorder
+        // HACK -- Cat21: the end of the request is not behind the buttons, whatever their size.
+        isFooterInFlow
         footer={
-          <ButtonRow flexDirection="row">
-            <Button flexGrow={1} onClick={onCancel} variant="outline">
+          <ButtonRow flexDirection="row" flexWrap="wrap">
+            {/* HACK -- Cat21: why Confirm waits, right above it. */}
+            {waitsFor ? (
+              <styled.p
+                textStyle="caption.01"
+                width="100%"
+                id={waitId}
+                data-testid={SendCryptoAssetSelectors.PsbtToRead}
+              >
+                {waitsFor}
+              </styled.p>
+            ) : null}
+            {/* HACK -- Cat21: stable testids so the ordpool regtest specs target
+                the signPsbt Deny/Confirm buttons by id, not a role+name regex. */}
+            <Button
+              flexGrow={1}
+              // HACK -- Cat21: nothing to cancel once the signing started: the signature
+              // may be made and the transaction sent. Upstream: onClick={onCancel}
+              onClick={() => {
+                if (!signing.isStarted()) onCancel({ isRefused });
+              }}
+              disabled={signing.isRunning || isBroadcasting}
+              variant="outline"
+              data-testid="sign-psbt-deny-button"
+            >
               Cancel
             </Button>
             <Button
               flexGrow={1}
-              aria-busy={isBroadcasting}
-              onClick={() =>
-                onSignPsbt({
-                  addressNativeSegwitTotal,
-                  addressTaprootTotal,
-                  fee,
-                  inputs: psbtTxInputs,
-                })
+              // HACK -- Cat21: upstream: aria-busy={isBroadcasting}
+              aria-busy={signing.isRunning || isBroadcasting}
+              aria-describedby={waitsFor ? waitId : undefined}
+              data-testid="sign-psbt-confirm-button"
+              // HACK -- Cat21: live once every coin is checked and nothing refuses the
+              // request; a busy button is disabled by itself. Upstream has no `disabled` and:
+              // onClick={() =>
+              //   onSignPsbt({ addressNativeSegwitTotal, addressTaprootTotal, fee, inputs: psbtTxInputs })
+              // }
+              disabled={
+                isRefused ||
+                requestEnd.isReading ||
+                requestEnd.reason !== null ||
+                !isEveryAssetTicked ||
+                !isSeen
               }
+              onClick={onConfirm}
             >
               Confirm
             </Button>
@@ -122,13 +320,65 @@ export function PsbtSigner(props: PsbtSignerProps) {
         }
       >
         <Psbt.PsbtRequestHeader name={name} origin={origin} />
+        {/* HACK -- Cat21: the network, when it is not mainnet, and why nothing can be signed. */}
+        <PsbtRequestNetwork />
+        <PsbtRefusal
+          reason={requestEnd.reason ?? review.refusal}
+          onReadAgain={
+            review.canReadAgain && requestEnd.reason === null
+              ? () =>
+                  onReadAgain(() => {
+                    review.coins.readAgain();
+                    review.standing.readAgain();
+                  })
+              : undefined
+          }
+          isReadingAgain={review.coins.isReadingAgain || review.standing.isReadingAgain}
+        />
         <Psbt.PsbtRequestDetailsLayout>
-          {isPsbtMutable ? <Psbt.PsbtRequestSighashWarningLabel origin={origin} /> : null}
-          <Psbt.PsbtRequestDetailsHeader />
+          {/* HACK -- Cat21: what stays open after signing stands below the amounts. Upstream:
+          {isPsbtMutable || descriptorDetails?.hasDisallowedSighash ? (
+            <Psbt.PsbtRequestSighashWarningLabel origin={origin} />
+          ) : null}
+          <Psbt.PsbtRequestDetailsHeader /> */}
+          <styled.h2 textStyle="heading.05">Transaction</styled.h2>
+          {/* HACK -- Cat21: another transaction over the same coin may still be sent. */}
+          {review.standing.note !== null && !isRefused ? (
+            <Callout variant="warning" data-testid={PsbtSelectors.PsbtCoinSignedBefore}>
+              {review.standing.note}
+            </Callout>
+          ) : null}
+          {descriptor ? (
+            <Psbt.PsbtDescriptorPolicy
+              descriptor={descriptor}
+              details={descriptorDetails}
+              willBroadcast={willBroadcast}
+            />
+          ) : null}
+          {/* HACK -- Cat21: the coins signed for, also with a descriptor. Upstream shows the
+              totals only without one. */}
           <Psbt.PsbtInputsOutputsTotals />
+          <Psbt.PsbtWhatCanChange change={change} given={consents} onChange={setConsents} />
+          {/* HACK -- Cat21: what each input the wallet signs carries, always
+          shown, with or without broadcast; it names and does not block. */}
+          <PsbtSignedInputsContent
+            inputs={namedInputs}
+            coins={review.coins}
+            onRetry={onReadAgain}
+          />
           <Psbt.PsbtInputsAndOutputs />
           {psbtRaw ? <Psbt.PsbtRequestRaw psbt={psbtRaw} /> : null}
-          <Psbt.PsbtRequestFee fee={fee} />
+          {/* HACK -- Cat21: a figure only when every coin is known, because the amounts
+          of all inputs make the fee. Upstream: <Psbt.PsbtRequestFee fee={fee} /> */}
+          {review.fee === 'known' ? <Psbt.PsbtRequestFee fee={fee} /> : null}
+          {review.fee !== 'known' && review.fee !== 'none' ? (
+            <Psbt.PsbtUnknownFee why={review.fee} />
+          ) : null}
+          {/* HACK -- Cat21: the end of the request, for useSeen. */}
+          <Box position="relative">
+            <Psbt.PsbtRequestAdvice />
+            <Box ref={setEnd} position="absolute" bottom={0} height="1px" width="1px" />
+          </Box>
         </Psbt.PsbtRequestDetailsLayout>
       </Card>
     </PsbtSignerProvider>

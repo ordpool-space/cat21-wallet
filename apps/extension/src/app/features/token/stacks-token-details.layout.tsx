@@ -12,7 +12,10 @@ interface StacksTokenDetailsLayoutProps {
   availableBalance: Money;
   fiatBalance: Money;
   price: Money;
+  /* HACK -- Cat21: undefined when the 24h change could not be read. Upstream:
   changePercent: number;
+  */
+  changePercent: number | undefined;
   priceChangeDelta?: string;
   descriptionText: string;
   activity: ActivityView[];
@@ -34,7 +37,6 @@ export function StacksTokenDetailsLayout({
       title="Stacks"
       symbol="STX"
       receivePath={`/${RouteUrls.ReceiveStx}`}
-      swapChain="stacks"
       availableBalance={availableBalance}
       fiatBalance={fiatBalance}
       name="Stacks (STX)"

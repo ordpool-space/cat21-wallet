@@ -1,0 +1,50 @@
+import { oldWindow } from '@shared/storage/wallet-of-window';
+
+import { store } from '@app/store';
+import { inMemoryKeyActions } from '@app/store/in-memory-key/in-memory-key.actions';
+
+import { closeWithLocked, closeWithRemoved } from './close-with-wallet';
+import { phraseOnScreen } from './phrase-on-screen';
+import { untilNoSendIsUnclear } from './sends-of-window';
+
+const listeners = new Set<() => void>();
+
+/** For a place that shows a Secret Key outside the store. */
+export function subscribeToLock(listener: () => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+/** This window has the keys of its wallet no more, and shows no Secret Key that was stored. */
+export function forgetKeys() {
+  for (const listener of [...listeners]) listener();
+  store.dispatch(inMemoryKeyActions.lockWallet());
+}
+
+/**
+ * What another window's lock of the wallet `walletId` names does to this one. It closes with
+ * its wallet, but for a Secret Key on the screen that is stored nowhere yet. A window whose
+ * wallet is not the stored one can be the only place that still shows its Secret Key: it stays,
+ * and forgets the keys, so the password is asked again. A Secret Key that was never stored has
+ * no password, and stays.
+ */
+export async function lockWindow(walletId: string | null) {
+  if (oldWindow() === null) {
+    if (phraseOnScreen() !== 'unsaved') await closeWithLocked(walletId);
+    return;
+  }
+  if (store.getState().softwareKeys.ids.length === 0) return;
+  forgetKeys();
+}
+
+/**
+ * What another window's removal of its wallet does to this one: it closes with it, but for a
+ * Secret Key on the screen and, as `closeWindow` has it, for a wallet of its own that was not the
+ * one that is gone. With a transaction that may be out it closes once the answer is sure, and
+ * tells of it until then.
+ */
+export async function leaveAfterRemoval(walletId: string | null) {
+  if (phraseOnScreen() !== null) return;
+  await untilNoSendIsUnclear();
+  await closeWithRemoved(walletId);
+}

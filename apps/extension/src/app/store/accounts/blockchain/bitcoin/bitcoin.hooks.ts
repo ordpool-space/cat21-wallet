@@ -7,6 +7,7 @@ import AppClient from 'ledger-bitcoin';
 
 import {
   type SupportedPaymentType,
+  defaultAllowedSighashTypes,
   getBitcoinJsLibNetworkConfigByMode,
   getInputPaymentType,
   getTaprootAddress,
@@ -15,7 +16,7 @@ import {
 } from '@leather.io/bitcoin';
 import { extractAddressIndexFromPath, extractChangeIndexFromPath } from '@leather.io/crypto';
 import { type AccountId, bitcoinNetworkToNetworkMode } from '@leather.io/models';
-import { isNumber, isString, isUndefined } from '@leather.io/utils';
+import { isError, isNumber, isString, isUndefined } from '@leather.io/utils';
 
 import {
   BitcoinInputSigningConfig,
@@ -23,14 +24,23 @@ import {
 } from '@shared/crypto/bitcoin/signer-config';
 import { analytics } from '@shared/utils/analytics';
 
+// HACK -- Cat21: see useSignBitcoinTx.
+import {
+  assertSignedForOwnWallet,
+  assertSigningOwnWallet,
+} from '@app/common/assert-signing-own-wallet';
+// HACK -- Cat21: the account and the network of a signature.
+import { useSignedFor } from '@app/common/made-for';
 import { useWalletType } from '@app/common/use-wallet-type';
 import { listenForBitcoinTxLedgerSigning } from '@app/features/ledger/flows/bitcoin-tx-signing/bitcoin-tx-signing-event-listeners';
 import { useLedgerNavigate } from '@app/features/ledger/hooks/use-ledger-navigate';
 import {
   addNativeSegwitSignaturesToPsbt,
   addTaprootInputSignaturesToPsbt,
+  assertSignaturesFor,
   createNativeSegwitDefaultWalletPolicy,
   createTaprootDefaultWalletPolicy,
+  withoutOtherDerivations,
 } from '@app/features/ledger/utils/bitcoin-ledger-utils';
 import {
   useCurrentAccountTaprootPayer,
@@ -38,9 +48,11 @@ import {
 } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
+import { noteSigning } from '../../../unlock-id';
 import { useCurrentAccountId } from '../../account';
+/* HACK -- Cat21: one builder for every reader of the descriptor. */
+import { accountDescriptor } from './account-descriptor';
 import { useBitcoinSoftwareSignerLookup } from './bitcoin-keychain';
-import { allSighashTypes } from './bitcoin-payer';
 import {
   useCurrentNativeSegwitAccount,
   useNativeSegwitAccount,
@@ -81,8 +93,13 @@ function useSignBitcoinSoftwareTx() {
   const network = useCurrentNetwork();
   const signingCallbacksLookup = useBitcoinSoftwareSignerLookup();
 
-  return (psbt: Uint8Array, inputSigningConfig: BitcoinInputSigningConfig[]) => {
+  return (
+    psbt: Uint8Array,
+    inputSigningConfig: BitcoinInputSigningConfig[],
+    allowedSighash?: number[]
+  ) => {
     const tx = btc.Transaction.fromPSBT(psbt);
+    const sighashTypes = [...defaultAllowedSighashTypes, ...(allowedSighash ?? [])];
     const getSigningCallbacks = signingCallbacksLookup(account.fingerprint);
 
     if (!getSigningCallbacks) throw new Error('Signing callbacks not available');
@@ -108,12 +125,19 @@ function useSignBitcoinSoftwareTx() {
       });
 
       try {
-        nativeSegwitCallbacks.signAtIndex(tx, index, allSighashTypes);
+        nativeSegwitCallbacks.signAtIndex(tx, index, sighashTypes);
       } catch {
         try {
-          taprootCallbacks.signAtIndex(tx, index, allSighashTypes);
-        } catch {
-          // Signing failed, continue without this signature
+          taprootCallbacks.signAtIndex(tx, index, sighashTypes);
+        } catch (error) {
+          // HACK -- Cat21: an input that was to be signed and got no signature
+          // is an error, so a request never comes back signed in part. Upstream:
+          // } catch {
+          //   // Signing failed, continue without this signature
+          // }
+          throw new Error(
+            `Input ${index + 1} could not be signed: ${isError(error) ? error.message : 'unknown'}`
+          );
         }
       }
     });
@@ -180,7 +204,13 @@ export function useSignLedgerBitcoinTx() {
         xpub: taprootExtendedPublicKey,
       });
 
-      const taprootSignatures = await app.signPsbt(psbt.toBase64(), taprootPolicy, null);
+      // HACK -- Cat21: the device sees only the inputs of the signing config as
+      // its own, and its answer covers exactly those. Upstream:
+      // const taprootSignatures = await app.signPsbt(psbt.toBase64(), taprootPolicy, null);
+      const taprootSignatures = assertSignaturesFor(
+        await app.signPsbt(withoutOtherDerivations(psbt, signingConfig), taprootPolicy, null),
+        taprootInputsToSign
+      );
 
       addTaprootInputSignaturesToPsbt(psbt, taprootSignatures);
     }
@@ -215,7 +245,12 @@ export function useSignLedgerBitcoinTx() {
         xpub: nativeSegwitExtendedPublicKey,
       });
 
-      const nativeSegwitSignatures = await app.signPsbt(psbt.toBase64(), nativeSegwitPolicy, null);
+      // HACK -- Cat21: as for taproot above. Upstream:
+      // const nativeSegwitSignatures = await app.signPsbt(psbt.toBase64(), nativeSegwitPolicy, null);
+      const nativeSegwitSignatures = assertSignaturesFor(
+        await app.signPsbt(withoutOtherDerivations(psbt, signingConfig), nativeSegwitPolicy, null),
+        nativeSegwitInputsToSign
+      );
 
       addNativeSegwitSignaturesToPsbt(psbt, nativeSegwitSignatures);
     }
@@ -280,18 +315,36 @@ export function useSignBitcoinTx() {
   const location = useLocation();
   const signSoftwareTx = useSignBitcoinSoftwareTx();
   const getDefaultSigningConfig = useGetAssumedZeroIndexSigningConfig();
+  // HACK -- Cat21: whose keys sign here.
+  const signedFor = useSignedFor();
 
   /**
    * Bitcoin signing function. Don't forget to finalize the tx once it's
    * returned. You can broadcast with the hex value from `tx.hex`.
    */
-  return (psbt: Uint8Array, inputsToSign?: BitcoinInputSigningConfig[] | number[]) => {
+  /* HACK -- Cat21: async, since the stored wallet is asked for first. Upstream:
+  return (
+    psbt: Uint8Array,
+    inputsToSign?: BitcoinInputSigningConfig[] | number[],
+    allowedSighash?: number[]
+  ) => {
+  */
+  return async (
+    psbt: Uint8Array,
+    inputsToSign?: BitcoinInputSigningConfig[] | number[],
+    allowedSighash?: number[]
+  ): Promise<btc.Transaction> => {
     function getSigningConfig(inputsToSign?: BitcoinInputSigningConfig[] | number[]) {
       if (!inputsToSign) return getDefaultSigningConfig(psbt);
       if (inputsToSign.every(isNumber)) return getDefaultSigningConfig(psbt, inputsToSign);
       return inputsToSign;
     }
 
+    // HACK -- Cat21: a window signs only for the wallet it was opened with, and only for
+    // the account and the network that are set.
+    await assertSigningOwnWallet(signedFor);
+    // HACK -- Cat21: what is signed here is sent only within this unlock, and for them.
+    noteSigning(psbt, signedFor);
     return whenWallet({
       async ledger() {
         // Because Ledger signing is a multi-step process that takes place over
@@ -303,10 +356,15 @@ export function useSignBitcoinTx() {
           getSigningConfig(inputsToSign),
           location
         );
+        /* HACK -- Cat21: asked again, the device can take minutes. Upstream:
         return listenForBitcoinTxLedgerSigning(bytesToHex(psbt));
+        */
+        const signed = await listenForBitcoinTxLedgerSigning(bytesToHex(psbt));
+        await assertSignedForOwnWallet(signedFor);
+        return signed;
       },
       software() {
-        return signSoftwareTx(psbt, getSigningConfig(inputsToSign));
+        return signSoftwareTx(psbt, getSigningConfig(inputsToSign), allowedSighash);
       },
     })();
   };
@@ -315,13 +373,19 @@ export function useSignBitcoinTx() {
 function useBitcoinAccountNativeSegwitXpub(accountId: AccountId) {
   const nativeSegwitAccount = useNativeSegwitAccount(accountId);
   if (!nativeSegwitAccount) return null;
+  /* HACK -- Cat21: one builder for every reader of the descriptor. Upstream:
   return `wpkh(${nativeSegwitAccount?.keychain.publicExtendedKey})`;
+  */
+  return accountDescriptor('p2wpkh', nativeSegwitAccount.keychain);
 }
 
 function useBitcoinAccountTaprootXpub(accountId: AccountId) {
   const taprootAccount = useTaprootAccount(accountId);
   if (!taprootAccount) return null;
+  /* HACK -- Cat21: one builder for every reader of the descriptor. Upstream:
   return `tr(${taprootAccount?.keychain.publicExtendedKey})`;
+  */
+  return accountDescriptor('p2tr', taprootAccount.keychain);
 }
 
 export function useBitcoinAccountXpubs(accountId: AccountId) {

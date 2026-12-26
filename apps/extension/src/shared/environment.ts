@@ -6,7 +6,6 @@ export const COMMIT_SHA = process.env.COMMIT_SHA;
 export const IS_DEV_ENV = process.env.WALLET_ENVIRONMENT === 'development';
 export const IS_TEST_ENV = process.env.WALLET_ENVIRONMENT === 'testing';
 export const MIXPANEL_TOKEN = process.env.MIXPANEL_TOKEN ?? '';
-export const SENTRY_DSN = process.env.SENTRY_DSN ?? '';
 export const WALLET_ENVIRONMENT = process.env.WALLET_ENVIRONMENT ?? 'unknown';
 
 export const BITFLOW_API_HOST = process.env.BITFLOW_API_HOST ?? '';

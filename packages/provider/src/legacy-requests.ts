@@ -12,12 +12,22 @@ import type { Platform } from './types';
  * Inpage Script (LeatherProvider) <-> Content Script
  */
 enum DomEventName {
+  /* HACK -- Cat21: request channels of its own, so a page's request to real
+     Leather never reaches this wallet too. The values must match
+     `apps/extension/src/shared/inpage-types.ts`. Upstream:
   request = 'request',
   authenticationRequest = 'hiroWalletStacksAuthenticationRequest',
   signatureRequest = 'hiroWalletSignatureRequest',
   structuredDataSignatureRequest = 'hiroWalletStructuredDataSignatureRequest',
   transactionRequest = 'hiroWalletStacksTransactionRequest',
   psbtRequest = 'hiroWalletPsbtRequest',
+  */
+  request = 'cat21WalletRequest',
+  authenticationRequest = 'cat21WalletStacksAuthenticationRequest',
+  signatureRequest = 'cat21WalletSignatureRequest',
+  structuredDataSignatureRequest = 'cat21WalletStructuredDataSignatureRequest',
+  transactionRequest = 'cat21WalletStacksTransactionRequest',
+  psbtRequest = 'cat21WalletPsbtRequest',
 }
 
 interface AuthenticationRequestEventDetails {
@@ -251,16 +261,17 @@ function legacyRequests(): LegacyRequests {
     },
 
     authenticationRequest: async authenticationRequest => {
+      // HACK -- Cat21: this wallet by its name, and its own document.
       // eslint-disable-next-line no-console
       console.warn(`
-        WARNING: Legacy Leather request detected
+        WARNING: Legacy request to CAT-21 wallet detected
 
-        Leather now uses an RPC-style API, that can be used directly,
+        CAT-21 wallet uses an RPC-style API, that can be used directly,
         rather than through libraries such as Stacks Connect. For example,
         to get a user's addresses, you should use the
         LeatherProvider.request('getAddresses') method.
 
-        See our docs for more information https://leather.gitbook.io/
+        See our docs for more information https://github.com/ordpool-space/cat21-wallet/blob/main/INTEGRATION-ORDPOOL-SDK.md
       `);
       const event = new CustomEvent<AuthenticationRequestEventDetails>(
         DomEventName.authenticationRequest,

@@ -8,7 +8,9 @@ import { ConnectAccountLayout } from '../../components/connect-account/connect-a
 import { useGetAddresses } from './use-get-addresses';
 
 export function RpcGetAddresses() {
-  const { focusInitiatingTab, origin, onUserApproveGetAddresses } = useGetAddresses();
+  // HACK -- Cat21: `notConnectable` and `onUserDenies` for an account without a bitcoin address.
+  const { focusInitiatingTab, origin, notConnectable, onUserApproveGetAddresses, onUserDenies } =
+    useGetAddresses();
 
   useOnOriginTabClose(() => closeWindow());
 
@@ -25,6 +27,8 @@ export function RpcGetAddresses() {
       onClickRequestedByLink={focusInitiatingTab}
       switchAccount={<CurrentAccountDisplayer onSelectAccount={toggleSwitchAccount} />}
       onUserApprovesGetAddresses={onUserApproveGetAddresses}
+      notConnectable={notConnectable}
+      onUserDenies={onUserDenies}
     />
   );
 }

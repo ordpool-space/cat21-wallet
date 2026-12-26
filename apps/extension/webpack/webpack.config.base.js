@@ -25,6 +25,8 @@ const IS_PUBLISHING = !!process.env.IS_PUBLISHING;
 
 const IS_DEV = WALLET_ENVIRONMENT === 'development';
 const IS_PROD = !IS_DEV;
+// HACK -- Cat21: the debug page and the debug tools are in the test builds only.
+const HAS_DEBUG_TOOLS = WALLET_ENVIRONMENT === 'testing';
 const MAIN_BRANCH = 'refs/heads/main';
 
 function executeGitCommand(command) {
@@ -86,6 +88,16 @@ const aliases = {
   'leather-styles': path.resolve('leather-styles'),
   react: path.resolve('./node_modules/react'),
   'react-dom': path.resolve('./node_modules/react-dom'),
+  // HACK -- Cat21 (audit C1): swap every telemetry vendor import to
+  // a local no-op stub. Zero bytes from @sentry/*, mixpanel-browser,
+  // and launchdarkly-react-client-sdk ship in the production bundle.
+  // The stubs live in `src/shared/telemetry-stubs/`; see file
+  // headers there for the threat model.
+  '@sentry/react$': path.resolve('./src/shared/telemetry-stubs/sentry.ts'),
+  '@sentry/browser$': path.resolve('./src/shared/telemetry-stubs/sentry.ts'),
+  '@sentry/core$': path.resolve('./src/shared/telemetry-stubs/sentry.ts'),
+  'mixpanel-browser$': path.resolve('./src/shared/telemetry-stubs/mixpanel.ts'),
+  'launchdarkly-react-client-sdk$': path.resolve('./src/shared/telemetry-stubs/launchdarkly.tsx'),
 };
 
 export const config = {
@@ -93,9 +105,12 @@ export const config = {
     background: path.join(SRC_ROOT_PATH, 'background', 'background.ts'),
     inpage: path.join(SRC_ROOT_PATH, 'inpage', 'inpage.ts'),
     'content-script': path.join(SRC_ROOT_PATH, 'content-scripts', 'content-script.ts'),
-    index: path.join(SRC_ROOT_PATH, 'app', 'index.tsx'),
+    index: [
+      path.join(SRC_ROOT_PATH, 'app', 'index.tsx'),
+      ...(HAS_DEBUG_TOOLS ? [path.join(SRC_ROOT_PATH, 'app', 'install-debug-tools.ts')] : []),
+    ],
     'decryption-worker': path.join(SRC_ROOT_PATH, 'shared/workers/decryption-worker.ts'),
-    debug: path.join(SRC_ROOT_PATH, '../scripts/debug.js'),
+    ...(HAS_DEBUG_TOOLS ? { debug: path.join(SRC_ROOT_PATH, '../scripts/debug.js') } : {}),
   },
   output: {
     path: DIST_ROOT_PATH,
@@ -120,6 +135,19 @@ export const config = {
       path: require.resolve('path-browserify'),
       os: require.resolve('os-browserify/browser'),
       process: require.resolve('process/browser'),
+      // HACK -- Cat21: ordpool-sdk's `inscribe-brotli.helper`
+      // (re-exported via `ordpool-sdk/core`) does
+      //     require('node:zlib')
+      // inside a try/catch — Node-only, throws a helpful "use a
+      // WASM brotli encoder in browsers" message at runtime. Webpack
+      // 5 statically resolves the require regardless of the catch
+      // and errors out with `UnhandledSchemeError: Reading from
+      // 'node:zlib' is not handled by plugins`. Mapping the spec to
+      // `false` turns the import into an empty module at bundle
+      // time; the SDK's runtime try/catch never fires because we
+      // never call `compressBrotli` from the wallet (inscription
+      // pre-compression is cat21.space's job, not the wallet's).
+      'node:zlib': false,
     },
   },
   externals: {
@@ -244,6 +272,13 @@ export const config = {
       resourceRegExp: /^\.\/wordlists\/(?!english)/,
       contextRegExp: /bip39\/src$/,
     }),
+    // HACK -- Cat21: drop ordpool-sdk's `node:zlib` require — see the
+    // comment in `resolve.fallback` (kept for documentation; the
+    // fallback alone doesn't intercept the `node:` scheme on webpack
+    // 5, IgnorePlugin does).
+    new webpack.IgnorePlugin({
+      resourceRegExp: /^node:zlib$/,
+    }),
     new HtmlWebpackPlugin({
       template: path.join(SRC_ROOT_PATH, '../', 'public', 'html', 'index.html'),
       filename: 'index.html',
@@ -259,12 +294,16 @@ export const config = {
       filename: 'action-popup.html',
       ...HTML_PROD_OPTIONS,
     }),
-    new HtmlWebpackPlugin({
-      template: path.join(SRC_ROOT_PATH, '../', 'public', 'html', 'debug.html'),
-      filename: 'debug.html',
-      title: 'Leather—Debugger',
-      chunks: ['debug'],
-    }),
+    ...(HAS_DEBUG_TOOLS
+      ? [
+          new HtmlWebpackPlugin({
+            template: path.join(SRC_ROOT_PATH, '../', 'public', 'html', 'debug.html'),
+            filename: 'debug.html',
+            title: 'CAT-21 wallet debugger',
+            chunks: ['debug'],
+          }),
+        ]
+      : []),
     new GenerateJsonPlugin(
       'manifest.json',
       generateManifest(VERSION),
@@ -278,6 +317,9 @@ export const config = {
           to: path.join(DIST_ROOT_PATH, 'assets'),
         },
         { from: 'node_modules/argon2-browser/dist/argon2.wasm', to: '.' },
+        // HACK -- Cat21: the licence texts ship with the extension, at stable paths.
+        { from: '../../LICENSE', to: 'licenses/cat21-wallet.txt', toType: 'file' },
+        { from: 'public/licenses/*.txt', to: 'licenses/[name][ext]' },
       ],
     }),
     new CopyWebpackPlugin({
@@ -299,6 +341,10 @@ export const config = {
     new webpack.EnvironmentPlugin({
       BRANCH_NAME: BRANCH_NAME,
       COMMIT_SHA: COMMIT_SHA,
+      // HACK -- Cat21: whether a regtest content scan counts rare palindrome
+      // sats ('off' unless the build says 'on'); mainnet always counts them
+      // (content-index-endpoints.ts).
+      CAT21_REGTEST_RARE_PALINDROMES: 'off',
     }),
     new webpack.ProvidePlugin({
       Buffer: ['buffer', 'Buffer'],

@@ -20,6 +20,14 @@ import { useTokenMarketInfo } from './hooks/use-token-market-info';
 import { TokenDetailsError } from './token-details-error';
 import { TokenDetailsLoading } from './token-details-loading';
 
+/* HACK -- Cat21: the activity the page shows: what it read, the reason a
+   failed read gives, or none yet while the first read runs. */
+function readActivity(query: ReturnType<typeof useActivityByAsset>) {
+  if (query.data) return query.data;
+  if (query.isError) return { unavailable: query.error.message };
+  return [];
+}
+
 interface BitcoinTokenDetailsProps {
   accountId: AccountId;
   account: AccountAddresses;
@@ -34,8 +42,20 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
   const marketInfo = useTokenMarketInfo(btcAsset);
   const activityQuery = useActivityByAsset(account, btcAsset);
 
+  /* HACK -- Cat21: says that the address was copied only when it was: a person who pastes an
+     older one gives out a wrong address. Upstream:
   function handleCopyAddress(address: string) {
     void copyToClipboard(address);
+    toast.success('Address copied to clipboard');
+  }
+  */
+  async function handleCopyAddress(address: string) {
+    try {
+      await copyToClipboard(address);
+    } catch {
+      toast.error('The address was not copied. Try again.');
+      return;
+    }
     toast.success('Address copied to clipboard');
   }
 
@@ -82,8 +102,10 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
       address: nativeSegwitAddress,
       btcBalance: nativeSegwitBalance.value.btc.availableBalance,
       fiatBalance: nativeSegwitBalance.value.quote.availableBalance,
+      // HACK -- Cat21: the coins the cat probe could not check.
+      unchecked: nativeSegwitBalance.value.unchecked,
       onPressAddress: nativeSegwitAddress
-        ? () => handleCopyAddress(nativeSegwitAddress)
+        ? () => void handleCopyAddress(nativeSegwitAddress)
         : undefined,
       onPressRow: handleOpenReceive,
     },
@@ -92,7 +114,9 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
       address: taprootAddress,
       btcBalance: taprootBalance.value.btc.availableBalance,
       fiatBalance: taprootBalance.value.quote.availableBalance,
-      onPressAddress: taprootAddress ? () => handleCopyAddress(taprootAddress) : undefined,
+      // HACK -- Cat21: the coins the cat probe could not check.
+      unchecked: taprootBalance.value.unchecked,
+      onPressAddress: taprootAddress ? () => void handleCopyAddress(taprootAddress) : undefined,
       onPressRow: handleOpenReceive,
     },
   ];
@@ -107,7 +131,10 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
       priceChangeDelta={marketInfo.priceChangeDelta}
       descriptionText={marketInfo.descriptionText}
       balances={balances}
+      /* HACK -- Cat21: a failed read is unavailable, not an empty list. Upstream:
       activity={activityQuery.data ?? []}
+      */
+      activity={readActivity(activityQuery)}
     />
   );
 }

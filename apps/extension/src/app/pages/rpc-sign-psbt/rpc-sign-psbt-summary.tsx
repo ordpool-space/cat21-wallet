@@ -16,6 +16,9 @@ import {
 } from '@app/components/info-card/info-card';
 import { Card } from '@app/components/layout';
 import { useToast } from '@app/features/toasts/use-toast';
+// HACK -- Cat21: see its use below.
+import { useSendOutcome } from '@app/routes/hooks/use-send-outcome';
+import { LateResult } from '@app/routes/late-result';
 
 export function RpcSignPsbtSummary() {
   const { state } = useLocation();
@@ -27,6 +30,9 @@ export function RpcSignPsbtSummary() {
     state;
 
   const { onCopy } = useClipboard(txId);
+
+  // HACK -- Cat21: the send was over once its own page was gone.
+  if (useSendOutcome().outcome === 'late') return <LateResult />;
 
   function onClickLink() {
     analytics.track('view_rpc_sign_and_broadcast_psbt_confirmation', { symbol: 'BTC' });

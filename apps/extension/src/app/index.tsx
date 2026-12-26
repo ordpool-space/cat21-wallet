@@ -1,3 +1,8 @@
+/* HACK -- Cat21: Stacks off in cat21-wallet. First import, so the guard is in
+   place before any other module of the popup is evaluated: no request of the
+   popup reaches Hiro, BNS v2, Gamma or Sanity (see stacks-switched-off.ts). */
+import '@shared/install-stacks-switch-off';
+
 import { createRoot } from 'react-dom/client';
 
 import ecc from '@bitcoinerlab/secp256k1';
@@ -8,10 +13,12 @@ import { initSentry } from '@shared/utils/analytics';
 import { warnUsersAboutDevToolsDangers } from '@shared/utils/dev-tools-warning-log';
 
 import { persistAndRenderApp } from '@app/common/persistence';
+import { keepWindowOfPage } from '@app/common/request-key';
+import { forgetCoinOrderOnChange } from '@app/features/plain-send-coins/forget-coin-order';
+import { store } from '@app/store';
 import { restoreWalletSession } from '@app/store/session-restore';
 
 import { App } from './app';
-import { setDebugOnGlobal } from './debug';
 import { initAppServices } from './services/init-app-services';
 
 // `bitcoinjs-lib` requires an elliptic curve library to be initialized, here we
@@ -21,8 +28,14 @@ bitcoin.initEccLib(ecc);
 initAppServices();
 initSentry();
 warnUsersAboutDevToolsDangers();
+/* HACK -- Cat21: the test builds alone set the debug tools (install-debug-tools.ts). Upstream:
 setDebugOnGlobal();
+*/
 initiateLeatherSessionTrackingPort();
+// HACK -- Cat21: the window of a site request is recorded before a route is shown.
+keepWindowOfPage();
+// HACK -- Cat21: the order of the coin checks goes with the account, the network and a lock.
+forgetCoinOrderOnChange(store);
 
 declare global {
   interface Window {

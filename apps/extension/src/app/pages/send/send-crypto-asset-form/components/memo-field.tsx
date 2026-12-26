@@ -4,6 +4,7 @@ import { Box } from 'leather-styles/jsx';
 
 import { Input } from '@leather.io/ui';
 
+import { asTyped } from '@app/common/as-typed';
 import { useShowFieldError } from '@app/common/form-utils';
 import { TextInputFieldError } from '@app/components/field-error';
 
@@ -18,7 +19,13 @@ export function MemoField() {
     <Box width="100%" mt="space.04">
       <Input.Root hasError={!!showError}>
         <Input.Label>Memo</Input.Label>
-        <Input.Field data-testid={SendCryptoAssetSelectors.MemoFieldInput} {...field} />
+        {/* HACK -- Cat21: kept as typed. Upstream:
+        <Input.Field data-testid={SendCryptoAssetSelectors.MemoFieldInput} {...field} /> */}
+        <Input.Field
+          {...asTyped}
+          data-testid={SendCryptoAssetSelectors.MemoFieldInput}
+          {...field}
+        />
       </Input.Root>
       <Box mt="space.02">
         <TextInputFieldError name={name} />

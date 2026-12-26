@@ -4,36 +4,61 @@ import { createSelector } from '@reduxjs/toolkit';
 
 import { initBigNumber } from '@leather.io/utils';
 
-import { assumedZeroFingerprint } from '@shared/utils';
+import { accountInUse } from '@shared/cat21/signed-for';
 
 import { initialSearchParams } from '@app/common/initial-search-params';
 import { RootState } from '@app/store';
 
 import { selectActiveAccount } from '../active/active.selectors';
+import { selectHasSwitched } from '../ui/ui.selectors';
 import { keyAdapter } from './software-key.slice';
 
 function selectKeysSlice(state: RootState) {
   return state.softwareKeys;
 }
 
-export const selectCurrentAccount = createSelector(selectActiveAccount, activeAccount => {
-  const customAccountIndex = initialSearchParams.get('accountIndex');
-  const customFingerprint = initialSearchParams.get('fingerprint');
+// HACK -- Cat21: once the person switches accounts in the popup, the switch
+// wins over the account the request named (upstream 0acc820215). Upstream:
+// export const selectCurrentAccount = createSelector(selectActiveAccount, activeAccount => {
+//   const customAccountIndex = initialSearchParams.get('accountIndex');
+//   const customFingerprint = initialSearchParams.get('fingerprint');
+//
+//   const accountIndex =
+//     customAccountIndex && initBigNumber(customAccountIndex).isInteger()
+//       ? initBigNumber(customAccountIndex).toNumber()
+//       : (activeAccount?.accountIndex ?? 0);
+//
+//   const fingerprint = customFingerprint ?? activeAccount?.fingerprint ?? assumedZeroFingerprint;
+//
+//   return {
+//     fingerprint,
+//     accountIndex,
+//   };
+// });
+export const selectCurrentAccount = createSelector(
+  selectActiveAccount,
+  selectHasSwitched,
+  (activeAccount, hasSwitched) => {
+    const customAccountIndex = hasSwitched ? null : initialSearchParams.get('accountIndex');
+    const customFingerprint = hasSwitched ? null : initialSearchParams.get('fingerprint');
 
-  const accountIndex =
-    customAccountIndex && initBigNumber(customAccountIndex).isInteger()
-      ? initBigNumber(customAccountIndex).toNumber()
-      : (activeAccount?.accountIndex ?? 0);
+    const inUse = accountInUse(activeAccount);
 
-  const fingerprint = customFingerprint ?? activeAccount?.fingerprint ?? assumedZeroFingerprint;
+    const accountIndex =
+      customAccountIndex && initBigNumber(customAccountIndex).isInteger()
+        ? initBigNumber(customAccountIndex).toNumber()
+        : inUse.accountIndex;
 
-  return {
-    fingerprint,
-    accountIndex,
-  };
-});
+    const fingerprint = customFingerprint ?? inUse.fingerprint;
 
-const selectActiveSoftwareKey = createSelector(
+    return {
+      fingerprint,
+      accountIndex,
+    };
+  }
+);
+
+export const selectActiveSoftwareKey = createSelector(
   selectKeysSlice,
   selectCurrentAccount,
   (keysState, currentAccount) => keysState.entities[currentAccount.fingerprint]
@@ -48,3 +73,8 @@ export function useActiveSoftwareKey() {
 const selectors = keyAdapter.getSelectors<RootState>(selectKeysSlice);
 
 export const selectSoftwareKeys = selectors.selectAll;
+
+// HACK -- Cat21: the wallet stores one, and under one salt only one opens.
+export function useHasTwoWallets() {
+  return useSelector(selectSoftwareKeys).length > 1;
+}

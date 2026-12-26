@@ -11,6 +11,12 @@ import { satToBtc } from '@leather.io/utils';
 import type { TransferRecipient } from '@shared/models/form.model';
 
 import { useOnMount } from '@app/common/hooks/use-on-mount';
+// HACK -- Cat21: the plain send's coins, for the line while they are checked.
+import { notEnoughText } from '@app/features/plain-send-coins/not-enough-text';
+import { plainSendCopy } from '@app/features/plain-send-coins/plain-send-coins-notice';
+import { plainSendCta } from '@app/features/plain-send-coins/plain-send-coins.model';
+import { heldForShortfall } from '@app/features/plain-send-coins/plain-send-fees';
+import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 
 import { ErrorLabel } from '../error-label';
 import { BitcoinCustomFeeFiat } from './bitcoin-custom-fee-fiat';
@@ -26,6 +32,8 @@ interface Props {
   errorMessage?: string;
   setCustomFeeInitialValue?(value: string): void;
   customFeeInitialValue: string;
+  // HACK -- Cat21: why the form does not take the typed rate; without it the field says nothing.
+  rateError?: string | null;
 }
 
 export function BitcoinCustomFeeInput({
@@ -35,6 +43,7 @@ export function BitcoinCustomFeeInput({
   hasInsufficientBalanceError,
   setCustomFeeInitialValue,
   customFeeInitialValue,
+  rateError = null,
 }: Props) {
   const [field] = useField('feeRate');
 
@@ -47,13 +56,23 @@ export function BitcoinCustomFeeInput({
     isSendingMax,
     recipients,
   });
+  /* HACK -- Cat21: the plain send's coins: while they are checked or could not
+     be read the fee is not known, and the field says why in place of a number. */
+  const sendCoins = usePlainSendCoins();
+  const coinsLine =
+    sendCoins.status === 'coins-unknown'
+      ? plainSendCopy.coinsUnknown
+      : plainSendCta(sendCoins).label;
   const [unknownError, setUnknownError] = useState(false);
   const [customInsufficientBalanceError, setCustomInsufficientBalanceError] = useState(false);
 
   const hasError = hasInsufficientBalanceError || unknownError || customInsufficientBalanceError;
   const errorMessage =
     hasInsufficientBalanceError || customInsufficientBalanceError
-      ? 'Insufficient funds'
+      ? notEnoughText(
+          heldForShortfall(sendCoins, Number(field.value), { recipients, isSendingMax }),
+          'Insufficient funds'
+        )
       : 'Unknown error';
 
   function processFeeValue(feeRate: string) {
@@ -62,7 +81,11 @@ export function BitcoinCustomFeeInput({
       setFeeValue(feeValues);
 
       setUnknownError(false);
+      /* HACK -- Cat21: settled coins with none to pay from is a shortfall, not a
+         blank. Upstream:
       setCustomInsufficientBalanceError(false);
+      */
+      setCustomInsufficientBalanceError(feeValues == null && sendCoins.status === 'ready');
     } catch (err) {
       if (err instanceof BitcoinError && err.message === 'InsufficientFunds') {
         return setCustomInsufficientBalanceError(true);
@@ -81,10 +104,22 @@ export function BitcoinCustomFeeInput({
   useOnMount(() => {
     processFeeValue(customFeeInitialValue);
   });
+
+  /* HACK -- Cat21: when the coins' state changes (they settle), the fee is
+     priced again, so the field does not stay blank until the next keystroke.
+     State adjusted during render, React's pattern for a changed input. */
+  const [pricedAt, setPricedAt] = useState(sendCoins.status);
+  if (pricedAt !== sendCoins.status) {
+    setPricedAt(sendCoins.status);
+    processFeeValue(String(field.value));
+  }
   return (
     <Stack gap="space.05">
       <Stack>
+        {/* HACK -- Cat21: Upstream:
         <Input.Root hasError={hasError}>
+        */}
+        <Input.Root hasError={hasError || rateError != null}>
           <Input.Label>{feeInputLabel}</Input.Label>
           <Input.Field
             data-testid={ActivitySelectors.TransactionActionFeeInput}
@@ -96,7 +131,12 @@ export function BitcoinCustomFeeInput({
             }}
           />
         </Input.Root>
+        {/* HACK -- Cat21: why the typed rate is not taken comes first. Upstream:
         {hasError && <ErrorLabel>{errorMessage}</ErrorLabel>}
+        */}
+        {rateError != null || hasError ? (
+          <ErrorLabel>{rateError ?? errorMessage}</ErrorLabel>
+        ) : null}
       </Stack>
 
       {!hasError && feeValue && (
@@ -105,6 +145,10 @@ export function BitcoinCustomFeeInput({
           fiatFeeValue={feeValue.fiatFeeValue}
         />
       )}
+      {/* HACK -- Cat21: no number while the fee is not known; the coins' state instead. */}
+      {!hasError && feeValue == null && coinsLine ? (
+        <span data-testid="bitcoin-custom-fee-checking">{coinsLine}</span>
+      ) : null}
     </Stack>
   );
 }

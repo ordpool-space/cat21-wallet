@@ -1,4 +1,6 @@
-import { LeatherApiBitcoinTransaction } from '../infrastructure/api/leather/leather-api.client';
+/* HACK -- Cat21: fixtures take the model's BitcoinTransaction, the type the functions read. */
+import type { BitcoinTransaction } from '@leather.io/models';
+
 import {
   isOutboundTx,
   isPendingTx,
@@ -35,7 +37,7 @@ const externalVout = {
   path: 'bc1q246-path',
 };
 
-const mockTx: LeatherApiBitcoinTransaction = {
+const mockTx: BitcoinTransaction = {
   txid: '5',
   vin: [ownedVin, externalVin],
   vout: [ownedVout, externalVout],

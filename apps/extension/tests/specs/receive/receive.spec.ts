@@ -19,6 +19,8 @@ test.describe('Receive Dialog', () => {
     await test.expect(dialog.getByText('Collectibles')).toBeVisible();
     await test.expect(dialog.getByText('Bitcoin (BTC)')).toBeVisible();
     await test.expect(dialog.getByText('Bitcoin Taproot')).toBeVisible();
-    await test.expect(dialog.getByText('Stacks')).toBeVisible();
+    // HACK -- Cat21: Stacks is switched off, so it has no row. Upstream:
+    // await test.expect(dialog.getByText('Stacks')).toBeVisible();
+    await test.expect(dialog.getByText('Stacks')).toHaveCount(0);
   });
 });

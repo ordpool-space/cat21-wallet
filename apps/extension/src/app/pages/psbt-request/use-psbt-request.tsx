@@ -1,26 +1,37 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 
-import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
-
-import { isError } from '@leather.io/utils';
+import { bytesToHex } from '@noble/hashes/utils';
 
 import { finalizePsbt } from '@shared/actions/finalize-psbt';
 import { RouteUrls } from '@shared/route-urls';
 import { analytics } from '@shared/utils/analytics';
 
+import type { SignPsbtArgs } from '@app/common/psbt/requests';
 import { usePsbtRequestSearchParams } from '@app/common/psbt/use-psbt-request-params';
+import { useOpenRequest } from '@app/features/psbt-signer/hooks/use-open-request';
+import { useOwnPublicKeys } from '@app/features/psbt-signer/hooks/use-own-public-keys';
 import { usePsbtSigner } from '@app/features/psbt-signer/hooks/use-psbt-signer';
-import { useGetAssumedZeroIndexSigningConfig } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
+import { signingRequestOf } from '@app/features/psbt-signer/psbt-signing-plan';
+import { RequestClosedError } from '@app/features/psbt-signer/request-closed-error';
+import { noSignatureState } from '@app/features/psbt-signer/signature-not-given';
+import { nothingShown } from '@app/features/psbt-signer/signed-as-shown';
+import { transactionToNote } from '@app/features/psbt-signer/transaction-to-note';
+import { useNoteTransaction } from '@app/query/bitcoin/transaction/use-send-transaction';
 
+/* HACK -- Cat21: carries the requesting document's documentId (upstream 2fd3af365 carries the
+ * frameId) so the answer reaches only that document, not every frame of the tab. */
 export function usePsbtRequest() {
   const [isLoading, setIsLoading] = useState(false);
 
   const navigate = useNavigate();
-  const { appName, origin, payload, requestToken, signAtIndex, tabId } =
+  const { appName, documentId, origin, payload, requestToken, signAtIndex, tabId } =
     usePsbtRequestSearchParams();
   const { signPsbt, getRawPsbt, getPsbtAsTransaction } = usePsbtSigner();
-  const getDefaultSigningConfig = useGetAssumedZeroIndexSigningConfig();
+  // HACK -- Cat21: a request closed while the coins are read signs nothing.
+  const { isOpen } = useOpenRequest();
+  const noteTransaction = useNoteTransaction();
+  const { segwit, taproot } = useOwnPublicKeys();
 
   return useMemo(() => {
     return {
@@ -34,32 +45,55 @@ export function usePsbtRequest() {
         analytics.track('request_psbt_cancel');
         finalizePsbt({
           data: 'PSBT request was canceled',
+          documentId,
           requestPayload: requestToken,
           tabId,
         });
       },
-      async onSignPsbt() {
+      // HACK -- Cat21: takes the coins the dialog named. Upstream:
+      // async onSignPsbt() {
+      async onSignPsbt({ approvedCoins = [], shown = nothingShown }: SignPsbtArgs) {
         setIsLoading(true);
         analytics.track('request_sign_psbt_submit');
 
         const tx = getPsbtAsTransaction(payload.hex);
+        let hasSignature = false;
 
         try {
-          const signingConfig = getDefaultSigningConfig(hexToBytes(payload.hex), signAtIndex);
-          const signedTx = await signPsbt({ tx, signingConfig });
+          // HACK -- Cat21: the signer works out the inputs to sign. Upstream:
+          // const signingConfig = getDefaultSigningConfig(hexToBytes(payload.hex), signAtIndex);
+          // const signedTx = await signPsbt({ tx, signingConfig });
+          const signedTx = await signPsbt({
+            tx,
+            approval: { coins: approvedCoins, shown, isOpen },
+            request: signingRequestOf(signAtIndex),
+          });
+          hasSignature = true;
 
+          // HACK -- Cat21: others may finish and send it, so its coins are noted first.
+          const toNote = transactionToNote(signedTx, { segwit, taproot });
+          if (toNote) await noteTransaction(toNote, { mayShareUnclear: true });
           const signedPsbt = signedTx.toPSBT();
 
-          setIsLoading(false);
+          // HACK -- Cat21: the spinner stays until the window closes, so a request that
+          // is answered shows no second Confirm. Upstream:
+          // setIsLoading(false);
 
           finalizePsbt({
             data: { hex: bytesToHex(signedPsbt) },
+            documentId,
             requestPayload: requestToken,
             tabId,
           });
         } catch (e) {
+          // HACK -- Cat21: nobody waits for the answer of a closed request.
+          if (e instanceof RequestClosedError) return;
           return navigate(RouteUrls.RequestError, {
-            state: { message: isError(e) ? e.message : '', title: 'Failed to sign' },
+            // HACK -- Cat21: no way back to a second Confirm, and a dropped signature is told
+            // as one. Upstream:
+            // state: { message: isError(e) ? e.message : '', title: 'Failed to sign' },
+            replace: true,
+            state: noSignatureState(e, { hasSignature }),
           });
         }
       },
@@ -69,13 +103,17 @@ export function usePsbtRequest() {
     signAtIndex,
     isLoading,
     getRawPsbt,
+    documentId,
     origin,
     payload.hex,
     requestToken,
     tabId,
     getPsbtAsTransaction,
     signPsbt,
-    getDefaultSigningConfig,
+    isOpen,
     navigate,
+    noteTransaction,
+    segwit,
+    taproot,
   ]);
 }

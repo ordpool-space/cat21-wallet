@@ -1,0 +1,130 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { OUTSPEND_TIMEOUT_MS, readCoinSpend } from './outspend-read';
+
+const TXID = 'a1'.repeat(32);
+const TX_A = 'b1'.repeat(32);
+const TX_B = 'b2'.repeat(32);
+const API = 'https://api.example/api';
+/** electrs' answer for an output nothing spends, and for one a transaction spends. */
+const UNSPENT = { spent: false };
+const SPENT = { spent: true, txid: TX_A, vin: 0, status: { confirmed: false } };
+/** electrs' answer for a transaction it does not know. */
+const UNKNOWN: unknown[] = [];
+
+function answering(body: unknown, status = 200) {
+  const fetched = vi.fn((_url: string, _init?: RequestInit) =>
+    Promise.resolve(
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      })
+    )
+  );
+  vi.stubGlobal('fetch', fetched);
+  return fetched;
+}
+
+function ask(vout = 0, spentBy = [TX_A]) {
+  return readCoinSpend(API, { outpoint: `${TXID}:${vout}`, spentBy });
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe(readCoinSpend.name, () => {
+  it('asks once, past any cache, for the coin and the transactions over it', async () => {
+    const fetched = answering([[SPENT, UNSPENT], UNKNOWN, UNKNOWN]);
+    expect(await ask(1, [TX_A, TX_B, TX_A])).toBe('unspent');
+    expect(fetched).toHaveBeenCalledTimes(1);
+    expect(fetched.mock.calls[0][0]).toBe(`${API}/txs/outspends?txids=${TXID},${TX_A},${TX_B}`);
+    expect(fetched.mock.calls[0][1]).toMatchObject({ cache: 'no-store' });
+  });
+
+  it('is not "unspent" while the server knows one of the transactions', async () => {
+    answering([[UNSPENT], UNKNOWN, [UNSPENT]]);
+    expect(await ask(0, [TX_A, TX_B])).toBe('unconfirmed');
+  });
+
+  it.each([
+    ['in a block', { confirmed: true, block_height: 840_000 }, 'confirmed'],
+    ['in no block', { confirmed: false }, 'unconfirmed'],
+    ['without a word on it', undefined, 'unconfirmed'],
+  ])('a spend %s', async (_label, status, spend) => {
+    answering([[{ ...SPENT, status }], [UNSPENT]]);
+    expect(await ask()).toBe(spend);
+  });
+
+  it.each([
+    ['an unknown transaction', [UNKNOWN, UNKNOWN], 0],
+    ['an output past the last one', [[UNSPENT], UNKNOWN], 1],
+    ['an output past the last one, the others spent', [[SPENT, SPENT], UNKNOWN], 2],
+  ])('rejects on %s, which the network answers with 200', async (_label, body, vout) => {
+    answering(body);
+    await expect(ask(vout)).rejects.toThrow('outspends: the answer does not name the output');
+  });
+
+  it.each([
+    ['no answer for the transaction over it', [[UNSPENT]], 200],
+    ['an answer too many', [[UNSPENT], UNKNOWN, UNKNOWN], 200],
+    ['another shape of the coin', [[{ spent: 'no' }], UNKNOWN], 200],
+    ['another shape of the transaction', [[UNSPENT], null], 200],
+    ['no list', { error: 'busy' }, 200],
+    ['an error status', [[UNSPENT], UNKNOWN], 503],
+  ])('rejects on %s: it does not say unspent', async (_label, body, status) => {
+    answering(body, status);
+    await expect(ask()).rejects.toThrow('outspends: ');
+  });
+
+  it('gives up a server that does not answer, and says nothing about the coin', async () => {
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
+    vi.stubGlobal(
+      'fetch',
+      (_url: string, { signal }: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('signal timed out')));
+        })
+    );
+    const reading = ask();
+    expect(timeout).toHaveBeenCalledWith(OUTSPEND_TIMEOUT_MS);
+    limit.abort();
+    await expect(reading).rejects.toThrow('signal timed out');
+    timeout.mockRestore();
+  });
+
+  it.each([
+    [49, 1],
+    [50, 2],
+    [120, 3],
+  ])(
+    'names all of %i transactions, in %i questions with the coin in each',
+    async (count, asked) => {
+      const many = Array.from({ length: count }, (_, i) => i.toString(16).padStart(64, '0'));
+      const known = new Set<string>();
+      const questions: string[][] = [];
+      vi.stubGlobal('fetch', (url: string) => {
+        const txids = new URL(url).searchParams.get('txids')?.split(',') ?? [];
+        questions.push(txids);
+        const answer = txids.map(txid => (txid === TXID || known.has(txid) ? [UNSPENT] : UNKNOWN));
+        return Promise.resolve(new Response(JSON.stringify(answer)));
+      });
+      expect(await ask(0, many)).toBe('unspent');
+      expect(questions).toHaveLength(asked);
+      expect(questions.every(([first, ...rest]) => first === TXID && rest.length <= 49)).toBe(true);
+      expect(questions.flatMap(([, ...rest]) => rest)).toEqual(many);
+      known.add(many[count - 1]);
+      expect(await ask(0, many)).toBe('unconfirmed');
+    }
+  );
+
+  it('says nothing when one of several questions has no answer', async () => {
+    const many = Array.from({ length: 60 }, (_, i) => i.toString(16).padStart(64, '0'));
+    vi.stubGlobal('fetch', (url: string) => {
+      const txids = new URL(url).searchParams.get('txids')?.split(',') ?? [];
+      const answer = txids.map(txid => (txid === TXID ? [UNSPENT] : UNKNOWN));
+      const status = txids.includes(many[59]) ? 503 : 200;
+      return Promise.resolve(new Response(JSON.stringify(answer), { status }));
+    });
+    await expect(ask(0, many)).rejects.toThrow('outspends: HTTP 503');
+  });
+});

@@ -13,10 +13,23 @@ export class GlobalPage {
   }
 
   async setupAndUseApiCalls(extensionId: string) {
-    await this.page.route(/.*/, route => route.continue());
-    await setupMockApis(this.page);
+    // HACK -- Cat21: the route setup is its own method so a spec can run it
+    // without the extension (live-net-guard-precedence.spec.ts).
+    // await this.page.route(/.*/, route => route.continue());
+    // await setupMockApis(this.page);
+    await this.routeApiCalls();
     await this.page.waitForTimeout(1500);
     await this.gotoNakedRoot(extensionId);
+  }
+
+  /* HACK -- Cat21: the mocked APIs answer what they cover, and every other
+     request falls back to the context routes, where the live-network guard
+     (tests/fixtures/live-net-stubs.ts) answers it from a fixture or aborts it.
+     A page route takes precedence over a context route, so a page route that
+     continued a request would send it to the network past the guard. */
+  async routeApiCalls() {
+    await this.page.route(/.*/, route => route.fallback());
+    await setupMockApis(this.page);
   }
 
   async setupAndUseMockedApiCalls(extensionId: string) {

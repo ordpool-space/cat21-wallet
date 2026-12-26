@@ -9,7 +9,10 @@ import { StacksFeesLoader } from './stacks-fees-loader';
 
 interface StacksFeeEditorProviderProps extends HasChildren {
   availableBalance: Money;
+  /* HACK -- Cat21: null when no price is known. Upstream:
   marketData: MarketData;
+  */
+  marketData: MarketData | null;
   onGoBack(): void;
   unsignedTx: StacksTransactionWire;
 }
@@ -31,6 +34,10 @@ export function StacksFeeEditorProvider({
             getCustomFee={getCustomFee}
             isLoadingFees={isLoading}
             isSponsored={isSponsored}
+            // HACK -- Cat21: the age limit is for bitcoin fee rates.
+            areFeesCurrent
+            // HACK -- Cat21: these windows keep the editor on the screen.
+            kept={null}
             marketData={marketData}
             onGoBack={onGoBack}
           >

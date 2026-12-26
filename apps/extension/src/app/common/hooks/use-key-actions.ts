@@ -7,11 +7,19 @@ import { resetWallet } from '@leather.io/state';
 import { logger } from '@shared/logger';
 import { InternalMethods } from '@shared/message-types';
 import { sendMessage } from '@shared/messages';
-import { clearChromeStorage } from '@shared/storage/redux-persist';
+// HACK -- Cat21: see signOut.
+import { removeOwnWallet } from '@shared/storage/wallet-of-window';
 import { analytics } from '@shared/utils/analytics';
 
+// HACK -- Cat21: see signOut and setPassword.
+import { askToRemoveWallet } from '@app/common/ask-worker';
 import { queryClient } from '@app/common/persistence';
-import { partiallyClearLocalStorage } from '@app/common/store-utils';
+import { phraseToRestore } from '@app/common/phrase-to-restore';
+import { runAndGoOn } from '@app/common/run-and-go-on';
+import { matchLocalStorageToWallet, partiallyClearLocalStorage } from '@app/common/store-utils';
+/* HACK -- Cat21: unlock and an account switch make the next address scan a
+   full gap scan. */
+import { forgetAddressScanFrontiers } from '@app/query/bitcoin/address-scan';
 import { useBitcoinClient } from '@app/query/bitcoin/clients/bitcoin-client';
 import { useBnsV2Client } from '@app/query/stacks/bns/bns-v2-client';
 import { useAppDispatch } from '@app/store';
@@ -21,8 +29,10 @@ import { createNewAccount } from '@app/store/chains/stx-chain.actions';
 import { useStacksClient } from '@app/store/common/api-clients.hooks';
 import { inMemoryKeyActions } from '@app/store/in-memory-key/in-memory-key.actions';
 import { clearWalletSession } from '@app/store/session-restore';
-import { keyActions } from '@app/store/software-keys/software-key.actions';
+import { type ShownSecretKey, keyActions } from '@app/store/software-keys/software-key.actions';
 import { useActiveSoftwareKey } from '@app/store/software-keys/software-key.selectors';
+// HACK -- Cat21: see lockWallet.
+import { dropUndeliveredOnLock } from '@background/messaging/undelivered-answers';
 
 export function useKeyActions() {
   const dispatch = useAppDispatch();
@@ -34,9 +44,23 @@ export function useKeyActions() {
 
   return useMemo(
     () => ({
+      /* HACK -- Cat21: with the Secret Key the page shows, and whether it still does. Upstream:
       setPassword(password: string) {
         return dispatch(
           keyActions.setWalletEncryptionPassword({ password, stxClient, btcClient, bnsV2Client })
+        );
+      },
+      */
+      setPassword(password: string, shown: ShownSecretKey) {
+        return dispatch(
+          keyActions.setWalletEncryptionPassword({
+            password,
+            stxClient,
+            btcClient,
+            bnsV2Client,
+            shown,
+            restored: phraseToRestore(),
+          })
         );
       },
 
@@ -45,14 +69,20 @@ export function useKeyActions() {
           logger.warn('Cannot generate new wallet when wallet already exists');
           return;
         }
+        /* HACK -- Cat21: the wallet is made of this phrase alone, and no other window
+           is told of a removal. */
+        dispatch(inMemoryKeyActions.forgetWalletKeys());
         return dispatch(inMemoryKeyActions.generateWalletKey(generateMnemonic()));
       },
 
+      /* HACK -- Cat21: the password is checked, whatever becomes of the address scan. */
       unlockWallet(password: string) {
+        void runAndGoOn('address scan', forgetAddressScanFrontiers);
         return dispatch(keyActions.unlockWalletAction(password));
       },
 
       switchAccount(accountId: AccountId) {
+        forgetAddressScanFrontiers();
         void sendMessage({
           method: InternalMethods.AccountChanged,
           payload: accountId,
@@ -66,16 +96,31 @@ export function useKeyActions() {
       },
 
       async signOut() {
+        /* HACK -- Cat21: the service worker removes the wallet this window was opened
+           with, so it is gone also when the page closes right after. The page shows no
+           wallet only once it is. Only the removal can fail the sign-out: what comes after
+           it cannot bring the wallet back. Upstream:
         await clearWalletSession();
         dispatch(resetWallet());
         await clearChromeStorage();
         partiallyClearLocalStorage();
         analytics.track('sign_out');
         queryClient.clear();
+        */
+        await removeOwnWallet(askToRemoveWallet);
+        void runAndGoOn('state', () => dispatch(resetWallet()));
+        void runAndGoOn('local storage', partiallyClearLocalStorage);
+        // The entries from here on belong to no wallet.
+        void runAndGoOn('local storage', matchLocalStorageToWallet);
+        void runAndGoOn('analytics', () => analytics.track('sign_out'));
+        void runAndGoOn('queries', () => queryClient.clear());
       },
 
       async lockWallet({ afterLock }: { afterLock?(): void }) {
         await clearWalletSession();
+        /* HACK -- Cat21: of the answers that wait for their site, only those
+           that name a transaction stay. */
+        await dropUndeliveredOnLock();
         dispatch(inMemoryKeyActions.lockWallet());
         afterLock?.();
         window.location.reload();

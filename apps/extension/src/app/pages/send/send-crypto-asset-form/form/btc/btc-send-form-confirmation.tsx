@@ -1,44 +1,77 @@
 import { useMemo, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+// HACK -- Cat21: how the page was reached. Upstream:
+// import { useLocation, useNavigate } from 'react-router';
+import { NavigationType, useLocation, useNavigate, useNavigationType } from 'react-router';
 
-import { hexToBytes } from '@noble/hashes/utils';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
-import { Stack } from 'leather-styles/jsx';
-import get from 'lodash.get';
+// HACK -- Cat21: `styled` for the chosen rate. Upstream:
+// import { Stack } from 'leather-styles/jsx';
+import { Stack, styled } from 'leather-styles/jsx';
 
 import { decodeBitcoinTx } from '@leather.io/bitcoin';
 import type { CryptoCurrency } from '@leather.io/models';
 import { Button } from '@leather.io/ui';
+/* HACK -- Cat21: the fiat value comes from `fiatValueOf`. Upstream:
 import {
   baseCurrencyAmountInQuote,
   createMoney,
   createMoneyFromDecimal,
   satToBtc,
 } from '@leather.io/utils';
+*/
+import { createMoney, createMoneyFromDecimal, satToBtc } from '@leather.io/utils';
 
+// HACK -- Cat21: see `initiateTransaction`.
+import { type SendResult, resultOfError } from '@shared/cat21/outcome-unknown';
+import { type SendRefusal, SendRefusedError } from '@shared/cat21/send-refusals';
 import { RouteUrls } from '@shared/route-urls';
 import { analytics } from '@shared/utils/analytics';
 
 import { formatCurrency } from '@app/common/currency-formatter';
+// HACK -- Cat21: the fiat half, empty when no price is known.
+import { fiatValueOf, formatFiat } from '@app/common/fiat-value';
+// HACK -- Cat21: another account or network than the reviewed one.
+import { otherOwnerText } from '@app/common/nothing-signed';
 import { queryClient } from '@app/common/persistence';
+// HACK -- Cat21: the rate below the fee.
+import { chosenRateText, formFeeRowValue } from '@app/common/send/utils';
 import { FormAddressDisplayer } from '@app/components/address-displayer/form-address-displayer';
+// HACK -- Cat21: which part of the fee is change.
+import { DroppedChangeLine } from '@app/components/dropped-change-line';
 import {
   InfoCardAssetValue,
   InfoCardRow,
   InfoCardSeparator,
 } from '@app/components/info-card/info-card';
 import { Card, Content, Page } from '@app/components/layout';
+// HACK -- Cat21: why nothing was signed.
+import { NotSignedNotice } from '@app/components/not-signed-notice';
+// HACK -- Cat21: a coin of this send was signed for before.
+import { SignedBeforeNote } from '@app/components/signed-before-note';
 import { PageHeader } from '@app/features/container/headers/page.header';
+// HACK -- Cat21: why the send has to be confirmed again.
+import { FeeChangedLine } from '@app/features/shown-fee/fee-changed-line';
 import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
+import { useSignedBefore } from '@app/query/bitcoin/utxos/use-signed-before';
 import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
+import { useSendResult } from '@app/routes/hooks/use-send-result';
+import { tellPaid } from '@app/routes/paid-payments';
 
-import { useSendFormNavigate } from '../../hooks/use-send-form-navigate';
+import { type ReviewedSend, useSendFormNavigate } from '../../hooks/use-send-form-navigate';
+// HACK -- Cat21: why nothing was sent.
+import { StartAgainNotice } from './start-again-notice';
+// HACK -- Cat21: see `confirm`.
+import { useConfirmReviewedSend } from './use-confirm-reviewed-send';
 
 const symbol: CryptoCurrency = 'BTC';
+// HACK -- Cat21: what a new signature or a new send resolves.
+const refusalsOfPage = new Set<SendRefusal>(['locked', 'account-changed', 'network-changed']);
 
+/* HACK -- Cat21: the state is the one `toConfirmAndSignBtcTransaction` sets. Upstream:
 function useBtcSendFormConfirmationState() {
   const location = useLocation();
   return {
@@ -49,11 +82,37 @@ function useBtcSendFormConfirmationState() {
     recipient: get(location.state, 'recipient') as string,
   };
 }
+*/
+function useReviewedSend(): ReviewedSend {
+  return useLocation().state;
+}
 
 export function BtcSendFormConfirmation() {
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const navigate = useNavigate();
+  /* HACK -- Cat21: with the chosen rate and the change that is part of the fee. Upstream:
   const { tx, recipient, fee, arrivesIn, feeRowValue } = useBtcSendFormConfirmationState();
+  */
+  const reviewed = useReviewedSend();
+  const { tx, fee, time: arrivesIn, feeRate, droppedChange, choice } = reviewed;
+  const { recipient } = reviewed.values;
+  const feeRowValue = formFeeRowValue(feeRate, 'typed' in choice);
+  // HACK -- Cat21: confirms the send, or shows it calculated anew when its fee is too old.
+  const { change, confirm, isHeld, pressProps, startAgain, notSigned, closeNotSigned } =
+    useConfirmReviewedSend(reviewed, initiateTransaction);
+  // HACK -- Cat21: why the transaction on this page is of no use any more.
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [isSent, setIsSent] = useState(false);
+  // HACK -- Cat21: a page that was opened before, by "Back" or a reload, may have sent it.
+  const isFirstVisit = useNavigationType() !== NavigationType.Pop;
+
+  /** HACK -- Cat21: why there is no way on with this transaction; null also while it is sent. */
+  function whyOfNoUse(): string | null {
+    if (refusal !== null) return refusal;
+    if (change === null || isBroadcasting || isSent) return null;
+    return isFirstVisit ? new SendRefusedError(change).message : otherOwnerText;
+  }
+  const ofNoUse = whyOfNoUse();
 
   const transaction = useMemo(() => btc.Transaction.fromRaw(hexToBytes(tx)), [tx]);
 
@@ -63,18 +122,44 @@ export function BtcSendFormConfirmation() {
   const { broadcastTx } = useBitcoinBroadcastTransaction();
 
   const decodedTx = decodeBitcoinTx(transaction.hex);
+  // HACK -- Cat21: read before the send is confirmed.
+  const signedBefore = useSignedBefore(
+    decodedTx.inputs.map(({ txid, index }) => `${bytesToHex(txid)}:${index}`)
+  );
 
   const nav = useSendFormNavigate();
+  // HACK -- Cat21: also tells a result that comes when this page is gone.
+  const { sentFrom, tellLate } = useSendResult();
+  /** Then no other page may hold the payment to be sent again, unless it was not sent. */
+  function tellIfGone(address: string, late: SendResult) {
+    const isTold = tellLate(address, late);
+    if (isTold && late.result !== 'failed')
+      tellPaid({ ...reviewed.values, isSendingMax: reviewed.isSendingMax, of: late.of });
+    return isTold;
+  }
 
   const transferAmount = satToBtc(decodedTx.outputs[0].amount.toString()).toString();
+  /* HACK -- Cat21: no fiat value (and no symbol) when no price is known; the
+     card then shows the BTC amount alone. Upstream:
   const txFiatValue = formatCurrency(
     baseCurrencyAmountInQuote(createMoneyFromDecimal(Number(transferAmount), symbol), btcMarketData)
   );
   const txFiatValueSymbol = btcMarketData.price.symbol;
+  */
+  const txFiatValue = formatFiat(
+    fiatValueOf(createMoneyFromDecimal(Number(transferAmount), symbol), btcMarketData)
+  );
+  const txFiatValueSymbol = btcMarketData?.price.symbol ?? '';
 
+  /* HACK -- Cat21: summed in sats, so the amount and the fee make up the total. Upstream:
   const feeInBtc = satToBtc(fee);
   const totalSpend = formatCurrency(
     createMoneyFromDecimal(Number(transferAmount) + Number(feeInBtc), symbol),
+    { preset: 'pad-decimals' }
+  );
+  */
+  const totalSpend = formatCurrency(
+    createMoney(Number(decodedTx.outputs[0].amount) + fee, symbol),
     { preset: 'pad-decimals' }
   );
   const sendingValue = formatCurrency(createMoneyFromDecimal(Number(transferAmount), symbol), {
@@ -83,10 +168,13 @@ export function BtcSendFormConfirmation() {
   const summaryFee = formatCurrency(createMoney(Number(fee), symbol), { preset: 'pad-decimals' });
 
   async function initiateTransaction() {
+    // HACK -- Cat21: read now, since the wallet may be switched while it is sent.
+    const of = sentFrom();
     setIsBroadcasting(true);
     await broadcastTx({
       tx: transaction.hex,
       async onSuccess(txid) {
+        setIsSent(true);
         analytics.track('broadcast_transaction', {
           symbol: 'btc',
           amount: Number(transferAmount),
@@ -94,10 +182,12 @@ export function BtcSendFormConfirmation() {
           inputs: decodedTx.inputs.length,
           outputs: decodedTx.inputs.length,
         });
+        // HACK -- Cat21: the page may be gone before the coins are read, or meanwhile.
+        const summary = RouteUrls.SentBtcTxSummary.replace(':txId', `${txid}`);
+        const isTold = tellIfGone(summary, { result: 'sent', txid, of });
         await refetchUtxos();
-        void navigate(RouteUrls.SentBtcTxSummary.replace(':txId', `${txid}`), {
-          state: formBtcTxSummaryState(txid),
-        });
+        if (!isTold && !tellIfGone(summary, { result: 'sent', txid, of }))
+          void navigate(summary, { state: formBtcTxSummaryState(txid) });
 
         // invalidate txs query after some time to ensure that the new tx will be shown in the list
         setTimeout(
@@ -109,7 +199,14 @@ export function BtcSendFormConfirmation() {
         analytics.track('broadcast_btc_error', {
           error: e,
         });
-        void nav.toErrorPage(e);
+        // HACK -- Cat21: nobody would read this page any more.
+        const { id: txid } = transaction;
+        if (tellIfGone(RouteUrls.SendBtcError, { result: resultOfError(e), txid, of })) return;
+        // HACK -- Cat21: the way on is a new signature for the same send.
+        if (e instanceof SendRefusedError && refusalsOfPage.has(e.reason)) {
+          return setRefusal(e.message);
+        }
+        void nav.toErrorPage(e, of);
       },
     });
     setIsBroadcasting(false);
@@ -146,14 +243,24 @@ export function BtcSendFormConfirmation() {
             }}
             dataTestId={SendCryptoAssetSelectors.ConfirmationDetails}
             footer={
-              <Button
-                data-testid={SharedComponentsSelectors.InfoCardButton}
-                aria-busy={isBroadcasting}
+              // HACK -- Cat21: the notes stand with the button, seen without scrolling.
+              <Stack gap="space.03" width="100%">
+                <NotSignedNotice text={notSigned} onClose={closeNotSigned} />
+                <SignedBeforeNote isSigned={signedBefore.isSigned} />
+                <Button
+                  data-testid={SharedComponentsSelectors.InfoCardButton}
+                  aria-busy={isBroadcasting}
+                  /* HACK -- Cat21: a press meant for the page before, or for another
+                   fee, does not send. Upstream:
                 onClick={initiateTransaction}
-                width="100%"
-              >
-                Confirm and send transaction
-              </Button>
+                */
+                  disabled={isHeld || refusal !== null || change !== null || signedBefore.isReading}
+                  {...pressProps(confirm)}
+                  width="100%"
+                >
+                  Confirm and send transaction
+                </Button>
+              </Stack>
             }
           >
             <InfoCardAssetValue
@@ -174,14 +281,42 @@ export function BtcSendFormConfirmation() {
                 data-testid={SendCryptoAssetSelectors.ConfirmationDetailsRecipient}
               />
               <InfoCardSeparator />
-              <InfoCardRow title="Total spend" value={totalSpend} />
-              <InfoCardRow title="Sending" value={sendingValue} />
+              {/* HACK -- Cat21: test ids of the total, the amount and the rate. */}
+              <InfoCardRow
+                title="Total spend"
+                value={totalSpend}
+                data-testid={SendCryptoAssetSelectors.ConfirmationDetailsTotalSpend}
+              />
+              <InfoCardRow
+                title="Sending"
+                value={sendingValue}
+                data-testid={SendCryptoAssetSelectors.ConfirmationDetailsSending}
+              />
               <InfoCardRow
                 title="Fee"
+                /* HACK -- Cat21: what the transaction pays. Upstream:
                 value={feeRowValue}
+                */
+                value={summaryFee}
                 data-testid={SendCryptoAssetSelectors.ConfirmationDetailsFee}
               />
+              {/* HACK -- Cat21: the rate that was chosen, and why the fee is higher than it. */}
+              <styled.p
+                color="ink.text-subdued"
+                textAlign="right"
+                textStyle="body.02"
+                data-testid={SendCryptoAssetSelectors.ConfirmationDetailsChosenRate}
+              >
+                {chosenRateText(feeRate)}
+              </styled.p>
+              <DroppedChangeLine sats={droppedChange} />
+              {reviewed.change ? <FeeChangedLine change={reviewed.change} /> : null}
               {arrivesIn && <InfoCardRow title="Estimated confirmation time" value={arrivesIn} />}
+              {/* HACK -- Cat21: the fee page keeps the recipient and the amount, reads
+                  the coins anew and signs anew; another account gets a new send. */}
+              {ofNoUse === null ? null : (
+                <StartAgainNotice text={ofNoUse} onStartAgain={startAgain} />
+              )}
             </Stack>
           </Card>
         </Page>

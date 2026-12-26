@@ -2,7 +2,9 @@ import { NetworkSelectors } from '@tests/selectors/network.selectors';
 import { Form, Formik } from 'formik';
 import { Flex, styled } from 'leather-styles/jsx';
 
+/* HACK -- Cat21: the API docs link names no page of mempool. Upstream:
 import { MEMPOOL_BASE_URL } from '@leather.io/constants';
+*/
 import { Button, Link } from '@leather.io/ui';
 
 import { analytics } from '@shared/utils/analytics';
@@ -51,7 +53,12 @@ export function NetworkForm({ isEditNetworkMode }: NetworkFormProps) {
                     </Link>{' '}
                     or{' '}
                     <Link
+                      /* HACK -- Cat21: users are never sent to mempool's website
+                         (HQ CLAUDE.md); the wallet's REST calls follow the Esplora API,
+                         documented by Esplora itself. Upstream:
                       href={`${MEMPOOL_BASE_URL}/docs/api/rest`}
+                      */
+                      href="https://github.com/Blockstream/esplora/blob/master/API.md"
                       target="_blank"
                       rel="noreferrer"
                     >

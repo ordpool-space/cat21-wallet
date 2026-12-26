@@ -1,10 +1,5 @@
-import { btcAsset } from '@leather.io/constants';
-import {
-  CryptoAssetProtocols,
-  FungibleCryptoAsset,
-  RuneAsset,
-  Sip10Asset,
-} from '@leather.io/models';
+import { btcAsset, stxAsset } from '@leather.io/constants';
+import { CryptoAssetProtocols, FungibleCryptoAsset, Sip10Asset } from '@leather.io/models';
 
 import { LeatherApiClient } from '../infrastructure/api/leather/leather-api.client';
 import { FungibleAssetInfoService } from './fungible-asset-info.service';
@@ -12,7 +7,6 @@ import { FungibleAssetInfoService } from './fungible-asset-info.service';
 describe(FungibleAssetInfoService.name, () => {
   const nativeTokenDescription = 'nativeTokenDescription';
   const sip10TokenDescription = 'sip10TokenDescription';
-  const runeDescription = 'runeDescription';
 
   const mockLeatherApiClient = {
     fetchNativeTokenDescription: vi.fn().mockResolvedValue({
@@ -21,14 +15,13 @@ describe(FungibleAssetInfoService.name, () => {
     fetchSip10TokenDescription: vi.fn().mockResolvedValue({
       description: sip10TokenDescription,
     }),
-    fetchRuneDescription: vi.fn().mockResolvedValue({
-      description: runeDescription,
-    }),
   } as unknown as LeatherApiClient;
 
   const fungibleAssetInfoService = new FungibleAssetInfoService(mockLeatherApiClient);
 
   describe('getAssetDescription', () => {
+    /* HACK -- Cat21: BTC has a bundled description (below); STX keeps
+       Leather's. Upstream:
     it('should return native asset descriptions from Leather API', async () => {
       const signal = new AbortController().signal;
       const description = await fungibleAssetInfoService.getAssetDescription(
@@ -39,12 +32,32 @@ describe(FungibleAssetInfoService.name, () => {
 
       expect(mockLeatherApiClient.fetchNativeTokenDescription).toHaveBeenCalledWith(
         btcAsset.symbol,
+    */
+    it('should return native asset descriptions from Leather API', async () => {
+      const signal = new AbortController().signal;
+      const description = await fungibleAssetInfoService.getAssetDescription(
+        stxAsset,
+        'en',
+        signal
+      );
+
+      expect(mockLeatherApiClient.fetchNativeTokenDescription).toHaveBeenCalledWith(
+        stxAsset.symbol,
         'en',
         { signal }
       );
       expect(description).toEqual({
         description: nativeTokenDescription,
       });
+    });
+
+    // HACK -- Cat21: the BTC description ships with the wallet; no request.
+    it('returns the bundled BTC description without asking Leather', async () => {
+      vi.mocked(mockLeatherApiClient.fetchNativeTokenDescription).mockClear();
+      const description = await fungibleAssetInfoService.getAssetDescription(btcAsset, 'en');
+      expect(description.description).toContain('peer-to-peer electronic cash system');
+      expect(description.description).toContain('21 million');
+      expect(mockLeatherApiClient.fetchNativeTokenDescription).not.toHaveBeenCalled();
     });
 
     it('should return sip10 asset descriptions from Leather API', async () => {
@@ -64,24 +77,6 @@ describe(FungibleAssetInfoService.name, () => {
       );
       expect(description).toEqual({
         description: sip10TokenDescription,
-      });
-    });
-
-    it('should return rune asset descriptions from Leather API', async () => {
-      const runeName = 'runeName';
-
-      const signal = new AbortController().signal;
-      const description = await fungibleAssetInfoService.getAssetDescription(
-        { runeName, protocol: CryptoAssetProtocols.rune } as RuneAsset,
-        'en',
-        signal
-      );
-
-      expect(mockLeatherApiClient.fetchRuneDescription).toHaveBeenCalledWith(runeName, 'en', {
-        signal,
-      });
-      expect(description).toEqual({
-        description: runeDescription,
       });
     });
 

@@ -11,6 +11,7 @@ import type { BitcoinNetworkModes } from '@leather.io/models';
 
 import { LEDGER_APPS_MAP, promptOpenAppOnDevice } from './generic-ledger-utils';
 
+/** @knipignore -- HACK Cat21: consumer file is knip-ignored, retain export for typecheck. */
 export interface BitcoinLedgerAccountDetails {
   id: string;
   path: string;
@@ -40,6 +41,7 @@ export async function getBitcoinAppVersion(app: BitcoinApp): Promise<BitcoinAppV
   return { chain: 'bitcoin' as const, ...appVersion };
 }
 
+/** @knipignore -- HACK Cat21: consumer file is knip-ignored, retain export for typecheck. */
 export interface WalletPolicyDetails {
   fingerprint: string;
   network: BitcoinNetworkModes;
@@ -85,6 +87,35 @@ export function addTaprootInputSignaturesToPsbt(
   signatures.forEach(([index, signature]) =>
     psbt.updateInput(index, { tapKeySig: signature.signature })
   );
+}
+
+/* HACK -- Cat21: a Ledger device signs every input whose key derivation it
+ * recognises, so it gets a copy of the PSBT that carries derivations for the
+ * inputs to sign only. */
+export function withoutOtherDerivations(psbt: Psbt, inputsToSign: { index: number }[]): string {
+  const copy = psbt.clone();
+  copy.data.inputs.forEach((input, index) => {
+    if (inputsToSign.some(config => config.index === index)) return;
+    delete input.bip32Derivation;
+    delete input.tapBip32Derivation;
+  });
+  return copy.toBase64();
+}
+
+/* HACK -- Cat21: the device's answer, when it signed every input it was asked
+ * to sign and no other; an error otherwise. */
+export function assertSignaturesFor(
+  signatures: [number, PartialSignature][],
+  inputsToSign: { index: number }[]
+): [number, PartialSignature][] {
+  const signed = new Set(signatures.map(([index]) => index));
+  const asked = new Set(inputsToSign.map(({ index }) => index));
+  const missing = [...asked].find(index => !signed.has(index));
+  if (missing !== undefined) throw new Error(`Input ${missing + 1} was not signed by the Ledger`);
+  const other = [...signed].find(index => !asked.has(index));
+  if (other !== undefined)
+    throw new Error(`The Ledger signed input ${other + 1} without being asked`);
+  return signatures;
 }
 
 export function isBitcoinAppOpen({ network }: { network: BitcoinNetworkModes }) {

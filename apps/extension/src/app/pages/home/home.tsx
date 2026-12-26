@@ -8,16 +8,17 @@ import { RouteUrls } from '@shared/route-urls';
 import { whenPageMode } from '@app/common/utils';
 import { ActivityList } from '@app/features/activity-list/activity-list';
 import { ActivityListLegacy } from '@app/features/activity-list/activity-list-legacy';
+import { AgentLimitsNotice } from '@app/features/agent-limits-notice/agent-limits-notice';
 import { Collectibles } from '@app/features/collectibles/collectibles';
 import { useFlags } from '@app/features/feature-flags';
 import { FeedbackButton } from '@app/features/feedback-button/feedback-button';
-import { PromoBanner } from '@app/features/promo-banner/promo-banner';
 import { NotFoundContent } from '@app/pages/not-found/not-found';
 import { useAccountCollectibles } from '@app/query/collectibles/account-collectibles.query';
 import { homePageModalRoutes } from '@app/routes/app-routes';
 import { ModalBackgroundWrapper } from '@app/routes/components/modal-background-wrapper';
 import { useAccountAddresses } from '@app/services/accounts/use-account-addresses';
 import { useCurrentAccountId } from '@app/store/accounts/account';
+import { accountIdToSliceKey } from '@app/store/agent-policy/agent-policy.hooks';
 
 import { AccountActions } from './components/account-actions-current/account-actions';
 import { AccountCard } from './components/account-card';
@@ -58,11 +59,15 @@ export function Home({ isBackground }: HomeProps) {
       animationDuration={shouldAnimate ? '500ms' : undefined}
     >
       <Flex px={['space.05', 0]} pb="space.05" gap="space.05" direction="column">
+        {/* HACK -- Cat21: the request to check this account's spending limits. */}
+        <AgentLimitsNotice accountKey={accountIdToSliceKey(accountId)} opensLimits />
         <AccountCard />
         <AccountActions />
-        <PromoBanner />
+        {/* HACK -- Cat21: the wallet advertises nothing here. */}
       </Flex>
+      {/* HACK -- Cat21: the feedback button follows the tabs. Upstream:
       {whenPageMode({ full: <FeedbackButton />, popup: null })}
+      */}
       <HomeTabs>
         <ModalBackgroundWrapper>
           <Route index element={<Tokens />} />
@@ -75,6 +80,7 @@ export function Home({ isBackground }: HomeProps) {
           <Route path="*" element={<HomeNotFound />} />
         </ModalBackgroundWrapper>
       </HomeTabs>
+      {whenPageMode({ full: <FeedbackButton />, popup: null })}
     </Flex>
   );
 }

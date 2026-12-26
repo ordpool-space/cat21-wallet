@@ -3,20 +3,15 @@ import type { ReactNode } from 'react';
 import { motion, useAnimationControls } from 'framer-motion';
 import { Box, Flex, VStack, styled } from 'leather-styles/jsx';
 
-import {
-  Approver,
-  Button,
-  CheckmarkIcon,
-  Flag,
-  LeatherLogomarkIcon,
-  QuestionCircleIcon,
-} from '@leather.io/ui';
+import { Approver, Button, CheckmarkIcon, Flag } from '@leather.io/ui';
 import { delay } from '@leather.io/utils';
 
 import { closeWindow } from '@shared/utils';
 
 import { useOnMount } from '@app/common/hooks/use-on-mount';
+import { ErrorLabel } from '@app/components/error-label';
 import { FaviconDisplayer } from '@app/components/favicon-displayer/favicon-displayer';
+import { WalletName } from '@app/components/wallet-name';
 
 interface ConnectAccountLayoutProps {
   banner?: ReactNode;
@@ -25,6 +20,10 @@ interface ConnectAccountLayoutProps {
   onBeforeAnimation?(): void;
   onUserApprovesGetAddresses(): void | Promise<void>;
   onClickRequestedByLink(): void;
+  /* HACK -- Cat21: why this account cannot be connected, said beside the button that is off then. */
+  notConnectable?: string | null;
+  /* HACK -- Cat21: answers the site before "Deny" closes the window. */
+  onUserDenies?(): Promise<void>;
 }
 export function ConnectAccountLayout({
   banner,
@@ -33,6 +32,8 @@ export function ConnectAccountLayout({
   onBeforeAnimation,
   onUserApprovesGetAddresses,
   onClickRequestedByLink,
+  notConnectable = null,
+  onUserDenies,
 }: ConnectAccountLayoutProps) {
   const originLogoAnimation = useAnimationControls();
   const contentDisappears = useAnimationControls();
@@ -73,6 +74,12 @@ export function ConnectAccountLayout({
     closeWindow();
   }
 
+  /* HACK -- Cat21: see `onUserDenies`. */
+  async function userDenies() {
+    await onUserDenies?.();
+    closeWindow();
+  }
+
   return (
     <Flex
       flexDir="column"
@@ -80,8 +87,12 @@ export function ConnectAccountLayout({
       background="ink.background-secondary"
       boxShadow="0px 0px 2px 0px rgba(18, 16, 15, 0.08), 0px 4px 8px 0px rgba(18, 16, 15, 0.08), 0px 12px 24px 0px rgba(18, 16, 15, 0.08)"
     >
+      {/* HACK -- Cat21: this wallet's name. Upstream:
       <Box mx="space.05" mt="space.05" height={18} width={86}>
         <LeatherLogomarkIcon height={18} width={86} />
+      </Box> */}
+      <Box mx="space.05" mt="space.05">
+        <WalletName />
       </Box>
       <Flex zIndex={0}>
         <motion.div style={{ display: 'inline-block', zIndex: 1 }} animate={originLogoAnimation}>
@@ -101,6 +112,7 @@ export function ConnectAccountLayout({
         <Approver requester={requester} width="100%" mt="space.01">
           <Approver.Header
             title="Connect app"
+            /* HACK -- Cat21: no "?" to a page of Leather. Upstream:
             info={
               <styled.a
                 display="block"
@@ -111,6 +123,7 @@ export function ConnectAccountLayout({
                 <QuestionCircleIcon variant="small" />
               </styled.a>
             }
+            */
             onPressRequestedByLink={e => {
               e.preventDefault();
               onClickRequestedByLink();
@@ -134,18 +147,28 @@ export function ConnectAccountLayout({
           </Approver.Section>
           <Approver.Actions
             actions={[
-              <Button key="cancel" variant="outline" onClick={() => closeWindow()}>
+              /* HACK -- Cat21: upstream: onClick={() => closeWindow()} */
+              <Button key="cancel" variant="outline" onClick={() => void userDenies()}>
                 Deny
               </Button>,
               <Button
                 key="confirm"
                 onClick={userApprovesGetAddresses}
+                // HACK -- Cat21: see `notConnectable`.
+                disabled={notConnectable !== null}
                 data-testid="get-addresses-approve-button"
               >
                 Confirm
               </Button>,
             ]}
-          />
+          >
+            {/* HACK -- Cat21: why "Confirm" is off. Upstream has no children here. */}
+            {notConnectable === null ? null : (
+              <Box pb="space.03">
+                <ErrorLabel data-testid="not-connectable">{notConnectable}</ErrorLabel>
+              </Box>
+            )}
+          </Approver.Actions>
         </Approver>
       </motion.div>
     </Flex>

@@ -1,9 +1,10 @@
 import { expect } from '@playwright/test';
 
 import { test } from '../../fixtures/fixtures';
-import { mockEmptyLeatherApiUtxosRequest } from '../../mocks/mock-leather-api';
 import { mockEmptyStacksBalancesRequest } from '../../mocks/mock-stacks-balances';
 import { mockEmptyStacksBalancesV2Request } from '../../mocks/mock-stacks-balances-v2';
+// HACK -- Cat21: the coins are answered on the Esplora address routes.
+import { mockEsploraAddressCoins } from '../../mocks/mock-utxos';
 import { CoreAssetSelectors, MockedTokensSelectors } from '../../selectors/mocked-tokens.selectors';
 
 test.describe('Manage tokens', () => {
@@ -66,7 +67,7 @@ test.describe('Manage tokens empty wallet', () => {
     await globalPage.setupAndUseApiCalls(extensionId);
     await mockEmptyStacksBalancesRequest(page);
     await mockEmptyStacksBalancesV2Request(page);
-    await mockEmptyLeatherApiUtxosRequest(page);
+    await mockEsploraAddressCoins(page, []);
     await onboardingPage.signInWithTestAccount(extensionId);
   });
 

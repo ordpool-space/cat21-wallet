@@ -1,4 +1,5 @@
 import { BrowserContext, Page } from '@playwright/test';
+import { clickThatClosesPopup } from '@tests/click-that-closes-popup';
 
 import { test } from '../../fixtures/fixtures';
 
@@ -14,7 +15,9 @@ test.describe('Message signing', () =>
       return async (buttonToPress: 'Cancel' | 'Sign') => {
         const popup = await context.waitForEvent('page');
         const btn = popup.locator(`text="${buttonToPress}"`);
-        await btn.click();
+        // HACK -- Cat21: Cancel closes the window. Upstream: await btn.click();
+        if (buttonToPress === 'Cancel') await clickThatClosesPopup(popup, btn);
+        else await btn.click();
       };
     }
 

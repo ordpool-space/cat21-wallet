@@ -46,7 +46,8 @@ export function OutdatedStacksAppWarningBase({ onTryAgain }: OutdatedStacksAppWa
         <LedgerTitle>Update your Ledger Stacks app</LedgerTitle>
       </Flex>
       <styled.p mt="space.04" textStyle="body.01" maxW="320px">
-        Leather needs a more recent version of the Ledger Stacks app
+        {/* HACK -- Cat21: "this wallet", where upstream names itself. */}
+        This wallet needs a more recent version of the Ledger Stacks app
       </styled.p>
 
       {versionInfo && (

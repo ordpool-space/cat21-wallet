@@ -1,0 +1,726 @@
+import * as btc from '@scure/btc-signer';
+import { carriesOwnSignature } from '@tests/unit/own-signature';
+import {
+  foreignKey,
+  psbtOf,
+  secondAccountKeys,
+  segwitKey,
+  segwitPayment,
+  taprootKey,
+  taprootPayment,
+} from '@tests/unit/psbt-signing-wallet';
+import { addressOnMainnet, parentWith, shownRequest } from '@tests/unit/shown-request';
+import type { UtxoAssetDetail } from 'ordpool-sdk/core';
+
+import { assetDetails } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
+import type { SignedInputContent } from '@app/features/plain-send-coins/plain-send-coins.types';
+
+import { signingPlanCopy, signingRequestOf } from './psbt-signing-plan';
+import type { ShownRequest } from './psbt-signing.types';
+import { assertSignedAsShown, signedAsShownCopy } from './signed-as-shown';
+import { assetsCarried } from './what-can-change';
+
+type Input = Parameters<btc.Transaction['addInput']>[0];
+const keys = { segwit: segwitKey.publicKey, taproot: taprootKey.publicKey };
+const nothing = { assets: [], isComplete: true };
+const { ALL, ALL_ANYONECANPAY, DEFAULT, SINGLE, SINGLE_ANYONECANPAY } = btc.SigHash;
+const types = [undefined, DEFAULT, ALL, ALL_ANYONECANPAY, SINGLE, SINGLE_ANYONECANPAY];
+const allowed = types.map(type => type ?? DEFAULT);
+
+const payment = segwitPayment().script;
+const ordinals = taprootPayment().script;
+const foreign = btc.p2wpkh(foreignKey.publicKey).script;
+const nested = btc.p2sh(btc.p2wpkh(segwitKey.publicKey));
+const asTaproot = btc.p2tr(segwitKey.publicKey.slice(1));
+const policy = btc.p2wsh(btc.p2ms(1, [foreignKey.publicKey, segwitKey.publicKey]));
+const secondPolicy = btc.p2wsh(
+  btc.p2ms(1, [foreignKey.publicKey, secondAccountKeys.segwit.publicKey])
+);
+const secondPayment = btc.p2wpkh(secondAccountKeys.segwit.publicKey).script;
+
+function addressOf(script: Uint8Array): string {
+  const address = addressOnMainnet(script);
+  if (!address) throw new Error('The spec uses a script without an address');
+  return address;
+}
+
+/** What a coin adds to its input besides the output it spends. */
+interface Coin {
+  whose: 'our-key' | 'own-rules' | 'second-account' | 'second-own-rules' | 'foreign';
+  script: Uint8Array;
+  extra?: Input;
+}
+const coins: Coin[] = [
+  { whose: 'our-key', script: payment },
+  { whose: 'our-key', script: ordinals, extra: { tapInternalKey: taprootKey.publicKey.slice(1) } },
+  { whose: 'our-key', script: nested.script, extra: { redeemScript: nested.redeemScript } },
+  {
+    whose: 'our-key',
+    script: asTaproot.script,
+    extra: { tapInternalKey: asTaproot.tapInternalKey },
+  },
+  { whose: 'own-rules', script: policy.script, extra: { witnessScript: policy.witnessScript } },
+  { whose: 'second-account', script: secondPayment },
+  {
+    whose: 'second-own-rules',
+    script: secondPolicy.script,
+    extra: { witnessScript: secondPolicy.witnessScript },
+  },
+  { whose: 'foreign', script: foreign },
+];
+function isOurs({ whose }: Coin) {
+  return whose === 'our-key' || whose === 'second-account';
+}
+const wallet = {
+  own: new Set(coins.filter(isOurs).map(({ script }) => addressOf(script))),
+  keys: [keys.segwit, keys.taproot, secondAccountKeys.segwit.publicKey],
+  home: [addressOf(payment), addressOf(ordinals)],
+};
+
+/** What the check works with, for a network that has these coins. */
+function oursWith(network: ReturnType<typeof parentWith>['coins']) {
+  return { coins: network, wallet, addressOf: addressOnMainnet };
+}
+
+interface Spent {
+  coin: Coin;
+  amount: bigint;
+  type: number | undefined;
+}
+type ContentOf = Parameters<typeof shownRequest>[0]['contentOf'];
+interface Paid {
+  script: Uint8Array;
+  amount: bigint;
+}
+function requestOf(spent: Spent[], paid: Paid[], signAtIndex?: number[], contentOf?: ContentOf) {
+  const { txid, coins: network } = parentWith(
+    spent.map(({ coin, amount }) => ({ script: coin.script, amount }))
+  );
+  const tx = psbtOf(
+    spent.map(({ coin, amount, type }, index) => ({
+      txid,
+      index,
+      witnessUtxo: { script: coin.script, amount },
+      sighashType: type,
+      ...coin.extra,
+    })),
+    paid
+  );
+  const request = signingRequestOf(signAtIndex);
+  return {
+    tx,
+    txid,
+    network,
+    ...shownRequest({ tx, keys, wallet, request, allowed, contentOf }),
+  };
+}
+function row(script: Uint8Array, amount: bigint) {
+  return { address: addressOf(script), amount };
+}
+function spend(script: Uint8Array, amount: bigint, type?: number): Spent {
+  const coin = coins.find(candidate => candidate.script === script);
+  if (!coin) throw new Error('The spec has no such coin');
+  return { coin, amount, type };
+}
+/** The request with every signature the plan asks for. */
+function sign({ tx, plan }: Pick<ReturnType<typeof requestOf>, 'tx' | 'plan'>) {
+  const signed = btc.Transaction.fromPSBT(tx.toPSBT());
+  for (const { position, key } of plan.targets) {
+    signed.signIdx((key === 'segwit' ? segwitKey : taprootKey).privateKey, position, allowed);
+  }
+  return signed;
+}
+function sumOf(amounts: bigint[]) {
+  return amounts.reduce((sum, amount) => sum + amount, 0n);
+}
+
+describe('the amounts of the inputs the wallet signs', () => {
+  it('stand per address, net of what comes back', () => {
+    const { shown } = requestOf(
+      [spend(payment, 1_000n), spend(nested.script, 50n)],
+      [
+        { script: payment, amount: 700n },
+        { script: ordinals, amount: 90n },
+      ]
+    );
+    expect(shown.amounts).toEqual({
+      groups: [
+        {
+          positions: [0, 1],
+          spentWith: [],
+          amounts: [row(payment, 300n), row(nested.script, 50n), row(ordinals, -90n)],
+          protectedOutput: null,
+        },
+      ],
+      ownRules: [],
+      unsigned: [],
+      sent: 260n,
+    });
+  });
+
+  it('are one amount when every signature fixes every output', () => {
+    const { shown } = requestOf(
+      [spend(payment, 500n, ALL_ANYONECANPAY), spend(ordinals, 600n, ALL)],
+      [{ script: payment, amount: 900n }]
+    );
+    expect(shown.amounts.groups.map(({ amounts }) => amounts)).toEqual([
+      [row(payment, -400n), row(ordinals, 600n)],
+    ]);
+  });
+
+  it('stand for each signature by itself', () => {
+    const paid = [
+      { script: foreign, amount: 100n },
+      { script: payment, amount: 900n },
+    ];
+    const { shown } = requestOf([spend(ordinals, 700n, SINGLE), spend(payment, 400n, ALL)], paid);
+    expect(shown.amounts.groups).toEqual([
+      {
+        positions: [1],
+        spentWith: [0],
+        amounts: [row(ordinals, 700n), row(payment, -500n)],
+        protectedOutput: null,
+      },
+      {
+        positions: [0],
+        spentWith: [1],
+        amounts: [row(ordinals, 700n), row(payment, 400n)],
+        protectedOutput: row(foreign, 100n),
+      },
+    ]);
+  });
+
+  it('count the own coin alone where the signature fixes no other input', () => {
+    const paid = [
+      { script: payment, amount: 300n },
+      { script: payment, amount: 200n },
+    ];
+    const spent = [spend(ordinals, 600n), spend(nested.script, 500n)];
+    const { shown } = requestOf(
+      spent.map(coin => ({ ...coin, type: SINGLE_ANYONECANPAY })),
+      paid
+    );
+    expect(shown.amounts.groups).toEqual([
+      {
+        positions: [0],
+        spentWith: [],
+        amounts: [row(ordinals, 600n), row(payment, -300n)],
+        protectedOutput: row(payment, 300n),
+      },
+      {
+        positions: [1],
+        spentWith: [],
+        amounts: [row(nested.script, 500n), row(payment, -200n)],
+        protectedOutput: row(payment, 200n),
+      },
+    ]);
+  });
+});
+
+describe('an own coin the request does not sign', () => {
+  const paid = [{ script: payment, amount: 900n }];
+
+  it.each([ALL, ALL_ANYONECANPAY, SINGLE])('is counted as given with type %i', type => {
+    for (const script of [ordinals, nested.script, secondPayment]) {
+      const { shown, txid } = requestOf([spend(payment, 100n, type), spend(script, 1_000n)], paid, [
+        0,
+      ]);
+      expect(shown.amounts.groups).toMatchObject([
+        {
+          positions: [0],
+          spentWith: [1],
+          amounts: [row(payment, -800n), row(script, 1_000n)],
+        },
+      ]);
+      expect(shown.amounts.unsigned).toEqual([
+        {
+          position: 1,
+          outpoint: `${txid}:1`,
+          ...row(script, 1_000n),
+          spentBy: 'our-key',
+          signedFor: null,
+          carries: nothing,
+        },
+      ]);
+      expect(shown.amounts.sent).toBe(200n);
+    }
+  });
+
+  it('stands on a card of its own when no signature is used with it', () => {
+    const spent = [spend(payment, 100n, SINGLE_ANYONECANPAY), spend(secondPayment, 1_000n)];
+    expect(requestOf(spent, paid).shown.amounts.groups).toMatchObject([
+      { positions: [], spentWith: [1], amounts: [row(secondPayment, 1_000n)] },
+      { positions: [0], spentWith: [], amounts: [row(payment, -800n)] },
+    ]);
+  });
+
+  it('is one that is final or carries a signature, whose type then counts for nothing', () => {
+    const spent = [spend(payment, 100n, SINGLE_ANYONECANPAY), spend(payment, 1_000n, ALL)];
+    const { tx } = requestOf(spent, paid);
+    tx.signIdx(segwitKey.privateKey, 1);
+    for (const isFinal of [false, true]) {
+      if (isFinal) tx.finalizeIdx(1);
+      const { plan, shown } = shownRequest({ tx, keys, wallet, allowed });
+      expect(plan.targets.map(({ position }) => position)).toEqual([0]);
+      expect(shown.amounts.unsigned).toMatchObject([{ position: 1, signedFor: 'every' }]);
+      expect(shown.amounts.groups).toMatchObject([
+        { positions: [], spentWith: [1], amounts: [row(payment, 1_000n)] },
+        { positions: [0], amounts: [row(payment, -800n)] },
+      ]);
+    }
+  });
+
+  it('is not handed out when its older signature fixes other outputs than shown', () => {
+    for (const [signedFor, type] of [
+      ['every', ALL],
+      ['one', SINGLE],
+      ['none', btc.SigHash.NONE],
+      [null, ALL],
+    ] as const) {
+      const spent = [spend(payment, 100n, ALL), spend(payment, 1_000n, type)];
+      const { network, tx } = requestOf(spent, [...paid, ...paid]);
+      if (signedFor) tx.signIdx(segwitKey.privateKey, 1, [type]);
+      const request = signingRequestOf([0]);
+      const { plan, shown } = shownRequest({ tx, keys, wallet, request, allowed });
+      expect(shown.amounts.unsigned).toMatchObject([{ position: 1, signedFor }]);
+      const signed = sign({ tx, plan });
+      for (const other of ['every', 'one', 'none', 'unknown', null] as const) {
+        const unsigned = shown.amounts.unsigned.map(coin => ({ ...coin, signedFor: other }));
+        const seen = { ...shown, amounts: { ...shown.amounts, unsigned } };
+        const checked = expect(() => assertSignedAsShown(tx, signed, seen, oursWith(network)));
+        if (other === signedFor) checked.not.toThrow();
+        else checked.toThrow(signedAsShownCopy.differs);
+      }
+    }
+  });
+
+  it('is named with its amount when it has rules of its own', () => {
+    for (const { script } of [policy, secondPolicy]) {
+      const spent = [spend(payment, 100n), spend(script, 700n)];
+      const { shown, txid } = requestOf(spent, paid, [0]);
+      expect(shown.amounts.unsigned).toEqual([
+        {
+          position: 1,
+          outpoint: `${txid}:1`,
+          ...row(script, 700n),
+          spentBy: 'own-rules',
+          signedFor: null,
+          carries: nothing,
+        },
+      ]);
+    }
+  });
+
+  it('refuses a request that gives a coin a leaf it does not have', () => {
+    const tapLeafScript = btc.p2tr(
+      segwitKey.publicKey.slice(1),
+      btc.p2tr_pk(segwitKey.publicKey.slice(1)),
+      undefined,
+      true
+    ).tapLeafScript;
+    const other = btc.p2tr(foreignKey.publicKey.slice(1)).script;
+    const txid = 'ab'.repeat(32);
+    const tx = psbtOf([
+      { txid, index: 0, witnessUtxo: { script: payment, amount: 100n } },
+      { txid, index: 1, witnessUtxo: { script: other, amount: 100n }, tapLeafScript },
+    ]);
+    const { plan } = shownRequest({ tx, keys, wallet, request: signingRequestOf([0]) });
+    expect(plan.refusal).toBe(signingPlanCopy.formUnknown(1));
+  });
+});
+
+const inscription: UtxoAssetDetail = {
+  ...assetDetails.inscription,
+  inscriptionIds: [`${'1'.repeat(64)}i0`],
+};
+const contentsToFind: SignedInputContent[] = [
+  { state: 'plain' },
+  { state: 'assets', assets: inscription },
+  { state: 'assets', assets: { ...inscription, incomplete: true } },
+  { state: 'unknown', reason: 'HTTP 503' },
+];
+
+describe('a coin the network does not vouch for', () => {
+  const paid = [{ script: payment, amount: 900n }];
+  const spent = [spend(payment, 100n), spend(ordinals, 200n), spend(foreign, 1_000n)];
+  function checked(signAtIndex: number[], type: number | undefined, known: number[]) {
+    const typed = spent.map((coin, position) =>
+      signAtIndex.includes(position) ? { ...coin, type } : coin
+    );
+    const { network, txid, ...request } = requestOf(typed, paid, signAtIndex);
+    const has = new Map(known.flatMap(at => [...network].filter(([id]) => id === `${txid}:${at}`)));
+    return expect(() =>
+      assertSignedAsShown(request.tx, sign(request), request.shown, oursWith(has))
+    );
+  }
+
+  it.each([
+    ['taproot, DEFAULT', [1], DEFAULT],
+    ['taproot, ALL', [1], ALL],
+    ['taproot, no type named', [1], undefined],
+  ])('needs no proof when every signature is of the kind %s', (_, positions, type) => {
+    checked(positions, type, []).not.toThrow();
+  });
+
+  it.each([
+    ['taproot, ALL with ANYONECANPAY', [1], ALL_ANYONECANPAY],
+    ['P2WPKH', [0], ALL],
+    ['P2WPKH next to taproot', [0, 1], ALL],
+  ])('needs a proof next to a signature of the kind %s', (_, positions, type) => {
+    checked(positions, type, [0, 1]).toThrow(signedAsShownCopy.differs);
+    checked(positions, type, [0, 1, 2]).not.toThrow();
+  });
+
+  it('needs a proof next to an input of ours that is already signed', () => {
+    const { network, tx } = requestOf([spend(payment, 100n), spend(ordinals, 1_200n)], paid);
+    tx.signIdx(segwitKey.privateKey, 0);
+    const request = signingRequestOf([1]);
+    const { plan, shown } = shownRequest({ tx, keys, wallet, request, allowed });
+    expect(plan.targets.map(({ position }) => position)).toEqual([1]);
+    const signed = sign({ tx, plan });
+    expect(() => assertSignedAsShown(tx, signed, shown, oursWith(new Map()))).toThrow(
+      signedAsShownCopy.differs
+    );
+    expect(() => assertSignedAsShown(tx, signed, shown, oursWith(network))).not.toThrow();
+  });
+
+  it('is proven by the transaction it comes from, and by no other one', () => {
+    const { network, tx, plan, shown } = requestOf(spent, paid, [0]);
+    const signed = sign({ tx, plan });
+    const other = parentWith([
+      { script: payment, amount: 100n },
+      { script: ordinals, amount: 200n },
+      { script: foreign, amount: 999n },
+    ]);
+    for (const [outpoint, coin] of network) {
+      if (coin.state !== 'found') throw new Error('The spec serves every coin');
+      const [{ parent }] = [...other.coins.values()].flatMap(read =>
+        read.state === 'found' ? [read] : []
+      );
+      const wrong = new Map([...network, [outpoint, { ...coin, parent }] as const]);
+      expect(() => assertSignedAsShown(tx, signed, shown, oursWith(wrong))).toThrow(
+        signedAsShownCopy.differs
+      );
+    }
+    expect(() => assertSignedAsShown(tx, signed, shown, oursWith(network))).not.toThrow();
+  });
+});
+
+/** Repeatable numbers (mulberry32), so a failing round fails again. */
+function randomNumbers(seed: number) {
+  let state = seed;
+  return (below: number) => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) % below;
+  };
+}
+
+describe('whatever the wallet signs is shown', () => {
+  const random = randomNumbers(21);
+  const rounds = Array.from({ length: 300 }, () => {
+    const spent = Array.from({ length: 1 + random(4) }, () => ({
+      coin: coins[random(coins.length)],
+      amount: BigInt(1_000 + random(9_000)),
+      type: types[random(types.length)],
+    }));
+    const paid = Array.from({ length: 1 + random(4) }, () => ({
+      script: [payment, ordinals, nested.script, foreign][random(4)],
+      amount: BigInt(600 + random(9_000)),
+    }));
+    const contents = spent.map(() => contentsToFind[random(contentsToFind.length)]);
+    const request = requestOf(
+      spent,
+      paid,
+      undefined,
+      outpoint => contents[Number(outpoint.split(':')[1])]
+    );
+    return { spent, paid, contents, ...request };
+  }).filter(({ plan }) => plan.refusal === null);
+
+  /** The transaction with something else wherever the type of the signature at `position` allows it. */
+  function changedAround(signed: btc.Transaction, position: number, type = DEFAULT) {
+    const isSingle = type === SINGLE || type === SINGLE_ANYONECANPAY;
+    const isOtherInputFree = type === SINGLE_ANYONECANPAY || type === ALL_ANYONECANPAY;
+    const inputs = Array.from({ length: signed.inputsLength }, (_, at): Input => {
+      const { index, sighashType, txid: coin, witnessUtxo, ...input } = signed.getInput(at);
+      if (isOtherInputFree && at !== position) {
+        const witnessUtxoOfOthers = { script: foreign, amount: 1_000n };
+        return { txid: 'cd'.repeat(32), index: at, witnessUtxo: witnessUtxoOfOthers };
+      }
+      const { redeemScript, tapInternalKey, witnessScript } = input;
+      return {
+        index,
+        sighashType,
+        txid: coin,
+        witnessUtxo,
+        redeemScript,
+        tapInternalKey,
+        witnessScript,
+      };
+    });
+    const outputs = Array.from({ length: signed.outputsLength }, (_, vout) => {
+      const { amount = 0n, script = foreign } = signed.getOutput(vout);
+      return { amount, script: isSingle && vout !== position ? foreign : script };
+    });
+    const other = psbtOf(inputs, outputs);
+    const { partialSig, tapKeySig } = signed.getInput(position);
+    other.updateInput(position, { partialSig, tapKeySig }, true);
+    return other;
+  }
+
+  it('for any mix of coins, types and outputs', () => {
+    expect(rounds.length).toBeGreaterThan(100);
+    for (const { spent, paid, contents, tx, txid, network, plan, shown } of rounds) {
+      const signed = sign({ tx, plan });
+      expect(() => assertSignedAsShown(tx, signed, shown, oursWith(network))).not.toThrow();
+      for (const { position, type } of plan.targets.map(({ position }) => ({
+        position,
+        type: spent[position].type,
+      }))) {
+        const other = changedAround(signed, position, type);
+        expect(carriesOwnSignature(other, position, keys)).toBe(true);
+        const isAlone = type === SINGLE_ANYONECANPAY || type === ALL_ANYONECANPAY;
+        const given = spent
+          .filter(({ coin }, at) => isOurs(coin) && (!isAlone || at === position))
+          .map(({ amount }) => amount);
+        const back = paid
+          .filter((_, vout) => other.getOutput(vout).script?.join() === paid[vout].script.join())
+          .filter(({ script }) => script === payment || script === ordinals)
+          .map(({ amount }) => amount);
+        const card = shown.amounts.groups.find(({ positions }) => positions.includes(position));
+        const onCard = sumOf((card?.amounts ?? []).map(({ amount }) => amount));
+        expect(onCard).toBeGreaterThanOrEqual(sumOf(given) - sumOf(back));
+      }
+      const named = shown.amounts.groups.flatMap(({ positions, spentWith }) => [
+        ...positions,
+        ...spentWith,
+      ]);
+      spent.forEach(({ coin, amount }, position) => {
+        if (isOurs(coin)) expect(named).toContain(position);
+        if (coin.whose === 'own-rules') {
+          expect(shown.amounts.ownRules).toContainEqual({
+            position,
+            outpoint: `${txid}:${position}`,
+            ...row(coin.script, amount),
+          });
+        }
+        if (coin.whose === 'second-own-rules') {
+          expect(shown.amounts.unsigned).toContainEqual(
+            expect.objectContaining({ position, spentBy: 'own-rules' })
+          );
+        }
+        if (coin.whose === 'second-account') {
+          expect(shown.amounts.unsigned).toContainEqual({
+            position,
+            ...row(coin.script, amount),
+            outpoint: `${txid}:${position}`,
+            spentBy: 'our-key',
+            signedFor: null,
+            carries: assetsCarried(contents[position]),
+          });
+        }
+      });
+    }
+  });
+
+  /**
+   * The data once for each value in it, with that value changed, taken away, or
+   * said twice. The names of assets are what the check cannot know.
+   */
+  function* changedOnce(data: unknown, path: string[] = []): Generator<[string, unknown]> {
+    const place = path.join('.');
+    if (/\.(token|name|fullName|names\.\d+)$/u.test(`.${place}`)) return;
+    if (Array.isArray(data)) {
+      for (const [at, item] of data.entries()) {
+        const without = data.filter((_, other) => other !== at);
+        yield [`${place} without ${at}`, without];
+        yield [`${place} with ${at} twice`, [...data, item]];
+        for (const [where, changed] of changedOnce(item, [...path, String(at)])) {
+          yield [where, data.map((other, position) => (position === at ? changed : other))];
+        }
+      }
+    } else if (typeof data === 'object' && data !== null && !(data instanceof Uint8Array)) {
+      for (const [key, value] of Object.entries(data)) {
+        for (const [where, changed] of changedOnce(value, [...path, key])) {
+          yield [where, { ...data, [key]: changed }];
+        }
+      }
+      if (/(open|exchange|protectedOutput)$/u.test(place)) yield [`${place} gone`, null];
+    } else if (typeof data === 'bigint') yield [place, data + 1n];
+    // Eight more is no position here and no sighash type.
+    else if (typeof data === 'number') yield [place, data + 8];
+    else if (typeof data === 'boolean') yield [place, !data];
+    else if (typeof data === 'string') yield [place, `${data}x`];
+  }
+  /** What is on screen, without what the signer adds to its plan and nobody reads. */
+  function onScreen(shown: ShownRequest) {
+    return {
+      ...shown,
+      inputs: shown.inputs.map(({ amount, outpoint, position, sighashType }) => ({
+        amount,
+        outpoint,
+        position,
+        sighashType,
+      })),
+      // The content of a coin that is neither signed nor ours stands nowhere else.
+      contents: shown.contents.filter(
+        ({ position }) =>
+          shown.inputs.some(input => input.position === position) ||
+          shown.amounts.unsigned.some(coin => coin.position === position)
+      ),
+    };
+  }
+
+  it('or it is not handed out', () => {
+    const places = new Set<string>();
+    for (const { tx, network, plan, shown } of rounds.slice(0, 60)) {
+      const signed = sign({ tx, plan });
+      const complete = onScreen(shown);
+      const check = oursWith(network);
+      expect(() => assertSignedAsShown(tx, signed, complete, check)).not.toThrow();
+      for (const [where, other] of changedOnce(complete)) {
+        // The same content or tick once more says nothing else.
+        if (/^(contents|ticked) with \d/u.test(where)) continue;
+        // The place of an asset on its coin decides nothing where every signature fixes it.
+        if (/^contents\.\d+\.carries/u.test(where)) continue;
+        places.add(where.replaceAll(/\d+/gu, 'n'));
+        expect(() => assertSignedAsShown(tx, signed, other as ShownRequest, check), where).toThrow(
+          signedAsShownCopy.differs
+        );
+      }
+    }
+    expect([...places].sort()).toMatchInlineSnapshot(`
+      [
+        "amounts.groups with n twice",
+        "amounts.groups without n",
+        "amounts.groups.n.amounts with n twice",
+        "amounts.groups.n.amounts without n",
+        "amounts.groups.n.amounts.n.address",
+        "amounts.groups.n.amounts.n.amount",
+        "amounts.groups.n.positions with n twice",
+        "amounts.groups.n.positions without n",
+        "amounts.groups.n.positions.n",
+        "amounts.groups.n.protectedOutput gone",
+        "amounts.groups.n.protectedOutput.address",
+        "amounts.groups.n.protectedOutput.amount",
+        "amounts.groups.n.spentWith with n twice",
+        "amounts.groups.n.spentWith without n",
+        "amounts.groups.n.spentWith.n",
+        "amounts.ownRules with n twice",
+        "amounts.ownRules without n",
+        "amounts.ownRules.n.address",
+        "amounts.ownRules.n.amount",
+        "amounts.ownRules.n.outpoint",
+        "amounts.ownRules.n.position",
+        "amounts.sent",
+        "amounts.unsigned with n twice",
+        "amounts.unsigned without n",
+        "amounts.unsigned.n.address",
+        "amounts.unsigned.n.amount",
+        "amounts.unsigned.n.carries.assets with n twice",
+        "amounts.unsigned.n.carries.assets without n",
+        "amounts.unsigned.n.carries.assets.n.asset.kind",
+        "amounts.unsigned.n.carries.isComplete",
+        "amounts.unsigned.n.outpoint",
+        "amounts.unsigned.n.position",
+        "amounts.unsigned.n.spentBy",
+        "change.assets with n twice",
+        "change.assets without n",
+        "change.assets.n.exchange gone",
+        "change.assets.n.exchange.paid.address",
+        "change.assets.n.exchange.paid.amount",
+        "change.assets.n.exchange.value",
+        "change.assets.n.names with n twice",
+        "change.assets.n.names without n",
+        "change.assets.n.outpoint",
+        "change.assets.n.position",
+        "change.open gone",
+        "change.open.kind",
+        "change.open.output.address",
+        "change.open.output.amount",
+        "contents without n",
+        "contents.n.outpoint",
+        "contents.n.position",
+        "inputs with n twice",
+        "inputs without n",
+        "inputs.n.amount",
+        "inputs.n.outpoint",
+        "inputs.n.position",
+        "inputs.n.sighashType",
+        "ticked without n",
+        "ticked.n",
+      ]
+    `);
+  });
+
+  it('or it is not handed out: a card, a line or a box too many', () => {
+    const extra = {
+      positions: [],
+      spentWith: [],
+      amounts: [row(payment, -5n)],
+      protectedOutput: null,
+    };
+    for (const { tx, network, plan, shown } of rounds.slice(0, 60)) {
+      const { amounts, change } = shown;
+      const [{ position, outpoint }] = plan.targets;
+      const box = { position, outpoint, names: ['A'], exchange: null, token: 'a' };
+      const others: ShownRequest[] = [
+        { ...shown, amounts: { ...amounts, groups: [...amounts.groups, extra] } },
+        {
+          ...shown,
+          change: { ...change, assets: [...change.assets, box] },
+          ticked: [...shown.ticked, 'a'],
+        },
+      ];
+      for (const other of others) {
+        expect(() => assertSignedAsShown(tx, sign({ tx, plan }), other, oursWith(network))).toThrow(
+          signedAsShownCopy.differs
+        );
+      }
+    }
+  });
+});
+
+describe('a transaction the signer hands back', () => {
+  const spent = [spend(policy.script, 1_000n, ALL)];
+  const paid = [
+    { script: payment, amount: 300n },
+    { script: foreign, amount: 600n },
+  ];
+
+  it('is the one of the request, down to its lock time and the outputs of others', () => {
+    const { network, plan, shown, tx } = requestOf(spent, paid);
+    function check(outputs: Paid[], lockTime: number) {
+      const other = new btc.Transaction({ lockTime });
+      other.addInput(tx.getInput(0) as Input);
+      for (const output of outputs) other.addOutput(output);
+      assertSignedAsShown(tx, sign({ tx: other, plan }), shown, oursWith(network));
+    }
+    const elsewhere = { script: btc.p2wsh(btc.p2pk(foreignKey.publicKey)).script, amount: 600n };
+    expect(() => check(paid, 0)).not.toThrow();
+    expect(() => check(paid, 21)).toThrow(signedAsShownCopy.differs);
+    expect(() => check([paid[0], elsewhere], 0)).toThrow(signedAsShownCopy.differs);
+  });
+
+  it('has one type for all new signatures of an input', () => {
+    const { network, plan, shown, tx } = requestOf(spent, paid);
+    const signed = sign({ tx, plan });
+    signed.signIdx(foreignKey.privateKey, 0);
+    const { partialSig = [] } = signed.getInput(0);
+    expect(partialSig).toHaveLength(2);
+    expect(() => assertSignedAsShown(tx, signed, shown, oursWith(network))).not.toThrow();
+    for (const odd of [0, 1]) {
+      const changed = btc.Transaction.fromPSBT(tx.toPSBT());
+      const signatures = partialSig.map(([publicKey, signature], at) => [
+        publicKey,
+        at === odd ? Uint8Array.from([...signature.slice(0, -1), SINGLE]) : signature,
+      ]);
+      changed.updateInput(0, { partialSig: signatures as typeof partialSig }, true);
+      expect(() => assertSignedAsShown(tx, changed, shown, oursWith(network))).toThrow(
+        signedAsShownCopy.differs
+      );
+    }
+  });
+});

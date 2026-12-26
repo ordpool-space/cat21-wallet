@@ -12,7 +12,7 @@ Leather is the most popular and trusted wallet for apps built on Bitcoin. Connec
 
 ### Contibuting
 
-Please see our [contribution guide](.github/CONTRIBUTING.md)
+Please see [`CLAUDE.md`](../../CLAUDE.md) at the repository root.
 
 ## Development
 
@@ -75,6 +75,8 @@ All integration tests can be run using:
 pnpm test:integration
 ```
 
+CI runs them. On any other machine the command stops unless the run was agreed on and says so with `BROWSER_RUN_RELEASED=1`; `--list` always works.
+
 To run a suite of tests you can use:
 
 ```bash
@@ -88,10 +90,7 @@ When running integration tests locally, you must configure your `.env` file with
 
 ```
 WALLET_ENVIRONMENT=testing
-EXTENSION_INTEGRATION_TEST_MNEMONIC=[mnemonic phrase here]
 ```
-
-The test mnemonic phrase can be found in 1Password under "Wallet for integration tests".
 
 ### Unit tests
 

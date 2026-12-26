@@ -27,8 +27,14 @@ import { keychainSlice } from '@leather.io/state/keychains';
 import { walletSlice } from '@leather.io/state/wallet';
 
 import { persistConfig } from '@shared/storage/redux-persist';
+// HACK -- Cat21: see `persistor`.
+import { endStart } from '@shared/storage/wallet-of-window';
+
+// HACK -- Cat21: see `persistor`.
+import { matchLocalStorageToWallet } from '@app/common/store-utils';
 
 import { activeSlice } from './active/active.slice';
+import { agentPolicySlice } from './agent-policy/agent-policy.slice';
 import { appPermissionsSlice } from './app-permissions/app-permissions.slice';
 import { stxChainSlice } from './chains/stx-chain.slice';
 import { inMemoryKeySlice } from './in-memory-key/in-memory-key.slice';
@@ -42,6 +48,7 @@ import { broadcastActionTypeToOtherFramesMiddleware } from './utils/broadcast-ac
 
 export interface LocalRootState {
   active: ReturnType<typeof activeSlice.reducer>;
+  agentPolicy: ReturnType<typeof agentPolicySlice.reducer>;
   appPermissions: ReturnType<typeof appPermissionsSlice.reducer>;
   chains: {
     stx: ReturnType<typeof stxChainSlice.reducer>;
@@ -61,6 +68,7 @@ export type RootState = LocalRootState & PersistedState;
 
 const appReducer = combineReducers({
   active: activeSlice.reducer,
+  agentPolicy: agentPolicySlice.reducer,
   appPermissions: appPermissionsSlice.reducer,
   chains: combineReducers({
     stx: stxChainSlice.reducer,
@@ -79,6 +87,12 @@ const appReducer = combineReducers({
 function rootReducer(state: LocalRootState | undefined, action: Action) {
   if (action.type === resetWallet.type) return appReducer(undefined, action);
   return appReducer(state, action);
+}
+
+/** HACK -- Cat21: the state these actions lead to, for a wallet that is stored before it is shown. */
+export function stateAfter(state: RootState, actions: Action[]) {
+  const { _persist, ...shown } = state;
+  return { ...actions.reduce<LocalRootState>(rootReducer, shown), _persist };
 }
 
 const persistedReducer = persistReducer(persistConfig, rootReducer);
@@ -106,7 +120,14 @@ export const store = configureStore({
     ),
 });
 
+/* HACK -- Cat21: once the stored state is taken over the window may write it, and it is known
+   whose the local storage is. Upstream:
 export const persistor = persistStore(store);
+*/
+export const persistor = persistStore(store, null, () => {
+  endStart('loaded');
+  matchLocalStorageToWallet();
+});
 
 export type AppThunk<ReturnType = void> = ThunkAction<
   Promise<ReturnType> | ReturnType,

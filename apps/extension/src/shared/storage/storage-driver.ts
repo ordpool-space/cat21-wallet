@@ -1,3 +1,5 @@
+/* HACK -- Cat21: a window stores only the state of the wallet it was opened with, see
+   `wallet-of-window.ts`. Upstream:
 const driverMap = new WeakMap();
 const runtimeMap = new WeakMap();
 
@@ -53,3 +55,44 @@ class ExtensionStorage {
   }
 }
 export const storage = new ExtensionStorage(chrome.storage.local, chrome.runtime);
+*/
+import { logger } from '@shared/logger';
+
+import { removeLeftOver } from './goes-with-wallet';
+import { holdsWallet, openStoredWallet, writeOwnState } from './wallet-of-window';
+
+let hasReadWallet = false;
+/** Whether what this window read holds a wallet, in the layout it is stored in. */
+export function wasWalletRead() {
+  return hasReadWallet;
+}
+
+let isLastWriteStored = true;
+
+/** Whether the storage took the last state this window wrote. */
+export function wasLastStateStored() {
+  return isLastWriteStored;
+}
+
+/** What redux-persist reads and stores the state with. It says nothing of a refused write. */
+export const storage = {
+  async getItem(_key?: string) {
+    const root = await openStoredWallet();
+    hasReadWallet = holdsWallet(root);
+    void removeLeftOver();
+    return root;
+  },
+  async setItem(_key: string, state: Record<string, unknown>) {
+    try {
+      // redux-persist puts the next slices into the same object while the write waits. The
+      // slices themselves are never changed, so a copy of the outer object is enough.
+      await writeOwnState({ ...state });
+      isLastWriteStored = true;
+    } catch (error) {
+      isLastWriteStored = false;
+      logger.error('The state of this window was not stored', { error: String(error) });
+      throw error;
+    }
+  },
+  removeItem: () => Promise.reject(new Error('The wallet goes only by its removal')),
+};

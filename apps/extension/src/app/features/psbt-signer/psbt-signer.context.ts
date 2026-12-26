@@ -4,14 +4,12 @@ import type { Money } from '@leather.io/models';
 
 import { PsbtInput } from './hooks/use-parsed-inputs';
 import { PsbtOutput } from './hooks/use-parsed-outputs';
+import type { SignedAmounts } from './signed-amounts';
 
 export interface PsbtSignerContext {
-  addressNativeSegwit: string;
-  addressTaproot: string;
-  addressNativeSegwitTotal: Money;
-  addressTaprootTotal: Money;
+  /** HACK -- Cat21: what the signatures give and bring back. Upstream: one total per address. */
+  amounts: SignedAmounts;
   fee: Money;
-  isPsbtMutable: boolean;
   psbtInputs: PsbtInput[];
   psbtOutputs: PsbtOutput[];
   shouldDefaultToAdvancedView: boolean;

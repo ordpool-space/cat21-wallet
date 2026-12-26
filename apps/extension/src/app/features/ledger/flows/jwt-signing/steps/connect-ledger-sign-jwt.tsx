@@ -19,7 +19,6 @@ export function ConnectLedgerSignJwt() {
         />
       }
       onConnectLedger={signJwtPayload}
-      showInstructions={false}
     />
   );
 }

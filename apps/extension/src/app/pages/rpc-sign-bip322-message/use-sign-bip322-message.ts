@@ -12,12 +12,19 @@ import {
   createRpcSuccessResponse,
 } from '@leather.io/rpc';
 
+import { signatureNotGiven } from '@shared/cat21/send-refusals';
 import { logger } from '@shared/logger';
+/* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Upstream
+ * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
+import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { closeWindow, createDelay } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
 
+// HACK -- Cat21: see onUserApproveBip322MessageSigningRequest.
+import { assertSignedForOwnWallet } from '@app/common/assert-signing-own-wallet';
 import { useDefaultRequestParams } from '@app/common/hooks/use-default-request-search-params';
 import { initialSearchParams } from '@app/common/initial-search-params';
+import { useSignedFor } from '@app/common/made-for';
 import { useToast } from '@app/features/toasts/use-toast';
 import { useSignBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 import {
@@ -55,11 +62,13 @@ interface SignBip322MessageFactoryArgs {
 }
 function useSignBip322MessageFactory({ address, signPsbt }: SignBip322MessageFactoryArgs) {
   const network = useCurrentNetwork();
+  // HACK -- Cat21: see its use below.
+  const signedFor = useSignedFor();
 
   const [isLoading, setIsLoading] = useState(false);
   const toast = useToast();
 
-  const { tabId, origin, requestId, message } = useRpcSignBitcoinMessage();
+  const { documentId, tabId, origin, requestId, message } = useRpcSignBitcoinMessage();
 
   return {
     origin,
@@ -69,8 +78,8 @@ function useSignBip322MessageFactory({ address, signPsbt }: SignBip322MessageFac
     address,
     onUserRejectBip322MessageSigningRequest() {
       if (!tabId) return;
-      void chrome.tabs.sendMessage(
-        tabId,
+      void sendMessageToOriginatingFrame(
+        { documentId, tabId },
         createRpcErrorResponse('signMessage', {
           id: requestId,
           error: {
@@ -89,6 +98,7 @@ function useSignBip322MessageFactory({ address, signPsbt }: SignBip322MessageFac
         return;
       }
 
+      /* HACK -- Cat21: a refusal is told, and the request stays open. Upstream:
       const { signature } = await signBip322MessageSimple({
         message,
         address,
@@ -97,10 +107,27 @@ function useSignBip322MessageFactory({ address, signPsbt }: SignBip322MessageFac
       });
 
       await shortPauseBeforeToast();
+      */
+      let signature: string;
+      try {
+        ({ signature } = await signBip322MessageSimple({
+          message,
+          address,
+          signPsbt,
+          network: network.chain.bitcoin.mode,
+        }));
+        await shortPauseBeforeToast();
+        await assertSignedForOwnWallet(signedFor);
+      } catch (error) {
+        logger.error('The message was not signed', { error: String(error) });
+        toast.error(signatureNotGiven(error) || String(error));
+        setIsLoading(false);
+        return;
+      }
       toast.success('Message signed successfully');
 
-      void chrome.tabs.sendMessage(
-        tabId,
+      void sendMessageToOriginatingFrame(
+        { documentId, tabId },
         createRpcSuccessResponse('signMessage', {
           id: requestId,
           result: { signature, address, message },

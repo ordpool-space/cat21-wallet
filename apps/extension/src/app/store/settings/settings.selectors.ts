@@ -23,15 +23,6 @@ export function useDismissedMessageIds() {
   return useSelector(selectDismissedMessageIds);
 }
 
-const selectDismissedPromoIndexes = createSelector(
-  selectSettings,
-  state => state.dismissedPromoIndexes ?? []
-);
-
-export function useDismissedPromoIndexes() {
-  return useSelector(selectDismissedPromoIndexes);
-}
-
 const selectIsPrivateMode = createSelector(selectSettings, state => state.isPrivateMode ?? false);
 
 export function useIsPrivateMode() {
@@ -52,6 +43,7 @@ const selectNetworkBadgeAlwaysOn = createSelector(
   state => state.networkBadgeAlwaysOn ?? false
 );
 
+/** @knipignore -- HACK Cat21: consumer file is knip-ignored, retain export for typecheck. */
 export function useNetworkBadgeAlwaysOn() {
   return useSelector(selectNetworkBadgeAlwaysOn);
 }

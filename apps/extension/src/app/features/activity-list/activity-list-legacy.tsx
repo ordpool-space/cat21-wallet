@@ -3,6 +3,8 @@ import { Outlet } from 'react-router';
 
 import uniqby from 'lodash.uniqby';
 
+import { stacksSwitchedOff } from '@shared/stacks-switched-off';
+
 import { LoadingSpinner } from '@app/components/loading-spinner';
 import { useBitcoinPendingTransactions } from '@app/query/bitcoin/address/transactions-by-address.hooks';
 import { useGetBitcoinTransactionsByAddressListQuery } from '@app/query/bitcoin/address/transactions-by-address.query';
@@ -54,7 +56,11 @@ function useTrBitcoinAddress() {
 export function ActivityListLegacy() {
   const nsBitcoinAddress = useNsBitcoinAddress();
   const trBitcoinAddress = useTrBitcoinAddress();
-  const stxAddress = useCurrentStacksAccountAddress();
+  /* HACK -- Cat21: Stacks off in cat21-wallet. The Stacks and sBTC queries
+     below get no address, so they stay disabled and the list is Bitcoin only.
+     Upstream: `const stxAddress = useCurrentStacksAccountAddress();` */
+  const currentStxAddress = useCurrentStacksAccountAddress();
+  const stxAddress = stacksSwitchedOff ? '' : currentStxAddress;
   const updateSubmittedTxs = useUpdateSubmittedTransactions();
 
   const [

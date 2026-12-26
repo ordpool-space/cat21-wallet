@@ -1,5 +1,3 @@
-import type { Page } from '@playwright/test';
-
 import { TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS, TEST_ACCOUNT_1_TAPROOT_ADDRESS } from './constants';
 
 export const mockNativeSegwitUtxo = {
@@ -19,14 +17,3 @@ export const mockTaprootUtxo = {
   address: TEST_ACCOUNT_1_TAPROOT_ADDRESS,
   path: "m/86'/0'/0'/0/0",
 };
-
-export async function mockMixedUtxosForSend(page: Page) {
-  await page.unroute('**/v1/utxos/**');
-  await page.route('**/v1/utxos/**', route => {
-    const url = route.request().url();
-    if (url.includes(encodeURIComponent('tr('))) {
-      return route.fulfill({ json: [mockTaprootUtxo] });
-    }
-    return route.fulfill({ json: [mockNativeSegwitUtxo] });
-  });
-}

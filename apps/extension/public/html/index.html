@@ -1,35 +1,12 @@
 <!doctype html>
-<html class="mode__full-page light">
-  <!--
-    Hello! Thanks for showing interest in our code.
-    Interested in joining our team? To learn more, email us:
-    contact@leather.io
-  -->
+<!-- HACK -- Cat21: text fields are not spell checked, each field inherits it. Upstream:
+  <html class="mode__full-page light"> -->
+<html class="mode__full-page light" spellcheck="false">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- HACK -- Cat21: text uses the font of the system, so no font is preloaded. -->
     <link href="/assets/base.css" rel="stylesheet" />
-    <link
-      rel="preload"
-      href="/assets/fonts/diatype/diatype-medium.woff2"
-      as="font"
-      crossorigin
-      type="font/woff2"
-    />
-    <link
-      rel="preload"
-      href="/assets/fonts/diatype/diatype-regular.woff2"
-      as="font"
-      crossorigin
-      type="font/woff2"
-    />
-    <link
-      rel="preload"
-      href="/assets/fonts/marche/marche-super-pro.woff2"
-      as="font"
-      crossorigin
-      type="font/woff2"
-    />
   </head>
   <body>
     <div id="splash-screen"></div>
