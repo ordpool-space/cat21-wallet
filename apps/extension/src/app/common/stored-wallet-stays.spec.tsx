@@ -1381,6 +1381,8 @@ describe('two windows of a wallet of an earlier version', { timeout: 60_000 }, (
 });
 
 describe('an unlock while a write of the storage does not end', { timeout: 60_000 }, () => {
+  it.todo('calls a wrong password invalid, whatever the storage does');
+
   it.each([
     { whose: 'of another window', area: 'local', isKeyThere: false },
     // The write was handed to the browser already, for the wallet that is stored.
