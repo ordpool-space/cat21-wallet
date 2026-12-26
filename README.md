@@ -14,7 +14,7 @@ The plan that drives this fork lives in the workspace at [`CAT21-WALLET-FORK-PLA
 
 ## Installation
 
-There is no release to download right now. The next beta is in the works. If you still use an earlier beta or a build of your own, please do not sign transactions for websites with it.
+There is no release to download right now. We are developing the wallet and keep making it better; until a release is out, build it from source as described below. If you still use an older release or an older build of your own, please do not sign transactions for websites with it.
 
 ## Build from source (developers)
 
