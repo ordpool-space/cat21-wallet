@@ -6,16 +6,14 @@ import {
   defaultNetworksKeyedById,
 } from '@leather.io/models';
 
-import type { OwnSendLine, SendOutcome, TriesToScript } from '@shared/cat21/own-send-lines';
+import type { OwnSendLine, TriesToScript } from '@shared/cat21/own-send-lines';
 import {
   SEND_PORT,
   type ShownWallet,
   askOpenSends,
-  askOutcomes,
   askSentBytes,
   askStandingOf,
   askTouchedAmong,
-  askTrace,
   askTriesTo,
   closeLine,
   noteOverPort,
@@ -98,9 +96,7 @@ function connected() {
         Promise.resolve<SendOrder | null>(ORDER)
       ),
       close: vi.fn((_owner: unknown, _txid: string) => Promise.resolve()),
-      outcomesOf: vi.fn((_txids: readonly string[]) => Promise.resolve<SendOutcome[]>(TRIES.ended)),
       triesTo: vi.fn((_owner: unknown, _script: string) => Promise.resolve(TRIES)),
-      hasTrace: vi.fn((_owner: unknown, _txid: string, _script: string) => Promise.resolve(true)),
     },
     networkOf: (id: string) =>
       Promise.resolve(Object.values(defaultNetworksKeyedById).find(network => network.id === id)),
@@ -453,29 +449,16 @@ describe('a window asks about the sends of its account', () => {
     expect(wires.ownSends.triesTo).toHaveBeenCalledWith(OWNER, SCRIPT);
   });
 
-  it('what became of some, of any account', async () => {
-    const { wires, connect } = connected();
-    const txids = TRIES.ended.map(({ txid }) => txid);
-    expect(await askOutcomes(connect, txids)).toEqual(TRIES.ended);
-    expect(wires.ownSends.outcomesOf).toHaveBeenCalledWith(txids);
-  });
-
   it.each([
     { txid: TXID, became: 'open', by: null },
     { txid: TXID, became: 'never', by: null },
     { txid: TXID, became: 'sent', by: 'another one' },
     { txid: 'no txid', became: 'sent', by: null },
   ])('and takes no outcome of another shape: %j', async outcome => {
-    const connect = answeredWith({ kind: 'outcomes', outcomes: [outcome] });
-    await expect(askOutcomes(connect, [TXID])).rejects.toThrow(
+    const connect = answeredWith({ kind: 'tries-to', tries: { open: [], ended: [outcome] } });
+    await expect(askTriesTo(connect, SHOWN, SCRIPT)).rejects.toThrow(
       'The wallet could not check whether an earlier transaction was sent.'
     );
-  });
-
-  it('whether anything is known of one', async () => {
-    const { wires, connect } = connected();
-    expect(await askTrace(connect, SHOWN, { txid: TXID, script: SCRIPT })).toBe(true);
-    expect(wires.ownSends.hasTrace).toHaveBeenCalledWith(OWNER, TXID, SCRIPT);
   });
 
   it('and closes the line of one', async () => {
@@ -524,8 +507,6 @@ describe('questions about the sends are cut off', () => {
     { kind: 'send-again', wallet: SHOWN, txid: TXID },
     { kind: 'close-line', wallet: SHOWN, txid: TXID },
     { kind: 'tries-to', wallet: SHOWN, script: SCRIPT },
-    { kind: 'outcomes', txids: [TXID] },
-    { kind: 'trace', wallet: SHOWN, txid: TXID, script: SCRIPT },
   ];
   function expectNothingAsked(wires: ReturnType<typeof connected>['wires']) {
     for (const question of Object.values(wires.ownSends)) expect(question).not.toHaveBeenCalled();
@@ -540,15 +521,11 @@ describe('questions about the sends are cut off', () => {
   });
 
   it.each([
-    ...asked
-      .filter(({ kind }) => kind !== 'outcomes')
-      .map(({ kind, ...rest }) => ({ kind, ...rest, wallet: { accountId: 'aabbccdd:0' } })),
-    { kind: 'outcomes', txids: TXID },
-    { kind: 'outcomes', txids: ['11'] },
+    ...asked.map(question => ({ ...question, wallet: { accountId: 'aabbccdd:0' } })),
     { kind: 'send-again', wallet: SHOWN, txid: '11' },
     { kind: 'close-line', wallet: SHOWN },
     { kind: 'tries-to', wallet: SHOWN, script: 'an address' },
-    { kind: 'trace', wallet: SHOWN, txid: TXID, script: '' },
+    { kind: 'tries-to', wallet: SHOWN, script: '' },
   ])('in another shape: %j', async message => {
     const { wires, disconnect } = await askedWith(message, true);
     expect(disconnect).toHaveBeenCalledTimes(1);

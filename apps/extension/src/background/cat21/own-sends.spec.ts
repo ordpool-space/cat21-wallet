@@ -663,29 +663,16 @@ describe('earlier sends that hold up a mint of an agent', () => {
 });
 
 describe('what became of transactions', () => {
-  it('is told for the decided ones of any account, and asks no server', async () => {
-    const { ownSends, readWhereabouts, send, sendUnclear } = browserSession();
-    const open = await sendUnclear(TO_ALICE);
-    const sent = await send(order(TO_BOB, { accountId: 'aabbccdd:1' }));
-    expect(await ownSends.outcomesOf([open, sent, 'ee'.repeat(32)])).toEqual([
-      { txid: sent, became: 'sent', by: null },
-    ]);
-    expect(await ownSends.outcomesOf([open])).toEqual([]);
-    expect(readWhereabouts).not.toHaveBeenCalled();
-  });
-
   it('names the one that took its place, once a block holds that', async () => {
     const { ownSends, readTransaction, readWhereabouts, sendUnclear } = browserSession();
     const txid = await sendUnclear(TO_ALICE);
     const by = spendOf(rawTx(BOB, 1_000)).txid;
     // Another one that waits has not decided anything.
     readWhereabouts.mockResolvedValue({ is: 'unknown', isReplacedKnown: true });
-    await ownSends.linesOf(OWNER);
-    expect(await ownSends.outcomesOf([txid])).toEqual([]);
+    expect((await ownSends.triesTo(OWNER, ALICE)).ended).toEqual([]);
     readWhereabouts.mockResolvedValue({ is: 'overtaken', by });
     readTransaction.mockResolvedValue(onNetwork(rawTx(BOB, 1_000)));
-    await ownSends.linesOf(OWNER);
-    expect(await ownSends.outcomesOf([txid])).toEqual([{ txid, became: 'never', by }]);
+    expect((await ownSends.triesTo(OWNER, ALICE)).ended).toEqual([{ txid, became: 'never', by }]);
   });
 
   it('a closed line decides nothing', async () => {
@@ -694,14 +681,13 @@ describe('what became of transactions', () => {
     await letCoinsGoFree();
     await ownSends.close(OWNER, txid);
     expect(await ownSends.linesOf(OWNER)).toEqual([]);
-    expect(await ownSends.outcomesOf([txid])).toEqual([]);
-    expect((await ownSends.triesTo(OWNER, ALICE)).open).toEqual([txid]);
+    expect(await ownSends.triesTo(OWNER, ALICE)).toEqual({ open: [txid], ended: [] });
   });
 
   it('rejects when the records cannot be read', async () => {
     const { items, ownSends } = browserSession();
     items.set(KEY, 'something else');
-    await expect(ownSends.outcomesOf([spendOf(TO_ALICE).txid])).rejects.toThrow();
+    await expect(ownSends.triesTo(OWNER, ALICE)).rejects.toThrow();
   });
 });
 
@@ -748,25 +734,4 @@ describe('the wallet is locked while a transaction is on its way', () => {
       expect(await ownSends.triesTo(OWNER, ALICE)).toEqual(toAlice);
     }
   );
-});
-
-describe('whether anything is known of a transaction', () => {
-  it('nothing, before it was sent', async () => {
-    const { ownSends } = browserSession();
-    expect(await ownSends.hasTrace(OWNER, spendOf(TO_ALICE).txid, ALICE)).toBe(false);
-  });
-
-  it('its own record, or an open one to the same script', async () => {
-    const { ownSends, sendUnclear } = browserSession();
-    const txid = await sendUnclear(TO_ALICE);
-    expect(await ownSends.hasTrace(OWNER, txid, BOB)).toBe(true);
-    expect(await ownSends.hasTrace(OWNER, spendOf(TO_BOB).txid, ALICE)).toBe(true);
-    expect(await ownSends.hasTrace(OWNER, spendOf(TO_BOB).txid, BOB)).toBe(false);
-  });
-
-  it('rejects when the records cannot be read', async () => {
-    const { items, ownSends } = browserSession();
-    items.set(KEY, 'something else');
-    await expect(ownSends.hasTrace(OWNER, spendOf(TO_ALICE).txid, ALICE)).rejects.toThrow();
-  });
 });

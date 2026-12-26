@@ -85,10 +85,7 @@ interface OwnSendsDeps {
   };
   inTurn: ReturnType<typeof createOneAtATime>;
   now(): number;
-  coins: Pick<
-    ReturnType<typeof createSpentCoins>,
-    'hasNote' | 'mayBeOut' | 'releaseOf' | 'touchedAmong'
-  >;
+  coins: Pick<ReturnType<typeof createSpentCoins>, 'mayBeOut' | 'releaseOf' | 'touchedAmong'>;
   /** Asks the fixed server of `network` where a transaction is; rejects when it cannot tell. */
   readWhereabouts(network: NetworkIds, question: TransactionQuestion): Promise<Whereabouts>;
   /** What a transaction spends and pays; rejects when that cannot be read. */
@@ -492,26 +489,6 @@ export function createOwnSends(deps: OwnSendsDeps) {
     /** The same as it is stored, for the step that notes the coins, which has the turn. */
     async holdingUpAgentNow(owner: AccountOnNetwork, script: string): Promise<string[]> {
       return holdingAgent(await load(), owner, script);
-    },
-
-    /**
-     * What became of these transactions, whatever their account; one nobody knows the outcome
-     * of, or that has no record, is not in the answer. It asks no server.
-     */
-    async outcomesOf(txids: readonly string[]): Promise<SendOutcome[]> {
-      const sends = (await inTurn(load)).filter(({ txid }) => txids.includes(txid));
-      return sends.map(outcomeOf).filter(ended => ended !== null);
-    },
-
-    /**
-     * Whether anything is known of `txid`, or of a send to `script` that may be out. Rejects
-     * when that cannot be read.
-     */
-    async hasTrace(owner: AccountOnNetwork, txid: string, script: string): Promise<boolean> {
-      if (await coins.hasNote(txid)) return true;
-      return ofAccount(await inTurn(load), owner).some(
-        send => send.txid === txid || (isOpen(send) && isPaying(send, script))
-      );
     },
   };
 }

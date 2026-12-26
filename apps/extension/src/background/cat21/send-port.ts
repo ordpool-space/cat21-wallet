@@ -24,7 +24,7 @@ interface SendPortWires {
   sent: Pick<ReturnType<typeof createSentTransactions>, 'bytesOf'>;
   ownSends: Pick<
     ReturnType<typeof createOwnSends>,
-    'close' | 'hasTrace' | 'linesOf' | 'orderToSendAgain' | 'outcomesOf' | 'triesTo'
+    'close' | 'linesOf' | 'orderToSendAgain' | 'triesTo'
   >;
   /** The network configuration the wallet has stored under this id; undefined for none. */
   networkOf(networkId: string): Promise<NetworkConfiguration | undefined>;
@@ -94,15 +94,6 @@ async function replyTo(
         kind: 'tries-to',
         tries: await ownSends.triesTo(await ownerOf(request.wallet), request.script),
       };
-    case 'outcomes':
-      return { kind: 'outcomes', outcomes: await ownSends.outcomesOf(request.txids) };
-    case 'trace': {
-      const owner = await ownerOf(request.wallet);
-      return {
-        kind: 'trace',
-        hasTrace: await ownSends.hasTrace(owner, request.txid, request.script),
-      };
-    }
     default: {
       const exhaustive: never = request;
       return exhaustive;

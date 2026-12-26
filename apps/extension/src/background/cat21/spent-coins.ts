@@ -663,14 +663,6 @@ export function createSpentCoins({
       );
     },
 
-    /** Whether any coin has a note of `txid`, whatever became of it. */
-    async hasNote(txid: string): Promise<boolean> {
-      const coins = await inTurn(load);
-      return [...coins.values()].some(
-        ({ notes, freedFrom }) => freedFrom.includes(txid) || notes.some(note => note.txid === txid)
-      );
-    },
-
     /**
      * When the last of `outpoints` may be free again of the transaction `txid`, in
      * milliseconds since the epoch: `free` when it holds none any more, `replaced` when
