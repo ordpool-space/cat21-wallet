@@ -181,7 +181,8 @@ export function OldWindow({ children }: { children: ReactNode }) {
         </Stack>
       )}
       {(!isStopped || isRequest) && (
-        <div style={{ display: isStopped ? 'none' : 'contents' }} inert={isStopped}>
+        // As high as the page would be without it.
+        <div style={{ display: isStopped ? 'none' : 'block', height: '100%' }} inert={isStopped}>
           <ClosedOverlays areClosed={old !== null}>{children}</ClosedOverlays>
         </div>
       )}
