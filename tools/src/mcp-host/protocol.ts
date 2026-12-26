@@ -274,7 +274,9 @@ export const CAT21_MCP_TOOLS = [
       'Mint a new cat. The wallet builds and signs a CAT-21 mint transaction ' +
       "(nLockTime=21). On success value is { kind: 'broadcast', txid, channel }." +
       RESULT_SHAPE_NOTE +
-      RESULT_UNKNOWN_NOTE,
+      RESULT_UNKNOWN_NOTE +
+      ' If a denial has earlierTxids, these earlier transactions to the recipient may have been ' +
+      'sent: do not ask for this mint again, ask the person to check them.',
     inputSchema: {
       type: 'object',
       required: ['recipient', 'feeRate'],

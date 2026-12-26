@@ -220,6 +220,14 @@ describe('MCP host request handler', () => {
     }
   });
 
+  it('tells an agent on the mint tool what earlierTxids on a denial are', () => {
+    const naming = CAT21_MCP_TOOLS.filter(tool => tool.description.includes('earlierTxids'));
+    expect(naming.map(({ name }) => name)).toEqual(['cat21_mint']);
+    expect(naming[0].description).toContain(
+      'If a denial has earlierTxids, these earlier transactions to the recipient may have been sent: do not ask for this mint again, ask the person to check them.'
+    );
+  });
+
   it('tells an agent on every mutating tool what consentFacts on a denial are', () => {
     for (const name of CAT21_MUTATING_TOOLS) {
       const tool = CAT21_MCP_TOOLS.find(t => t.name === name);

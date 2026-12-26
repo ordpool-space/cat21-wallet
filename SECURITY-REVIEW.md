@@ -594,6 +594,13 @@ leaves the wallet, as soon as one signature of ours in it is for all outputs
 or the orderbook does not get it. When the wallet was to send and did not, the
 site gets no signature.
 
+Each send is recorded with whom it pays, in the same write as its coins
+(`own-sends.ts`), and stays open until its outcome is known. An open one is named
+before the person sends to the same address again. An agent's mint to that address
+is refused meanwhile, with the txids in `earlierTxids`: asked before anything is
+signed, and again in the step that notes the coins. When the record cannot be read,
+the mint is refused too.
+
 A signed bid is kept in memory until it is posted (`kept-bids.ts`), so the same
 request posts the same bid: one signature, one booking, no further coin. The
 wallet says that a bid is not posted only for the answers of the orderbook listed

@@ -202,6 +202,9 @@ The text of each mutating call's answer is the JSON of the whole result, one of:
   `broadcast-failed` denial carries `broadcastNotSent: { retryAfterSeconds }`
   when the bitcoin API was busy and the node never received the transaction:
   calling again after those seconds is safe (`null` when the API named none).
+  A `cat21_mint` denial carries `earlierTxids` when earlier transactions to its
+  recipient may have been sent: these are their txids, and the person checks
+  them before anybody mints there again.
 - `{ ok: false, value: { reason: 'result-unknown', detail } }` when the host
   stopped waiting (`CAT21_MCP_TIMEOUT_MS`, 60 s by default): the request
   reached the wallet, whose popup can still sign and broadcast it. Check the
