@@ -1006,11 +1006,24 @@ describe('a wallet whose storing was refused', { timeout: 60_000 }, () => {
 });
 
 describe('a lock or a removal in another tab', { timeout: 60_000 }, () => {
-  async function lock(from: Tab) {
+  async function lockIn(from: Tab) {
     goTo(from);
     const { inMemoryKeyActions } = await import('@app/store/in-memory-key/in-memory-key.actions');
+    sent = [];
     act(() => void from.store.dispatch(inMemoryKeyActions.lockWallet()));
+    return inMemoryKeyActions.lockWallet.type;
+  }
+  /** The window of the stored wallet tells the others of its lock. */
+  async function lock(from: Tab) {
+    const type = await lockIn(from);
+    await waitFor(() => expect(sent).toContain(type));
     await ended();
+  }
+  /** A window with another wallet than the stored one tells nobody. */
+  async function lockOld(from: Tab) {
+    await lockIn(from);
+    await ended();
+    expect(sent).toEqual([]);
   }
   async function remove(from: Tab) {
     goTo(from);
@@ -1034,13 +1047,13 @@ describe('a lock or a removal in another tab', { timeout: 60_000 }, () => {
     await lock(mine);
     expect(closed).toEqual([]);
     // Nor does a tab with the same wallet close it, since another one is stored.
-    await lock(same);
+    await lockOld(same);
     expect(closed).toEqual([]);
     goTo(other);
     expect(await viewWords(first)).toBe(words);
     // The other way round: a tab whose wallet is not the stored one closes none.
     const newer = await openSame(RouteUrls.Home);
-    await lock(other);
+    await lockOld(other);
     expect(closed).toEqual([]);
     await remove(newer);
     expect(walletsStored()).toBe(0);
