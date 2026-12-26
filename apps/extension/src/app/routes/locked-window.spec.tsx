@@ -95,10 +95,9 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
     await unlock();
     await expectHomePage();
     const { queryClient } = await import('@app/common/persistence');
-    expect(queryClient.getQueryState(['cat21-agent-limits'])).toMatchObject({
-      status: 'success',
-      data: { accounts: {}, others: 'none', toCheck: [] },
-    });
+    const limits = queryClient.getQueryState(['cat21-agent-limits']);
+    expect(limits?.status).toBe('success');
+    expect(limits?.data).toEqual({ accounts: {}, others: 'none', toCheck: [] });
     expect(messages).toContain(JSON.stringify({ kind: 'read' }));
   });
 
