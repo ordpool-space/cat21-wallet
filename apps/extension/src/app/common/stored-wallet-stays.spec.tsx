@@ -734,6 +734,13 @@ function walletsIn(write: Record<string, unknown> | undefined) {
   return parsed.success ? parsed.data.softwareKeys.ids.length : 0;
 }
 
+describe('the backup button is ready once the Secret Key was shown', () => {
+  it.todo('and the page for the password follows it: a second new wallet');
+  it.todo('and the page for the password follows it: a page loaded again');
+  it.todo('and the page for the password follows it: a page opened by its address');
+  it.todo('and the page for the password keeps to the words it opened with');
+});
+
 describe('a stored wallet stays', { timeout: 60_000 }, () => {
   it('when a tab opened earlier begins a new one', async () => {
     const { older, mine, words } = await twoTabsAndAWallet();
