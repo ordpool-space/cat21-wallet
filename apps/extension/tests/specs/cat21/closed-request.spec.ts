@@ -4,6 +4,7 @@ import { type BrowserContext, type Page, expect } from '@playwright/test';
 import * as btc from '@scure/btc-signer';
 import { clickThatClosesPopup } from '@tests/click-that-closes-popup';
 import { TEST_PASSWORD } from '@tests/mocks/constants';
+import { mockNothingSpent } from '@tests/mocks/mock-nothing-spent';
 import {
   mockPlainSendAccount,
   openSendRequest,
@@ -97,6 +98,7 @@ test.describe('the closed window of a signPsbt request', () => {
   });
 
   async function serveCoin(context: BrowserContext, address = owner) {
+    await mockNothingSpent(context);
     await context.route(
       url => url.pathname.endsWith(`/tx/${txid}`),
       route =>

@@ -15,8 +15,9 @@ import type { NoteOptions, SendAnswer, SendOrder } from './send-order';
 import { SEND_REFUSALS, type SendRefusal, SendRefusedError } from './send-refusals';
 import {
   COIN_STANDINGS,
-  type CoinStanding,
   type HeldAs,
+  type StandingAnswer,
+  type StandingQuestion,
   isHeldAs,
   isOutpoint,
   isTxid,
@@ -27,14 +28,14 @@ export const SEND_PORT = 'cat21-send';
 export type SendRequest =
   | { kind: 'send'; order: SendOrder }
   | ({ kind: 'note'; order: SendOrder; outpoints: string[] } & NoteOptions)
-  | { kind: 'standing'; outpoints: string[]; txid: string | null }
+  | ({ kind: 'standing' } & StandingQuestion)
   | { kind: 'touched'; outpoints: string[] }
   | { kind: 'sent-bytes'; networkId: string; txid: string };
 
 export type SendReply =
   | { kind: 'send'; answer: SendAnswer }
   | { kind: 'note'; refusal: SendRefusal | null }
-  | { kind: 'standing'; standing: CoinStanding }
+  | ({ kind: 'standing' } & StandingAnswer)
   | { kind: 'touched'; held: [string, HeldAs][]; freed: string[] }
   | { kind: 'sent-bytes'; rawTx: string | null };
 
@@ -66,7 +67,11 @@ export function isSendRequest(message: unknown): message is SendRequest {
     case 'touched':
       return isOutpoints(message.outpoints);
     case 'standing':
-      return isOutpoints(message.outpoints) && (message.txid === null || isTxid(message.txid));
+      return (
+        isOutpoints(message.outpoints) &&
+        (message.txid === null || isTxid(message.txid)) &&
+        typeof message.networkId === 'string'
+      );
     case 'sent-bytes':
       return typeof message.networkId === 'string' && isTxid(message.txid);
     case 'send':
@@ -113,7 +118,9 @@ function isReply(value: unknown): value is SendReply {
   if (value.kind === 'send') return isAnswer(value.answer);
   if (value.kind === 'note') return value.refusal === null || isSendRefusal(value.refusal);
   if (value.kind === 'sent-bytes') return value.rawTx === null || typeof value.rawTx === 'string';
-  if (value.kind === 'standing') return COIN_STANDINGS.some(one => one === value.standing);
+  if (value.kind === 'standing') {
+    return COIN_STANDINGS.some(one => one === value.standing) && isOutpoints(value.unchecked);
+  }
   return (
     value.kind === 'touched' &&
     isOutpoints(value.freed) &&
@@ -138,12 +145,14 @@ type Connect = (info: { name: string }) => AskedPort;
 /**
  * Asks one question over a fresh connection; undefined without a well-formed answer.
  * Rejects with `ifNotAsked` when the browser does not hand the question over, as in a
- * page of a wallet that was reloaded meanwhile: nothing was done then.
+ * page of a wallet that was reloaded meanwhile: nothing was done then. `ended` stops
+ * the wait, not what was asked for.
  */
 function ask(
   connect: Connect,
   request: SendRequest,
-  ifNotAsked: SendRefusal
+  ifNotAsked: SendRefusal,
+  ended?: AbortSignal
 ): Promise<SendReply | undefined> {
   return new Promise((resolve, reject) => {
     try {
@@ -153,6 +162,12 @@ function ask(
         port.disconnect();
       });
       port.onDisconnect.addListener(() => resolve(undefined));
+      function stopWaiting() {
+        resolve(undefined);
+        port.disconnect();
+      }
+      if (ended?.aborted) return stopWaiting();
+      ended?.addEventListener('abort', stopWaiting, { once: true });
       port.postMessage(request);
     } catch (cause) {
       reject(new SendRefusedError(ifNotAsked, { cause }));
@@ -228,15 +243,23 @@ export async function noteOverPort(
   if (reply.refusal) throw new SendRefusedError(reply.refusal);
 }
 
-/** Whether a site may have coins signed (`CoinStanding`); rejects when that cannot be known. */
+/**
+ * Whether a site may have coins signed (`CoinStanding`); rejects when that cannot be known,
+ * or not before `ended`.
+ */
 export async function askStandingOf(
   connect: Connect,
-  outpoints: string[],
-  txid: string | null
-): Promise<CoinStanding> {
-  const reply = await ask(connect, { kind: 'standing', outpoints, txid }, 'spent-coins-unreadable');
+  question: StandingQuestion,
+  ended?: AbortSignal
+): Promise<StandingAnswer> {
+  const reply = await ask(
+    connect,
+    { kind: 'standing', ...question },
+    'spent-coins-unreadable',
+    ended
+  );
   if (reply?.kind !== 'standing') throw new SendRefusedError('spent-coins-unreadable');
-  return reply.standing;
+  return { standing: reply.standing, unchecked: reply.unchecked };
 }
 
 /**

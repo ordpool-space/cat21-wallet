@@ -1,4 +1,5 @@
 import { hex } from '@scure/base';
+import { spendersNotAsked } from '@tests/unit/spenders-not-asked';
 import { BroadcastNotSentError, BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -89,6 +90,7 @@ function browserSession() {
       inTurn: createOneAtATime(),
       now: () => Date.now(),
       readSpend,
+      ...spendersNotAsked,
     });
     const deps = {
       coins,
@@ -299,6 +301,7 @@ describe('between the note of the coins and the sending', () => {
         steps.push('read a coin');
         return Promise.reject(new TypeError('Failed to fetch'));
       },
+      ...spendersNotAsked,
     });
     const send = createSendTransaction({
       coins: {

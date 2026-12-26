@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { OUTSPEND_TIMEOUT_MS, readCoinSpend } from './outspend-read';
+import { OUTSPEND_TIMEOUT_MS, readCoinSpend, readCoinSpenders } from './outspend-read';
 
 const TXID = 'a1'.repeat(32);
 const TX_A = 'b1'.repeat(32);
@@ -129,9 +129,72 @@ describe(readCoinSpend.name, () => {
   });
 });
 
-describe('who spends the coins of a request', () => {
-  it.todo('names who spends each coin, in one question');
-  it.todo('asks nothing without a coin');
-  it.todo('has no answer for a coin the server does not know or answers for in another shape');
-  it.todo('asks about 120 transactions in three questions, and one that fails costs its own coins');
+describe(readCoinSpenders.name, () => {
+  const OTHER_TX = 'a2'.repeat(32);
+  const confirmed = { ...SPENT, txid: TX_B, status: { confirmed: true, block_height: 840_000 } };
+
+  it('names who spends each coin, in one question', async () => {
+    const fetched = answering([[UNSPENT, SPENT], [confirmed]]);
+    const spenders = await readCoinSpenders(API, [`${TXID}:0`, `${TXID}:1`, `${OTHER_TX}:0`]);
+    expect([...spenders]).toEqual([
+      [`${TXID}:0`, null],
+      [`${TXID}:1`, { txid: TX_A, isConfirmed: false }],
+      [`${OTHER_TX}:0`, { txid: TX_B, isConfirmed: true }],
+    ]);
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual([
+      `${API}/txs/outspends?txids=${TXID},${OTHER_TX}`,
+    ]);
+    expect(fetched.mock.calls[0][1]).toMatchObject({ cache: 'no-store' });
+  });
+
+  it('says that nobody spends a coin whose transaction the server does not know', async () => {
+    const fetched = answering([UNKNOWN]);
+    const spenders = await readCoinSpenders(`${API}/`, [`${TXID}:3`]);
+    expect([...spenders]).toEqual([[`${TXID}:3`, null]]);
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual([`${API}/txs/outspends?txids=${TXID}`]);
+  });
+
+  it('asks nothing without a coin', async () => {
+    const fetched = answering([]);
+    expect([...(await readCoinSpenders(API, []))]).toEqual([]);
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an output past the last one', [UNSPENT]],
+    ['a spend that does not say whether a block has it', [UNSPENT, { ...SPENT, status: {} }]],
+    ['a spend by nobody it names', [UNSPENT, { spent: true, status: { confirmed: true } }]],
+    ['a spend by no txid', [UNSPENT, { ...SPENT, txid: 'no' }]],
+    ['another shape of the coin', [UNSPENT, { spent: 'no' }]],
+    ['no list', null],
+  ])('says nothing about a coin on %s, and what it knows of the others', async (_label, own) => {
+    answering([own, [UNSPENT]]);
+    const spenders = await readCoinSpenders(API, [`${TXID}:1`, `${OTHER_TX}:0`]);
+    expect([...spenders]).toEqual([[`${OTHER_TX}:0`, null]]);
+  });
+
+  it.each([
+    ['an error status', [[UNSPENT]], 503],
+    ['an answer too few', [], 200],
+    ['no list', { error: 'busy' }, 200],
+  ])('says nothing on %s', async (_label, body, status) => {
+    answering(body, status);
+    expect([...(await readCoinSpenders(API, [`${TXID}:0`]))]).toEqual([]);
+  });
+
+  it('asks about 120 transactions in three questions, and one that fails costs its own coins', async () => {
+    const many = Array.from({ length: 120 }, (_, i) => i.toString(16).padStart(64, '0'));
+    vi.stubGlobal('fetch', (url: string) => {
+      const txids = new URL(url).searchParams.get('txids')?.split(',') ?? [];
+      const status = txids.includes(many[60]) ? 503 : 200;
+      return Promise.resolve(new Response(JSON.stringify(txids.map(() => [UNSPENT])), { status }));
+    });
+    const spenders = await readCoinSpenders(
+      API,
+      many.map(id => `${id}:0`)
+    );
+    expect([...spenders.keys()]).toEqual(
+      [...many.slice(0, 50), ...many.slice(100)].map(id => `${id}:0`)
+    );
+  });
 });

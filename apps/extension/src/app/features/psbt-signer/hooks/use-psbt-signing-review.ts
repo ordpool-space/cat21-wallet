@@ -54,7 +54,7 @@ interface PsbtSigningReview {
   /** Whether the wallet still works out its own addresses. */
   isReadingAddresses: boolean;
   coins: CoinsOnNetwork;
-  /** What this wallet did with the coins before. */
+  /** What is known about other transactions over the coins. */
   standing: ReturnType<typeof useCoinStanding>;
   /** Why the request is not signed, or `null`. */
   refusal: string | null;
@@ -122,6 +122,7 @@ export function usePsbtSigningReview({
   });
   const networkInputs = inputsOnNetwork(plan, coins.coinOf);
   const standing = useCoinStanding({
+    psbtHex,
     outpoints: plan.targets.map(({ outpoint }) => outpoint),
     txid: txidBeforeSigning(tx),
     willBroadcast,

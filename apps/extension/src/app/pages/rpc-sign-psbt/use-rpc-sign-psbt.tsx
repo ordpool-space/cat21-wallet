@@ -25,6 +25,7 @@ import { formatFiat } from '@app/common/fiat-value';
 import { SignPsbtArgs } from '@app/common/psbt/requests';
 import { useRpcSignPsbtParams } from '@app/common/psbt/use-psbt-request-params';
 import { requestKeyOfPage } from '@app/common/request-key';
+import { nothingSpent } from '@app/features/psbt-signer/coin-standing';
 import { finalizeOpenInputs } from '@app/features/psbt-signer/existing-signature';
 import { useDescriptorPsbtDetails } from '@app/features/psbt-signer/hooks/use-descriptor-psbt-details';
 import { useOpenRequest } from '@app/features/psbt-signer/hooks/use-open-request';
@@ -219,6 +220,7 @@ export function useRpcSignPsbt() {
       approvedCoins = [],
       fee,
       shown = nothingShown,
+      standing = nothingSpent,
       wait,
     }: SignPsbtArgs) {
       // HACK -- Cat21: the person cancelled already.
@@ -243,6 +245,7 @@ export function useRpcSignPsbt() {
           const signedTx = await signDescriptorPsbt(psbtHex, descriptor, {
             coins: approvedCoins,
             shown,
+            standing,
             isOpen,
             wait,
           });
@@ -343,7 +346,7 @@ export function useRpcSignPsbt() {
           tx,
           // HACK -- Cat21: the signer works out the inputs to sign. Upstream:
           // signingConfig: getDefaultSigningConfig(hexToBytes(psbtHex), signAtIndex),
-          approval: { coins: approvedCoins, shown, isOpen, wait },
+          approval: { coins: approvedCoins, shown, standing, isOpen, wait },
           request: signingRequestOf(signAtIndex),
         });
         hasSignature = true;

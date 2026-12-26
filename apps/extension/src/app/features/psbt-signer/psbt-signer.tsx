@@ -176,19 +176,23 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     change.assets.some(({ token }) => token === given.token)
   );
   if (consentsInPlace.length < consents.length) setConsents(consentsInPlace);
-  // HACK -- Cat21: a fee that could not be checked has a box of its own, unless the signatures fix
+  // HACK -- Cat21: a coin nobody could check for another transaction has a box of its own.
+  // So has a fee that could not be checked, unless the signatures fix
   // the one the request names. A very high one has a box too, and one tick stands for no other. A
   // tick is dropped as soon as its box is gone or is about another request, reason or amount, so it
   // does not count either when the earlier one comes back.
-  const [feeConsents, setFeeConsents] = useState<AssetConsent[]>([]);
-  const feeBoxes = [unknownFee, highFee].flatMap(fee => (fee?.token ? [{ token: fee.token }] : []));
-  function isOfFeeBox({ token }: AssetConsent) {
-    return feeBoxes.some(box => box.token === token);
+  const [ownConsents, setOwnConsents] = useState<AssetConsent[]>([]);
+  const notCheckedToken = review.refusal === null ? review.standing.notCheckedToken : null;
+  const ownBoxes = [notCheckedToken, unknownFee?.token, highFee?.token].flatMap(token =>
+    token ? [{ token }] : []
+  );
+  function isOfOwnBox({ token }: AssetConsent) {
+    return ownBoxes.some(box => box.token === token);
   }
-  if (!feeConsents.every(isOfFeeBox)) setFeeConsents(feeConsents.filter(isOfFeeBox));
+  if (!ownConsents.every(isOfOwnBox)) setOwnConsents(ownConsents.filter(isOfOwnBox));
   const boxes = [
     ...change.assets.map(({ token }) => ({ token, given: consents })),
-    ...feeBoxes.map(({ token }) => ({ token, given: feeConsents })),
+    ...ownBoxes.map(({ token }) => ({ token, given: ownConsents })),
   ];
   const ticked = boxes.filter(box => consentGiven(box, box.given)).map(({ token }) => token);
   const isEveryBoxTicked = ticked.length === boxes.length;
@@ -216,6 +220,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     ownAddresses,
     review.refusal,
     review.standing.note,
+    notCheckedToken,
     review.fee,
     review.shown,
     named.contents,
@@ -259,7 +264,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
   function onReadAgain(read: () => void) {
     if (signing.isStarted()) return;
     setConsents([]);
-    setFeeConsents([]);
+    setOwnConsents([]);
     setIsNew(false);
     read();
   }
@@ -285,6 +290,13 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
       inputs: psbtTxInputs,
       // HACK -- Cat21: the coins of this dialog, for the signer.
       ...approved,
+      standing: {
+        ...review.standing.answer,
+        unchecked:
+          notCheckedToken && ticked.includes(notCheckedToken)
+            ? review.standing.answer.unchecked
+            : [],
+      },
       shown: {
         ...review.shown,
         fastestRate: review.fastestRate.rate,
@@ -438,6 +450,15 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
               {review.standing.note}
             </Callout>
           ) : null}
+          {/* HACK -- Cat21: nobody could tell whether a coin is spent. */}
+          {notCheckedToken ? (
+            <Psbt.PsbtSpentNotChecked
+              token={notCheckedToken}
+              given={ownConsents}
+              onChange={given => onBoxClick(() => setOwnConsents(given))}
+              isOff={signing.isRunning}
+            />
+          ) : null}
           {/* HACK -- Cat21: no amount, not even a folded one, of a request that is refused
               because of its coins: the site alone says it. */}
           {descriptor && !review.areAmountsUnproven ? (
@@ -484,8 +505,8 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
           {unknownFee ? (
             <Psbt.PsbtUnknownFee
               fee={unknownFee}
-              given={feeConsents}
-              onChange={given => onBoxClick(() => setFeeConsents(given))}
+              given={ownConsents}
+              onChange={given => onBoxClick(() => setOwnConsents(given))}
               isOff={signing.isRunning}
             />
           ) : null}
@@ -493,8 +514,8 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
           {highFee ? (
             <Psbt.PsbtHighFee
               fee={highFee}
-              given={feeConsents}
-              onChange={given => onBoxClick(() => setFeeConsents(given))}
+              given={ownConsents}
+              onChange={given => onBoxClick(() => setOwnConsents(given))}
               isOff={signing.isRunning}
             />
           ) : null}

@@ -1,3 +1,6 @@
+import { isTxid } from '@shared/cat21/spent-outpoints';
+import { logger } from '@shared/logger';
+
 /** How long one outspend read may take: an agent's call and a send wait for it. */
 export const OUTSPEND_TIMEOUT_MS = 5_000;
 
@@ -24,10 +27,13 @@ export interface CoinQuestion {
  * with `[]` for a transaction it does not know).
  */
 async function readOutspends(bitcoinUrl: string, txids: string[]): Promise<unknown[]> {
-  const response = await fetch(`${bitcoinUrl}/txs/outspends?txids=${txids.join(',')}`, {
-    cache: 'no-store',
-    signal: AbortSignal.timeout(OUTSPEND_TIMEOUT_MS),
-  });
+  const response = await fetch(
+    `${bitcoinUrl.replace(/\/+$/u, '')}/txs/outspends?txids=${txids.join(',')}`,
+    {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(OUTSPEND_TIMEOUT_MS),
+    }
+  );
   if (!response.ok) throw new Error(`outspends: HTTP ${response.status}`);
   const answer: unknown = await response.json();
   if (!Array.isArray(answer) || answer.length !== txids.length)
@@ -79,4 +85,65 @@ export async function readCoinSpend(
   );
   if (answers.includes('confirmed')) return 'confirmed';
   return answers.includes('unconfirmed') ? 'unconfirmed' : 'unspent';
+}
+
+/** The transaction the network says spends a coin, and whether a block has it. */
+export interface CoinSpender {
+  txid: string;
+  isConfirmed: boolean;
+}
+
+/**
+ * Who spends output `vout` by the server's answer about its transaction; null for
+ * nobody, undefined when the answer does not say. A server that does not know the
+ * transaction (`[]`) knows nothing that spends it.
+ */
+function spenderIn(outputs: unknown, vout: number): CoinSpender | null | undefined {
+  if (!Array.isArray(outputs)) return undefined;
+  if (outputs.length === 0) return null;
+  const spend: unknown = outputs[vout];
+  if (!isRecord(spend)) return undefined;
+  if (spend.spent === false) return null;
+  const { spent, status, txid } = spend;
+  if (spent !== true || !isTxid(txid)) return undefined;
+  if (!isRecord(status) || typeof status.confirmed !== 'boolean') return undefined;
+  return { txid, isConfirmed: status.confirmed };
+}
+
+/**
+ * Who spends each coin, asked now, whoever made the transaction: null for nobody. A coin
+ * the server does not answer for is missing. It takes one question for each
+ * `TXIDS_PER_QUESTION` transactions the coins come from, all at the same time, and one
+ * that fails costs only its own coins.
+ */
+export async function readCoinSpenders(
+  bitcoinUrl: string,
+  outpoints: readonly string[]
+): Promise<Map<string, CoinSpender | null>> {
+  const coins = outpoints.map(outpoint => {
+    const [txid, vout] = outpoint.split(':');
+    return { outpoint, txid, vout: Number(vout) };
+  });
+  const txids = [...new Set(coins.map(({ txid }) => txid))];
+  const questions = Array.from({ length: Math.ceil(txids.length / TXIDS_PER_QUESTION) }, (_, i) =>
+    txids.slice(i * TXIDS_PER_QUESTION, (i + 1) * TXIDS_PER_QUESTION)
+  );
+  const answers = await Promise.all(
+    questions.map(async question => {
+      try {
+        const answer = await readOutspends(bitcoinUrl, question);
+        return question.map((txid, i): [string, unknown] => [txid, answer[i]]);
+      } catch (err) {
+        logger.error('The network did not say who spends the coins of a request', err);
+        return [];
+      }
+    })
+  );
+  const outputsOf = new Map(answers.flat());
+  return new Map(
+    coins.flatMap(({ outpoint, txid, vout }): [string, CoinSpender | null][] => {
+      const spender = spenderIn(outputsOf.get(txid), vout);
+      return spender === undefined ? [] : [[outpoint, spender]];
+    })
+  );
 }

@@ -2,9 +2,12 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { text } from 'node:stream/consumers';
 
+import type { esploraTransaction } from '../unit/esplora-tx-fetch';
+
 /**
  * A bitcoin API on this machine that takes a broadcast and never answers it.
- * Every address is unused, and a transaction is known when `transactions` has it.
+ * Every address is unused, and a transaction is known when `transactions` has it,
+ * its outputs unspent.
  *
  * A window that closes ends the routes of its page, and the browser then sends
  * a request a route still held. So a test that closes a window while its
@@ -13,7 +16,7 @@ import { text } from 'node:stream/consumers';
  */
 export async function startLoopbackBitcoinApi() {
   const posted: string[] = [];
-  const transactions = new Map<string, unknown>();
+  const transactions = new Map<string, ReturnType<typeof esploraTransaction>>();
   const askedAddresses: string[] = [];
   const server = createServer(async (request, response) => {
     if (request.method === 'POST') {
@@ -25,6 +28,15 @@ export async function startLoopbackBitcoinApi() {
       askedAddresses.push(address);
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end('[]');
+      return;
+    }
+    const [, txids] = /\/txs\/outspends\?txids=([^&]+)/u.exec(request.url ?? '') ?? [];
+    if (txids !== undefined) {
+      const spends = txids
+        .split(',')
+        .map(txid => transactions.get(txid)?.vout.map(() => ({ spent: false })) ?? []);
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify(spends));
       return;
     }
     const transaction = transactions.get(request.url?.split('/tx/')[1] ?? '');

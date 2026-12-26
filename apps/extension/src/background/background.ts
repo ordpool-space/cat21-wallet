@@ -62,7 +62,7 @@ import { makeReadOnlyProbeWires } from './cat21/make-read-only-probe-wires';
 import { answerCat21SpendPort } from './cat21/manual-spend-booking';
 import { createOneAtATime } from './cat21/one-at-a-time';
 import { assertOrderInUse } from './cat21/order-in-use';
-import { readCoinSpend } from './cat21/outspend-read';
+import { readCoinSpend, readCoinSpenders } from './cat21/outspend-read';
 import { fetchCat21Request } from './cat21/popup-bridge';
 import { postTransaction } from './cat21/post-transaction';
 import { answerSendPort } from './cat21/send-port';
@@ -262,6 +262,9 @@ const spentCoins = createSpentCoins({
   now: () => Date.now(),
   readSpend: (network, question) =>
     readCoinSpend(defaultNetworksKeyedById[network].chain.bitcoin.bitcoinUrl, question),
+  // Who spends the coins of a request is asked where the request is for.
+  readSpenders: readCoinSpenders,
+  networkOf: readStoredNetwork,
 });
 // HACK -- Cat21: key access on this worker's storage areas.
 const keyAccess = keyAccessOn({ session: unlockedSession, local: chrome.storage.local });

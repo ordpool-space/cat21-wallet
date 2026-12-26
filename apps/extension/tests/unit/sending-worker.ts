@@ -5,7 +5,7 @@ import { defaultNetworksKeyedById } from '@leather.io/models';
 import type { SendOrder } from '@shared/cat21/send-order';
 
 import { createOneAtATime } from '@background/cat21/one-at-a-time';
-import type { CoinSpend } from '@background/cat21/outspend-read';
+import type { CoinSpend, CoinSpender } from '@background/cat21/outspend-read';
 import { answerSendPort } from '@background/cat21/send-port';
 import { createNoteTransaction, createSendTransaction } from '@background/cat21/send-transaction';
 import { createSpentCoins } from '@background/cat21/spent-coins';
@@ -33,8 +33,19 @@ export function sendingWorker(
   post: (rawTx: string, bitcoinUrl: string) => Promise<Response>,
   condition: (order: SendOrder) => Promise<void> = () => Promise.resolve(),
   readSpend: () => Promise<CoinSpend> = () =>
-    Promise.reject(new Error('the network is not asked here'))
+    Promise.reject(new Error('the network is not asked here')),
+  /** Who spends the coins of a request: nobody, unless a spec says so. */
+  readSpenders: (
+    bitcoinUrl: string,
+    outpoints: readonly string[]
+  ) => Promise<Map<string, CoinSpender | null>> = (_, outpoints) =>
+    Promise.resolve(new Map(outpoints.map(outpoint => [outpoint, null])))
 ) {
+  function networkOf(id: string) {
+    return Promise.resolve(
+      Object.values(defaultNetworksKeyedById).find(network => network.id === id)
+    );
+  }
   let isStorageFull = false;
   const session = new Map<string, unknown>();
   const coins = createSpentCoins({
@@ -51,12 +62,13 @@ export function sendingWorker(
     inTurn: createOneAtATime(),
     now: () => Date.now(),
     readSpend,
+    readSpenders,
+    networkOf,
   });
   const conditions = [vi.fn(condition)];
   const deps = {
     coins,
-    networkOf: (id: string) =>
-      Promise.resolve(Object.values(defaultNetworksKeyedById).find(network => network.id === id)),
+    networkOf,
     conditions,
   };
   const sendTransaction = createSendTransaction({

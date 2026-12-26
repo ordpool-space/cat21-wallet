@@ -1,5 +1,7 @@
 import type { BitcoinNetworkModes } from '@leather.io/models';
 
+import type { StandingAnswer } from '@shared/cat21/spent-outpoints';
+
 import type { InputForm } from './input-form';
 import type { ParentTransaction } from './parent-transaction';
 import type { ScopedInput } from './signature-scope';
@@ -186,6 +188,8 @@ export interface SigningWait {
 /** What the person approved with Confirm, while their dialog is open. */
 export interface RequestApproval {
   coins: ApprovedCoin[];
+  /** What the dialog said about other transactions over the coins, as far as the person agreed. */
+  standing: StandingAnswer;
   /** What the dialog showed; the signer hands out no other signature. */
   shown: ShownRequest;
   isOpen(): boolean;

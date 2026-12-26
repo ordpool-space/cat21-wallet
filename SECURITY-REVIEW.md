@@ -298,6 +298,13 @@ is signed as a whole or not at all:
   script, amount and the form of the address (bc1, tb1, bcrt1 and the legacy
   forms). Every input has to match the network. An amount that is no whole
   number of sats is an answer it cannot read.
+- The network is asked who spends each coin the wallet signs for
+  (`standingOf`, `spent-coins.ts`), before Confirm and once more after it. A coin
+  another transaction spends is refused, whoever made that one. Without an answer the
+  dialog takes a tick, and after Confirm nothing is signed without it. A coin this
+  wallet signed for since the dialog opened is refused as well. When two windows sign
+  for one coin at the same moment both may get a signature; only one of the two
+  transactions can go through.
 
 | The network's answer | Mainnet | Test networks |
 |---|---|---|

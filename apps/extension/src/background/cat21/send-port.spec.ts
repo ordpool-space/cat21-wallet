@@ -11,7 +11,7 @@ import {
 } from '@shared/cat21/send-messages';
 import type { SendOrder } from '@shared/cat21/send-order';
 import { SEND_REFUSALS, SendRefusedError } from '@shared/cat21/send-refusals';
-import type { CoinStanding } from '@shared/cat21/spent-outpoints';
+import type { StandingAnswer, StandingQuestion } from '@shared/cat21/spent-outpoints';
 
 import { answerSendPort } from './send-port';
 
@@ -48,8 +48,8 @@ function connected() {
         Promise.resolve()
     ),
     coins: {
-      standingOf: vi.fn((_outpoints: readonly string[], _txid: string | null) =>
-        Promise.resolve<CoinStanding>('signed-before')
+      standingOf: vi.fn((_question: StandingQuestion) =>
+        Promise.resolve<StandingAnswer>({ standing: 'signed-before', unchecked: [OTHER] })
       ),
       touchedAmong: vi.fn((_outpoints: readonly string[]) =>
         Promise.resolve({
@@ -179,16 +179,31 @@ describe('a window has a transaction noted that somebody else gets', () => {
 });
 
 describe('a window asks whether a site may have coins signed', () => {
-  it('and gets the answer', async () => {
+  const question = { outpoints: [COIN, OTHER], txid: TXID, networkId: 'an-added-network' };
+
+  it('and gets the answer, with the coins nobody could tell about', async () => {
     const { wires, connect } = connected();
-    expect(await askStandingOf(connect, [COIN], TXID)).toBe('signed-before');
-    expect(wires.coins.standingOf).toHaveBeenCalledWith([COIN], TXID);
+    expect(await askStandingOf(connect, question)).toEqual({
+      standing: 'signed-before',
+      unchecked: [OTHER],
+    });
+    expect(wires.coins.standingOf.mock.calls).toEqual([[question]]);
+  });
+
+  it('and waits no longer than it is told to', async () => {
+    const { wires, connect } = connected();
+    wires.coins.standingOf.mockReturnValueOnce(new Promise(() => undefined));
+    const end = new AbortController();
+    const asked = askStandingOf(connect, question, end.signal);
+    await vi.waitFor(() => expect(wires.coins.standingOf).toHaveBeenCalled());
+    end.abort();
+    await expect(asked).rejects.toMatchObject({ reason: 'spent-coins-unreadable' });
   });
 
   it('and is refused when that cannot be known', async () => {
     const { wires, connect } = connected();
     wires.coins.standingOf.mockRejectedValueOnce(new Error('HTTP 503'));
-    await expect(askStandingOf(connect, [COIN], null)).rejects.toMatchObject({
+    await expect(askStandingOf(connect, question)).rejects.toMatchObject({
       reason: 'spent-coins-unreadable',
     });
   });
@@ -225,7 +240,7 @@ const questions: [
   ],
   [
     'standing',
-    connect => askStandingOf(connect, [COIN], null),
+    connect => askStandingOf(connect, { outpoints: [COIN], txid: null, networkId: 'mainnet' }),
     new SendRefusedError('spent-coins-unreadable'),
   ],
   [
@@ -253,7 +268,9 @@ describe('a window takes no answer of another shape', () => {
     { kind: 'send', answer: { result: 'done' } },
     { kind: 'note' },
     { kind: 'note', refusal: 'tired' },
-    { kind: 'standing', standing: 'fine' },
+    { kind: 'standing', standing: 'fine', unchecked: [] },
+    { kind: 'standing', standing: 'free' },
+    { kind: 'standing', standing: 'free', unchecked: ['11:0'] },
     { kind: 'touched', held: [], freed: ['11:0'] },
     { kind: 'touched', held: [[COIN, 'fine']], freed: [] },
     { kind: 'touched', held: [[COIN]], freed: [] },
@@ -315,7 +332,7 @@ describe('the service worker cuts off, before anything is read or sent', () => {
   it.each([
     ['send', { kind: 'send', order: ORDER }],
     ['note', { kind: 'note', order: ORDER, outpoints: [COIN], mayShareUnclear: false }],
-    ['standing', { kind: 'standing', outpoints: [COIN], txid: null }],
+    ['standing', { kind: 'standing', outpoints: [COIN], txid: null, networkId: 'mainnet' }],
     ['touched', { kind: 'touched', outpoints: [COIN] }],
     ['sent-bytes', { kind: 'sent-bytes', networkId: 'mainnet', txid: TXID }],
   ])('any sender but our own pages: %s', async (_label, message) => {
@@ -354,7 +371,11 @@ describe('the service worker cuts off, before anything is read or sent', () => {
     ['a coin that is none', { kind: 'touched', outpoints: ['11:0'] }],
     ['a note without an order', { kind: 'note', outpoints: [COIN] }],
     ['a note without its coins', { kind: 'note', order: ORDER }],
-    ['a txid that is none', { kind: 'standing', outpoints: [COIN], txid: '11' }],
+    [
+      'a txid that is none',
+      { kind: 'standing', outpoints: [COIN], txid: '11', networkId: 'mainnet' },
+    ],
+    ['coins on no network', { kind: 'standing', outpoints: [COIN], txid: null }],
     ['the bytes of no transaction', { kind: 'sent-bytes', networkId: 'mainnet', txid: '11' }],
     ['the bytes on no network', { kind: 'sent-bytes', txid: TXID }],
   ])('a question of another shape: %s', async (_label, message) => {
@@ -362,10 +383,4 @@ describe('the service worker cuts off, before anything is read or sent', () => {
     expect(disconnect).toHaveBeenCalledTimes(1);
     expect(wires.sendTransaction).not.toHaveBeenCalled();
   });
-});
-
-describe('a window asks whether the coins of a request are spent', () => {
-  it.todo('and gets the answer, with the coins nobody could tell about');
-  it.todo('and waits no longer than it is told to');
-  it.todo('and is cut off when it names no network');
 });

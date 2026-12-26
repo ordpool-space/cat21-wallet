@@ -33,6 +33,8 @@
  * Storage that cannot be read, holds another shape or does not take a note
  * refuses (`SpentCoinsError`); it is never read as empty.
  */
+import type { NetworkConfiguration } from '@leather.io/models';
+
 import type { BroadcastOutcome } from '@shared/cat21/after-broadcast';
 import { type SpentCoinRefusal, UNCONFIRMED_ASK_MS } from '@shared/cat21/spent-coin-refusals';
 import {
@@ -41,6 +43,8 @@ import {
   type HeldAs,
   type SpendAttempt,
   type SpendOutcome,
+  type StandingAnswer,
+  type StandingQuestion,
   isFixedNetworkId,
   isOutpoint,
   isTxid,
@@ -49,7 +53,7 @@ import {
 import { logger } from '@shared/logger';
 
 import type { createOneAtATime } from './one-at-a-time';
-import type { CoinQuestion, CoinSpend } from './outspend-read';
+import type { CoinQuestion, CoinSpend, CoinSpender } from './outspend-read';
 
 const SPENT_COINS_KEY = 'cat21:spent-coins';
 
@@ -117,6 +121,13 @@ interface SpentCoinsDeps {
   now(): number;
   /** Asks the fixed server of `network` what became of the coin; rejects when it cannot tell. */
   readSpend(network: SpendAttempt['network'], question: CoinQuestion): Promise<CoinSpend>;
+  /** Asks a server who spends each coin; one it does not answer for is missing. */
+  readSpenders(
+    bitcoinUrl: string,
+    outpoints: readonly string[]
+  ): Promise<ReadonlyMap<string, CoinSpender | null>>;
+  /** The network stored under this id. */
+  networkOf(id: string): Promise<NetworkConfiguration | undefined>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -195,6 +206,18 @@ function outcomeOf(coin: SpentCoin): SpendOutcome | null {
   if (notes.length === 0 && !coin.answer) return null;
   // One clear broadcast is enough: the coin is spent, whatever became of another.
   return notes.some(({ outcome }) => outcome !== 'unclear') ? 'sent' : 'unclear';
+}
+
+/**
+ * What the notes say about a coin for the transaction `txid`; `free` when they hold it
+ * for no other one.
+ */
+function notedStanding(coin: SpentCoin, txid: string | null): CoinStanding {
+  if (maySendAgain(coin, txid ?? '')) return 'free';
+  const outcome = outcomeOf(coin);
+  if (outcome === 'sent') return coin.answer?.spend === 'confirmed' ? 'spent-in-block' : 'spent';
+  if (outcome) return 'signed-before';
+  return coin.freedFrom.every(earlier => earlier === txid) ? 'free' : 'freed';
 }
 
 /** The id of the line that has `txid` on `network`; null when nobody noted it there. */
@@ -327,7 +350,14 @@ export interface TouchedCoins {
   freed: ReadonlySet<string>;
 }
 
-export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDeps) {
+export function createSpentCoins({
+  area,
+  inTurn,
+  now,
+  readSpend,
+  readSpenders,
+  networkOf,
+}: SpentCoinsDeps) {
   /** The tries `lastLook` refused whose note the storage did not let go: they never went out. */
   const refusedAtLast = new Set<string>();
 
@@ -353,6 +383,22 @@ export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDep
       await area.set({ ...others, [SPENT_COINS_KEY]: Object.fromEntries(coins) });
     } catch (cause) {
       throw new SpentCoinsError({ cause });
+    }
+  }
+
+  /** Who spends the coins on the network `networkId`; without an answer none is in it. */
+  async function spendersOf(
+    outpoints: string[],
+    networkId: string
+  ): Promise<ReadonlyMap<string, CoinSpender | null>> {
+    if (outpoints.length === 0) return new Map();
+    try {
+      const network = await networkOf(networkId);
+      if (!network) throw new Error('The wallet has no such network');
+      return await readSpenders(network.chain.bitcoin.bitcoinUrl, outpoints);
+    } catch (err) {
+      logger.error('Who spends the coins of a request could not be asked', err);
+      return new Map();
     }
   }
 
@@ -525,30 +571,50 @@ export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDep
     },
 
     /**
-     * Whether a site may have `outpoints` signed for the transaction `txid` (null when
-     * it is not known yet), worst answer first. The network is asked about a coin whose
+     * Whether a site may have `outpoints` signed for the transaction `txid`, worst answer
+     * first. Who spends a coin is asked at the server of the network the request is for,
+     * whoever made that transaction; a coin it does not answer for is `unchecked`, never
+     * free. The fixed server of its own network is asked about a coin whose
      * other transaction may not be out, also when it has freed the coin once: that
-     * transaction can still come. Its answer is not kept. Rejects when it cannot tell.
+     * transaction can still come. No answer is kept. Rejects when the notes cannot be
+     * read, or that server does not answer.
      */
-    async standingOf(outpoints: readonly string[], txid: string | null): Promise<CoinStanding> {
+    async standingOf({ outpoints, txid, networkId }: StandingQuestion): Promise<StandingAnswer> {
       const coins = await inTurn(load);
+      const noted = outpoints.map(outpoint => {
+        const coin = coins.get(outpoint);
+        return { outpoint, coin, standing: coin ? notedStanding(coin, txid) : 'free' };
+      });
+      // A sent one is held already; whether a block has it is still to be told.
+      function isAskedHere({ standing }: (typeof noted)[number]) {
+        return standing === 'free' || standing === 'spent';
+      }
+      const asked = spendersOf(
+        noted.filter(isAskedHere).map(({ outpoint }) => outpoint),
+        networkId
+      );
+      const unchecked: string[] = [];
       const standings = await Promise.all(
-        outpoints.map(async (outpoint): Promise<CoinStanding> => {
-          const coin = coins.get(outpoint);
-          if (!coin || maySendAgain(coin, txid ?? '')) return 'free';
-          const outcome = outcomeOf(coin);
-          if (outcome === 'sent') return 'spent';
-          if (!outcome && coin.freedFrom.every(earlier => earlier === txid)) return 'free';
+        noted.map(async (one): Promise<CoinStanding> => {
+          const { outpoint, coin, standing } = one;
+          if (isAskedHere(one)) {
+            const spender = (await asked).get(outpoint);
+            if (standing === 'spent') return spender?.isConfirmed ? 'spent-in-block' : 'spent';
+            if (spender === undefined) unchecked.push(outpoint);
+            if (!spender || spender.txid === txid) return 'free';
+            return spender.isConfirmed ? 'spent-in-block' : 'spent';
+          }
+          if (!coin || standing === 'spent-in-block') return standing;
           const spentBy = [...coin.notes.map(note => note.txid), ...coin.freedFrom];
           const spend = await readSpend(coin.network, { outpoint, spentBy });
-          if (spend !== 'unspent') return 'spent';
-          return outcome ? 'signed-before' : 'freed';
+          if (spend === 'unspent') return standing;
+          return spend === 'confirmed' ? 'spent-in-block' : 'spent';
         })
       );
-      return (
-        COIN_STANDINGS.find(standing => standing !== 'free' && standings.includes(standing)) ??
-        'free'
-      );
+      return {
+        standing: COIN_STANDINGS.find(standing => standings.includes(standing)) ?? 'free',
+        unchecked,
+      };
     },
 
     /**

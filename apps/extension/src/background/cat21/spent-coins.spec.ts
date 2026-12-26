@@ -1,12 +1,17 @@
+import { spendersNotAsked } from '@tests/unit/spenders-not-asked';
 import { describe, expect, it, vi } from 'vitest';
 
-import { WalletDefaultNetworkConfigurationIds as NetworkIds } from '@leather.io/models';
+import {
+  type NetworkConfiguration,
+  WalletDefaultNetworkConfigurationIds as NetworkIds,
+  defaultNetworksKeyedById,
+} from '@leather.io/models';
 
 import { UNCONFIRMED_ASK_MS } from '@shared/cat21/spent-coin-refusals';
 import type { SpendAttempt } from '@shared/cat21/spent-outpoints';
 
 import { createOneAtATime } from './one-at-a-time';
-import type { CoinQuestion, CoinSpend } from './outspend-read';
+import type { CoinQuestion, CoinSpend, CoinSpender } from './outspend-read';
 import { RELEASE_MS, SECOND_LOOK_MS, createSpentCoins } from './spent-coins';
 
 const KEY = 'cat21:spent-coins';
@@ -25,6 +30,10 @@ function browserSession() {
   const readSpend = vi.fn((_network: NetworkIds, _question: CoinQuestion) =>
     Promise.resolve<CoinSpend>('unspent')
   );
+  const readSpenders = vi.fn((_bitcoinUrl: string, outpoints: readonly string[]) =>
+    Promise.resolve(new Map<string, CoinSpender | null>(outpoints.map(one => [one, null])))
+  );
+  const networks = new Map<string, NetworkConfiguration>(Object.entries(defaultNetworksKeyedById));
   const area = {
     get: (key: string) =>
       fails.get
@@ -41,8 +50,17 @@ function browserSession() {
     fails,
     clock,
     readSpend,
+    readSpenders,
+    networks,
     startWorker: () =>
-      createSpentCoins({ area, inTurn: createOneAtATime(), now: () => clock.ms, readSpend }),
+      createSpentCoins({
+        area,
+        inTurn: createOneAtATime(),
+        now: () => clock.ms,
+        readSpend,
+        readSpenders,
+        networkOf: id => Promise.resolve(networks.get(id)),
+      }),
     /** One try to send `txid`, which spends `outpoints`. */
     tryOf(txid: string, outpoints = [COIN], network = NetworkIds.mainnet): SpendAttempt {
       tries += 1;
@@ -715,6 +733,7 @@ describe('what else goes with the notes', () => {
       inTurn: createOneAtATime(),
       now: () => 1,
       readSpend: () => Promise.resolve<CoinSpend>('unspent'),
+      ...spendersNotAsked,
     });
     const { tryOf } = browserSession();
     await worker.hold(tryOf(TX_A), { alsoStore: { 'a-request': 'sending' } });
@@ -746,6 +765,10 @@ describe('what else goes with the notes', () => {
 });
 
 describe('a transaction a site gets signed', () => {
+  async function standingOf(worker: Worker, outpoints: string[], txid: string | null) {
+    return (await worker.standingOf({ outpoints, txid, networkId: 'mainnet' })).standing;
+  }
+
   it('may share a coin whose other transaction is not known to be out, and no other', async () => {
     const { startWorker, tryOf } = browserSession();
     const worker = startWorker();
@@ -760,23 +783,23 @@ describe('a transaction a site gets signed', () => {
   it('finds a coin free without a note, or with one of the same transaction', async () => {
     const { startWorker, tryOf, readSpend } = browserSession();
     const worker = startWorker();
-    expect(await worker.standingOf([COIN], TX_A)).toBe('free');
+    expect(await standingOf(worker, [COIN], TX_A)).toBe('free');
     await worker.hold(tryOf(TX_A));
-    expect(await worker.standingOf([COIN], TX_A)).toBe('free');
+    expect(await standingOf(worker, [COIN], TX_A)).toBe('free');
     expect(readSpend).not.toHaveBeenCalled();
   });
 
   it.each<[CoinSpend, string]>([
     ['unspent', 'signed-before'],
     ['unconfirmed', 'spent'],
-    ['confirmed', 'spent'],
+    ['confirmed', 'spent-in-block'],
   ])('asks the network about a coin signed for before: %s', async (spend, standing) => {
     const { startWorker, tryOf, readSpend, items } = browserSession();
     const worker = startWorker();
     await worker.hold(tryOf(TX_A));
     const before = structuredClone(items.get(KEY));
     readSpend.mockResolvedValueOnce(spend);
-    expect(await worker.standingOf([OTHER, COIN], TX_B)).toBe(standing);
+    expect(await standingOf(worker, [OTHER, COIN], TX_B)).toBe(standing);
     expect(readSpend.mock.calls).toEqual([
       [NetworkIds.mainnet, { outpoint: COIN, spentBy: [TX_A] }],
     ]);
@@ -800,11 +823,11 @@ describe('a transaction a site gets signed', () => {
   it.each<[CoinSpend, string]>([
     ['unspent', 'freed'],
     ['unconfirmed', 'spent'],
-    ['confirmed', 'spent'],
+    ['confirmed', 'spent-in-block'],
   ])('finds a freed coin signed for before, which can still be spent: %s', async (spend, found) => {
     const { worker, readSpend } = await freedCoin();
     readSpend.mockResolvedValueOnce(spend);
-    expect(await worker.standingOf([OTHER, COIN], TX_B)).toBe(found);
+    expect(await standingOf(worker, [OTHER, COIN], TX_B)).toBe(found);
     expect(readSpend.mock.calls).toEqual([
       [NetworkIds.mainnet, { outpoint: COIN, spentBy: [TX_A] }],
     ]);
@@ -812,18 +835,27 @@ describe('a transaction a site gets signed', () => {
 
   it('finds a freed coin free for the transaction it was held for', async () => {
     const { worker, readSpend } = await freedCoin();
-    expect(await worker.standingOf([COIN], TX_A)).toBe('free');
+    expect(await standingOf(worker, [COIN], TX_A)).toBe('free');
     expect(readSpend).not.toHaveBeenCalled();
   });
 
-  it('finds a coin of a sent transaction spent, without asking', async () => {
-    const { startWorker, tryOf, readSpend } = browserSession();
+  it('finds a coin of a sent transaction spent, also when the network does not say', async () => {
+    const { startWorker, tryOf, readSpend, readSpenders } = browserSession();
     const worker = startWorker();
     const first = tryOf(TX_A);
     await worker.hold(first);
     await worker.settle(first, 'sent');
-    expect(await worker.standingOf([COIN], null)).toBe('spent');
+    expect(await standingOf(worker, [COIN], null)).toBe('spent');
     expect(readSpend).not.toHaveBeenCalled();
+    readSpenders.mockResolvedValue(new Map([[COIN, { txid: TX_A, isConfirmed: true }]]));
+    expect(await standingOf(worker, [COIN], null)).toBe('spent-in-block');
+    readSpenders.mockResolvedValue(new Map());
+    expect(
+      await worker.standingOf({ outpoints: [COIN], txid: null, networkId: 'mainnet' })
+    ).toEqual({
+      standing: 'spent',
+      unchecked: [],
+    });
   });
 
   it('gets no answer while the network or the storage gives none', async () => {
@@ -831,16 +863,67 @@ describe('a transaction a site gets signed', () => {
     const worker = startWorker();
     await worker.hold(tryOf(TX_A));
     readSpend.mockRejectedValueOnce(new Error('HTTP 503'));
-    await expect(worker.standingOf([COIN], TX_B)).rejects.toThrow('HTTP 503');
+    await expect(standingOf(worker, [COIN], TX_B)).rejects.toThrow('HTTP 503');
     fails.get = true;
-    await expect(worker.standingOf([COIN], TX_B)).rejects.toThrow('spent-coins-unreadable');
+    await expect(standingOf(worker, [COIN], TX_B)).rejects.toThrow('spent-coins-unreadable');
   });
 });
 
 describe('the coins of a request, and who spends them on its network', () => {
-  it.todo('a coin without a note is spent by another transaction, and free for the same one');
-  it.todo('names each coin nobody answered for, and says the worst of the others');
-  it.todo('names every coin when the question fails');
-  it.todo('asks the server of a network the person added, and none for one that is gone');
-  it.todo('asks also about a coin noted for this very transaction');
+  const elsewhere = { txid: TX_B, isConfirmed: false };
+  function ask(worker: Worker, outpoints = [COIN], networkId = 'mainnet') {
+    return worker.standingOf({ outpoints, txid: TX_A, networkId });
+  }
+  const mainnetApi = defaultNetworksKeyedById[NetworkIds.mainnet].chain.bitcoin.bitcoinUrl;
+
+  it.each([
+    ['nobody', null, 'free'],
+    ['the same transaction', { txid: TX_A, isConfirmed: false }, 'free'],
+    ['the same transaction in a block', { txid: TX_A, isConfirmed: true }, 'free'],
+    ['another one', elsewhere, 'spent'],
+    ['another one in a block', { ...elsewhere, isConfirmed: true }, 'spent-in-block'],
+  ])('a coin without a note, spent by %s', async (_label, spender, standing) => {
+    const { startWorker, readSpenders } = browserSession();
+    readSpenders.mockResolvedValue(new Map([[COIN, spender]]));
+    expect(await ask(startWorker())).toEqual({ standing, unchecked: [] });
+    expect(readSpenders.mock.calls).toEqual([[mainnetApi, [COIN]]]);
+  });
+
+  it('names each coin nobody answered for, and says the worst of the others', async () => {
+    const { startWorker, readSpenders } = browserSession();
+    readSpenders.mockResolvedValue(new Map([[OTHER, elsewhere]]));
+    expect(await ask(startWorker(), [COIN, OTHER])).toEqual({
+      standing: 'spent',
+      unchecked: [COIN],
+    });
+  });
+
+  it('names every coin when the question fails', async () => {
+    const { startWorker, readSpenders } = browserSession();
+    readSpenders.mockRejectedValue(new Error('HTTP 503'));
+    expect(await ask(startWorker(), [COIN, OTHER])).toEqual({
+      standing: 'free',
+      unchecked: [COIN, OTHER],
+    });
+  });
+
+  it('asks the server of a network the person added, and none for one that is gone', async () => {
+    const { startWorker, readSpenders, networks } = browserSession();
+    const { chain, ...signet } = defaultNetworksKeyedById[NetworkIds.signet];
+    const bitcoin = { ...chain.bitcoin, bitcoinUrl: 'https://own.example/api' };
+    networks.set('added', { ...signet, id: 'added', chain: { ...chain, bitcoin } });
+    const worker = startWorker();
+    expect(await ask(worker, [COIN], 'added')).toEqual({ standing: 'free', unchecked: [] });
+    expect(readSpenders.mock.calls).toEqual([['https://own.example/api', [COIN]]]);
+    expect(await ask(worker, [COIN], 'gone')).toEqual({ standing: 'free', unchecked: [COIN] });
+    expect(readSpenders).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks also about a coin noted for this very transaction', async () => {
+    const { startWorker, tryOf, readSpenders } = browserSession();
+    const worker = startWorker();
+    await worker.hold(tryOf(TX_A));
+    readSpenders.mockResolvedValue(new Map([[COIN, elsewhere]]));
+    expect(await ask(worker)).toEqual({ standing: 'spent', unchecked: [] });
+  });
 });

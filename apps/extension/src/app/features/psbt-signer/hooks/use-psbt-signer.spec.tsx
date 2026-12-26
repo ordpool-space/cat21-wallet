@@ -21,6 +21,7 @@ import {
   taprootPayment,
   walletWrapper,
 } from '@tests/unit/psbt-signing-wallet';
+import { sendingWorker } from '@tests/unit/sending-worker';
 import { addressOnMainnet, shownRequest } from '@tests/unit/shown-request';
 import { messageCoin, messageOutput } from '@tests/unit/signed-message';
 import { Psbt } from 'bitcoinjs-lib';
@@ -32,8 +33,10 @@ import { openStoredWallet } from '@shared/storage/wallet-of-window';
 
 import { useSignLedgerBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 import { keepUnlockId, unlockIdOf } from '@app/store/unlock-id';
+import type { CoinSpender } from '@background/cat21/outspend-read';
 
 import { coinOnNetworkCopy } from '../coin-on-network';
+import { coinStandingCopy, nothingSpent } from '../coin-standing';
 import { type SigningRequest, signingPlanCopy } from '../psbt-signing-plan';
 import type { RequestApproval, ShownRequest } from '../psbt-signing.types';
 import { RequestClosedError } from '../request-closed-error';
@@ -42,6 +45,11 @@ import { nothingShown, signedAsShownCopy } from '../signed-as-shown';
 import { addressesFailed } from './addresses-in-time';
 import { usePsbtSigner } from './use-psbt-signer';
 
+const spenders =
+  vi.fn<
+    (bitcoinUrl: string, outpoints: readonly string[]) => Promise<Map<string, CoinSpender | null>>
+  >();
+let worker: ReturnType<typeof sendingWorker>;
 const mocks = vi.hoisted(() => ({
   toDevice: vi.fn(),
   listen: vi.fn(),
@@ -117,6 +125,7 @@ function approve(shown: ShownRequest, ...vouts: number[]): RequestApproval {
   return {
     coins: vouts.map(vout => ({ outpoint: `${txidNamed(txid)}:${vout}`, shown: 'found' })),
     shown,
+    standing: nothingSpent,
     isOpen: () => true,
   };
 }
@@ -132,6 +141,19 @@ function signatures(tx: btc.Transaction) {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.highestUsedIndices.mockReturnValue({ receive: -1, change: -1 });
+  spenders.mockImplementation((_, outpoints) =>
+    Promise.resolve(new Map(outpoints.map(outpoint => [outpoint, null])))
+  );
+  worker = sendingWorker(
+    () => Promise.reject(new Error('nothing is sent here')),
+    undefined,
+    () => Promise.resolve('unspent'),
+    spenders
+  );
+  vi.stubGlobal('chrome', {
+    ...chrome,
+    runtime: { ...chrome.runtime, connect: worker.connect },
+  });
 });
 // The signer asks for the stored wallet; here there is none, and it was opened so.
 beforeAll(() => openStoredWallet());
@@ -430,6 +452,7 @@ describe('the Ledger path', () => {
               },
             ],
             shown: nothingShown,
+            standing: nothingSpent,
             isOpen: () => true,
           },
           request: { kind: 'own-inputs' },
@@ -561,8 +584,106 @@ describe('the Ledger path', () => {
 });
 
 describe('the signer asks once more whether the coins are spent', () => {
-  it.todo('and signs none that is, with a software and a Ledger wallet');
-  it.todo('and signs none without an answer, but where the person said so');
-  it.todo('and asks nothing for a request that came with every signature of ours');
-  it.todo('and stops asking when the time is over and when the person cancels');
+  const elsewhere = { txid: 'ef'.repeat(32), isConfirmed: false };
+  const waiting =
+    'This coin is used by a transaction that is still waiting for a block, so nothing was signed. Try again once it is confirmed.';
+  function coinOf(tx: btc.Transaction) {
+    const { index, txid: spent } = tx.getInput(0);
+    return `${bytesToHex(spent ?? new Uint8Array())}:${index}`;
+  }
+  function request() {
+    const tx = requestFor([inputOf(0, segwitScript)]);
+    return { tx, approval: approve(shownOf(tx), 0), request: { kind: 'own-inputs' as const } };
+  }
+
+  it.each(['software', 'ledger'] as const)(
+    'and signs none that is, with a %s wallet',
+    async type => {
+      const args = request();
+      spenders.mockResolvedValue(new Map([[coinOf(args.tx), elsewhere]]));
+      await expect(signer(type).signPsbt(args)).rejects.toThrow(waiting);
+      expect(signatures(args.tx)).toEqual([0]);
+      expect(mocks.toDevice).not.toHaveBeenCalled();
+    }
+  );
+
+  it('and signs none without an answer, but where the person said so', async () => {
+    const args = request();
+    spenders.mockResolvedValue(new Map());
+    await expect(signer().signPsbt(args)).rejects.toThrow(coinOnNetworkCopy.readFailedAfterConfirm);
+    const approval = {
+      ...args.approval,
+      standing: { ...nothingSpent, unchecked: [coinOf(args.tx)] },
+    };
+    expect(signatures(await signer().signPsbt({ ...args, approval }))).toEqual([1]);
+  });
+
+  it('and asks nothing for a request that came with every signature of ours', async () => {
+    const args = request();
+    args.tx.signIdx(segwitKey.privateKey, 0);
+    await signer().signPsbt(args);
+    expect(spenders).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the time is over', true, coinOnNetworkCopy.readFailedAfterConfirm],
+    ['the person cancels', false, new RequestClosedError().message],
+  ])('and stops asking when %s', async (_label, isOpen, message) => {
+    const args = request();
+    const end = new AbortController();
+    const over = vi.fn();
+    spenders.mockReturnValue(new Promise(() => undefined));
+    const signing = signer().signPsbt({
+      ...args,
+      approval: { ...args.approval, isOpen: () => isOpen, wait: { signal: end.signal, over } },
+    });
+    await vi.waitFor(() => expect(spenders).toHaveBeenCalledTimes(1));
+    end.abort();
+    await expect(signing).rejects.toThrow(message);
+    expect(over).not.toHaveBeenCalled();
+  });
+
+  it('and signs at the end of the time where the person said that nobody could tell', async () => {
+    const args = request();
+    const end = new AbortController();
+    spenders.mockReturnValue(new Promise(() => undefined));
+    const signing = signer().signPsbt({
+      ...args,
+      approval: {
+        ...args.approval,
+        standing: { ...nothingSpent, unchecked: [coinOf(args.tx)] },
+        wait: { signal: end.signal, over: () => undefined },
+      },
+    });
+    await vi.waitFor(() => expect(spenders).toHaveBeenCalledTimes(1));
+    // The coins were read by then.
+    await new Promise(resolve => setImmediate(resolve));
+    end.abort();
+    expect(signatures(await signing)).toEqual([1]);
+  });
+
+  it('and signs none that this wallet signed for in the meantime', async () => {
+    const args = request();
+    const note = {
+      network: 'mainnet',
+      notes: [
+        {
+          id: 'try-1',
+          txid: 'ef'.repeat(32),
+          accountId: 'aabbccdd:0',
+          at: Date.now(),
+          outcome: 'unclear',
+          line: 'try-1',
+        },
+      ],
+      answer: null,
+      freedFrom: [],
+    };
+    worker.session.set('cat21:spent-coins', { [coinOf(args.tx)]: note });
+    await expect(signer().signPsbt(args)).rejects.toThrow(coinStandingCopy.maybeSpent);
+    expect(signatures(args.tx)).toEqual([0]);
+    const standing = { ...nothingSpent, standing: 'signed-before' as const };
+    const approval = { ...args.approval, standing };
+    expect(signatures(await signer().signPsbt({ ...args, approval }))).toEqual([1]);
+  });
 });

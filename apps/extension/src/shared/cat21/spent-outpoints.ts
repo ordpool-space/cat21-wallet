@@ -27,12 +27,34 @@ export function worstOf(held: readonly HeldAs[]): HeldAs | null {
 }
 
 /**
- * What this wallet and the network know about the coins a site wants signed: spent by
- * another transaction, signed before for one that is not known to be out, the same with a
+ * What this wallet and the network know about the coins a site wants signed, worst first:
+ * spent by another transaction, in a block or not, signed before for one that is not known to be out, the same with a
  * coin the network has freed again (`freed`), or none of these.
  */
-export const COIN_STANDINGS = ['spent', 'signed-before', 'freed', 'free'] as const;
+export const COIN_STANDINGS = [
+  'spent-in-block',
+  'spent',
+  'signed-before',
+  'freed',
+  'free',
+] as const;
 export type CoinStanding = (typeof COIN_STANDINGS)[number];
+
+/** The coins a site wants signed. */
+export interface StandingQuestion {
+  outpoints: string[];
+  /** The transaction that is to spend them; null when its id is not known yet. */
+  txid: string | null;
+  /** The network the request is for, one of the stored ones. */
+  networkId: string;
+}
+
+export interface StandingAnswer {
+  /** The worst of what is known about the coins. */
+  standing: CoinStanding;
+  /** The coins nobody could tell about: one of them may be spent. */
+  unchecked: string[];
+}
 
 /** The coins a transaction spends, and its own id. */
 export interface TransactionSpend {

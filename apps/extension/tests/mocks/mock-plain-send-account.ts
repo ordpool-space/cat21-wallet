@@ -10,6 +10,7 @@ import { seeToEnd } from '../fixtures/see-to-end';
 import { EndOfRequestSelectors } from '../selectors/requests.selectors';
 import { SendCryptoAssetSelectors } from '../selectors/send.selectors';
 import { esploraNotFound, esploraTransaction, sentTransaction } from '../unit/esplora-tx-fetch';
+import { mockNothingSpent } from './mock-nothing-spent';
 import { type AddressCoinMock, mockEsploraAddressCoins } from './mock-utxos';
 
 /**
@@ -148,6 +149,7 @@ export async function mockPlainSendAccount(context: BrowserContext, coins: Plain
   await mockEsploraAddressCoins(context, coins);
   await context.route('**/v1/fees/precise', route => route.fulfill({ json: preciseFeesFixture() }));
   await mockCoinContents(context, coins);
+  await mockNothingSpent(context);
   // Approving a site's request reads each coin's transaction from the network.
   await context.route('**/api/tx/*', route => {
     const txid = new URL(route.request().url()).pathname.split('/').pop() ?? '';

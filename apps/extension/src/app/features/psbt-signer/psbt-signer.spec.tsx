@@ -18,6 +18,7 @@ import {
   type EsploraOutput,
   esploraTransaction,
   esploraTxFetch,
+  listTransaction,
   nameOfTx,
   txidNamed,
 } from '@tests/unit/esplora-tx-fetch';
@@ -64,7 +65,7 @@ import {
 } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 import { PsbtRequest } from '@app/pages/psbt-request/psbt-request';
 import { RpcSignPsbt } from '@app/pages/rpc-sign-psbt/rpc-sign-psbt';
-import type { CoinSpend } from '@background/cat21/outspend-read';
+import type { CoinSpend, CoinSpender } from '@background/cat21/outspend-read';
 
 import { PsbtSigner } from './psbt-signer';
 import type { RequestApproval } from './psbt-signing.types';
@@ -232,6 +233,11 @@ function serveCoins(inputs: Input[], mode: keyof typeof apis = 'mainnet') {
 let api: ReturnType<typeof esploraTxFetch>;
 /** What the network says of a coin that was signed for before. */
 const spend = vi.fn<() => Promise<CoinSpend>>();
+/** Which transaction the network says spends each coin; null for none. */
+const spenders =
+  vi.fn<
+    (bitcoinUrl: string, outpoints: readonly string[]) => Promise<Map<string, CoinSpender | null>>
+  >();
 let worker: ReturnType<typeof sendingWorker>;
 /** The window of a request, connected to the service worker. */
 function chromeOf(windowId?: number) {
@@ -375,7 +381,17 @@ beforeEach(async () => {
   api = esploraTxFetch(network);
   vi.stubGlobal('fetch', api.fetch);
   spend.mockReset().mockResolvedValue('unspent');
-  worker = sendingWorker(() => Promise.reject(new Error('nothing is sent here')), undefined, spend);
+  spenders
+    .mockReset()
+    .mockImplementation((_, outpoints) =>
+      Promise.resolve(new Map(outpoints.map(outpoint => [outpoint, null])))
+    );
+  worker = sendingWorker(
+    () => Promise.reject(new Error('nothing is sent here')),
+    undefined,
+    spend,
+    spenders
+  );
   vi.stubGlobal('chrome', chromeOf());
   mocks.sendMessage.mockReset();
   mocks.broadcast.mockReset();
@@ -4483,13 +4499,16 @@ describe('a coin this wallet signed for before', () => {
     await signedPsbt();
   });
 
-  it.each<CoinSpend>(['unconfirmed', 'confirmed'])(
+  it.each<[CoinSpend, string]>([
+    ['unconfirmed', spentCoin],
+    ['confirmed', 'This coin has already been spent, so nothing was signed.'],
+  ])(
     'is refused as spent as soon as the network says so after no answer: %s',
-    async spent => {
+    async (spent, sentence) => {
       const answer = await askAgain();
       answer.resolve(spent);
-      await waitFor(async () => expect(await refusalText()).toContain(spentCoin));
-      await expectRefused(spentCoin);
+      await waitFor(async () => expect(await refusalText()).toContain(sentence));
+      await expectRefused(sentence);
       expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtReadAgain)).toBeNull();
     }
   );
@@ -4562,20 +4581,236 @@ describe('a coin this wallet signed for before', () => {
 });
 
 describe('a coin of the wallet that another transaction spends, without a note of this wallet', () => {
-  it.todo(
-    'is refused while that one waits: payment coin and coin with a cat, both ways in, sent by the wallet or not'
+  const waiting =
+    'This coin is used by a transaction that is still waiting for a block, so nothing was signed. Try again once it is confirmed.';
+  const alreadySpent = 'This coin has already been spent, so nothing was signed.';
+  const spentNotChecked = 'The wallet could not check which coins are already spent.';
+  const spentConsent =
+    'I confirm although the wallet could not check which coins are already spent.';
+  const inputs = [paymentInput];
+  const elsewhere: CoinSpender = { txid: 'ef'.repeat(32), isConfirmed: false };
+  /** The id the transaction of `coins` has once it is signed. */
+  function ownTxid(coins: Input[]) {
+    return listTransaction(psbtOf(coins).unsignedTx);
+  }
+  /** The network says this of every coin it is asked about. */
+  function everyCoin(spender: CoinSpender | null) {
+    return (_: string, outpoints: readonly string[]) =>
+      Promise.resolve(new Map(outpoints.map(outpoint => [outpoint, spender])));
+  }
+  /** The network answers, and says nothing about the coins. */
+  function noAnswer() {
+    return Promise.resolve(new Map<string, CoinSpender | null>());
+  }
+  function spentBox() {
+    return screen.queryByRole<HTMLInputElement>('checkbox', { name: spentConsent });
+  }
+  async function tickSpent() {
+    fireEvent.click(await screen.findByRole('checkbox', { name: spentConsent }));
+  }
+  async function errorText() {
+    return (await screen.findByTestId('error')).textContent;
+  }
+  const everyWay = (['signPsbt', 'legacy'] as const).flatMap(wayIn =>
+    (wayIn === 'signPsbt' ? [false, true] : [false]).map((broadcast): [WayIn, boolean] => [
+      wayIn,
+      broadcast,
+    ])
   );
-  it.todo('is refused as spent once that one is in a block');
-  it.todo('is signed for while nothing spends it, and asked about before Confirm and after it');
-  it.todo('is asked about in one question with the others, and a coin of others is not');
-  it.todo('is asked about at the server of the network the request is for');
-  it.todo('is signed for again in the very same transaction, waiting or in a block');
-  it.todo('is refused when the network has another transaction than the one signed before');
-  it.todo('is not signed when it is spent between the window and Confirm');
-  it.todo('takes a tick when the network does not say, and when the question fails');
-  it.todo('is signed for with the tick when nothing spends it by then');
-  it.todo('is not signed, tick or not, when it turns out to be spent after Confirm');
-  it.todo('is not signed when only the question after Confirm has no answer');
-  it.todo('has a tick of its own beside the one for the fee');
-  it.todo('is not offered a tick while another coin of the request is spent');
+
+  describe.each(everyWay)('%s, sent by the wallet: %s', (wayIn, broadcast) => {
+    it.each([
+      ['payment coin', paymentInput],
+      ['coin with a cat', ordinalsInput],
+    ])('is refused while that one waits: %s', async (_, input) => {
+      if (input === ordinalsInput) mocks.scan.mockResolvedValue(hasAssets(assetDetails.cat));
+      serveCoins([input]);
+      spenders.mockImplementation(everyCoin(elsewhere));
+      openRequest(wayIn, { inputs: [input], broadcast });
+      await expectRefused(waiting);
+      expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtReadAgain)).toBeNull();
+      expect(spentBox()).toBeNull();
+    });
+
+    it('is refused as spent once that one is in a block', async () => {
+      serveCoins(inputs);
+      spenders.mockImplementation(everyCoin({ ...elsewhere, isConfirmed: true }));
+      openRequest(wayIn, { inputs, broadcast });
+      await expectRefused(alreadySpent);
+      expect(await refusalText()).not.toContain('waiting');
+    });
+  });
+
+  it.each<WayIn>(['signPsbt', 'legacy'])(
+    'is signed for while nothing spends it, and asked about before Confirm and after it (%s)',
+    async wayIn => {
+      serveCoins(inputs);
+      openRequest(wayIn, { inputs });
+      await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+      const question = [apis.mainnet, [`${txidNamed(txid)}:0`]];
+      expect(spenders.mock.calls).toEqual([question]);
+      expect(spentBox()).toBeNull();
+      await confirm();
+      expect(signatures(await signedPsbt())).toEqual([1]);
+      expect(spenders.mock.calls).toEqual([question, question]);
+    }
+  );
+
+  it('is asked about in one question with the others, and a coin of others is not', async () => {
+    const all = [paymentInput, foreign(1), ordinalsInput];
+    serveCoins(all);
+    openRequest('signPsbt', { inputs: all });
+    await waitFor(() => expect(spenders).toHaveBeenCalledTimes(1));
+    expect(spenders.mock.calls[0][1]).toEqual([`${txidNamed(txid)}:0`, `${txidNamed(txid)}:1`]);
+  });
+
+  it('is asked about at the server of the network the request is for', async () => {
+    const coin = own(segwitPayment('testnet').script);
+    serveCoins([coin], 'testnet');
+    openRequest('signPsbt', { inputs: [coin], networkId: 'testnet' });
+    await waitFor(() => expect(spenders).toHaveBeenCalled());
+    expect(spenders.mock.calls.map(([url]) => url)).toEqual([apis.testnet]);
+  });
+
+  it.each([false, true])(
+    'is signed for again in the very same transaction, in a block: %s',
+    async isConfirmed => {
+      serveCoins(inputs);
+      spenders.mockImplementation(everyCoin({ txid: ownTxid(inputs), isConfirmed }));
+      openRequest('signPsbt', { inputs });
+      await confirm();
+      expect(signatures(await signedPsbt())).toEqual([1]);
+      expect(spenders).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it('is refused when the network has another transaction than the one signed before', async () => {
+    await signBefore('signPsbt', { inputs });
+    spenders.mockImplementation(everyCoin(elsewhere));
+    openRequest('signPsbt', { inputs });
+    await expectRefused(waiting);
+  });
+
+  it('is not signed when it is spent between the window and Confirm', async () => {
+    serveCoins(inputs);
+    openRequest('signPsbt', { inputs });
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    spenders.mockImplementation(everyCoin(elsewhere));
+    fireEvent.click(confirmButton());
+    expect(await errorText()).toContain(waiting);
+    expectNoSignature('signPsbt');
+  });
+
+  it.each<WayIn>(['signPsbt', 'legacy'])(
+    'is not signed when this wallet signed for it since the window was opened (%s)',
+    async wayIn => {
+      serveCoins(inputs);
+      openRequest(wayIn, { inputs });
+      await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+      const earlier = 'cd'.repeat(32);
+      const note = {
+        id: 'try-1',
+        txid: earlier,
+        accountId: 'aabbccdd:0',
+        at: Date.now(),
+        outcome: 'unclear',
+        line: 'try-1',
+      };
+      worker.session.set('cat21:spent-coins', {
+        [`${txidNamed(txid)}:0`]: {
+          network: 'mainnet',
+          notes: [note],
+          answer: null,
+          freedFrom: [],
+        },
+      });
+      fireEvent.click(confirmButton());
+      expect(await errorText()).toContain(
+        'This coin may already be used by an earlier transaction, so nothing was signed.'
+      );
+      expectNoSignature(wayIn);
+    }
+  );
+
+  describe('when the network does not say', () => {
+    it('takes a tick', async () => {
+      serveCoins(inputs);
+      spenders.mockImplementation(noAnswer);
+      openRequest('signPsbt', { inputs });
+      await screen.findByText(spentNotChecked);
+      await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+      expect(confirmButton()).toHaveProperty('disabled', true);
+      expect(spentBox()?.checked).toBe(false);
+      await tickSpent();
+      // Without an answer after Confirm too: the person said so.
+      await confirm();
+      expect(signatures(await signedPsbt())).toEqual([1]);
+      expect(spenders).toHaveBeenCalledTimes(2);
+    });
+
+    it('takes a tick as well when the question fails', async () => {
+      serveCoins(inputs);
+      spenders.mockRejectedValue(new Error('HTTP 503'));
+      openRequest('signPsbt', { inputs });
+      await tickSpent();
+      await confirm();
+      expect(signatures(await signedPsbt())).toEqual([1]);
+    });
+
+    it('is signed for with the tick when nothing spends it by then', async () => {
+      serveCoins(inputs);
+      spenders.mockImplementationOnce(noAnswer);
+      openRequest('signPsbt', { inputs });
+      await tickSpent();
+      await confirm();
+      expect(signatures(await signedPsbt())).toEqual([1]);
+    });
+
+    it('is not signed, tick or not, when it turns out to be spent after Confirm', async () => {
+      serveCoins(inputs);
+      spenders.mockImplementationOnce(noAnswer);
+      openRequest('signPsbt', { inputs });
+      await tickSpent();
+      await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+      spenders.mockImplementation(everyCoin({ ...elsewhere, isConfirmed: true }));
+      fireEvent.click(confirmButton());
+      expect(await errorText()).toContain(alreadySpent);
+      expectNoSignature('signPsbt');
+    });
+
+    it('is not signed when only the question after Confirm has no answer', async () => {
+      serveCoins(inputs);
+      openRequest('signPsbt', { inputs });
+      await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+      spenders.mockImplementation(noAnswer);
+      fireEvent.click(confirmButton());
+      expect(await errorText()).toContain(
+        'The coins in this request could not be checked just now, so nothing was signed. Start the request again from the site.'
+      );
+      expectNoSignature('signPsbt');
+    });
+
+    it('has a tick of its own beside the one for the fee', async () => {
+      serveCoins([ordinalsInput]);
+      spenders.mockImplementation(noAnswer);
+      const outputs = [{ script: foreignSh.script, amount: 700n }];
+      openTyped({ inputs: [ordinalsInput, secondCoin], outputs, signAtIndex: [0] });
+      await screen.findByText(spentNotChecked);
+      const [first, second] = [spentBox(), feeBox()];
+      if (!first || !second) throw new Error('A box is missing');
+      fireEvent.click(first);
+      expect(second.checked).toBe(false);
+      await waitFor(() => expect(descriptionOfConfirm()).toBe(toTickAll));
+      expect(confirmButton()).toHaveProperty('disabled', true);
+    });
+
+    it('is not offered a tick while another coin of the request is spent', async () => {
+      const both = [paymentInput, ordinalsInput];
+      serveCoins(both);
+      spenders.mockImplementation((_, [first]) => Promise.resolve(new Map([[first, elsewhere]])));
+      openRequest('signPsbt', { inputs: both });
+      await expectRefused(waiting);
+      expect(spentBox()).toBeNull();
+    });
+  });
 });

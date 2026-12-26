@@ -39,11 +39,10 @@ async function replyTo(
           })
         ),
       };
-    case 'standing':
-      return {
-        kind: 'standing',
-        standing: await coins.standingOf(request.outpoints, request.txid),
-      };
+    case 'standing': {
+      const { outpoints, txid, networkId } = request;
+      return { kind: 'standing', ...(await coins.standingOf({ outpoints, txid, networkId })) };
+    }
     case 'touched': {
       const { held, freed } = await coins.touchedAmong(request.outpoints);
       return { kind: 'touched', held: [...held], freed: [...freed] };

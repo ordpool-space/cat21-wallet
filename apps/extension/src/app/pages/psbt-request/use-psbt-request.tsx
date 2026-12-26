@@ -12,6 +12,7 @@ import { analytics } from '@shared/utils/analytics';
 
 import type { SignPsbtArgs } from '@app/common/psbt/requests';
 import { usePsbtRequestSearchParams } from '@app/common/psbt/use-psbt-request-params';
+import { nothingSpent } from '@app/features/psbt-signer/coin-standing';
 import { useOpenRequest } from '@app/features/psbt-signer/hooks/use-open-request';
 import { useOwnPublicKeys } from '@app/features/psbt-signer/hooks/use-own-public-keys';
 import { usePsbtSigner } from '@app/features/psbt-signer/hooks/use-psbt-signer';
@@ -58,7 +59,12 @@ export function usePsbtRequest() {
       },
       // HACK -- Cat21: takes the coins the dialog named. Upstream:
       // async onSignPsbt() {
-      async onSignPsbt({ approvedCoins = [], shown = nothingShown, wait }: SignPsbtArgs) {
+      async onSignPsbt({
+        approvedCoins = [],
+        shown = nothingShown,
+        standing = nothingSpent,
+        wait,
+      }: SignPsbtArgs) {
         // HACK -- Cat21: the dialog stays, with its Cancel, while a fee that could not be
         // checked is read again. Upstream: setIsLoading(true);
         if (!wait) setIsLoading(true);
@@ -76,6 +82,7 @@ export function usePsbtRequest() {
             approval: {
               coins: approvedCoins,
               shown,
+              standing,
               isOpen,
               wait: wait && {
                 signal: wait.signal,

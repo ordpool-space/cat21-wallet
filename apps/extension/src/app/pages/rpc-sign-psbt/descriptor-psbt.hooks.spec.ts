@@ -109,6 +109,7 @@ const { txid: policyTxid, coins } = parentWith([{ script: policyScript, amount: 
 const policyCoin = { position: 0, outpoint: `${policyTxid}:0`, amount: 20_000n };
 const approval: RequestApproval = {
   coins: [{ outpoint: policyCoin.outpoint, shown: 'found' }],
+  standing: { standing: 'free', unchecked: [] },
   shown: {
     ...nothingShown,
     inputs: [{ ...policyCoin, sighashType: undefined }],

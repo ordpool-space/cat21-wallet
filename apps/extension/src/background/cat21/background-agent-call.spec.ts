@@ -15,6 +15,7 @@ import {
 } from '@tests/unit/key-access-fixtures';
 import { limitsInStorage } from '@tests/unit/limits-in-storage';
 import { limitsOf } from '@tests/unit/limits-port';
+import { spendersNotAsked } from '@tests/unit/spenders-not-asked';
 import {
   type AgentActionKind,
   type AgentPolicy,
@@ -190,6 +191,7 @@ async function harness(
     inTurn: createOneAtATime(),
     now: () => clock.ms,
     readSpend: () => Promise.resolve<CoinSpend>('unspent'),
+    ...spendersNotAsked,
   });
   const sendDeps = {
     coins: spentCoins,
@@ -628,7 +630,8 @@ describe('a bid, which the seller finishes and sends', () => {
       await spentCoins.touchedAmong([COIN]);
     }
     expect([...(await spentCoins.touchedAmong([COIN])).freed]).toEqual([COIN]);
-    expect(await spentCoins.standingOf([COIN], 'ef'.repeat(32))).toBe('freed');
+    const question = { outpoints: [COIN], txid: 'ef'.repeat(32), networkId: 'mainnet' };
+    expect(await spentCoins.standingOf(question)).toEqual({ standing: 'freed', unchecked: [] });
   });
 
   it('is not posted when another transaction takes its coin after the choice', async () => {

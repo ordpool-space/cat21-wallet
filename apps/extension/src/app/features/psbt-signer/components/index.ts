@@ -6,5 +6,6 @@ export { PsbtRequestDetailsLayout } from './psbt-request-details.layout';
 export { PsbtRequestFee } from './psbt-request-fee';
 export { PsbtRequestAdvice, PsbtRequestHeader } from './psbt-request-header';
 export { PsbtRequestRaw } from './psbt-request-raw';
+export { PsbtSpentNotChecked } from './psbt-spent-not-checked';
 export { PsbtWhatCanChange } from './psbt-what-can-change';
 export { PsbtFeeReading, PsbtUnknownFee } from './psbt-unknown-fee';
