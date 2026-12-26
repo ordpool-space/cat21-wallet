@@ -388,8 +388,8 @@ function clickUnlock() {
   fireEvent.click(view.getByTestId(SettingsSelectors.UnlockWalletBtn));
   return isChecked();
 }
-/** After a restart of the browser: the words the password opens, or what the page says. */
-async function opens(password: string) {
+/** After a restart of the browser: the page of the Secret Key once the password is checked. */
+async function openStoredWords(password: string) {
   await endTabs();
   browser = browserStorage({ local: browser.local.all() });
   listeners = [];
@@ -399,6 +399,10 @@ async function opens(password: string) {
     target: { value: password },
   });
   await clickUnlock();
+}
+/** After a restart of the browser: the words the password opens, or what the page says. */
+async function opens(password: string) {
+  await openStoredWords(password);
   if (has(SettingsSelectors.ShowSecretKeyBtn)) return wordsShown();
   return view.getByTestId('tab').textContent;
 }
@@ -796,6 +800,23 @@ describe('the backup button is ready once the Secret Key was shown', { timeout: 
     await arrivesAt('wallet');
     expect(await opens(first)).toBe(words);
   });
+
+  it.each([SettingsSelectors.ShowSecretKeyBtn, SettingsSelectors.CopyKeyToClipboardBtn])(
+    'so a stored wallet is not called backed up while its words are hidden: %s',
+    async button => {
+      // jsdom has none.
+      Object.defineProperty(document, 'execCommand', { configurable: true, value: () => true });
+      await openWindow(RouteUrls.Onboarding);
+      await toWords();
+      answerAtOnce();
+      await setPassword(first);
+      await arrivesAt('wallet');
+      await openStoredWords(first);
+      expect(backupButton().disabled).toBe(true);
+      fireEvent.click(view.getByTestId(button));
+      expect(backupButton().disabled).toBe(false);
+    }
+  );
 
   it('and the page for the password keeps to the words it opened with', async () => {
     const { store } = await openWindow(RouteUrls.Onboarding);
