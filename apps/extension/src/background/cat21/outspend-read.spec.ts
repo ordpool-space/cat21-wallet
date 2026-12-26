@@ -128,3 +128,10 @@ describe(readCoinSpend.name, () => {
     await expect(ask(0, many)).rejects.toThrow('outspends: HTTP 503');
   });
 });
+
+describe('who spends the coins of a request', () => {
+  it.todo('names who spends each coin, in one question');
+  it.todo('asks nothing without a coin');
+  it.todo('has no answer for a coin the server does not know or answers for in another shape');
+  it.todo('asks about 120 transactions in three questions, and one that fails costs its own coins');
+});

@@ -559,3 +559,10 @@ describe('the Ledger path', () => {
     ).rejects.toThrow('Input 1 was not signed by the Ledger');
   });
 });
+
+describe('the signer asks once more whether the coins are spent', () => {
+  it.todo('and signs none that is, with a software and a Ledger wallet');
+  it.todo('and signs none without an answer, but where the person said so');
+  it.todo('and asks nothing for a request that came with every signature of ours');
+  it.todo('and stops asking when the time is over and when the person cancels');
+});

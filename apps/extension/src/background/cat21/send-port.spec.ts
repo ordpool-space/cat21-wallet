@@ -363,3 +363,9 @@ describe('the service worker cuts off, before anything is read or sent', () => {
     expect(wires.sendTransaction).not.toHaveBeenCalled();
   });
 });
+
+describe('a window asks whether the coins of a request are spent', () => {
+  it.todo('and gets the answer, with the coins nobody could tell about');
+  it.todo('and waits no longer than it is told to');
+  it.todo('and is cut off when it names no network');
+});

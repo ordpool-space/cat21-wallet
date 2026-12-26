@@ -4560,3 +4560,22 @@ describe('a coin this wallet signed for before', () => {
     expect(notes()).toBeUndefined();
   });
 });
+
+describe('a coin of the wallet that another transaction spends, without a note of this wallet', () => {
+  it.todo(
+    'is refused while that one waits: payment coin and coin with a cat, both ways in, sent by the wallet or not'
+  );
+  it.todo('is refused as spent once that one is in a block');
+  it.todo('is signed for while nothing spends it, and asked about before Confirm and after it');
+  it.todo('is asked about in one question with the others, and a coin of others is not');
+  it.todo('is asked about at the server of the network the request is for');
+  it.todo('is signed for again in the very same transaction, waiting or in a block');
+  it.todo('is refused when the network has another transaction than the one signed before');
+  it.todo('is not signed when it is spent between the window and Confirm');
+  it.todo('takes a tick when the network does not say, and when the question fails');
+  it.todo('is signed for with the tick when nothing spends it by then');
+  it.todo('is not signed, tick or not, when it turns out to be spent after Confirm');
+  it.todo('is not signed when only the question after Confirm has no answer');
+  it.todo('has a tick of its own beside the one for the fee');
+  it.todo('is not offered a tick while another coin of the request is spent');
+});

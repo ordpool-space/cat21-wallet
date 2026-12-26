@@ -836,3 +836,11 @@ describe('a transaction a site gets signed', () => {
     await expect(worker.standingOf([COIN], TX_B)).rejects.toThrow('spent-coins-unreadable');
   });
 });
+
+describe('the coins of a request, and who spends them on its network', () => {
+  it.todo('a coin without a note is spent by another transaction, and free for the same one');
+  it.todo('names each coin nobody answered for, and says the worst of the others');
+  it.todo('names every coin when the question fails');
+  it.todo('asks the server of a network the person added, and none for one that is gone');
+  it.todo('asks also about a coin noted for this very transaction');
+});
