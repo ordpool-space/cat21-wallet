@@ -98,10 +98,9 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
     /** The review page asks the service worker as it opens. A send is answered once it is told to. */
     function nextOrder() {
       const order = Promise.withResolvers<(answer: unknown) => void>();
-      served.answerPort = (message, reply) => {
-        const { kind } = Object(message);
-        if (kind === 'touched') reply({ kind, held: [], freed: [] });
-        if (kind === 'send') order.resolve(answer => reply({ kind, answer }));
+      served.answers = {
+        touched: (_, reply) => reply({ kind: 'touched', held: [], freed: [] }),
+        send: (_, reply) => order.resolve(answer => reply({ kind: 'send', answer })),
       };
       return order.promise;
     }

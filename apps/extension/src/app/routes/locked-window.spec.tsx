@@ -71,6 +71,19 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
     }
   );
 
+  // Without an answer the home page waits for the limits until its time limit.
+  it('has the spending limits on the home page, as the service worker reads them', async () => {
+    await lockedApp('/index.html#/');
+    await unlock();
+    await expectHomePage();
+    const { queryClient } = await import('@app/common/persistence');
+    expect(queryClient.getQueryState(['cat21-agent-limits'])).toMatchObject({
+      status: 'success',
+      data: { accounts: {}, others: 'none', toCheck: [] },
+    });
+    expect(messages).toContain(JSON.stringify({ kind: 'read' }));
+  });
+
   it.each([
     `/index.html#${RouteUrls.Settings}`,
     '/index.html#/receive/btc',
@@ -206,12 +219,13 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
     /** Raises the fee of a waiting transaction; the service worker has the new one. */
     async function raiseOnItsWay() {
       const order = Promise.withResolvers<{ rawTx: string; answer(): void }>();
-      served.answerPort = (message, reply) => {
-        const { kind, order: sent } = Object(message);
-        if (kind === 'touched') reply({ kind, held: [], freed: [] });
-        if (kind !== 'send') return;
-        const answer = { result: 'unknown', detail: 'no answer' };
-        order.resolve({ rawTx: sent.rawTx, answer: () => reply({ kind, answer }) });
+      served.answers = {
+        touched: (_, reply) => reply({ kind: 'touched', held: [], freed: [] }),
+        send(message, reply) {
+          const { rawTx } = Object(message).order;
+          const answer = { result: 'unknown', detail: 'no answer' };
+          order.resolve({ rawTx, answer: () => reply({ kind: 'send', answer }) });
+        },
       };
       served.isRaising = true;
       const app = await lockedApp(`/${page}.html#/`);

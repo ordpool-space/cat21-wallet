@@ -7,6 +7,7 @@ import { act, configure, fireEvent, screen, waitFor } from '@testing-library/rea
 import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { connectToLimits, limitsOf } from '@tests/unit/limits-port';
 import { answerAtOnce, loadPasswordWorker } from '@tests/unit/password-worker';
 import { tabsAtWork } from '@tests/unit/tab-work';
 import http from 'node:http';
@@ -15,6 +16,7 @@ import { afterAll, afterEach, beforeEach, expect, vi } from 'vitest';
 
 import type { BitcoinTx } from '@leather.io/models';
 
+import { CAT21_LIMITS_PORT } from '@shared/cat21-limits-messages';
 import { RouteUrls } from '@shared/route-urls';
 
 interface OpenRouter {
@@ -167,17 +169,29 @@ const windows = tabsAtWork();
 export const crashText = 'The CAT-21 wallet has crashed';
 
 export let browser: ReturnType<typeof browserStorage>;
+/** What the service worker of `browser` reads and writes the spending limits with. */
+let limits: ReturnType<typeof limitsOf>;
+function startBrowser(initial?: Parameters<typeof browserStorage>[0]) {
+  browser = browserStorage(initial);
+  limits = limitsOf(browser);
+}
 export const asked: string[] = [];
 /** What went to the service worker, as a message or over a port. */
 export const messages: string[] = [];
 interface Served {
-  /** Answers a message over a port; the service worker of a test that sets none stays silent. */
-  answerPort(message: unknown, reply: (answer: unknown) => void): void;
+  /**
+   * How the service worker answers each kind of message over a port, except those about the
+   * spending limits, which its own code answers from `browser`. A page asks and waits, up to
+   * its time limit, so a message of another kind fails the test.
+   */
+  answers: Record<string, (message: unknown, reply: (answer: unknown) => void) => void>;
   /** Whether the windows of the test have `replaceFeeDialog`. */
   isRaising: boolean;
 }
 /** What a test sets for its windows. */
-export const served: Served = { answerPort: () => undefined, isRaising: false };
+export const served: Served = { answers: {}, isRaising: false };
+/** The kinds of messages over a port that nobody answers. */
+const unanswered: string[] = [];
 type OnMessage = (message: object, sender: object, answer: () => void) => void;
 /** What listens in the newest window for the messages of the others. */
 export const heard: OnMessage[] = [];
@@ -233,11 +247,12 @@ function refuse(...parts: unknown[]): never {
 beforeEach(() => {
   localStorage.clear();
   window.sessionStorage.clear();
-  browser = browserStorage();
+  startBrowser();
   asked.length = 0;
   messages.length = 0;
   answered.length = 0;
-  served.answerPort = () => undefined;
+  served.answers = {};
+  unanswered.length = 0;
   served.isRaising = false;
   copied.length = 0;
   drawn.length = 0;
@@ -269,6 +284,7 @@ afterEach(async () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   }
+  expect(unanswered).toEqual([]);
   // Longer than `closeApp` waits, so the next case never begins beside it.
 }, 2 * limit.timeout);
 afterAll(() => {
@@ -277,7 +293,7 @@ afterAll(() => {
 
 /** A browser that has just started: its session is empty, and `local` is stored. */
 export function newBrowser(local: Record<string, unknown> = {}) {
-  browser = browserStorage({ local });
+  startBrowser({ local });
 }
 
 async function wait(ms: number) {
@@ -434,12 +450,24 @@ async function startApp(address?: string) {
         addListener: (listener: OnMessage) => void heard.push(listener),
         removeListener: () => undefined,
       },
-      connect() {
+      connect({ name }: { name: string }) {
+        if (name === CAT21_LIMITS_PORT) {
+          const port = connectToLimits(limits);
+          return {
+            ...port,
+            postMessage(message: unknown) {
+              messages.push(JSON.stringify(message));
+              port.postMessage(message);
+            },
+          };
+        }
         const listeners: ((answer: unknown) => void)[] = [];
         return {
           postMessage(message: unknown) {
             messages.push(JSON.stringify(message));
-            served.answerPort(message, answer => listeners.forEach(listener => listener(answer)));
+            const kind = String(Object(message).kind);
+            if (!Object.hasOwn(served.answers, kind)) return void unanswered.push(kind);
+            served.answers[kind](message, answer => listeners.forEach(hear => hear(answer)));
           },
           disconnect: () => undefined,
           onMessage: {
