@@ -2270,6 +2270,25 @@ describe('a coin another transaction of this wallet holds', () => {
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
   });
 
+  it.each([
+    ['a transfer', transfer],
+    ['a bid to accept', bidToAccept().accept],
+  ])(
+    'is the cat of %s that was sent: asked for again, nothing more leaves',
+    async (_name, call) => {
+      const { wires, broadcast, ledger } = await account([FUNDING, SECOND], []);
+      // The answer to the first call is lost, and the index still shows the cat where it was.
+      expect(await runAutonomousCat21Call(call, wires)).toMatchObject({ ok: true });
+      const booked = await ledger.spentToday(ACCOUNT_ID);
+      expect(await runAutonomousCat21Call(call, wires)).toMatchObject({
+        ok: false,
+        value: { detail: expect.stringContaining('coin-already-spent: ') },
+      });
+      expect(broadcast).toHaveBeenCalledTimes(1);
+      expect(await ledger.spentToday(ACCOUNT_ID)).toBe(booked);
+    }
+  );
+
   it('is found once more before the request leaves: nothing is sent', async () => {
     const { wires, broadcast, spentCoins } = await account([FUNDING], []);
     const { contentPorts } = wires;
