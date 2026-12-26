@@ -1,9 +1,15 @@
+import { decryptMnemonic as decrypt } from '@stacks/encryption';
+import { plainWords, withFullWidth, withLigatures } from '@tests/unit/words-in-other-letters';
 import { describe, expect, it, vi } from 'vitest';
 
 import { deriveEncryptionKey } from './generate-encryption-key';
 import { decryptMnemonic, encryptMnemonic } from './mnemonic-encryption';
 
 vi.mock('./generate-encryption-key', () => ({ deriveEncryptionKey: vi.fn() }));
+vi.mock('@stacks/encryption', async importOriginal => {
+  const original = await importOriginal<typeof import('@stacks/encryption')>();
+  return { ...original, decryptMnemonic: vi.fn(original.decryptMnemonic) };
+});
 
 /** BIP39 reference vector. */
 const secretKey = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
@@ -35,6 +41,28 @@ describe('why a password gave no Secret Key', () => {
 });
 
 describe('the words of a new wallet', () => {
-  it.todo('are stored in whatever letters they were entered');
-  it.todo('are not stored when others come back');
+  it.each([
+    ['plain ones', plainWords],
+    ['ligatures', withLigatures],
+    ['full-width ones', withFullWidth],
+  ])('are stored when they were entered with %s', async (_, entered) => {
+    vi.mocked(deriveEncryptionKey).mockResolvedValue(key);
+    const stored = await encryptMnemonic({ secretKey: entered, password });
+    const opened = await decryptMnemonic({ ...stored, password });
+    expect(opened.secretKey).toBe(plainWords);
+  });
+
+  it.each([
+    ['another Secret Key', secretKey],
+    ['the same words in another order', plainWords.split(' ').reverse().join(' ')],
+    ['capital letters', plainWords.toUpperCase()],
+    ['one more space', plainWords.replace(' ', '  ')],
+    ['no word', ''],
+  ])('are not stored when the encrypted ones open as %s', async (_, other) => {
+    vi.mocked(deriveEncryptionKey).mockResolvedValue(key);
+    vi.mocked(decrypt).mockResolvedValueOnce(other);
+    await expect(encryptMnemonic({ secretKey: withLigatures, password })).rejects.toThrow(
+      'The encrypted Secret Key did not open again'
+    );
+  });
 });

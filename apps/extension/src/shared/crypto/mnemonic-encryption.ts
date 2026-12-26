@@ -14,6 +14,14 @@ interface EncryptMnemonicArgs {
 }
 
 /**
+ * HACK -- Cat21: the form @scure/bip39 reads words in. The letters of a pasted text can be
+ * ligatures or full-width ones: they make the same wallet and come back as plain letters.
+ */
+function plainLetters(words: string) {
+  return words.normalize('NFKD');
+}
+
+/**
  * HACK -- Cat21: opens what is to be stored as an unlock opens it, with a key derived anew
  * from the password and the salt beside it. Throws when that does not give the Secret Key,
  * so nothing is stored that its password does not open.
@@ -24,7 +32,8 @@ async function assertOpens(
 ) {
   const encryptionKey = await deriveEncryptionKey({ password, salt: stored.salt });
   const opened = await decrypt(stored.encryptedSecretKey, encryptionKey).catch(() => null);
-  if (opened !== secretKey) throw new Error('The encrypted Secret Key did not open again');
+  if (opened === null || plainLetters(opened) !== plainLetters(secretKey))
+    throw new Error('The encrypted Secret Key did not open again');
 }
 
 export async function encryptMnemonic({ secretKey, password }: EncryptMnemonicArgs) {

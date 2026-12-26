@@ -5,6 +5,7 @@ import {
   keyFor,
   loadPasswordWorker,
 } from '@tests/unit/password-worker';
+import { plainWords, withFullWidth, withLigatures } from '@tests/unit/words-in-other-letters';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -24,7 +25,7 @@ const fingerprint = '73c5da0a';
 
 afterEach(() => vi.unstubAllGlobals());
 
-async function openPage() {
+async function openPage(entered = secretKey) {
   openSession.mockReset().mockResolvedValue();
   const { decryptMnemonic } = await loadPasswordWorker();
   const { local, chromeStorage } = browserStorage();
@@ -38,7 +39,7 @@ async function openPage() {
   const { keyActions } = await import('./software-key.actions');
   const btcClient = bitcoinClient({ networkName: 'mainnet', basePath: 'http://localhost' });
   vi.spyOn(btcClient.addressApi, 'getAddressTransactionCount').mockResolvedValue(0);
-  store.dispatch(inMemoryKeyActions.generateWalletKey(secretKey));
+  store.dispatch(inMemoryKeyActions.generateWalletKey(entered));
 
   return {
     setPassword(password: string) {
@@ -49,16 +50,17 @@ async function openPage() {
           btcClient,
           bnsV2Client: bnsV2Client(),
           stxClient: stacksClient('http://localhost'),
-          shown: { secretKey, isShown: () => true },
-          restored: replacedId === null ? null : { secretKey, replacedId, isSameWallet: true },
+          shown: { secretKey: entered, isShown: () => true },
+          restored:
+            replacedId === null ? null : { secretKey: entered, replacedId, isSameWallet: true },
         })
       );
     },
     stored: () => local.all()['persist:root'],
     /** From what is stored in the window's state, which is stored first. */
-    open(password: string) {
+    open(password: string, id = fingerprint) {
       const { salt, entities } = store.getState().softwareKeys;
-      const { encryptedSecretKey = '' } = entities[fingerprint] ?? {};
+      const { encryptedSecretKey = '' } = entities[id] ?? {};
       return decryptMnemonic({ password, salt, encryptedSecretKey });
     },
   };
@@ -108,5 +110,32 @@ describe('the stored wallet after its password was set', { timeout: 30_000 }, ()
     expect(await page.open('the first password')).toMatchObject({ secretKey });
   });
 
-  it.todo('is the one of the plain words when these were entered with other letters');
+  it.each([
+    ['ligatures', withLigatures],
+    ['full-width letters', withFullWidth],
+  ])('is the one of the plain words when these were entered with %s', async (_, entered) => {
+    const page = await openPage(entered);
+    answerAtOnce();
+    await page.setPassword('a password');
+    const { getMnemonicRootKeyFingerprint } = await import('@leather.io/crypto');
+    const { getNativeSegwitMainnetAddressFromMnemonic } = await import(
+      '../accounts/blockchain/bitcoin/native-segwit-account.hooks'
+    );
+    const { getTaprootMainnetAddressFromMnemonic } = await import(
+      '../accounts/blockchain/bitcoin/taproot-account.hooks'
+    );
+    const id = getMnemonicRootKeyFingerprint(plainWords);
+    const { secretKey: opened } = await page.open('a password', id);
+    expect(opened).toBe(plainWords);
+    for (const addressOf of [
+      getNativeSegwitMainnetAddressFromMnemonic,
+      getTaprootMainnetAddressFromMnemonic,
+    ]) {
+      const { address } = addressOf(plainWords)(0);
+      expect(address).toMatch(/^bc1/u);
+      expect(addressOf(opened)(0).address).toBe(address);
+      // What the window shows before the first restart is made of the entered letters.
+      expect(addressOf(entered)(0).address).toBe(address);
+    }
+  });
 });
