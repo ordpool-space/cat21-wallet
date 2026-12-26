@@ -14,6 +14,7 @@ on:
       - 'packages/**'
       - '.github/workflows/extension:cat21-e2e.yml'
   pull_request:
+    branches: [main]
     paths:
       - 'apps/extension/**'
       - 'packages/**'

@@ -1,7 +1,10 @@
 name: repo:all-checks-pass
 on:
   merge_group:
+  # HACK -- Cat21: only against main. A pull request with main as its head would start this with
+  # every push to main, beside the runs of the push itself.
   pull_request:
+    branches: [main]
     types:
       - opened
       - synchronize
