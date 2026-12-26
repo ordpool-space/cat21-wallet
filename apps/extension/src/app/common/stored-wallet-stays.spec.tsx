@@ -801,6 +801,22 @@ describe('the backup button is ready once the Secret Key was shown', { timeout: 
     expect(await opens(first)).toBe(words);
   });
 
+  it('and the page for the password follows it: a site asked to sign in', async () => {
+    const answered = vi.fn(() => Promise.resolve());
+    site.request = {};
+    site.finish = answered;
+    await openWindow(RouteUrls.Onboarding);
+    fireEvent.click(await view.findByTestId(OnboardingSelectors.SignUpBtn));
+    await arrivesAt('words page');
+    expect(backupButton().disabled).toBe(true);
+    const words = wordsShown();
+    answerAtOnce();
+    await setPassword(first);
+    await arrivesAt('wallet');
+    expect(answered).toHaveBeenCalledTimes(1);
+    expect(await opens(first)).toBe(words);
+  });
+
   it.each([SettingsSelectors.ShowSecretKeyBtn, SettingsSelectors.CopyKeyToClipboardBtn])(
     'so a stored wallet is not called backed up while its words are hidden: %s',
     async button => {
