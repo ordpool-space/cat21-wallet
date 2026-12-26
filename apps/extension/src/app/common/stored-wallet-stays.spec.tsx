@@ -400,10 +400,16 @@ async function openStoredWords(password: string) {
   });
   await clickUnlock();
 }
+/** The page asks first whether the wallet was locked meanwhile. */
+async function storedWordsShown() {
+  fireEvent.click(view.getByTestId(SettingsSelectors.ShowSecretKeyBtn));
+  await view.findByText('Hide key');
+  return wordsShown();
+}
 /** After a restart of the browser: the words the password opens, or what the page says. */
 async function opens(password: string) {
   await openStoredWords(password);
-  if (has(SettingsSelectors.ShowSecretKeyBtn)) return wordsShown();
+  if (has(SettingsSelectors.ShowSecretKeyBtn)) return storedWordsShown();
   return view.getByTestId('tab').textContent;
 }
 
@@ -830,7 +836,7 @@ describe('the backup button is ready once the Secret Key was shown', { timeout: 
       await openStoredWords(first);
       expect(backupButton().disabled).toBe(true);
       fireEvent.click(view.getByTestId(button));
-      expect(backupButton().disabled).toBe(false);
+      await waitFor(() => expect(backupButton().disabled).toBe(false));
     }
   );
 
@@ -1617,7 +1623,7 @@ describe('an unlock while a write of the storage does not end', { timeout: 60_00
       fireEvent.click(button);
       await waitFor(() => expect(has(SettingsSelectors.ShowSecretKeyBtn)).toBe(true));
       await ended();
-      expect(wordsShown()).toBe(words);
+      expect(await storedWordsShown()).toBe(words);
       // One session, of the stored wallet, with the key that may have been written late.
       expect(browser.session.all()).toMatchObject({
         encryptionKey: landed,
@@ -1707,7 +1713,7 @@ describe('a password no key could be derived from', { timeout: 60_000 }, () => {
       expect(says).toContain(notChecked);
       expect(says).not.toContain(invalid);
       await sendAgain();
-      expect(wordsShown()).toBe(words);
+      expect(await storedWordsShown()).toBe(words);
     }
   );
 

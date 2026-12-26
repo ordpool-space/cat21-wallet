@@ -2,6 +2,7 @@ import { oldWindow } from '@shared/storage/wallet-of-window';
 
 import { store } from '@app/store';
 import { inMemoryKeyActions } from '@app/store/in-memory-key/in-memory-key.actions';
+import { isStillIn, unlockOfWindow } from '@app/store/unlock-id';
 
 import { closeWithLocked, closeWithRemoved } from './close-with-wallet';
 import { endMissedLock, missedLockReason, subscribeToMissedLock } from './missed-lock';
@@ -22,6 +23,24 @@ export function forgetKeys() {
   store.dispatch(inMemoryKeyActions.lockWallet());
 }
 
+/** The password is asked in this window alone, whatever is open in it. */
+function askForPassword() {
+  for (const listener of [...listeners]) listener();
+  store.dispatch(inMemoryKeyActions.forgetWalletKeys());
+}
+
+/**
+ * Whether the stored Secret Key may still be shown or copied here: only in the unlock this window
+ * has its keys from. It can have missed a lock, also when the wallet was unlocked again since.
+ * Otherwise, and when the storage does not answer, the password is asked, and what was shown is
+ * gone with its page. No reason is given there, since nothing was to be signed.
+ */
+export async function mayShowStoredKey() {
+  const isOpen = await isStillIn(unlockOfWindow()).catch(() => false);
+  if (!isOpen) askForPassword();
+  return isOpen;
+}
+
 /**
  * A window that finds out at a signature that it missed a lock forgets its keys, so the password
  * is asked. The other windows hear of no lock: the wallet may be unlocked again there. A Secret
@@ -31,8 +50,7 @@ export function forgetKeysAfterMissedLock() {
   subscribeToMissedLock(() => {
     if (missedLockReason() === null) return;
     if (phraseOnScreen() === 'unsaved') return endMissedLock();
-    for (const listener of [...listeners]) listener();
-    store.dispatch(inMemoryKeyActions.forgetWalletKeys());
+    askForPassword();
   });
 }
 

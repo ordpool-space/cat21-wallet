@@ -4,8 +4,8 @@
  * Real:   the app as `app/index.tsx` starts it, its store, its pages and the signer behind them, and the check
  *         of the service worker before it notes the coins of a signed transaction
  * Faked:  chrome, the network (it has the one coin of the request and refuses the rest), argon2
- * Proves: a window that missed that the wallet was locked gives no signature away, says why, and asks for
- *         the password
+ * Proves: a window that missed that the wallet was locked gives no signature and no Secret Key away, and asks
+ *         for the password; it says why where a signature was asked for
  */
 import '@tests/unit/jsdom-bytes';
 
@@ -18,16 +18,22 @@ import { mnemonicToSeedSync } from '@scure/bip39';
 import * as btc from '@scure/btc-signer';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, renderHook, screen, waitFor } from '@testing-library/react';
+import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
+import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import {
   type OpenApp,
   ROOT,
   answered,
   browser,
   closeApp,
+  drawn,
   heard,
   lockedApp,
+  makeWords,
+  noteWhatIsLeft,
   nothingSent,
   openApp,
+  password,
   passwordField,
   pathOfWindow,
   served,
@@ -35,7 +41,8 @@ import {
   words,
 } from '@tests/unit/app-window';
 import { esploraTransaction, sentTransaction } from '@tests/unit/esplora-tx-fetch';
-import { describe, expect, it } from 'vitest';
+import { answerAtOnce } from '@tests/unit/password-worker';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { requestKeyParam } from '@shared/messaging/answer-on-window-close';
 import { RouteUrls } from '@shared/route-urls';
@@ -54,6 +61,21 @@ async function lockElsewhere() {
     payload: { walletId: walletIdOf(browser.local.all()[ROOT]) },
   };
   for (const listener of listeners) listener(message, {}, () => undefined);
+}
+
+/** The wallet is locked, and neither a message nor the storage tells this window. */
+async function lockUnheard() {
+  heard.length = 0;
+  browser.stopTelling();
+  await lockElsewhere();
+}
+
+async function unlockElsewhere() {
+  await browser.chromeStorage.session.set({
+    encryptionKey: 'the key of the next unlock',
+    [UNLOCKED_KEY]: true,
+    [UNLOCK_ID_KEY]: 'the next unlock',
+  });
 }
 
 /** How a window misses the lock. Each opens the window at the address and has the wallet locked. */
@@ -77,9 +99,7 @@ const ways: Record<string, (address: string) => Promise<OpenApp>> = {
   },
   async 'because nothing tells it'(address) {
     const app = await openApp(address);
-    heard.length = 0;
-    browser.stopTelling();
-    await lockElsewhere();
+    await lockUnheard();
     return app;
   },
   // Such as one that cannot close.
@@ -90,11 +110,7 @@ const ways: Record<string, (address: string) => Promise<OpenApp>> = {
   },
   async 'and that it was unlocked again'(address) {
     const app = await ways['because nothing tells it'](address);
-    await browser.chromeStorage.session.set({
-      encryptionKey: 'the key of the next unlock',
-      [UNLOCKED_KEY]: true,
-      [UNLOCK_ID_KEY]: 'the next unlock',
-    });
+    await unlockElsewhere();
     return app;
   },
 };
@@ -337,4 +353,158 @@ describe('the orderbook', { timeout: 60_000 }, () => {
     const { assertMayPost } = await sessionSigner(await openApp('/popup.html#/'));
     await expect(assertMayPost()).resolves.toBeUndefined();
   });
+});
+
+describe('the page with the Secret Key', { timeout: 60_000 }, () => {
+  /** What the browser was asked to copy. */
+  const copies: string[] = [];
+  beforeEach(() => {
+    copies.length = 0;
+    // jsdom has none.
+    Object.defineProperty(document, 'execCommand', {
+      configurable: true,
+      value: () => copies.push(document.querySelector('textarea')?.value ?? '') > 0,
+    });
+  });
+
+  function wordsOnPage() {
+    return screen
+      .queryAllByTestId(OnboardingSelectors.SecretKey)
+      .map(({ textContent }) => textContent)
+      .join(' ');
+  }
+  const hidden = Array(12).fill('******').join(' ');
+  function pressShow() {
+    fireEvent.click(screen.getByTestId(SettingsSelectors.ShowSecretKeyBtn));
+  }
+  function pressCopy() {
+    fireEvent.click(screen.getByTestId(SettingsSelectors.CopyKeyToClipboardBtn));
+  }
+
+  /** The page asks for the password itself, also while the wallet is open. */
+  async function givePassword() {
+    answerAtOnce();
+    fireEvent.change(await screen.findByTestId(SettingsSelectors.EnterPasswordInput), {
+      target: { value: password },
+    });
+    fireEvent.click(screen.getByTestId(SettingsSelectors.UnlockWalletBtn));
+    await screen.findByTestId(SettingsSelectors.ShowSecretKeyBtn);
+    expect(pathOfWindow()).toBe(RouteUrls.ViewSecretKey);
+  }
+  async function openKeyPage() {
+    await openWallet();
+    await openApp(`/popup.html#${RouteUrls.ViewSecretKey}`);
+    await givePassword();
+    expect(wordsOnPage()).toBe(hidden);
+  }
+  /** The password page of the wallet, not the field of the page itself, and without a reason. */
+  async function expectPasswordAsked() {
+    await waitFor(() => {
+      expect(pathOfWindow()).toBe(RouteUrls.Unlock);
+      expect(passwordField()).not.toBeNull();
+    });
+    expect(screen.queryByTestId('not-signed-notice')).toBeNull();
+    expect(wordsOnPage()).toBe('');
+  }
+
+  const changes: Record<string, () => Promise<unknown>> = {
+    'the wallet was locked': lockUnheard,
+    async 'the wallet was locked and unlocked elsewhere'() {
+      await lockUnheard();
+      await unlockElsewhere();
+    },
+    'the session cannot be read'() {
+      const { session } = browser.chromeStorage;
+      const { get } = session;
+      session.get = (...parts: Parameters<typeof get>) =>
+        parts[0] === UNLOCK_ID_KEY ? Promise.reject(new Error('no answer')) : get(...parts);
+      return Promise.resolve();
+    },
+  };
+
+  it('shows and copies the words of an open wallet', async () => {
+    await openKeyPage();
+    pressShow();
+    await waitFor(() => expect(wordsOnPage()).toBe(words));
+    pressCopy();
+    await waitFor(() => expect(copies).toEqual([words]));
+  });
+
+  describe.each(Object.entries(changes))('once %s', (_, change) => {
+    it.each([
+      ['shows', pressShow],
+      ['copies', pressCopy],
+    ])('%s no word and asks for the password', async (_what, press) => {
+      await openKeyPage();
+      await change();
+      drawn.length = 0;
+      press();
+      await expectPasswordAsked();
+      noteWhatIsLeft();
+      expect(drawn.filter(part => part.includes('winner'))).toEqual([]);
+      expect(copies).toEqual([]);
+    });
+
+    it.each([
+      ['the window has the focus again', () => fireEvent.focus(window)],
+      ['the window is seen again', () => fireEvent(document, new Event('visibilitychange'))],
+    ])('takes the words away that are shown, when %s', async (_when, comeBack) => {
+      await openKeyPage();
+      pressShow();
+      await waitFor(() => expect(wordsOnPage()).toBe(words));
+      await change();
+      comeBack();
+      await expectPasswordAsked();
+    });
+  });
+
+  it('keeps the words a person has shown who leaves the window and comes back', async () => {
+    await openKeyPage();
+    pressShow();
+    await waitFor(() => expect(wordsOnPage()).toBe(words));
+    const { session } = browser.chromeStorage;
+    const { get } = session;
+    let looks = 0;
+    session.get = async (...parts: Parameters<typeof get>) => {
+      const found = await get(...parts);
+      if (parts[0] === UNLOCK_ID_KEY) looks += 1;
+      return found;
+    };
+    fireEvent.focus(window);
+    await waitFor(() => expect(looks).toBe(1));
+    pressCopy();
+    await waitFor(() => expect(copies).toEqual([words]));
+    expect(wordsOnPage()).toBe(words);
+  });
+
+  it('is there again after the password, and shows the words', async () => {
+    await openKeyPage();
+    await changes['the wallet was locked and unlocked elsewhere']();
+    pressShow();
+    await expectPasswordAsked();
+    await unlock();
+    expect(pathOfWindow()).toBe(RouteUrls.ViewSecretKey);
+    await givePassword();
+    pressShow();
+    await waitFor(() => expect(wordsOnPage()).toBe(words));
+  });
+
+  it.each(Object.entries(changes))(
+    'gives the words of a wallet that is not stored yet, also once %s',
+    async (_, change) => {
+      const app = await openApp('/index.html#/');
+      await makeWords(app);
+      await app.router.navigate(RouteUrls.BackUpSecretKey);
+      await waitFor(() => expect(wordsOnPage()).toBe(hidden));
+      await change();
+      fireEvent.focus(window);
+      pressShow();
+      await waitFor(() => expect(wordsOnPage()).toBe(words));
+      pressCopy();
+      await waitFor(() => expect(copies).toEqual([words]));
+      expect(pathOfWindow()).toBe(RouteUrls.BackUpSecretKey);
+      fireEvent.click(screen.getByTestId(OnboardingSelectors.BackUpSecretKeyBtn));
+      await waitFor(() => expect(pathOfWindow()).toBe(RouteUrls.SetPassword));
+    }
+  );
 });

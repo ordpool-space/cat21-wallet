@@ -19,8 +19,13 @@ import { SecretKeyWord } from './secret-key-word';
 
 interface SecretKeyProps {
   secretKey: string;
+  /**
+   * HACK -- Cat21: asked right before the words are shown or copied. Left out for a Secret Key
+   * that is stored nowhere yet: no password protects it, so there is no lock to ask about.
+   */
+  mayGive?(): Promise<boolean>;
 }
-export function SecretKey({ secretKey }: SecretKeyProps) {
+export function SecretKey({ secretKey, mayGive }: SecretKeyProps) {
   const { onCopy, hasCopied } = useClipboard(secretKey || '');
   /* HACK -- Cat21: the words on the page, and those the backup button is ready for: they were
      shown or copied here. Other words are hidden at first. Upstream:
@@ -57,6 +62,11 @@ export function SecretKey({ secretKey }: SecretKeyProps) {
     setShownKey(showSecretKey ? null : secretKey);
     setReadyKey(secretKey);
   }
+  // HACK -- Cat21: see `mayGive`.
+  async function giveWords(give: () => void) {
+    if (mayGive && !(await mayGive())) return;
+    give();
+  }
   function onBackedUpSecretKey() {
     // HACK -- Cat21: the page for the password asks for it.
     keepBackedUp(secretKey);
@@ -89,7 +99,8 @@ export function SecretKey({ secretKey }: SecretKeyProps) {
             flex="1"
             p="space.03"
             data-testid={SettingsSelectors.ShowSecretKeyBtn}
-            onClick={toggleSecretKey}
+            // HACK -- Cat21: see `mayGive`. Upstream: onClick={toggleSecretKey}
+            onClick={showSecretKey ? toggleSecretKey : () => void giveWords(toggleSecretKey)}
           >
             {showSecretKey ? 'Hide key' : 'Show key'}
           </Button>
@@ -99,7 +110,9 @@ export function SecretKey({ secretKey }: SecretKeyProps) {
             flex="1"
             p="space.03"
             data-testid={SettingsSelectors.CopyKeyToClipboardBtn}
-            onClick={!hasCopied ? onCopyToClipboard : undefined}
+            /* HACK -- Cat21: see `mayGive`. Upstream:
+            onClick={!hasCopied ? onCopyToClipboard : undefined} */
+            onClick={!hasCopied ? () => void giveWords(onCopyToClipboard) : undefined}
           >
             {!hasCopied ? ' Copy' : 'Copied!'}
           </Button>

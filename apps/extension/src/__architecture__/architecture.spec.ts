@@ -5146,6 +5146,16 @@ describe('a window writes only the wallet it was opened with', () => {
     }
   });
 
+  it('each page with the Secret Key asks for the lock, but for the one of a wallet not stored yet', () => {
+    expect(filesWith(/<SecretKey\b[^>]*\bmayGive=\{mayShowStoredKey\}/u)).toEqual([
+      'app/pages/view-secret-key/unlocked-view-secret-key.tsx',
+    ]);
+    expect(filesWith(/<SecretKey\b/u)).toEqual([
+      'app/pages/onboarding/back-up-secret-key/back-up-secret-key.tsx',
+      'app/pages/view-secret-key/unlocked-view-secret-key.tsx',
+    ]);
+  });
+
   it('every signature asks for the own wallet', () => {
     expect(filesWith(/await assertSigningOwnWallet\(signedFor\)/u)).toEqual([
       'app/common/assert-signing-own-wallet.ts',
