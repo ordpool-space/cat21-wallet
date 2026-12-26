@@ -260,6 +260,13 @@ describe('an old window', { timeout: 60_000 }, () => {
   });
 });
 
+describe('the password of an old window', () => {
+  it.todo('is not called wrong when it was not checked, and opens the Secret Key with the next try');
+  it.todo('is not called wrong when it opened the Secret Key and a step after it failed');
+  it.todo('that opens nothing is told by what this window holds');
+  it.todo('that finds no encrypted Secret Key is told so, and nothing leads out of the window');
+});
+
 it('a window with the stored wallet closes with a lock', async () => {
   await (await openWindow()).make(FIRST, 'first password');
   const window = await openWindow();
