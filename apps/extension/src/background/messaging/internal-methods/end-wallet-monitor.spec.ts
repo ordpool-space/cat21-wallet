@@ -5,6 +5,7 @@
  * Proves: the monitor ends with its wallet, whether that wallet is unlocked or locked
  */
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { freshLimits } from '@tests/unit/fresh-limits';
 import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
@@ -122,5 +123,5 @@ test('a monitor of a locked wallet that waits to connect again does not', async 
   expect(await send('RemoveWallet')).toEqual({ result: 'done' });
   await vi.advanceTimersByTimeAsync(120_000);
   expect(FakeWebSocket.all).toHaveLength(1);
-  expect(browser.local.all()).toEqual({});
+  expect(browser.local.all()).toEqual(freshLimits);
 });

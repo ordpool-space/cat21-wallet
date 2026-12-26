@@ -220,7 +220,8 @@ it.each(['is removed', 'is replaced with another Secret Key'])(
     if (how === 'is removed') await clearChromeStorage(WALLET_ID);
     await wallet.openStoredWallet();
     wallet.endStart('loaded');
-    if (how === 'is removed') await wallet.createStoredWallet(another, whileShown);
+    if (how === 'is removed')
+      await wallet.createStoredWallet(another, whileShown, goesWithWallet.fresh);
     else
       await wallet.replaceStoredWallet(another, {
         replacedId: WALLET_ID,

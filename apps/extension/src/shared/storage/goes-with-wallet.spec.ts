@@ -1,7 +1,9 @@
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { freshLimits } from '@tests/unit/fresh-limits';
 import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY, agentModeOffKey } from './agent-limits-keys';
 import { clearChromeStorage, readUnlock, removeLeftOver } from './goes-with-wallet';
 import { SPEND_LEDGER_DAMAGED_KEY, SPEND_LEDGER_KEY } from './spend-ledger-key';
 import { READ_LIMIT_MS, walletIdOf, whileWalletIs } from './wallet-of-window';
@@ -31,7 +33,14 @@ function stubLocalStorage(initial: Record<string, unknown>) {
           for (const k of keys) store.delete(k);
           return Promise.resolve();
         }),
-        set: vi.fn(() => Promise.reject(new Error('sign-out never writes'))),
+        set: vi.fn((items: Record<string, unknown>) => {
+          const others = Object.keys(items).filter(
+            name => name !== AGENT_LIMITS_KEY && name !== AGENT_LIMITS_MOVED_KEY
+          );
+          if (others.length > 0) throw new Error(`sign-out never writes ${others.join()}`);
+          for (const [name, value] of Object.entries(items)) store.set(name, value);
+          return Promise.resolve();
+        }),
         clear: vi.fn(() => Promise.reject(new Error('sign-out never clears the ledger'))),
       },
       session: { get: () => Promise.resolve({}), remove: () => Promise.resolve() },
@@ -56,7 +65,11 @@ describe('clearChromeStorage (sign-out)', () => {
       [SPEND_LEDGER_KEY]: ledger,
     });
     await clearChromeStorage(WALLET_ID);
-    expect([...store.keys()]).toEqual([SPEND_LEDGER_KEY]);
+    expect([...store.keys()].sort()).toEqual([
+      AGENT_LIMITS_KEY,
+      AGENT_LIMITS_MOVED_KEY,
+      SPEND_LEDGER_KEY,
+    ]);
     expect(store.get(SPEND_LEDGER_KEY)).toEqual(ledger);
   });
 
@@ -71,10 +84,22 @@ describe('clearChromeStorage (sign-out)', () => {
     expect(store.has('persist:root')).toBe(false);
   });
 
-  it('leaves nothing when there is no ledger', async () => {
+  it('the spending limits go with the wallet, in the one place they are read from', async () => {
+    const store = stubLocalStorage({
+      'persist:root': root,
+      [AGENT_LIMITS_KEY]: { accounts: { 'e87a850b:0': {} }, toCheck: ['e87a850b:0'], of: 'one' },
+      [AGENT_LIMITS_MOVED_KEY]: 'one',
+      [agentModeOffKey('e87a850b:0')]: true,
+    });
+    await clearChromeStorage(WALLET_ID);
+    expect(Object.fromEntries(store)).toEqual(freshLimits);
+    expect(store.get(AGENT_LIMITS_MOVED_KEY)).not.toBe('one');
+  });
+
+  it('leaves only limits that begin anew when there is no ledger', async () => {
     const store = stubLocalStorage({ 'persist:root': root });
     await clearChromeStorage(WALLET_ID);
-    expect(store.size).toBe(0);
+    expect([...store.keys()].sort()).toEqual([AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY]);
   });
 });
 

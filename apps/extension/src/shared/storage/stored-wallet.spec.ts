@@ -54,6 +54,11 @@ function storedId() {
 function whileShown() {
   return undefined;
 }
+
+/** What begins anew with a wallet has specs of its own (`agent-limits.new-wallet.spec.ts`). */
+function nothingBeside() {
+  return {};
+}
 function refused(refusal: string) {
   return expect.objectContaining({ name: 'StoredWalletError', refusal });
 }
@@ -98,7 +103,7 @@ describe('the state a window stores', () => {
   ])('leaves the stored wallet when it holds %s', async (_, state) => {
     const older = await openWindow();
     const window = await openWindow();
-    await window.createStoredWallet(one, whileShown);
+    await window.createStoredWallet(one, whileShown, nothingBeside);
     await expect(older.writeOwnState(state)).rejects.toEqual(refused('changed'));
     expect(stored()).toEqual(one);
   });
@@ -124,6 +129,8 @@ describe('the state a window stores', () => {
     await other.removeStoredWallet(storedId(), {
       keep: [],
       isOfSession: () => false,
+      fresh: () => ({}),
+      whenNotFresh: whileShown,
       whenLeft: whileShown,
     });
     await expect(window.writeOwnState(one)).rejects.toEqual(refused('changed'));
@@ -148,17 +155,19 @@ describe('the state a window stores', () => {
       await removeStoredWallet(id, {
         keep: [],
         isOfSession: () => false,
+        fresh: () => ({}),
+        whenNotFresh: whileShown,
         whenLeft: whileShown,
       });
     });
     await window.writeOwnState(none);
-    await window.createStoredWallet(two, whileShown);
+    await window.createStoredWallet(two, whileShown, nothingBeside);
     expect(stored()).toEqual(two);
   });
 
   it.each([
     ['its state', (window: Window) => window.writeOwnState(one)],
-    ['a new wallet', (window: Window) => window.createStoredWallet(one, whileShown)],
+    ['a new wallet', (window: Window) => window.createStoredWallet(one, whileShown, nothingBeside)],
   ])('does not bring back a wallet it stored itself with %s', async (_, storeOne) => {
     const window = await openWindow();
     await storeOne(window);
@@ -167,6 +176,8 @@ describe('the state a window stores', () => {
     await other.removeStoredWallet(storedId(), {
       keep: [],
       isOfSession: () => false,
+      fresh: () => ({}),
+      whenNotFresh: whileShown,
       whenLeft: whileShown,
     });
     await expect(window.writeOwnState(one)).rejects.toEqual(refused('changed'));
@@ -177,15 +188,15 @@ describe('the state a window stores', () => {
 describe('a new wallet', () => {
   it('is written once and whole', async () => {
     const window = await openWindow();
-    await window.createStoredWallet(one, whileShown);
+    await window.createStoredWallet(one, whileShown, nothingBeside);
     expect(browser.local.writes).toEqual([{ 'persist:root': one }]);
   });
 
   it('goes to one of two windows that store theirs in the same moment', async () => {
     const windows = [await openWindow(), await openWindow()];
     const ended = await Promise.allSettled([
-      windows[0].createStoredWallet(one, whileShown),
-      windows[1].createStoredWallet(two, whileShown),
+      windows[0].createStoredWallet(one, whileShown, nothingBeside),
+      windows[1].createStoredWallet(two, whileShown, nothingBeside),
     ]);
     expect(ended).toEqual([
       { status: 'fulfilled', value: undefined },
@@ -198,9 +209,13 @@ describe('a new wallet', () => {
     const window = await openWindow();
     const no = new Error('left');
     await expect(
-      window.createStoredWallet(one, () => {
-        throw no;
-      })
+      window.createStoredWallet(
+        one,
+        () => {
+          throw no;
+        },
+        nothingBeside
+      )
     ).rejects.toBe(no);
     expect(browser.local.writes).toEqual([]);
   });
@@ -211,7 +226,9 @@ describe('a new wallet', () => {
   ])('is told apart when the write %s', async (_, refusal, atWrite) => {
     const window = await openWindow();
     browser.local.before.set('set', atWrite);
-    await expect(window.createStoredWallet(one, whileShown)).rejects.toEqual(refused(refusal));
+    await expect(window.createStoredWallet(one, whileShown, nothingBeside)).rejects.toEqual(
+      refused(refusal)
+    );
   });
 
   it('is not told as stored when another one is read back', async () => {
@@ -219,23 +236,29 @@ describe('a new wallet', () => {
     browser.local.before.set('get', () =>
       browser.local.writes.length > 0 ? browser.local.put({ 'persist:root': two }) : undefined
     );
-    await expect(window.createStoredWallet(one, whileShown)).rejects.toEqual(refused('unknown'));
+    await expect(window.createStoredWallet(one, whileShown, nothingBeside)).rejects.toEqual(
+      refused('unknown')
+    );
     expect(stored()).toEqual(two);
   });
 
   it('is not written where the storage cannot be read', async () => {
     const window = await openWindow();
     browser.local.before.set('get', failing);
-    await expect(window.createStoredWallet(one, whileShown)).rejects.toEqual(refused('unreadable'));
+    await expect(window.createStoredWallet(one, whileShown, nothingBeside)).rejects.toEqual(
+      refused('unreadable')
+    );
     expect(browser.local.writes).toEqual([]);
   });
 
   it('can follow a write that failed, since the lock is free again', async () => {
     const window = await openWindow();
     browser.local.before.set('set', failing);
-    await expect(window.createStoredWallet(one, whileShown)).rejects.toEqual(refused('silent'));
+    await expect(window.createStoredWallet(one, whileShown, nothingBeside)).rejects.toEqual(
+      refused('silent')
+    );
     browser.local.before.delete('set');
-    await window.createStoredWallet(two, whileShown);
+    await window.createStoredWallet(two, whileShown, nothingBeside);
     expect(stored()).toEqual(two);
   });
 });
@@ -305,6 +328,8 @@ describe('the removal', () => {
     await window.removeStoredWallet(storedId(), {
       keep: ['ledger'],
       isOfSession: name => name === 'encryptionKey',
+      fresh: () => ({}),
+      whenNotFresh: whileShown,
       whenLeft: whileShown,
     });
     expect([browser.local.all(), browser.session.all()]).toEqual([{ ledger: 2 }, { notes: 3 }]);
@@ -314,7 +339,13 @@ describe('the removal', () => {
     await browser.local.put({ 'persist:root': one });
     const window = await openWindow();
     await expect(
-      window.removeStoredWallet(id, { keep: [], isOfSession: () => false, whenLeft: whileShown })
+      window.removeStoredWallet(id, {
+        keep: [],
+        isOfSession: () => false,
+        fresh: () => ({}),
+        whenNotFresh: whileShown,
+        whenLeft: whileShown,
+      })
     ).rejects.toEqual(refused('changed'));
     expect(stored()).toEqual(one);
   });

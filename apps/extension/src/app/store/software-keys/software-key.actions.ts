@@ -149,7 +149,7 @@ function setWalletEncryptionPassword(args: {
       if (!shown.isShown() || now !== secretKey) throw new StoredWalletError('changed');
     }
     if (restored === null) {
-      await createStoredWallet(root, beforeWrite);
+      await createStoredWallet(root, beforeWrite, goesWithWallet.fresh);
     } else {
       // Nothing of the stored wallet ends for a page that is left already.
       beforeWrite();

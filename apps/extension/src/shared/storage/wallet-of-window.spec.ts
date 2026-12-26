@@ -47,6 +47,11 @@ function start(local: Record<string, unknown> = {}, session: Record<string, unkn
 function whileShown() {
   return undefined;
 }
+
+/** What begins anew with a wallet has specs of its own (`agent-limits.new-wallet.spec.ts`). */
+function nothingBeside() {
+  return {};
+}
 /** A window of its own: its module, not opened yet. */
 async function newWindow() {
   vi.resetModules();
@@ -59,7 +64,13 @@ async function openWindow() {
   return page;
 }
 const whenLeft = vi.fn<(cause: unknown) => void>();
-const everything = { keep: ['cat21:spend-ledger'], isOfSession: () => true, whenLeft };
+const nothingFresh = { fresh: () => ({}), whenNotFresh: whenLeft };
+const everything = {
+  ...nothingFresh,
+  keep: ['cat21:spend-ledger'],
+  isOfSession: () => true,
+  whenLeft,
+};
 async function nameOf(root: unknown) {
   return (await newWindow()).walletIdOf(root);
 }
@@ -93,7 +104,9 @@ describe('the start of a window', () => {
       const refused = { refusal: 'unreadable' };
       for (const state of [emptyRoot, walletRoot('second')]) {
         await expect(page.writeOwnState(state)).rejects.toMatchObject(refused);
-        await expect(page.createStoredWallet(state, whileShown)).rejects.toMatchObject(refused);
+        await expect(
+          page.createStoredWallet(state, whileShown, nothingBeside)
+        ).rejects.toMatchObject(refused);
         const replacing = page.replaceStoredWallet(state, {
           replacedId: page.ownWalletId() ?? '',
           other: null,
@@ -143,7 +156,7 @@ describe('the name of the stored wallet', () => {
     const page = await openWindow();
     const before = page.ownWalletId();
     await page.removeOwnWallet(workerRemoves);
-    await page.createStoredWallet(restored('first'), whileShown);
+    await page.createStoredWallet(restored('first'), whileShown, nothingBeside);
     expect(page.ownWalletId()).toEqual(expect.any(String));
     expect(page.ownWalletId()).not.toBe(before);
     expect(browser.local.all()).toEqual({ [ROOT]: restored('first') });
@@ -284,7 +297,7 @@ describe('the own new wallet of a window', () => {
         other: null,
         beforeWrite: whileShown,
       });
-    else await page.createStoredWallet(next, whileShown);
+    else await page.createStoredWallet(next, whileShown, nothingBeside);
     expect([page.oldWindow(), ownWalletId()]).toEqual([null, page.walletIdOf(next)]);
     expect(browser.local.all()).toEqual({ [ROOT]: next });
   });
@@ -350,7 +363,9 @@ describe('a stored wallet nobody can name', () => {
     await expect(page.assertOwnWallet()).rejects.toMatchObject(refused);
     for (const state of [root, first, ledger, emptyRoot])
       await expect(page.writeOwnState(state)).rejects.toMatchObject(refused);
-    await expect(page.createStoredWallet(first, whileShown)).rejects.toMatchObject(refused);
+    await expect(page.createStoredWallet(first, whileShown, nothingBeside)).rejects.toMatchObject(
+      refused
+    );
     await expect(workerRemoves(page.walletIdOf(root))).rejects.toMatchObject({
       refusal: 'changed',
     });
@@ -557,7 +572,7 @@ const changes: [string, 'removed' | 'changed', () => Promise<void>][] = [
     async () => {
       const other = await openWindow();
       await other.removeOwnWallet(workerRemoves);
-      await other.createStoredWallet(walletRoot('second'), whileShown);
+      await other.createStoredWallet(walletRoot('second'), whileShown, nothingBeside);
     },
   ],
   [
@@ -566,7 +581,7 @@ const changes: [string, 'removed' | 'changed', () => Promise<void>][] = [
     async () => {
       const other = await openWindow();
       await other.removeOwnWallet(workerRemoves);
-      await other.createStoredWallet(restored('first'), whileShown);
+      await other.createStoredWallet(restored('first'), whileShown, nothingBeside);
     },
   ],
   [
@@ -596,9 +611,9 @@ describe.each(changes)('a window, after another one %s,', (_, is, change) => {
     await expect(page.writeOwnState(walletRoot('first', 'dark'))).rejects.toMatchObject(refusal);
     await expect(page.assertOwnWallet()).rejects.toMatchObject(refusal);
     await expect(page.whileOwnWallet(() => Promise.resolve())).rejects.toMatchObject(refusal);
-    await expect(page.createStoredWallet(walletRoot('third'), whileShown)).rejects.toMatchObject(
-      refusal
-    );
+    await expect(
+      page.createStoredWallet(walletRoot('third'), whileShown, nothingBeside)
+    ).rejects.toMatchObject(refusal);
     await expect(
       page.replaceStoredWallet(walletRoot('third'), {
         replacedId: 'any',
@@ -632,11 +647,13 @@ describe('a window that was opened before there was a wallet', () => {
 
   it('leaves the wallet another one made', async () => {
     const page = await openWindow();
-    await (await openWindow()).createStoredWallet(walletRoot('second'), whileShown);
+    await (await openWindow()).createStoredWallet(walletRoot('second'), whileShown, nothingBeside);
     const before = browser.local.all();
     expect(page.oldWindow()).toBe('changed');
     await expect(page.writeOwnState(emptyRoot)).rejects.toMatchObject({ refusal: 'changed' });
-    await expect(page.createStoredWallet(walletRoot('mine'), whileShown)).rejects.toMatchObject({
+    await expect(
+      page.createStoredWallet(walletRoot('mine'), whileShown, nothingBeside)
+    ).rejects.toMatchObject({
       refusal: 'changed',
     });
     expect(browser.local.all()).toEqual(before);
@@ -646,7 +663,7 @@ describe('a window that was opened before there was a wallet', () => {
     const page = await openWindow();
     await page.writeOwnState(emptyRoot);
     expect(browser.local.all()).toEqual({ [ROOT]: emptyRoot });
-    await page.createStoredWallet(walletRoot('mine'), whileShown);
+    await page.createStoredWallet(walletRoot('mine'), whileShown, nothingBeside);
     expect(page.ownWalletId()).toBe(page.walletIdOf(walletRoot('mine')));
     expect(browser.local.writes.at(-1)).toEqual({ [ROOT]: walletRoot('mine') });
     await page.writeOwnState(walletRoot('mine', 'dark'));
@@ -719,7 +736,9 @@ describe('a storage that cannot be read', () => {
   async function expectNothingWritten(page: Awaited<ReturnType<typeof newWindow>>) {
     const before = browser.local.all();
     await expect(page.writeOwnState(emptyRoot)).rejects.toMatchObject({ refusal: 'unreadable' });
-    await expect(page.createStoredWallet(walletRoot('new'), whileShown)).rejects.toMatchObject({
+    await expect(
+      page.createStoredWallet(walletRoot('new'), whileShown, nothingBeside)
+    ).rejects.toMatchObject({
       refusal: 'unreadable',
     });
     await expect(page.removeOwnWallet(workerRemoves)).rejects.toMatchObject({
@@ -771,7 +790,7 @@ describe('a wallet that is made while the storage is held', () => {
     const held = Promise.withResolvers<void>();
     void locks.request('cat21-stored-wallet', () => held.promise);
     const making = expect(
-      page.createStoredWallet(walletRoot('new'), whileShown)
+      page.createStoredWallet(walletRoot('new'), whileShown, nothingBeside)
     ).rejects.toMatchObject({
       refusal: 'silent',
     });
@@ -781,7 +800,7 @@ describe('a wallet that is made while the storage is held', () => {
     await vi.advanceTimersByTimeAsync(20_000);
     expect(browser.local.writes).toEqual([]);
     expect(page.ownWalletId()).toBeNull();
-    await page.createStoredWallet(walletRoot('new'), whileShown);
+    await page.createStoredWallet(walletRoot('new'), whileShown, nothingBeside);
     expect(browser.local.all()[ROOT]).toEqual(walletRoot('new'));
   });
 
@@ -790,7 +809,7 @@ describe('a wallet that is made while the storage is held', () => {
     const answer = Promise.withResolvers<void>();
     browser.local.before.set('set', () => answer.promise);
     const making = expect(
-      page.createStoredWallet(walletRoot('new'), whileShown)
+      page.createStoredWallet(walletRoot('new'), whileShown, nothingBeside)
     ).rejects.toMatchObject({
       refusal: 'unknown',
     });
@@ -807,13 +826,15 @@ describe('a wallet that is made while the storage is held', () => {
   it('keeps the window as it was when the write fails', async () => {
     const page = await openWindow();
     browser.local.before.set('set', () => Promise.reject(new Error('QUOTA_BYTES')));
-    await expect(page.createStoredWallet(walletRoot('new'), whileShown)).rejects.toMatchObject({
+    await expect(
+      page.createStoredWallet(walletRoot('new'), whileShown, nothingBeside)
+    ).rejects.toMatchObject({
       refusal: 'silent',
     });
     browser.local.before.delete('set');
     expect(browser.local.all()).toEqual({});
     expect([page.ownWalletId(), page.oldWindow()]).toEqual([null, null]);
-    await page.createStoredWallet(walletRoot('new'), whileShown);
+    await page.createStoredWallet(walletRoot('new'), whileShown, nothingBeside);
     expect(browser.local.all()[ROOT]).toEqual(walletRoot('new'));
   });
 
@@ -821,7 +842,7 @@ describe('a wallet that is made while the storage is held', () => {
     const page = await openWindow();
     const answer = Promise.withResolvers<void>();
     browser.local.before.set('set', () => answer.promise);
-    const making = page.createStoredWallet(walletRoot('new'), whileShown);
+    const making = page.createStoredWallet(walletRoot('new'), whileShown, nothingBeside);
     await vi.advanceTimersByTimeAsync(0);
     await page.writeOwnState(emptyRoot);
     browser.local.before.delete('set');
@@ -844,6 +865,7 @@ describe('a removal', () => {
       const worker = await newWindow();
       await worker.removeStoredWallet(id, {
         keep: ['cat21:spend-ledger'],
+        ...nothingFresh,
         isOfSession: name => name !== 'cat21:spent-coins',
         whenLeft,
       });
@@ -927,7 +949,7 @@ describe('a wallet in place of the stored one', () => {
   function isOfSession(name: string) {
     return name === 'key';
   }
-  const other = { keep: ['cat21:spend-ledger'], isOfSession, whenLeft };
+  const other = { ...nothingFresh, keep: ['cat21:spend-ledger'], isOfSession, whenLeft };
 
   it('takes its place in one step, which empties the rest of the other one too', async () => {
     start({ [ROOT]: walletRoot('first'), ...rest }, { key: 'k', notes: 'n' });

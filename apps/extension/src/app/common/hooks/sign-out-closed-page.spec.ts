@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { renderHook } from '@testing-library/react';
+import { freshLimits } from '@tests/unit/fresh-limits';
 import type { requestWindow } from '@tests/unit/request-window';
 import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY } from '@shared/storage/agent-limits-keys';
 import { SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
 
 const dispatched = vi.hoisted(() => vi.fn());
@@ -82,6 +84,8 @@ beforeEach(async () => {
       ...browser.chrome.storage,
       local: {
         get: () => Promise.resolve(Object.fromEntries(local)),
+        set: (items: Record<string, unknown>) =>
+          Promise.resolve(Object.entries(items).forEach(([name, value]) => local.set(name, value))),
         remove: (keys: string[]) => Promise.resolve(keys.forEach(name => local.delete(name))),
       },
     },
@@ -132,7 +136,8 @@ test('a window that shows another wallet leaves the stored one, and says so', as
 test('the wallet is gone while a page that was left has not taken its answer', async () => {
   browser.leaveSite();
   await signOut();
-  expect([...local.keys()]).toEqual([SPEND_LEDGER_KEY]);
+  expect([...local.keys()]).toEqual([SPEND_LEDGER_KEY, AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY]);
+  expect(Object.fromEntries(local)).toEqual({ [SPEND_LEDGER_KEY]: 'ledger', ...freshLimits });
   expect(browser.stored()).not.toEqual([]);
   await vi.waitFor(() => expect(browser.stored()).toEqual([]), { timeout: 5_000 });
 });

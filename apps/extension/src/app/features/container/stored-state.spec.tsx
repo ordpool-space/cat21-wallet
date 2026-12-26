@@ -12,6 +12,7 @@ import { Provider } from 'react-redux';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { freshLimits } from '@tests/unit/fresh-limits';
 import { sendToRemovingWorker } from '@tests/unit/removing-worker';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -162,7 +163,9 @@ async function expectStopped(page: Page, was: string) {
   for (const state of [today, settingsOnly, page.store.getState()]) {
     const refused = { refusal: 'unreadable' };
     await expect(page.wallet.writeOwnState(state)).rejects.toMatchObject(refused);
-    await expect(page.wallet.createStoredWallet(state, whileShown)).rejects.toMatchObject(refused);
+    await expect(
+      page.wallet.createStoredWallet(state, whileShown, nothingBeside)
+    ).rejects.toMatchObject(refused);
     const replacing = page.wallet.replaceStoredWallet(state, {
       replacedId: walletIdOf(today) ?? '',
       other: null,
@@ -175,6 +178,11 @@ async function expectStopped(page: Page, was: string) {
 
 function whileShown() {
   return undefined;
+}
+
+/** What begins anew with a wallet has specs of its own (`agent-limits.new-wallet.spec.ts`). */
+function nothingBeside() {
+  return {};
 }
 function expectOpen(page: Page) {
   expect(screen.getByText('the first page')).toBeTruthy();
@@ -349,7 +357,7 @@ describe('a state that is read', () => {
     start(root);
     const page = await openWindow();
     expectOpen(page);
-    await page.wallet.createStoredWallet(today, whileShown);
+    await page.wallet.createStoredWallet(today, whileShown, nothingBeside);
     expect(browser.local.all()[ROOT]).toEqual(today);
   });
 });
@@ -396,7 +404,7 @@ describe('a wallet that is damaged', () => {
     expect(stored()).toBe(was);
 
     await askToSignOut();
-    expect(browser.local.all()).toEqual({});
+    expect(browser.local.all()).toEqual(freshLimits);
     expect(mocks.reload).toHaveBeenCalledTimes(1);
     expectOpen(await openWindow());
   });

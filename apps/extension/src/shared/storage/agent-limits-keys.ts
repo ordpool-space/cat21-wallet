@@ -1,7 +1,7 @@
 /**
  * Where the limits of the accounts lie (`background/cat21/agent-limits.ts`), in
- * `chrome.storage.local`. The service worker writes these keys; removing the wallet
- * empties them (`clearChromeStorage`).
+ * `chrome.storage.local`. The service worker writes these keys; they begin anew when a
+ * wallet is removed and when a new one is stored (`goesWithWallet`).
  */
 export const AGENT_LIMITS_KEY = 'cat21:agent-limits';
 

@@ -249,6 +249,13 @@ interface Removal {
   /** The entries of the browser session that go with the wallet. */
   isOfSession(name: string): boolean;
   /**
+   * The entries of the local storage that begin anew: in the step in which the wallet goes,
+   * and in the one that stores a new wallet, whatever was written in between.
+   */
+  fresh(): Record<string, unknown>;
+  /** Hears why they could not at a removal. They go with the wallet then. */
+  whenNotFresh(cause: unknown): void;
+  /**
    * What to remove of the session when it cannot be listed. Without it nothing is removed,
    * neither there nor in the local storage.
    */
@@ -282,8 +289,9 @@ export const DAMAGED = Symbol('a damaged wallet');
 /**
  * Removes the wallet `which` names, with the rest of the storage; `DAMAGED` is any wallet
  * that is damaged when its turn comes, and no other one. The service worker calls
- * it, so the wallet is gone also when the page that asked is closed. The local storage goes
- * first, in one call: while the wallet is stored, all that belongs to it is. What is left of
+ * it, so the wallet is gone also when the page that asked is closed. What begins anew is
+ * written first, so it is there as soon as the wallet is gone. The rest of the local storage
+ * goes in one call: while the wallet is stored, that is too. What is left of
  * the session counts for no other wallet, so the wallet is gone also when that stays.
  */
 export function removeStoredWallet(which: string | null | typeof DAMAGED, removal: Removal) {
@@ -292,10 +300,19 @@ export function removeStoredWallet(which: string | null | typeof DAMAGED, remova
     const isMeant = which === DAMAGED ? isDamaged(stored) : isNamed(stored, which);
     if (!isMeant) throw new StoredWalletError('changed');
     const names = await entriesOf(removal);
+    const fresh = removal.fresh();
     begin();
+    const hasBegunAnew = await chrome.storage.local.set(fresh).then(
+      () => true,
+      (cause: unknown) => {
+        removal.whenNotFresh(cause);
+        return false;
+      }
+    );
+    const gone = names.local.filter(name => !hasBegunAnew || !Object.hasOwn(fresh, name));
     let now: StoredWallet;
     try {
-      await chrome.storage.local.remove(names.local);
+      await chrome.storage.local.remove(gone);
       now = await readStored();
     } catch (cause) {
       throw new StoredWalletError('unknown', { cause });
@@ -568,10 +585,9 @@ async function changing<T>(change: () => Promise<T>): Promise<T> {
 
 /**
  * Stores the state with a new wallet, which is the window's own from the same step on, and
- * reads it back. The entries `emptied` names lose what is in them in that step: `null` reads
- * like no entry.
+ * reads it back. What is `beside` it is written in that step too.
  */
-async function storeNewOwn(root: unknown, emptied: string[], begin: () => void) {
+async function storeNewOwn(root: unknown, beside: Record<string, unknown>, begin: () => void) {
   const id = idIn(root);
   const before = own;
   // Without a name of its own nobody could tell it from the one before.
@@ -580,9 +596,8 @@ async function storeNewOwn(root: unknown, emptied: string[], begin: () => void) 
   nameBefore = before;
   own = id;
   let failure: unknown = null;
-  const empty = Object.fromEntries(emptied.map(name => [name, null]));
   try {
-    await chrome.storage.local.set({ ...empty, [ROOT_KEY]: root });
+    await chrome.storage.local.set({ ...beside, [ROOT_KEY]: root });
   } catch (error) {
     failure = error;
   }
@@ -614,9 +629,14 @@ async function forgettingWhenUnknown<T>(step: () => Promise<T>) {
 
 /**
  * Stores a new or restored wallet. A stored one is never replaced. `beforeWrite` runs in the
- * step that writes, directly before it; when it throws nothing is written.
+ * step that writes, directly before it; when it throws nothing is written. `fresh` begins
+ * anew in that step.
  */
-export function createStoredWallet(root: unknown, beforeWrite: () => void): Promise<void> {
+export function createStoredWallet(
+  root: unknown,
+  beforeWrite: () => void,
+  fresh: Removal['fresh']
+): Promise<void> {
   return changing(() =>
     forgettingWhenUnknown(() =>
       inTurnWithin(CHANGE_LIMIT_MS, async begin => {
@@ -626,7 +646,7 @@ export function createStoredWallet(root: unknown, beforeWrite: () => void): Prom
         // The window shows none and what is stored is its own: it could not read it.
         if (holdsWallet(stored.root)) throw new StoredWalletError('unreadable');
         beforeWrite();
-        await storeNewOwn(root, [], begin);
+        await storeNewOwn(root, fresh(), begin);
       })
     )
   );
@@ -660,8 +680,10 @@ export function replaceStoredWallet(
         if (stored.id !== replacedId) throw new StoredWalletError('changed');
         const keep = [ROOT_KEY, ...(other?.keep ?? [])];
         const entries = other === null ? null : await entriesOf({ ...other, keep });
+        // `null` reads like no entry.
+        const emptied = Object.fromEntries((entries?.local ?? []).map(name => [name, null]));
         beforeWrite();
-        await storeNewOwn(root, entries?.local ?? [], begin);
+        await storeNewOwn(root, { ...emptied, ...other?.fresh() }, begin);
         return entries;
       })
     );

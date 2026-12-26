@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
+import { AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY } from '@shared/storage/agent-limits-keys';
 import { goesWithWallet } from '@shared/storage/goes-with-wallet';
 import { SPEND_LEDGER_DAMAGED_KEY, SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
 
@@ -1172,8 +1173,12 @@ describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
       filesNaming(
         /AGENT_LIMITS_KEY|AGENT_MODE_OFF_KEY|agentModeOffKey|cat21:agent-|cat21-agent-mode-off/u
       )
-    ).toEqual([reading, store, keys]);
-    expect(filesNaming(/\bnoAgentLimits\b/u)).toEqual([store, keys]);
+    ).toEqual([reading, store, keys, 'shared/storage/goes-with-wallet.ts']);
+    expect(filesNaming(/\bnoAgentLimits\b/u)).toEqual([
+      store,
+      keys,
+      'shared/storage/goes-with-wallet.ts',
+    ]);
     expect(liveCode(read(join(src, reading)))).not.toMatch(/storage\.(local|session)/u);
     // One instance, so there is one order of saves.
     expect(filesNaming(/\bcreateAgentLimits\(/u)).toEqual([background, store]);
@@ -1229,7 +1234,7 @@ describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
     expect(count(/writeOff\(accountId, true\)/gu)).toBe(2);
     // Whatever turns it off goes through it, limits saved as off included.
     expect(store).toMatch(
-      /if \(isAgentModeOn\(limits\)\) return oneAtATime\(\(\) => saveOn\([^;]*;\s*const off = \{ \.\.\.limits, enabled: false \};\s*return turningOffAtOnce\(/u
+      /if \(isAgentModeOn\(limits\)\) \{\s*const markAtClick = [^;]*;\s*markAtClick\.catch\([^;]*;\s*return oneAtATime\(\(\) => saveOn\([^;]*;\s*\}\s*const off = \{ \.\.\.limits, enabled: false \};\s*return turningOffAtOnce\(/u
     );
     expect(store).toMatch(
       /turnOff\(accountId: string\): Promise<SavedLimits> \{\s*return turningOffAtOnce\(/u
@@ -4777,7 +4782,7 @@ describe('a window writes only the wallet it was opened with', () => {
   const LOCAL_ACCESSES = {
     // REACT_QUERY_OFFLINE_CACHE: emptied.
     'app/common/persistence.ts': 3,
-    // cat21:spend-ledger: kept. The limits. persist:root: replaced, read three times.
+    // cat21:spend-ledger: kept. The limits begin anew. persist:root: replaced, read three times.
     'background/background.ts': 6,
     // addressMonitorStore: emptied.
     'background/monitors/address-monitor.ts': 2,
@@ -4790,8 +4795,8 @@ describe('a window writes only the wallet it was opened with', () => {
     // persist:root: replaced, read here.
     'shared/storage/get-root-state.ts': 1,
     'shared/storage/migrations/migrate-0-1.ts': 1,
-    // persist:root: replaced.
-    [owner]: 10,
+    // persist:root: replaced. The limits begin anew.
+    [owner]: 11,
   };
 
   it('one file has the lock of the stored wallet', () => {
@@ -4825,6 +4830,7 @@ describe('a window writes only the wallet it was opened with', () => {
     );
     expect(accesses).toEqual(LOCAL_ACCESSES);
     expect(goesWithWallet.keep).toEqual([SPEND_LEDGER_KEY, SPEND_LEDGER_DAMAGED_KEY]);
+    expect(Object.keys(goesWithWallet.fresh())).toEqual([AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY]);
   });
 
   it('no step inside the lock sends a message or asks for another lock', () => {

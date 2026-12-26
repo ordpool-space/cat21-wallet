@@ -1,5 +1,6 @@
 import { logger } from '@shared/logger';
 
+import { AGENT_MODE_OFF_KEY, noAgentLimits } from './agent-limits-keys';
 import { SPEND_LEDGER_DAMAGED_KEY, SPEND_LEDGER_KEY } from './spend-ledger-key';
 import { UNLOCKED_KEY, UNLOCK_ID_KEY, isUnlockOf } from './unlocked-key';
 import { type DAMAGED, removeLeft, removeStoredWallet, storedWalletId } from './wallet-of-window';
@@ -18,13 +19,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * What goes in one step with the wallet. In the local storage that is everything but the
- * agent's spend ledger. In the browser session the notes of spent coins stay, for the same
- * wallet restored, and the requests of sites end on their own (`dropUndelivered`), so that
- * each site still hears an answer.
+ * agent's spend ledger, and the spending limits begin anew: whatever the state holds of
+ * others is not read (`AGENT_LIMITS_MOVED_KEY`). They begin anew with a new wallet too. In
+ * the browser session the notes of spent coins stay, for the same wallet restored, and the
+ * requests of sites end on their own (`dropUndelivered`), so that each site still hears an
+ * answer.
  */
 export const goesWithWallet = {
   keep: [SPEND_LEDGER_KEY, SPEND_LEDGER_DAMAGED_KEY],
-  isOfSession: (name: string) => sessionKeys.includes(name) || isWithPrefix(name),
+  isOfSession: (name: string) =>
+    sessionKeys.includes(name) || name === AGENT_MODE_OFF_KEY || isWithPrefix(name),
+  fresh: noAgentLimits,
+  // The wallet goes all the same. Limits that are not there begin with agent mode off.
+  whenNotFresh(cause: unknown) {
+    logger.error('The spending limits did not begin anew', { error: String(cause) });
+  },
   whenLeft(cause: unknown) {
     logger.error('What is left of a removed wallet was not removed', { error: String(cause) });
   },
@@ -70,7 +79,7 @@ export function clearChromeStorage(which: string | null | typeof DAMAGED) {
     // wallet it is of, and is not used for another one.
     ofUnreadableSession() {
       logger.error('The session could not be listed');
-      return sessionKeys;
+      return [...sessionKeys, AGENT_MODE_OFF_KEY];
     },
   });
 }

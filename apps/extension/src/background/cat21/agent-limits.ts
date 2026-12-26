@@ -34,7 +34,9 @@
  * that are gone or of another shape read as `unreadable`: agent mode is off and
  * nothing is signed until the person saves them.
  *
- * Removing the wallet empties the limits and sets a new mark. A write that meets
+ * Removing the wallet empties the limits and sets a new mark, and so does storing a new
+ * wallet. A save that turns agent mode on takes the mark of its click along: at its turn it
+ * stores nothing under another one. A write that meets
  * another mark than the one it read empties them again. The limits carry the mark they
  * belong to (`of`), so a write that lands under another one, whenever that is, reads as
  * limits that cannot be read. Whoever writes a mark writes the limits with it, in one write.
@@ -134,6 +136,11 @@ function toStored(value: unknown, mark: unknown): StoredLimits {
 /** The mark limits can be stored under: the one that is there, or a new one when that is no text. */
 function markFor(mark: unknown): string {
   return typeof mark === 'string' ? mark : crypto.randomUUID();
+}
+
+/** Whether two reads found the same mark; one that is no text belongs to no wallet. */
+function isSameMark(one: unknown, other: unknown): boolean {
+  return one === other || (typeof one !== 'string' && typeof other !== 'string');
 }
 
 /** The limits in the redux root, with agent mode off for every account. */
@@ -576,7 +583,8 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
   async function saveOn(
     accountId: string,
     limits: AgentPolicy,
-    openedWith: AccountLimits
+    openedWith: AccountLimits,
+    markAtClick: Promise<unknown>
   ): Promise<SavedLimits> {
     let isHeldOff = false;
     let mark: unknown;
@@ -589,7 +597,8 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
         asTheyCount(before, id => wasOff(id) || isOffHere(id)),
         accountId
       );
-      if (!isSameLimits(shown, openedWith) && !isSameLimits(shown, limits)) {
+      const isChanged = !isSameLimits(shown, openedWith) && !isSameLimits(shown, limits);
+      if (isChanged || !isSameMark(mark, await markAtClick)) {
         return { outcome: 'changed', stored: shown };
       }
       const after = await storeFor(accountId, limits, before);
@@ -686,7 +695,12 @@ export function createAgentLimits(deps: AgentLimitsDeps) {
 
     /** Saves the limits of one account; `openedWith` are those its form was opened with. */
     save(accountId: string, limits: AgentPolicy, openedWith: AccountLimits): Promise<SavedLimits> {
-      if (isAgentModeOn(limits)) return oneAtATime(() => saveOn(accountId, limits, openedWith));
+      if (isAgentModeOn(limits)) {
+        const markAtClick = readMarked().then(({ mark }) => mark);
+        // The save itself says at its turn that this read failed.
+        markAtClick.catch(() => undefined);
+        return oneAtATime(() => saveOn(accountId, limits, openedWith, markAtClick));
+      }
       const off = { ...limits, enabled: false };
       return turningOffAtOnce(accountId, () => saveOff(accountId, off, openedWith));
     },
