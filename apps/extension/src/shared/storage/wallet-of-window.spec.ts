@@ -659,6 +659,19 @@ describe('a window that was opened before there was a wallet', () => {
     expect(browser.local.all()).toEqual(before);
   });
 
+  it('leaves the wallet another one made, also when the browser did not tell it', async () => {
+    const page = await openWindow();
+    browser.stopTelling();
+    await (await openWindow()).createStoredWallet(walletRoot('second'), whileShown, nothingBeside);
+    const before = browser.local.all();
+    expect(page.oldWindow()).toBeNull();
+    await expect(
+      page.createStoredWallet(walletRoot('mine'), whileShown, nothingBeside)
+    ).rejects.toMatchObject({ refusal: 'changed' });
+    expect(browser.local.all()).toEqual(before);
+    expect(page.oldWindow()).toBe('changed');
+  });
+
   it('stores its settings, and then a wallet that is its own', async () => {
     const page = await openWindow();
     await page.writeOwnState(emptyRoot);
