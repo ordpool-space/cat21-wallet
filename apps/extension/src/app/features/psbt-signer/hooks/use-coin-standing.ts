@@ -4,6 +4,8 @@ import { askStandingOf } from '@shared/cat21/send-messages';
 import { signingFailure } from '@shared/cat21/send-refusals';
 import { SIGNED_BEFORE } from '@shared/cat21/spent-coin-refusals';
 
+import { useKeptFailures } from '@app/common/hooks/use-kept-failures';
+
 /** Starts with `cat21-ord-`, so the persisted query cache leaves it out: the key holds outpoints. */
 const coinStandingQuery = 'cat21-ord-psbt-coin-standing';
 
@@ -38,14 +40,15 @@ interface UseCoinStandingArgs {
  * Whether the coins of a request are spent by another transaction of this wallet, or
  * were signed for one that may still be sent. A coin signed before may be signed again
  * for a site, with a note; the wallet itself sends no second transaction with it before the
- * network has freed the coin, and then with the same note.
+ * network has freed the coin, and then with the same note. Without an answer the refusal stays
+ * while the question is asked again, until there is one.
  */
 export function useCoinStanding({
   outpoints,
   txid,
   willBroadcast,
 }: UseCoinStandingArgs): CoinStandingView {
-  const { data, error, isFetching, refetch } = useQuery({
+  const query = useQuery({
     queryKey: [coinStandingQuery, outpoints, txid],
     queryFn: () => askStandingOf(info => chrome.runtime.connect(info), outpoints, txid),
     enabled: outpoints.length > 0,
@@ -53,22 +56,24 @@ export function useCoinStanding({
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
+  const { data, isFetching, refetch } = query;
+  const failure = useKeptFailures()([...outpoints, txid].join(), query);
 
   function refusalOfStanding(): string | null {
-    if (error) return signingFailure(error);
+    if (failure) return signingFailure(failure);
     if (data === 'spent') return coinStandingCopy.spent;
     return data === 'signed-before' && willBroadcast ? coinStandingCopy.maybeSpent : null;
   }
 
   const isSignedBefore = data === 'freed' || (data === 'signed-before' && !willBroadcast);
   return {
-    isReading: outpoints.length > 0 && data === undefined && !error,
+    isReading: outpoints.length > 0 && data === undefined && !failure,
     refusal: refusalOfStanding(),
-    canReadAgain: error !== null,
+    canReadAgain: failure !== null,
     note: isSignedBefore ? SIGNED_BEFORE : null,
     readAgain() {
       void refetch({ cancelRefetch: false });
     },
-    isReadingAgain: (data !== undefined || error !== null) && isFetching,
+    isReadingAgain: (data !== undefined || failure !== null) && isFetching,
   };
 }

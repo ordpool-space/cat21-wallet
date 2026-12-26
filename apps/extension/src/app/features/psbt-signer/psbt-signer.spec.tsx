@@ -3985,6 +3985,8 @@ describe('a coin this wallet signed for before', () => {
     'This wallet already signed another transaction with this coin. Only one of the two can go through.';
   const spentCoin =
     'This coin is used by a transaction that is still waiting for a block, so nothing was signed. Try again once it is confirmed.';
+  const notKnown =
+    'The wallet could not check which coins are already spent, so nothing was signed.';
   const inputs = [paymentInput];
   /** Another transaction over the same coin. */
   const other = bytesToHex(psbtOf(inputs, [{ script: foreignSh.script, amount: 700n }]).toPSBT());
@@ -4214,6 +4216,92 @@ describe('a coin this wallet signed for before', () => {
     fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.PsbtReadAgain));
     await confirm();
     await signedPsbt();
+  });
+
+  /** Opens a request the network says nothing about, and asks it again without an answer yet. */
+  async function askAgain() {
+    await signOnce('signPsbt');
+    spend.mockRejectedValue(new Error('HTTP 503'));
+    openRequest('signPsbt', { inputs, hex: other });
+    await expectRefused(notKnown);
+    const answer = Promise.withResolvers<CoinSpend>();
+    spend.mockReset().mockReturnValue(answer.promise);
+    fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.PsbtReadAgain));
+    await waitFor(() => expect(spend).toHaveBeenCalledTimes(1));
+    return answer;
+  }
+
+  it('stays refused while the network is asked again, and is asked for once', async () => {
+    const answer = await askAgain();
+    const button = screen.getByTestId(SendCryptoAssetSelectors.PsbtReadAgain);
+    await waitFor(() => expect(button).toHaveProperty('disabled', true));
+    await expectRefused(notKnown);
+    answer.resolve('unspent');
+    await waitFor(() =>
+      expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtRefusal)).toBeNull()
+    );
+    expect(screen.getByTestId(PsbtSelectors.PsbtCoinSignedBefore).textContent).toBe(signedBefore);
+    await confirm();
+    await signedPsbt();
+  });
+
+  it.each<CoinSpend>(['unconfirmed', 'confirmed'])(
+    'is refused as spent as soon as the network says so after no answer: %s',
+    async spent => {
+      const answer = await askAgain();
+      answer.resolve(spent);
+      await waitFor(async () => expect(await refusalText()).toContain(spentCoin));
+      await expectRefused(spentCoin);
+      expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtReadAgain)).toBeNull();
+    }
+  );
+
+  it('is refused as another coin at once, while the network has not said whether it is spent', async () => {
+    await signOnce('signPsbt', { inputs: [ordinalsInput] });
+    network[apis.mainnet] = {};
+    spend.mockRejectedValue(new Error('HTTP 503'));
+    // The signature fixes the coin, so that the request counts without an answer about it.
+    const contradicted = [differing(ordinalsInput, { amount: 9_999n })];
+    const to = [{ script: foreignSh.script, amount: 700n }];
+    openRequest('signPsbt', {
+      inputs: contradicted,
+      hex: bytesToHex(psbtOf(contradicted, to).toPSBT()),
+    });
+    await expectRefused(notKnown);
+    spend.mockReset().mockReturnValue(Promise.withResolvers<CoinSpend>().promise);
+    serveCoins([ordinalsInput]);
+    fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.PsbtReadAgain));
+    await waitFor(async () => expect(await refusalText()).toContain(differently));
+    await expectRefused(differently);
+  });
+
+  it('waits for the answer under way, and does not go by the good one before it', async () => {
+    await signOnce('signPsbt');
+    network[apis.mainnet][txid] = 503;
+    openRequest('signPsbt', { inputs, hex: other });
+    await expectRefused(notChecked);
+    const answer = Promise.withResolvers<CoinSpend>();
+    spend.mockReset().mockReturnValue(answer.promise);
+    serveCoins(inputs);
+    fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.PsbtReadAgain));
+    await waitFor(() =>
+      expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtRefusal)).toBeNull()
+    );
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(checkingCoins));
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    answer.resolve('unconfirmed');
+    await expectRefused(spentCoin);
+  });
+
+  it('is refused without a box for the fee when it is spent and the fee is not checked', async () => {
+    const both = [ordinalsInput, foreign(0)];
+    await signOnce('signPsbt', { inputs: both });
+    spend.mockResolvedValue('unconfirmed');
+    network[apis.mainnet][foreignTxid] = 503;
+    const hex = bytesToHex(psbtOf(both, [{ script: foreignSh.script, amount: 700n }]).toPSBT());
+    openRequest('signPsbt', { inputs: both, hex });
+    await expectRefused(spentCoin);
+    expect(feeBox()).toBeNull();
   });
 
   it('is refused when the wallet is to send the second transaction itself', async () => {
