@@ -180,3 +180,7 @@ describe('clearCat21Session', () => {
     expect(aAfter['X-Cat21-Session-Signature']).toBe('SIG_A_FRESH');
   });
 });
+
+describe('the sign-in the wallet writes itself', () => {
+  it.todo('is the text of the new SDK, for this address alone, and valid for one hour');
+});
