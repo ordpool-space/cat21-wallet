@@ -1,0 +1,16 @@
+folder: apps/extension
+specs: src/app/pages/receive/receive.spec.tsx
+red: the page of the payment address says first that it is for bitcoin only, and both pages what the wallet can’t see
+
+diff --git a/apps/extension/src/app/pages/receive/receive-btc.tsx b/apps/extension/src/app/pages/receive/receive-btc.tsx
+--- a/apps/extension/src/app/pages/receive/receive-btc.tsx
++++ b/apps/extension/src/app/pages/receive/receive-btc.tsx
+@@ -67,7 +67,7 @@
+   return (
+     <ReceiveTokensLayout
+       address={address}
+-      warning={type === 'btc-taproot' ? catsOnlyReceiveNote : paymentAddressReceiveNotes}
++      warning={type === 'btc-taproot' ? catsOnlyReceiveNote : catsOnlyReceiveNote}
+       onCopyAddressToClipboard={async () => {
+         analytics.track('copy_btc_address_to_clipboard', { type });
+         await copyToClipboard(address);

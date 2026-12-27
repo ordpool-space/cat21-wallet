@@ -1,0 +1,26 @@
+folder: apps/extension
+specs: src/app/pages/receive/receive.spec.tsx
+red: the row "CAT-21 cats" says "Taproot address", and shows and copies the main address for it
+red: the row "Bitcoin (BTC)" says "For bitcoin only", and shows and copies the main address for it
+
+diff --git a/apps/extension/src/app/pages/receive/components/receive-tokens.tsx b/apps/extension/src/app/pages/receive/components/receive-tokens.tsx
+--- a/apps/extension/src/app/pages/receive/components/receive-tokens.tsx
++++ b/apps/extension/src/app/pages/receive/components/receive-tokens.tsx
+@@ -43,7 +43,7 @@
+         onClickQrCode={onClickQrBtc}
+         title="Bitcoin (BTC)"
+         // HACK -- Cat21: the page "My cats" sends no cat from this address.
+-        note="For bitcoin only"
++        note="Taproot address"
+       />
+       <ReceiveItem
+         address={btcAddressTaproot}
+@@ -57,7 +57,7 @@
+         // HACK -- Cat21: this address is where cats are received. Upstream:
+         // title="Bitcoin Taproot"
+         title="CAT-21 cats"
+-        note="Taproot address"
++        note="For bitcoin only"
+       />
+       {/* HACK -- Cat21: Stacks off in cat21-wallet. No Stacks address to
+           receive on, and no SIP-10 rows: nothing here asks ALEX for tokens. */}

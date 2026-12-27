@@ -1,0 +1,16 @@
+folder: apps/extension
+specs: src/app/pages/cat21-list/cat21-list.spec.tsx
+red: waits for the other address when the ordinals address has answered, then says that there are no cats
+
+diff --git a/apps/extension/src/app/pages/cat21-list/cat21-list.tsx b/apps/extension/src/app/pages/cat21-list/cat21-list.tsx
+--- a/apps/extension/src/app/pages/cat21-list/cat21-list.tsx
++++ b/apps/extension/src/app/pages/cat21-list/cat21-list.tsx
+@@ -88,7 +88,7 @@
+   // An account without Taproot keys (a Ledger with native-segwit keys only)
+   // has no ordinals address; its query stays disabled, and a disabled query
+   // reads as pending forever, so only the queries that run are waited for.
+-  const isPending = (ordinalsAddress != null && ordinalsQuery.isPending) || paymentQuery.isPending;
++  const isPending = (ordinalsAddress != null && ordinalsQuery.isPending);
+   const isError = ordinalsQuery.isError || paymentQuery.isError;
+   function refetch() {
+     void ordinalsQuery.refetch();

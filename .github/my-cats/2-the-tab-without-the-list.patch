@@ -1,0 +1,16 @@
+folder: apps/extension
+specs: src/app/routes/my-cats-tab.spec.tsx
+red: the tab asks cat21-ord for the same two addresses as the page, and nobody for anything else
+
+diff --git a/apps/extension/src/app/pages/home/home.tsx b/apps/extension/src/app/pages/home/home.tsx
+--- a/apps/extension/src/app/pages/home/home.tsx
++++ b/apps/extension/src/app/pages/home/home.tsx
+@@ -83,7 +83,7 @@
+           <Route path={RouteUrls.Collectibles} element={<Collectibles />} /> */}
+           <Route
+             path={RouteUrls.Collectibles}
+-            element={<Cat21List emptyText="No cats in this account yet." />}
++            element={null}
+           />
+           {homePageModalRoutes}
+           <Route path="*" element={<HomeNotFound />} />

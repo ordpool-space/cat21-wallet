@@ -1,0 +1,16 @@
+folder: apps/extension
+specs: tests/specs/cat21/my-cats.spec.ts
+red: Receive says which address is for cats, and shows it
+
+diff --git a/apps/extension/src/app/pages/receive/components/receive-item.tsx b/apps/extension/src/app/pages/receive/components/receive-item.tsx
+--- a/apps/extension/src/app/pages/receive/components/receive-item.tsx
++++ b/apps/extension/src/app/pages/receive/components/receive-item.tsx
+@@ -25,7 +25,7 @@
+   if (!address) return null;
+   return (
+     // HACK -- Cat21: a button centres its text, and a note can be wider than its title.
+-    <Pressable my="space.02" textAlign="left" width="100%">
++    <Pressable my="space.02" width="100%">
+       <ItemLayoutWithButtons
+         img={icon}
+         // HACK -- Cat21: see `note`. Upstream: title={title}

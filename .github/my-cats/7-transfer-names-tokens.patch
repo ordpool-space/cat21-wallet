@@ -1,0 +1,15 @@
+folder: apps/extension
+specs: src/app/pages/home/components/account-actions-current/transfer-sheet.spec.tsx
+red: the sheet of Transfer names nothing that this wallet does not do
+
+diff --git a/apps/extension/src/shared/send-and-receive-texts.ts b/apps/extension/src/shared/send-and-receive-texts.ts
+--- a/apps/extension/src/shared/send-and-receive-texts.ts
++++ b/apps/extension/src/shared/send-and-receive-texts.ts
+@@ -1,6 +1,6 @@
+ /** What the wallet says about sending and receiving, each sentence in this one place. */
+ export const sendAndReceiveTexts = {
+-  send: 'Send bitcoin to another wallet',
++  send: 'Send bitcoin and tokens to another wallet',
+   receive: 'Receive bitcoin or cats',
+   paymentAddress: 'For bitcoin only. Cats sent here can’t be sent from My cats.',
+ };

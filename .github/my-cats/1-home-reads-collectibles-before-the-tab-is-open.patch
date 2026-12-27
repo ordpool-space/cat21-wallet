@@ -1,0 +1,25 @@
+folder: apps/extension
+specs: src/app/routes/my-cats-tab.spec.tsx
+red: the tab asks cat21-ord for the same two addresses as the page, and nobody for anything else
+
+diff --git a/apps/extension/src/app/pages/home/home.tsx b/apps/extension/src/app/pages/home/home.tsx
+--- a/apps/extension/src/app/pages/home/home.tsx
++++ b/apps/extension/src/app/pages/home/home.tsx
+@@ -12,6 +12,8 @@
+ import { useFlags } from '@app/features/feature-flags';
+ import { FeedbackButton } from '@app/features/feedback-button/feedback-button';
+ import { Cat21List } from '@app/pages/cat21-list/cat21-list';
++import { useAccountCollectibles } from '@app/query/collectibles/account-collectibles.query';
++import { useAccountAddresses } from '@app/services/accounts/use-account-addresses';
+ import { NotFoundContent } from '@app/pages/not-found/not-found';
+ import { homePageModalRoutes } from '@app/routes/app-routes';
+ import { ModalBackgroundWrapper } from '@app/routes/components/modal-background-wrapper';
+@@ -43,6 +45,8 @@
+   const account = useAccountAddresses(accountId);
+   useAccountCollectibles(account);
+   */
++
++  useAccountCollectibles(useAccountAddresses(accountId));
+ 
+   const shouldAnimate = !isBackground && !animationState.hasPlayed;
+   if (shouldAnimate) {

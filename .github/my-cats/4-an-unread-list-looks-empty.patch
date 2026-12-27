@@ -1,0 +1,17 @@
+folder: apps/extension
+specs: src/app/pages/cat21-list/cat21-list.spec.tsx
+red: shows an error, and no empty list, when the ordinals address is not read, and reads again
+red: shows an error, and no empty list, when the payment address is not read, and reads again
+
+diff --git a/apps/extension/src/app/pages/cat21-list/cat21-list.tsx b/apps/extension/src/app/pages/cat21-list/cat21-list.tsx
+--- a/apps/extension/src/app/pages/cat21-list/cat21-list.tsx
++++ b/apps/extension/src/app/pages/cat21-list/cat21-list.tsx
+@@ -89,7 +89,7 @@
+   // has no ordinals address; its query stays disabled, and a disabled query
+   // reads as pending forever, so only the queries that run are waited for.
+   const isPending = (ordinalsAddress != null && ordinalsQuery.isPending) || paymentQuery.isPending;
+-  const isError = ordinalsQuery.isError || paymentQuery.isError;
++  const isError = false;
+   function refetch() {
+     void ordinalsQuery.refetch();
+     void paymentQuery.refetch();

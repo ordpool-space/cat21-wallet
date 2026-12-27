@@ -38,45 +38,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  cat21-e2e:
-    # Three parts of one lane, each a check of its own: a commit is green when all are.
-    # scripts/check-idle-specs.mjs asks Playwright for the tests of each part.
-    name: cat21-caps-e2e-${{ matrix.shard }}-of-3
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    defaults:
-      run:
-        working-directory: apps/extension
+  # The cats and Receive in the real browser, with the pictures, and the specs that open the same places.
+  browser:
+    name: my-cats-in-the-browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SPECS: tests/specs/cat21
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+          fetch-depth: 0
+      # The commits are checked out without this one, so its files are kept beside them.
+      - name: keep-the-files-of-this-commit
+        run: cp -R .github/my-cats "$RUNNER_TEMP/my-cats"
       - uses: ./.github/actions/provision
 
-      - name: build-packages
-        working-directory: ./
-        run: pnpm turbo build --filter=@leather.io/extension^...
-
-      - name: build-styles
-        run: pnpm run prepare:build
-
-      - name: build-extension-in-test-mode
-        run: pnpm build:test
-        env:
-          WALLET_ENVIRONMENT: testing
-          BITFLOW_API_HOST: ${{ vars.PUBLIC_BITFLOW_API_HOST }}
-          BITFLOW_API_KEY: ${{ vars.PUBLIC_BITFLOW_API_KEY }}
-          BITFLOW_READONLY_CALL_API_HOST: ${{ vars.PUBLIC_BITFLOW_READONLY_CALL_API_HOST }}
-          BITFLOW_READONLY_CALL_API_KEY: ${{ vars.PUBLIC_BITFLOW_READONLY_CALL_API_KEY }}
-          BITFLOW_KEEPER_API_KEY: ${{ vars.PUBLIC_BITFLOW_KEEPER_API_KEY }}
-          BITFLOW_KEEPER_API_HOST: ${{ vars.PUBLIC_BITFLOW_KEEPER_API_HOST }}
-          BITFLOW_PROVIDER_ADDRESS: ${{ vars.PUBLIC_BITFLOW_PROVIDER_ADDRESS }}
-
       - name: get-installed-playwright-version
+        working-directory: apps/extension
         id: playwright-version
         run: echo "PLAYWRIGHT_VERSION=$(node -e "console.log(require('./package.json').devDependencies['@playwright/test'])")" >> "$GITHUB_ENV"
 
@@ -89,62 +69,249 @@ jobs:
 
       - name: install-playwright-browsers
         run: pnpm playwright install chromium --with-deps
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        working-directory: apps/extension
+        if: ${{ steps.playwright-cache.outputs.cache-hit != 'true' }}
 
-      # Playwright can only test extensions headed (see
-      # https://playwright.dev/docs/chrome-extensions), so a virtual display
-      # (xvfb) is required on the headless CI runner. PW_CHROMIUM_EXE stays
-      # unset here, so the fixture uses the bundled browser + --use-gl=egl.
-      # Beside the CAT-21 specs run the wallet's own ones named here. The titles
-      # left out are in scripts/idle-specs-exceptions.txt with their reason.
-      - name: run-cat21-caps-e2e
+      - name: build-the-head
+        id: head
+        run: bash "$RUNNER_TEMP/my-cats/build.sh" "$GITHUB_SHA^"
+        env:
+          WALLET_ENVIRONMENT: testing
+          BITFLOW_API_HOST: ${{ vars.PUBLIC_BITFLOW_API_HOST }}
+          BITFLOW_API_KEY: ${{ vars.PUBLIC_BITFLOW_API_KEY }}
+          BITFLOW_READONLY_CALL_API_HOST: ${{ vars.PUBLIC_BITFLOW_READONLY_CALL_API_HOST }}
+          BITFLOW_READONLY_CALL_API_KEY: ${{ vars.PUBLIC_BITFLOW_READONLY_CALL_API_KEY }}
+          BITFLOW_KEEPER_API_KEY: ${{ vars.PUBLIC_BITFLOW_KEEPER_API_KEY }}
+          BITFLOW_KEEPER_API_HOST: ${{ vars.PUBLIC_BITFLOW_KEEPER_API_HOST }}
+          BITFLOW_PROVIDER_ADDRESS: ${{ vars.PUBLIC_BITFLOW_PROVIDER_ADDRESS }}
+
+      - name: every-case-on-the-head
+        if: ${{ !cancelled() && steps.head.outcome == 'success' }}
+        working-directory: apps/extension
         run: |
+          mkdir -p "$CAT21_UX_CAPTURE_DIR"
           xvfb-run pnpm playwright test \
-            tests/specs/cat21 \
-            tests/specs/activity \
-            tests/specs/compliance-checks \
+            "$SPECS/my-cats.spec.ts" \
+            "$SPECS/own-name.spec.ts" \
+            "$SPECS/receive-asks-no-price-list.spec.ts" \
             tests/specs/home-tabs \
-            tests/specs/manage-transaction/rbf-btc.spec.ts \
             tests/specs/onboarding \
             tests/specs/receive \
-            tests/specs/rpc-get-addresses \
-            tests/specs/rpc-message-signing \
-            tests/specs/rpc-open \
-            tests/specs/rpc-send-transfer \
-            tests/specs/rpc-sign-psbt \
-            tests/specs/security \
-            tests/specs/send/reviewed-send.spec.ts \
-            tests/specs/send/send-btc \
-            tests/specs/settings \
-            tests/specs/store-migrations \
             --grep-invert "generates the correct stacks address" \
-            --shard=${{ matrix.shard }}/3 \
-            --workers=1
+            --workers=1 --reporter=list
         env:
-          # A Chrome net log per browser context (netLogArgs in
-          # tests/fixtures/fixtures.ts), read by check-net-log below.
-          ORDPOOL_E2E_NET_LOG_DIR: net-log
+          CAT21_UX_CAPTURE_DIR: ${{ runner.temp }}/pictures
+          ORDPOOL_E2E_NET_LOG_DIR: ${{ runner.temp }}/net-log
 
-      # Every host the lane tried must be in the versioned hosts file; a
-      # request that left the machine fails too (the SDK's check-net-log.mjs).
       - name: check-net-log
-        if: always()
-        run: node node_modules/ordpool-sdk/scripts/check-net-log.mjs net-log --allow tests/net-log-allowed-hosts.txt
+        if: ${{ !cancelled() && steps.head.outcome == 'success' }}
+        working-directory: apps/extension
+        run: node node_modules/ordpool-sdk/scripts/check-net-log.mjs "$RUNNER_TEMP/net-log" --allow tests/net-log-allowed-hosts.txt
 
-      - name: upload-net-log
+      # What only a browser lays out: the lines of a row on Receive.
+      - name: counter-proofs-in-the-browser
+        if: ${{ !cancelled() && steps.head.outcome == 'success' }}
+        run: |
+          reds=0
+          for patch in "$RUNNER_TEMP"/my-cats/*.browser; do
+            echo "::group::$(basename "$patch")"
+            rm -f "$RUNNER_TEMP/proof.json"
+            git apply "$patch"
+            (cd apps/extension && pnpm build:test) || exit 1
+            (cd apps/extension && PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/proof.json" xvfb-run pnpm playwright test \
+              "$SPECS/my-cats.spec.ts" --workers=1 --reporter=json --output "$RUNNER_TEMP/proof-results" --grep "Receive says") || true
+            python3 "$RUNNER_TEMP/my-cats/expect_red.py" "$RUNNER_TEMP/proof.json" 1 || reds=1
+            git apply -R "$patch"
+            echo '::endgroup::'
+          done
+          exit "$reds"
+        env:
+          WALLET_ENVIRONMENT: testing
+          BITFLOW_API_HOST: ${{ vars.PUBLIC_BITFLOW_API_HOST }}
+          BITFLOW_API_KEY: ${{ vars.PUBLIC_BITFLOW_API_KEY }}
+          BITFLOW_READONLY_CALL_API_HOST: ${{ vars.PUBLIC_BITFLOW_READONLY_CALL_API_HOST }}
+          BITFLOW_READONLY_CALL_API_KEY: ${{ vars.PUBLIC_BITFLOW_READONLY_CALL_API_KEY }}
+          BITFLOW_KEEPER_API_KEY: ${{ vars.PUBLIC_BITFLOW_KEEPER_API_KEY }}
+          BITFLOW_KEEPER_API_HOST: ${{ vars.PUBLIC_BITFLOW_KEEPER_API_HOST }}
+          BITFLOW_PROVIDER_ADDRESS: ${{ vars.PUBLIC_BITFLOW_PROVIDER_ADDRESS }}
+
+      - name: upload-my-cats-pictures
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: cat21-e2e-net-log-${{ matrix.shard }}
-          path: apps/extension/net-log
+          name: my-cats-pictures
+          path: ${{ runner.temp }}/pictures
           retention-days: 7
-          if-no-files-found: warn
+          if-no-files-found: error
 
-      - name: upload-report-on-failure
-        if: failure()
+      - name: upload-my-cats-test-results
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: cat21-e2e-report-${{ matrix.shard }}
+          name: my-cats-test-results
           path: apps/extension/test-results
-          retention-days: 3
+          retention-days: 7
           if-no-files-found: ignore
+
+  # The counter proofs, then each commit of the range by itself: typecheck, the architecture spec and the specs of the commit.
+  single-commits:
+    name: my-cats-commits-and-counter-proofs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/provision
+
+      - name: generate-styles
+        run: pnpm --filter @leather.io/extension prepare:build
+
+      - name: build-packages
+        run: pnpm turbo run build --filter='./packages/*' --output-logs=errors-only
+
+      # Before the commits, whose checkout takes this file away.
+      - name: counter-proofs
+        run: |
+          # The architecture spec reads the workflows, and this one is not of the range.
+          git checkout --quiet HEAD^ -- .github/workflows
+          python3 .github/my-cats/run.py
+
+      - name: check-each-commit
+        if: ${{ !cancelled() }}
+        env:
+          COMMITS: >-
+            815d69e2a633591a4cff61dc3caaebfd49692ed5
+            ad879b5d8a4419cabb9d6f56a6ff3cbf06873f3c
+            c766d9fd6288f1e615aca111c5b21cc4cc06dc73
+            27c06f43320dc591270112f5a22455ce4f8343ad
+            71518d330514adba3e7b0d93393757c6e19d7a68
+        run: |
+          set +e
+          reds=0
+          root=$PWD
+          routes=src/app/routes
+          for commit in $COMMITS; do
+            cd "$root" || exit 1
+            echo "::group::$(git log -1 --format='%h %s' "$commit")"
+            git checkout --quiet --force --detach "$commit" || exit 1
+            pnpm install --frozen-lockfile || exit 1
+
+            pnpm turbo run build --filter='./packages/*' --output-logs=errors-only
+            build=$?
+
+            changed=$(git diff --diff-filter=d --name-only HEAD~1 HEAD)
+            package_specs=0
+            for spec in $(echo "$changed" | grep -E '^packages/.*\.spec\.tsx?$'); do
+              folder=$(echo "$spec" | cut -d/ -f1,2)
+              (cd "$folder" && pnpm exec vitest run "${spec#"$folder"/}") || package_specs=1
+            done
+
+            cd apps/extension || exit 1
+            pnpm exec tsc --noEmit
+            tsc=$?
+
+            # The specs of the commit, those beside its files, and the whole-app ones it can reach.
+            source=$(echo "$changed" | sed -n 's#^apps/extension/src/#src/#p')
+            specs="src/__architecture__/architecture.spec.ts src/__mapping__/mapping-doc-sync.spec.ts $(echo "$source" | grep -E '\.spec\.tsx?$')"
+            for file in $(echo "$source" | grep -E '\.tsx?$' | grep -vE '\.spec\.tsx?$'); do
+              for spec in "${file%.*}.spec.ts" "${file%.*}.spec.tsx"; do
+                [ -f "$spec" ] && specs="$specs $spec"
+              done
+            done
+            if echo "$source" | grep -E '^src/app/' | grep -qvE '\.spec\.tsx?$'; then
+              specs="$specs $routes/locked-window.spec.tsx"
+            fi
+            if echo "$source" | grep -qE 'transaction-action-dialog/|pages/send/|shown-fee/'; then
+              specs="$specs $routes/sends-after-password.spec.tsx"
+            fi
+            if echo "$changed" | grep -qE '^apps/extension/(tests/unit/app-window.tsx$|src/app/routes/.*[^c]\.tsx?$|src/shared/storage/goes-with-wallet.ts$)'; then
+              specs="$specs $(echo $routes/{locked-window,sends-after-password,pages-after-password,unstored-words}.spec.tsx)"
+            fi
+            specs=$(echo "$specs" | tr ' ' '\n' | grep . | sort -u)
+            # shellcheck disable=SC2086
+            pnpm exec vitest run $specs
+            unit=$?
+
+            echo '::endgroup::'
+            word=green
+            if [ "$build$package_specs$tsc$unit" != 0000 ]; then
+              word=RED
+              reds=$((reds + 1))
+            fi
+            line="$word $(git log -1 --format='%h' "$commit") packages $build, their specs $package_specs, tsc $tsc, specs $unit ($(echo "$specs" | wc -l) files) $(git log -1 --format='%s' "$commit")"
+            echo "$line"
+            echo "$line" >> "$RUNNER_TEMP/result.txt"
+          done
+          echo '--- all commits of this job'
+          cat "$RUNNER_TEMP/result.txt"
+          sed 's/^/- /' "$RUNNER_TEMP/result.txt" >> "$GITHUB_STEP_SUMMARY"
+          [ "$reds" = 0 ]
+
+  # The head itself, without this check commit: lint, format, unused exports and the whole suite.
+  range:
+    name: my-cats-head
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: git checkout --quiet --detach HEAD^ && git log -1 --oneline
+      - uses: ./.github/actions/provision
+      # All of it, as knip reads what the builds write.
+      - name: build
+        run: pnpm build
+      # As extension:pr-build makes and checks it.
+      - name: production-build-of-the-extension
+        if: ${{ !cancelled() }}
+        working-directory: apps/extension
+        run: pnpm build
+        env:
+          WALLET_ENVIRONMENT: feature
+          TARGET_BROWSER: chromium
+      - name: check-built-extension
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @leather.io/extension run check:built
+      - name: idle-specs
+        if: ${{ !cancelled() }}
+        run: node scripts/check-idle-specs.mjs
+      - name: idle-specs-of-the-range-before
+        if: ${{ !cancelled() }}
+        run: |
+          git checkout --quiet --detach 43a51bb3a03c0fb2917a445526206f9dc440059a
+          status=0
+          node scripts/check-idle-specs.mjs || status=$?
+          git checkout --quiet --detach "$GITHUB_SHA^"
+          exit "$status"
+      - name: typecheck
+        if: ${{ !cancelled() }}
+        run: pnpm typecheck
+      - name: unused-exports
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @leather.io/extension lint:unused-exports
+      - name: knip
+        if: ${{ !cancelled() }}
+        run: pnpm knip
+      - name: lint-deps
+        if: ${{ !cancelled() }}
+        run: pnpm lint:deps
+      - name: syncpack
+        if: ${{ !cancelled() }}
+        run: pnpm syncpack:lint
+      - name: lint
+        if: ${{ !cancelled() }}
+        run: pnpm lint
+      - name: format
+        if: ${{ !cancelled() }}
+        run: pnpm format:check
+      - name: specs-of-the-extension
+        if: ${{ !cancelled() }}
+        working-directory: apps/extension
+        run: pnpm exec vitest run
+      - name: specs-of-the-provider
+        if: ${{ !cancelled() }}
+        working-directory: packages/provider
+        run: pnpm exec vitest run

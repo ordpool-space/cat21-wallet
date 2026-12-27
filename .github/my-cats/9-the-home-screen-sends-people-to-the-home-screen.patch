@@ -1,0 +1,16 @@
+folder: apps/extension
+specs: src/__architecture__/architecture.spec.ts
+red: the page and the home tab show the one list of cats
+
+diff --git a/apps/extension/src/app/pages/home/home.tsx b/apps/extension/src/app/pages/home/home.tsx
+--- a/apps/extension/src/app/pages/home/home.tsx
++++ b/apps/extension/src/app/pages/home/home.tsx
+@@ -83,7 +83,7 @@
+           <Route path={RouteUrls.Collectibles} element={<Collectibles />} /> */}
+           <Route
+             path={RouteUrls.Collectibles}
+-            element={<Cat21List emptyText="No cats in this account yet." />}
++            element={<Cat21List emptyText="No cats in this account yet. Mint your first one from the home screen." />}
+           />
+           {homePageModalRoutes}
+           <Route path="*" element={<HomeNotFound />} />

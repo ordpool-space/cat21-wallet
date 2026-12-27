@@ -1,0 +1,15 @@
+folder: apps/extension
+specs: src/app/pages/receive/receive.spec.tsx
+red: the page of the payment address says first that it is for bitcoin only, and both pages what the wallet can’t see
+
+diff --git a/apps/extension/src/app/pages/receive/receive-btc.tsx b/apps/extension/src/app/pages/receive/receive-btc.tsx
+--- a/apps/extension/src/app/pages/receive/receive-btc.tsx
++++ b/apps/extension/src/app/pages/receive/receive-btc.tsx
+@@ -40,7 +40,6 @@
+     <Box px="space.05" pt="space.05">
+       <Callout variant="info">{sendAndReceiveTexts.paymentAddress}</Callout>
+     </Box>
+-    {catsOnlyReceiveNote}
+   </>
+ );
+ 
