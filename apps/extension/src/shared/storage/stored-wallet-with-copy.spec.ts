@@ -1396,6 +1396,7 @@ describe('no wallet, nothing says why, and the copy gives no answer', () => {
   it.todo('has the wallet of a copy that answers later put aside, and never deletes it');
   it.todo('lets a wallet be made, unlocked, removed and restored when no answer ever comes');
   it.todo('refuses a new password for that wallet, and changes nothing');
+  it.todo('has a way for a person with the words and no password: remove it, then restore it');
 });
 
 describe('a wallet that was stored while nobody could read the copy', () => {
@@ -1637,6 +1638,7 @@ describe('what was put aside', () => {
       [NOTES]: { ...nothingNoted, gone: [idOf(A)] },
     });
   });
+  it.todo('stays with a new password when a key in it has no name');
 });
 
 describe('a page that stopped beside a whole stored wallet', () => {
@@ -1644,6 +1646,8 @@ describe('a page that stopped beside a whole stored wallet', () => {
   it.todo('has no "View Secret Key" for a Ledger');
   it.todo('shows the words only after the right password of the stored wallet');
   it.todo('leaves nothing unlocked after the words were shown: no unlock is in the session');
+  it.todo('lets no agent sign in the service worker while the wallet it stopped for is stored');
+  it.todo('lets an agent sign for the wallet that is stored after it, in the same service worker');
   it.todo('lets no site and no agent sign after the words were shown');
   it.todo('stores nothing when the words are shown');
   it.todo('asks for the usual confirmation before "Remove wallet"');
