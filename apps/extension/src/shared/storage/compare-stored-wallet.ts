@@ -171,9 +171,10 @@ export function compareAtStart({ stored, copy }: Places): StartVerdict {
  * Directly before the copy is emptied for a change of the wallet `own` names. `take`: it holds
  * that wallet or one that is gone. `take-unreadable`: no other wallet can be read in it, so a
  * confirmed removal deletes it. `leave`: another one is there, or nobody can say. A removal
- * whose note is stored goes on beside a copy it leaves, and one without the note stops. A new
- * password and another wallet are refused with both of the last two. Of the notes only the list
- * counts here: whoever finishes a removal hands in the name `begun` holds as `own`.
+ * whose note is stored goes on beside a copy it leaves, and one without the note stops. Another
+ * wallet is refused with both of the last two, and a new password too, unless the copy gives no
+ * answer or is of a newer version. Of the notes only the list counts here: whoever finishes a
+ * removal hands in the name `begun` holds as `own`.
  */
 export function compareBeforeEmptying(copy: CopyPlace, own: string, notes: WalletNotes) {
   const gone = goneIn(notes, copy);

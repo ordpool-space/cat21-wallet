@@ -68,6 +68,12 @@ interface StoredWallet {
   id: string | null | undefined;
 }
 
+/** What is about to be stored. */
+interface NextWallet extends StoredWallet {
+  /** The words of the stored wallet stay, and only their password is a new one. */
+  isSameWallet: boolean;
+}
+
 /** What is stored, with the notes beside it. */
 interface StoredNow extends StoredWallet {
   /** `undefined` when they cannot be read. */
@@ -307,7 +313,7 @@ export interface Beside {
    * fails, nothing is stored.
    */
   beforeStoring(
-    next: StoredWallet,
+    next: NextWallet,
     before: StoredNow,
     turn: BesideTurn
   ): Promise<Record<string, unknown>>;
@@ -843,7 +849,7 @@ export async function writeOwnState(root: unknown, beside: Beside): Promise<void
       return;
     }
     if (own !== null) throw new StoredWalletError('changed');
-    const next = { root, id };
+    const next = { root, id, isSameWallet: false };
     try {
       const alongside = await withLimit(turn => beside.beforeStoring(next, stored, turn));
       nameBefore = own;
@@ -888,6 +894,7 @@ interface NewOwn {
   beforeWrite(): void;
   /** The other entries that are written in the same step. */
   entries(): Record<string, unknown>;
+  isSameWallet: boolean;
   beside: Beside;
 }
 
@@ -897,7 +904,7 @@ interface NewOwn {
  */
 async function storeNewOwn(
   root: unknown,
-  { stored, beforeWrite, entries, beside }: NewOwn,
+  { stored, beforeWrite, entries, isSameWallet, beside }: NewOwn,
   begin: () => void,
   assertInTime: () => void
 ) {
@@ -905,7 +912,7 @@ async function storeNewOwn(
   const before = own;
   // Without a name of its own nobody could tell it from the one before.
   if (!id || id === before) throw new StoredWalletError('unreadable');
-  const next = { root, id };
+  const next = { root, id, isSameWallet };
   function isStillBefore(now: StoredWallet | null) {
     return followsWhenStill(stored, now, beside, turn => beside.notStored(next, stored, turn));
   }
@@ -980,7 +987,7 @@ export function createStoredWallet(
         assertOwn(stored);
         // The window shows none and what is stored is its own: it could not read it.
         if (holdsWallet(stored.root)) throw new StoredWalletError('unreadable');
-        const change = { stored, beforeWrite, entries: fresh, beside };
+        const change = { stored, beforeWrite, entries: fresh, isSameWallet: false, beside };
         await storeNewOwn(root, change, begin, assertInTime);
       })
     )
@@ -1020,7 +1027,13 @@ export function replaceStoredWallet(
         const emptied = Object.fromEntries((entries?.local ?? []).map(name => [name, null]));
         await storeNewOwn(
           root,
-          { stored, beforeWrite, entries: () => ({ ...emptied, ...other?.fresh() }), beside },
+          {
+            stored,
+            beforeWrite,
+            entries: () => ({ ...emptied, ...other?.fresh() }),
+            isSameWallet: other === null,
+            beside,
+          },
           begin,
           assertInTime
         );

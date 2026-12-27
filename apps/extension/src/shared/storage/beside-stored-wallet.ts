@@ -56,10 +56,14 @@ function besideWith(atStart?: AtStart): Beside {
       // Beside a copy nobody can read a wallet is made only where none is expected to be.
       const isNoneExpected =
         notes.isEmptyOnPurpose || notes.begun !== null || isSaidToHaveNoWallet();
-      const mayStay = !isReplaced && isNoneExpected;
-      if (isUnknown && !mayStay) throw new CopyInTheWayError();
+      const mayStay = isReplaced ? next.isSameWallet : isNoneExpected;
+      // A new password goes on beside a copy that gives no answer: whoever has the words is not
+      // kept out by it. One that holds another wallet, or cannot be read, waits for the next start.
+      const isInTheWay = isReplaced && place.is !== 'silent' && place.is !== 'newer';
+      if (isUnknown && (!mayStay || isInTheWay)) throw new CopyInTheWayError();
 
       const listed = 'gone' in place ? place.gone : [];
+      let isLeft = isUnknown;
       if (held === 'take') {
         const even = withGone(notes, listed, id ?? notes.begun);
         // The local storage has the whole list before anything of the copy goes.
@@ -68,15 +72,17 @@ function besideWith(atStart?: AtStart): Beside {
             throw new CopyInTheWayError({ cause });
           });
         }
-        const isEmptied = await emptyCopy(place, even.gone, turn.limit);
-        if (!isEmptied && !mayStay) throw new CopyInTheWayError();
+        isLeft = !(await emptyCopy(place, even.gone, turn.limit));
+        if (isLeft && !mayStay) throw new CopyInTheWayError();
       }
 
       const old = isReplaced && id !== ledgerId ? [id] : [];
       const after = {
         ...withGone(notes, [...listed, ...old], next.id),
         isEmptyOnPurpose: false,
-        isBesideUnknownCopy: isUnknown,
+        // A new password only keeps the note: nobody said that no other wallet is expected here,
+        // so one that answers later stops the start, and the person decides.
+        isBesideUnknownCopy: isReplaced ? isLeft && notes.isBesideUnknownCopy : isUnknown,
       };
       // `null` reads like no entry. Another wallet takes the rest along (`replaceStoredWallet`).
       const left = isReplaced ? goesWithNewPassword(await turn.all(), root) : [];
