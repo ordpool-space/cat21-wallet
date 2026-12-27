@@ -4,13 +4,12 @@ import { assertBrowserRunReleased, assertStackNamed } from './tests/browser-run'
 
 /**
  * Chain-truth E2E config: drives the real wallet UI against a live regtest
- * chain (bitcoind + electrs + cat21-ord from ordpool-sdk/e2e/docker-compose.regtest.yml).
+ * chain (bitcoind + rbitcoin + cat21-ord from ordpool-sdk/e2e, in the slot the environment names).
  *
  * Differs from `playwright.config.ts` in two ways:
  *   - NO `webServer`. The default config starts `dev:test-app` on :3000 to
  *     serve a dapp for the window-provider RPC specs. The chain specs never
- *     touch a dapp — they click the wallet's own popup UI — and :3000 is
- *     owned by electrs here, so a webServer would collide.
+ *     touch a dapp, they click the wallet's own popup UI.
  *   - Scoped to `tests/specs/cat21-chain/`. Real fund → build → sign →
  *     broadcast → mine → index round-trips are minutes-long, so the timeout
  *     is generous and these never run in the fast unit/integration lane.
@@ -18,9 +17,10 @@ import { assertBrowserRunReleased, assertStackNamed } from './tests/browser-run'
  * CI runs it. By hand, once a run on this machine was agreed on, in a slot of its own
  * (`ordpool-sdk/scripts/e2e-slots.mjs`). `acquire` takes the slot and sets what
  * names the stack; start the stack in the same shell (see the spec header), and take it
- * down with `e2e-slots.mjs down "$E2E_SLOT" --force`:
+ * down with `e2e-slots.mjs down "$E2E_SLOT" --force`. The cat21-indexer backend listens on
+ * the slot's `E2E_APP_BACKEND_PORT`:
  *   eval "$(node node_modules/ordpool-sdk/scripts/e2e-slots.mjs acquire --slot 0 --owner-pid $$)"
- *   BROWSER_RUN_RELEASED=1 E2E_ORDERBOOK_BACKEND_URL=<cat21-indexer backend> \
+ *   BROWSER_RUN_RELEASED=1 \
  *   PW_CHROMIUM_EXE=~/Library/Caches/ms-playwright/chromium-1234/chrome-mac/Chromium.app/Contents/MacOS/Chromium \
  *     pnpm --filter @leather.io/extension exec playwright test --config playwright.config.chain.ts
  */
@@ -29,7 +29,7 @@ assertStackNamed(process.env, process.argv);
 
 /**
  * The per-wait bound. Playwright's own waits read it through `expect.timeout`;
- * the `ordpool-sdk/e2e` helpers that poll bitcoind, electrs and ord outside
+ * the `ordpool-sdk/e2e` helpers that poll bitcoind, rbitcoin and ord outside
  * Playwright read it from `ORDPOOL_E2E_TIMEOUT_MS`, which has no default there.
  */
 const WAIT_TIMEOUT_MS = 30_000;
@@ -38,7 +38,7 @@ process.env.ORDPOOL_E2E_TIMEOUT_MS = String(WAIT_TIMEOUT_MS);
 export default defineConfig({
   globalSetup: './tests/global-playwright-setup.js',
   testDir: './tests/specs/cat21-chain',
-  // Real on-chain round-trips (fund, mine, electrs sync, cat21-ord index)
+  // Real on-chain round-trips (fund, mine, rbitcoin sync, cat21-ord index)
   // are slow; give each test room without inviting hangs.
   timeout: 180 * 1000,
   expect: { timeout: WAIT_TIMEOUT_MS },
