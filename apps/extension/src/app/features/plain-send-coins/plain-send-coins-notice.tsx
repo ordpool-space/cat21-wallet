@@ -23,6 +23,7 @@ import { TransactionError } from '@app/components/rpc-transaction-request/transa
 import { Cat21CoinContentLine } from '@app/features/cat21-confirmation/cat21-coin-content-line';
 import { useRuneEtchingTxids } from '@app/features/cat21-confirmation/cat21-funding-notice';
 import { walletCoinLink } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
+import { runeNamesShown } from '@app/features/cat21-confirmation/counted-assets';
 import { readFailedBtcReads } from '@app/query/common/account-balance/retry-failed-btc-reads';
 import { useCurrentNetworkState } from '@app/store/networks/networks.hooks';
 
@@ -97,10 +98,7 @@ export function PlainSendAvailableBalance({ coins, isPrivate }: PlainSendAvailab
  */
 export function useCoinLinkFor(assets: readonly UtxoAssetDetail[]): CoinLinkFor {
   const { chain } = useCurrentNetworkState();
-  const runeTxids = useRuneEtchingTxids(
-    assets.flatMap(detail => detail.runeNames),
-    getOrdpoolOrdBasePath()
-  );
+  const runeTxids = useRuneEtchingTxids(assets.flatMap(runeNamesShown), getOrdpoolOrdBasePath());
   return walletCoinLink({
     mainnet: chain.bitcoin.bitcoinNetwork === 'mainnet',
     runeEtchingTxid: name => runeTxids[name] ?? null,

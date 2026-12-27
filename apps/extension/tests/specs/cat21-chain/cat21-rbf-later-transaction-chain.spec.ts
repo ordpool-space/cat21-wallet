@@ -23,7 +23,7 @@ import {
   readReceiveAddress,
   spendUnconfirmedOutput,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
 } from './regtest-harness';
 
 /**
@@ -82,7 +82,7 @@ async function expectNoBump(page: Page) {
 
 async function expectConfirmed(txid: string) {
   mine(1);
-  await waitElectrsSynced();
+  await waitEsploraSynced();
   expect((await getEsploraTx(txid)).status.confirmed).toBe(true);
 }
 
@@ -90,7 +90,7 @@ test.describe('Increase fee keeps a transaction a later one depends on (regtest 
   // No pending transaction of the shared test account carries into a later test.
   test.afterEach(async () => {
     mine(1);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
   });
 
   test('the later transaction is in the mempool: no fee field, and it confirms', async ({

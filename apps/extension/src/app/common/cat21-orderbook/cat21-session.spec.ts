@@ -5,7 +5,7 @@ import { clearCat21Session, getOrCreateCat21Session } from './cat21-session';
 
 const ADDR = 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxq7pkrz9';
 const ADDR_B = 'bc1pw508d6qejxtdg4y5r3zarvary0c5xw7kw508d6qejxtdg4y5r3zarvary0c5xw7kqzk5jj0';
-const DAY_MS = 24 * 60 * 60 * 1_000;
+const VALIDITY_MS = 60 * 60 * 1_000;
 
 /** In-memory Storage stand-in: only the 3 methods the module touches. */
 function makeStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> & {
@@ -28,7 +28,7 @@ describe('getOrCreateCat21Session', () => {
 
     await getOrCreateCat21Session({ address: ADDR, signBip322, nowMs, storage });
 
-    const validUntilIso = new Date(nowMs + DAY_MS).toISOString();
+    const validUntilIso = new Date(nowMs + VALIDITY_MS).toISOString();
     const expectedMessage = buildCat21SessionMessage({ address: ADDR, validUntilIso });
     expect(signBip322).toHaveBeenCalledWith(expectedMessage);
   });
@@ -44,12 +44,12 @@ describe('getOrCreateCat21Session', () => {
     });
     expect(headers).toEqual({
       'X-Cat21-Session-Address': ADDR,
-      'X-Cat21-Session-Valid-Until': new Date(nowMs + DAY_MS).toISOString(),
+      'X-Cat21-Session-Valid-Until': new Date(nowMs + VALIDITY_MS).toISOString(),
       'X-Cat21-Session-Signature': 'SIG_BASE64',
     });
   });
 
-  it('validUntilIso is nowMs + 24h', async () => {
+  it('validUntilIso is nowMs + 1h', async () => {
     const storage = makeStorage();
     const nowMs = 1_700_000_000_000;
     const headers = await getOrCreateCat21Session({
@@ -59,7 +59,7 @@ describe('getOrCreateCat21Session', () => {
       storage,
     });
     const delta = Date.parse(headers['X-Cat21-Session-Valid-Until']) - nowMs;
-    expect(delta).toBe(DAY_MS);
+    expect(delta).toBe(VALIDITY_MS);
   });
 
   it('second call within validity returns the cached token: signer called exactly once', async () => {
@@ -71,7 +71,7 @@ describe('getOrCreateCat21Session', () => {
     const second = await getOrCreateCat21Session({
       address: ADDR,
       signBip322,
-      nowMs: nowMs + 60 * 60 * 1_000, // +1h, still well inside 24h
+      nowMs: nowMs + 30 * 60 * 1_000, // +30min, still well inside 1h
       storage,
     });
 
@@ -86,7 +86,7 @@ describe('getOrCreateCat21Session', () => {
 
     await getOrCreateCat21Session({ address: ADDR, signBip322, nowMs: signAt, storage });
     // 30s before expiry, inside the 60s grace window → must re-sign.
-    const nearExpiry = signAt + DAY_MS - 30_000;
+    const nearExpiry = signAt + VALIDITY_MS - 30_000;
     await getOrCreateCat21Session({ address: ADDR, signBip322, nowMs: nearExpiry, storage });
 
     expect(signBip322).toHaveBeenCalledTimes(2);
@@ -101,7 +101,7 @@ describe('getOrCreateCat21Session', () => {
     await getOrCreateCat21Session({
       address: ADDR,
       signBip322,
-      nowMs: signAt + DAY_MS + 1,
+      nowMs: signAt + VALIDITY_MS + 1,
       storage,
     });
 
@@ -179,8 +179,4 @@ describe('clearCat21Session', () => {
     });
     expect(aAfter['X-Cat21-Session-Signature']).toBe('SIG_A_FRESH');
   });
-});
-
-describe('the sign-in the wallet writes itself', () => {
-  it.todo('is the text of the new SDK, for this address alone, and valid for one hour');
 });

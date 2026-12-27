@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { isBefore } from '@tests/unit/document-order';
 import {
   type AssetConsent,
+  type AssetConsentItem,
   type CatUtxoAsset,
   type CatUtxoContentPort,
   type CoreFundingUtxo,
@@ -135,6 +136,7 @@ const CLEAN_COIN_OUTPOINT = `${CLEAN_COIN.txid}:${CLEAN_COIN.vout}`;
 
 const ORD_BASE = 'https://ord.example';
 const CAT21_ORD_BASE = 'https://cat21-ord.example';
+const ESPLORA_BASE = 'https://electrs.example';
 
 /** The scan's answer for the funding coin: it carries the named inscription. */
 const NAMED_INSCRIPTION = {
@@ -149,6 +151,7 @@ const NAMED_INSCRIPTION = {
     runeBalances: null,
     rareSats: [],
     incomplete: false,
+    moreRareSats: false,
   },
 } satisfies UtxoClassification;
 
@@ -165,6 +168,7 @@ const NAMED_CAT = {
     runeBalances: null,
     rareSats: [],
     incomplete: false,
+    moreRareSats: false,
   },
 } satisfies UtxoClassification;
 
@@ -176,7 +180,11 @@ function recordedPort(...coins: ReturnType<typeof inscribedAt0CoinAnswers>[]): C
   const routes = Object.assign(
     {},
     ...coins.map(coin =>
-      routesForCoinAnswers(coin, { ordApiUrl: ORD_BASE, cat21OrdApiUrl: CAT21_ORD_BASE })
+      routesForCoinAnswers(coin, {
+        ordApiUrl: ORD_BASE,
+        cat21OrdApiUrl: CAT21_ORD_BASE,
+        esploraApiUrl: ESPLORA_BASE,
+      })
     )
   );
   vi.stubGlobal(
@@ -198,6 +206,7 @@ function recordedPort(...coins: ReturnType<typeof inscribedAt0CoinAnswers>[]): C
       inspectCatUtxoViaOrd(outpoint, {
         ordApiUrl: ORD_BASE,
         cat21OrdApiUrl: CAT21_ORD_BASE,
+        esploraApiUrl: ESPLORA_BASE,
         contentScan: { network: Network.Regtest, rarePalindromes: 'off' },
       }),
   };
@@ -210,7 +219,13 @@ function placedPort(placed: Record<string, CatUtxoAsset[] | 'unreadable'>): CatU
       const assets = placed[outpoint] ?? [];
       return assets === 'unreadable'
         ? Promise.reject(new Error('ord answered HTTP 503'))
-        : Promise.resolve({ indexed: true, assets, runeNames: [], runeBalances: null });
+        : Promise.resolve({
+            indexed: true,
+            spent: false,
+            assets,
+            runeNames: [],
+            runeBalances: null,
+          });
     },
   };
 }
@@ -300,6 +315,7 @@ const PICKER_CONTEXT: FundingViewContext = {
   feeRate: 5,
   linkFor: () => null,
   topology: 'separate-payment-address',
+  fiat: null,
 };
 
 /** The coin the person picks in the list, as the route takes it: from the preview's candidates. */
@@ -356,7 +372,12 @@ function MintDialog({
             />
           )}
           {landing ? (
-            <Cat21MintLanding landing={landing} consents={consents} onChange={setConsents} />
+            <Cat21MintLanding
+              landing={landing}
+              linkFor={PICKER_CONTEXT.linkFor}
+              consents={consents}
+              onChange={setConsents}
+            />
           ) : null}
           {pickerModel ? (
             <Cat21FundingPicker
@@ -399,8 +420,12 @@ function landingOrThrow(state: FundingPreviewState): MintLanding {
   return landing;
 }
 
+function infoTexts(landing: MintLanding): string[] {
+  return landing.info.map(line => line.text);
+}
+
 /** A request the SDK builds for a mint's funding coin, for `outpoint`. */
-function fundingRequest(outpoint: string, text: string) {
+function fundingRequest(outpoint: string, asset: Pick<AssetConsentItem, 'kind' | 'id' | 'text'>) {
   return assetConsentRequest({
     network: Network.Mainnet,
     action: 'mint',
@@ -409,7 +434,8 @@ function fundingRequest(outpoint: string, text: string) {
     reason: 'funding-sat-unconfirmed',
     items: [
       {
-        text,
+        ...asset,
+        link: null,
         destination: {
           kind: 'recipient',
           vout: 0,
@@ -419,6 +445,7 @@ function fundingRequest(outpoint: string, text: string) {
         carrying: 'cat',
       },
     ],
+    moreRareSats: null,
     unchecked: null,
     reinscription: null,
   });
@@ -441,10 +468,12 @@ describe('the mint’s landing in the confirm dialog', () => {
     const info = screen.getByTestId('cat21-mint-landing-info');
     expect(
       screen.getAllByTestId('cat21-mint-landing-info-line').map(node => node.textContent)
-    ).toEqual(landing.info);
+    ).toEqual(infoTexts(landing));
     // The inscription in its short form, named once (the SDK's landingInfo).
-    expect(landing.info).toEqual([
-      'The new cat is minted on the sat of Inscription 192146ab…0c6da7i0. It is not lost: it stays yours and now also carries the new cat.',
+    expect(infoTexts(landing)).toEqual([
+      keepNumbersOnOneLine(
+        'The new cat is minted on the sat of Inscription 192146ab…0c6da7i0. It is not lost: it stays yours and now also carries the new cat.'
+      ),
     ]);
     expect(INSCRIPTION_ID).toMatch(/^192146ab.*0c6da7i0$/u);
     // Information: not inside a warning or confirmation box, and no box of its own.
@@ -506,7 +535,11 @@ describe('the mint’s landing in the confirm dialog', () => {
   // to test the component, which renders one box per request.
   it('component test, a state no mint reaches: with two requests Approve waits until both boxes are ticked, each with its own statements', async () => {
     const base = landingOrThrow(await preview(OTHER_ADDR));
-    const second = fundingRequest(`${'bb'.repeat(32)}:1`, `Cat #12`);
+    const second = fundingRequest(`${'bb'.repeat(32)}:1`, {
+      kind: 'cat',
+      id: 'c1'.repeat(32),
+      text: 'Cat #12',
+    });
     const state = { ...(await preview(OTHER_ADDR)) };
     if (!('picker' in state)) throw new Error('expected a finished preview');
     const twoRequests: FundingPreviewState = {
@@ -534,7 +567,13 @@ describe('the mint’s landing in the confirm dialog', () => {
       ...state,
       mintLanding: {
         ...landingOrThrow(state),
-        requests: [fundingRequest(`${'cc'.repeat(32)}:0`, `Inscription ${INSCRIPTION_ID}`)],
+        requests: [
+          fundingRequest(`${'cc'.repeat(32)}:0`, {
+            kind: 'inscription',
+            id: INSCRIPTION_ID,
+            text: `Inscription ${INSCRIPTION_ID}`,
+          }),
+        ],
       },
     };
     view.rerender(<MintDialog intent={mintTo(OTHER_ADDR)} state={changed} />);
@@ -577,7 +616,13 @@ describe('the mint’s landing in the confirm dialog', () => {
 
   /** An index answer for the funding coin carrying `assets` on its first sat. */
   function answering(...assets: CatUtxoAsset[]) {
-    return Promise.resolve({ indexed: true, assets, runeNames: [], runeBalances: null });
+    return Promise.resolve({
+      indexed: true,
+      spent: false,
+      assets,
+      runeNames: [],
+      runeBalances: null,
+    });
   }
   function inscriptionOnFirstSat(inscriptionId: string): CatUtxoAsset {
     return {
@@ -589,6 +634,16 @@ describe('the mint’s landing in the confirm dialog', () => {
     };
   }
   const SECOND_INSCRIPTION = normalizeInscriptionId(`${'cd'.repeat(32)}i0`);
+  /** The scan's answer for the funding coin, naming the same inscription as the read. */
+  function scanNaming(inscriptionId: string): UtxoClassification {
+    return {
+      ...NAMED_INSCRIPTION,
+      assets: {
+        ...NAMED_INSCRIPTION.assets,
+        inscriptionIds: [normalizeInscriptionId(inscriptionId)],
+      },
+    };
+  }
 
   it('a request that changes between the preview’s runs is read again: the SDK’s sentence and box for the request as it is now, Approve held until ticked', async () => {
     // The first read names one inscription; from the second read on, another
@@ -606,7 +661,7 @@ describe('the mint’s landing in the confirm dialog', () => {
         },
       },
       [FUNDING],
-      () => NAMED_INSCRIPTION
+      () => scanNaming(reads === 0 ? INSCRIPTION_ID : SECOND_INSCRIPTION)
     );
     const state = await simulateFundingPreview(mintTo(OTHER_ADDR), deps, null);
     const landing = landingOrThrow(state);
@@ -639,15 +694,18 @@ describe('the mint’s landing in the confirm dialog', () => {
 
   it('a request that keeps changing on every read is a failed preview: Approve held, no box', async () => {
     let reads = 0;
+    function idOfRead(read: number) {
+      return `${String(read % 10).repeat(64)}i0`;
+    }
     const deps = previewDeps(
       {
         inspectCatUtxo: () => {
           reads += 1;
-          return answering(inscriptionOnFirstSat(`${String(reads % 10).repeat(64)}i0`));
+          return answering(inscriptionOnFirstSat(idOfRead(reads)));
         },
       },
       [FUNDING],
-      () => NAMED_INSCRIPTION
+      () => scanNaming(idOfRead(reads + 1))
     );
     const state = await simulateFundingPreview(mintTo(OTHER_ADDR), deps, null);
     expect(state).toEqual({ status: 'error' });
@@ -793,6 +851,51 @@ describe('the mint’s landing on the SDK’s refusal codes', () => {
     expect(approve().hasAttribute('disabled')).toBe(true);
   });
 
+  it('a coin nobody could read, once the person picked it: the sentence above one box, Approve held until it is ticked', async () => {
+    const deps = {
+      ...previewDeps(placedPort({ [FUNDING_OUTPOINT]: 'unreadable' }), [FUNDING], () => 'clean'),
+      classifyOutpoint: () => Promise.reject(new Error('ord answered HTTP 503')),
+    };
+    const first = await preview(OTHER_ADDR, deps);
+    const state = await simulateFundingPreview(
+      mintTo(OTHER_ADDR),
+      deps,
+      candidateAt(first, FUNDING_OUTPOINT)
+    );
+    render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
+    expect(screen.getByTestId('cat21-mint-landing-message').textContent).toBe(
+      'The coin paying for this mint could not be checked for what sits on the sat the new cat goes onto. Confirm it below to use this coin.'
+    );
+    expect(boxes()).toHaveLength(1);
+    expect(isBefore(screen.getByTestId('cat21-mint-landing-message'), boxes()[0])).toBe(true);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    fireEvent.click(boxes()[0]);
+    expect(approve().hasAttribute('disabled')).toBe(false);
+  });
+
+  it('a coin that is spent already: its sentence, no box, Approve held', async () => {
+    const port: CatUtxoContentPort = {
+      inspectCatUtxo: () =>
+        Promise.resolve({
+          indexed: true,
+          spent: true,
+          assets: [],
+          runeNames: [],
+          runeBalances: null,
+        }),
+    };
+    const state = await preview(
+      OTHER_ADDR,
+      previewDeps(port, [FUNDING], () => NAMED_INSCRIPTION)
+    );
+    const sentence = 'This coin has already been spent, so it is not used.';
+    expect(landingOrThrow(state).refusal).toBe(sentence);
+    render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
+    expect(screen.getByTestId('cat21-funding-notice-unavailable').textContent).toContain(sentence);
+    expect(boxes()).toHaveLength(0);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
   it('a hard refusal marks the refused coin in the open list, and the recommended coin shows no badge', async () => {
     const state = await preview(OTHER_ADDR, catCoinDeps());
     render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
@@ -833,6 +936,7 @@ describe('a rare sat on the landing sat', () => {
         runeBalances: null,
         rareSats: [{ sat: '450000000', offset, block: 9, kind: 'uncommon' }],
         incomplete: false,
+        moreRareSats: false,
       },
     };
   }
@@ -853,7 +957,7 @@ describe('a rare sat on the landing sat', () => {
   it('alone: one information line, the rare sat left out of the notice, Approve live', async () => {
     const state = await preview(ORDINALS_ADDR, rareCoinDeps(rareAt(0)));
     const landing = landingOrThrow(state);
-    expect(landing.info).toEqual([
+    expect(infoTexts(landing)).toEqual([
       `The new cat is minted on the uncommon sat from block${NBSP}9. The rare sat is not lost: it stays yours and now carries the new cat.`,
     ]);
     expect(landing.requests).toEqual([]);
@@ -861,7 +965,7 @@ describe('a rare sat on the landing sat', () => {
     render(<MintDialog intent={mintTo(ORDINALS_ADDR)} state={state} />);
     expect(
       screen.getAllByTestId('cat21-mint-landing-info-line').map(node => node.textContent)
-    ).toEqual(landing.info);
+    ).toEqual(infoTexts(landing));
     expect(screen.queryAllByTestId('cat21-funding-notice')).toHaveLength(0);
     expect(boxes()).toHaveLength(0);
     expect(approve().hasAttribute('disabled')).toBe(false);
@@ -873,14 +977,14 @@ describe('a rare sat on the landing sat', () => {
       rareCoinDeps(rareAt(0, [DD_INSCRIPTION]), [DD_ON_FIRST_SAT])
     );
     const landing = landingOrThrow(state);
-    expect(landing.info).toEqual([
+    expect(infoTexts(landing)).toEqual([
       `The new cat is minted on the sat of Inscription dddddddd…ddddddi0, which is also the uncommon sat from block${NBSP}9. Neither is lost: both stay yours, and the sat now also carries the new cat.`,
     ]);
     expect(describeFundingNotice(state)).toEqual({ kind: 'none' });
     render(<MintDialog intent={mintTo(ORDINALS_ADDR)} state={state} />);
     expect(
       screen.getAllByTestId('cat21-mint-landing-info-line').map(node => node.textContent)
-    ).toEqual(landing.info);
+    ).toEqual(infoTexts(landing));
     expect(screen.queryAllByTestId('cat21-funding-notice')).toHaveLength(0);
     expect(boxes()).toHaveLength(0);
     expect(approve().hasAttribute('disabled')).toBe(false);
@@ -922,6 +1026,7 @@ describe('a rare sat on the landing sat', () => {
         runeBalances: null,
         rareSats,
         incomplete: false,
+        moreRareSats: false,
       },
     };
     const state = await preview(OTHER_ADDR, rareCoinDeps(twoKinds));
@@ -1005,6 +1110,7 @@ describe('what leaves from elsewhere on the funding coin', () => {
         runeBalances: null,
         rareSats: [],
         incomplete: false,
+        moreRareSats: false,
       },
     };
     return previewDeps(placedPort({ [PLACED_COIN_OUTPOINT]: assets }), [PLACED_COIN], () => answer);
@@ -1015,6 +1121,84 @@ describe('what leaves from elsewhere on the funding coin', () => {
   // hundred sats goes to the miner and one at 10 000 comes home as change.
   const IN_THE_FEE = 99_900;
   const IN_THE_CHANGE = 10_000;
+
+  /** Twelve inscriptions, more than a sentence names, all on the sat at `offset`. */
+  function twelveAt(offset: number): CatUtxoAsset[] {
+    return Array.from({ length: 12 }, (_, position) => ({
+      kind: 'inscription' as const,
+      inscriptionId: normalizeInscriptionId(`${(position + 1).toString(16).padStart(64, 'e')}i0`),
+      number: position,
+      satpoint: `${PLACED_COIN_OUTPOINT}:${offset}`,
+      sat: null,
+    }));
+  }
+  function idsOf(assets: CatUtxoAsset[]) {
+    return assets.map(asset => (asset.kind === 'inscription' ? asset.inscriptionId : asset.catId));
+  }
+
+  /** The coin once the person picked it: one with many assets is spent no other way. */
+  async function pickedPreview(recipient: string, deps: Cat21RpcDeps) {
+    const first = await preview(recipient, deps);
+    return simulateFundingPreview(
+      mintTo(recipient),
+      deps,
+      candidateAt(first, PLACED_COIN_OUTPOINT)
+    );
+  }
+
+  it('twelve stay the wallet’s own on the landing sat: one line counts them, with the list under it', async () => {
+    const twelve = twelveAt(0);
+    const state = await pickedPreview(ORDINALS_ADDR, awayDeps(twelve));
+    const landing = landingOrThrow(state);
+    expect(landing.info.flatMap(line => line.counts.map(count => count.label))).toEqual([
+      '12\u00A0inscriptions',
+    ]);
+    render(<MintDialog intent={mintTo(ORDINALS_ADDR)} state={state} />);
+    expect(screen.getByTestId('cat21-mint-landing-info-count-label').textContent).toBe(
+      '12\u00A0inscriptions'
+    );
+    expect(
+      screen.getAllByTestId('cat21-mint-landing-info-count-row').map(row => row.textContent)
+    ).toEqual(idsOf(twelve).map(id => `Inscription ${id}`));
+    expect(boxes()).toHaveLength(0);
+  });
+
+  it('twelve leave with the new cat: the list stands above the one box', async () => {
+    const twelve = twelveAt(0);
+    const state = await pickedPreview(OTHER_ADDR, awayDeps(twelve));
+    render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
+    expect(
+      screen.getAllByTestId('cat21-asset-consent-count-row').map(row => row.textContent)
+    ).toEqual(idsOf(twelve).map(id => `Inscription ${id}`));
+    expect(boxes()).toHaveLength(1);
+    expect(isBefore(screen.getByTestId('cat21-asset-consent-count'), boxes()[0])).toBe(true);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('more rare sats than the scan lists, and some leave: no box, the coin reads as one nobody could read, Approve held', async () => {
+    const answer: UtxoClassification = {
+      verdict: 'has-assets',
+      assets: {
+        ...NAMED_INSCRIPTION.assets,
+        inscriptionIds: [],
+        rareSat: { sat: '450000000', block: 9, rarity: 'uncommon' },
+        rareSats: [{ sat: '450000000', offset: IN_THE_CHANGE, block: 9, kind: 'uncommon' }],
+        moreRareSats: true,
+      },
+    };
+    const state = await pickedPreview(
+      OTHER_ADDR,
+      previewDeps(placedPort({}), [PLACED_COIN], () => answer)
+    );
+    const landing = landingOrThrow(state);
+    expect(landing.requests).toEqual([]);
+    expect(landing.refusal).toBe(
+      'This coin could not be read, so it cannot be moved safely. Try again.'
+    );
+    render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
+    expect(boxes()).toHaveLength(0);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
 
   it('to the miner as fee: the SDK’s sentence above one box, Approve held until it is ticked, the cat left out of the notice', async () => {
     const state = await preview(ORDINALS_ADDR, awayDeps([catAt(IN_THE_FEE)]));

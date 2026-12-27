@@ -239,6 +239,13 @@ describe('MCP host request handler', () => {
     }
   });
 
+  it('tells an agent on every mutating tool where the assets behind a count are', () => {
+    for (const name of CAT21_MUTATING_TOOLS) {
+      const tool = CAT21_MCP_TOOLS.find(t => t.name === name);
+      expect(tool?.description).toContain('detailCounts lists every one of them.');
+    }
+  });
+
   it('tells an agent on every mutating tool that the answer is the whole { ok, value } result', () => {
     for (const name of CAT21_MUTATING_TOOLS) {
       const tool = CAT21_MCP_TOOLS.find(t => t.name === name);

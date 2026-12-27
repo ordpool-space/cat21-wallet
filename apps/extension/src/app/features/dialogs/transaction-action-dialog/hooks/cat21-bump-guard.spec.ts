@@ -1,11 +1,10 @@
 import * as btc from '@scure/btc-signer';
 import { type OutputAnswers, mainnetIndexes, ordOutputFetch } from '@tests/unit/ord-output-fetch';
-import type { UtxoClassification } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { OwnedUtxo } from '@leather.io/models';
 
-import { classifyOutpointAt } from '@app/features/plain-send-coins/classify-coin';
+import { classifyReplacedInputAt } from '@app/features/plain-send-coins/classify-coin';
 import {
   assetClasses,
   assetDetails,
@@ -69,6 +68,9 @@ function pending(over: Partial<Pending> = {}): OriginalTransaction {
   return readOriginal(pendingBytes(over), btc.NETWORK);
 }
 
+/** The txid of the transaction `pending()` is. */
+const pendingTxid = pending().txid;
+
 const keyOrigin = 'abcd1234/84h/0h/0h/0/0';
 type Ports = Partial<Parameters<typeof checkBump>[0]>;
 function check(original: OriginalTransaction, over: Ports = {}) {
@@ -96,8 +98,13 @@ function check(original: OriginalTransaction, over: Ports = {}) {
 }
 const emptyParent = { version: 2, inputs: [], outputs: [], lockTime: 0 };
 
+/** What the scan of an input answers. */
+type ReplacedInputAnswer = Awaited<
+  ReturnType<NonNullable<Parameters<typeof checkBump>[0]['classify']>>
+>;
+
 /** Clean for every coin but `second`. */
-function secondScans(answer: () => Promise<UtxoClassification>) {
+function secondScans(answer: () => Promise<ReplacedInputAnswer>) {
   return (outpoint: string) =>
     outpoint === `${second.txid}:${second.vout}` ? answer() : Promise.resolve(cleanScan);
 }
@@ -354,6 +361,174 @@ describe('checkBump: a fee bump needs clean inputs of its own and its change las
     expect(asked).toEqual([second.txid]);
   });
 
+  const hasConfirmed = {
+    reason: 'confirmed',
+    message: 'The fee cannot be raised any more, because this transaction has confirmed.',
+  };
+  const wasReplaced = {
+    reason: 'replaced',
+    message:
+      'The fee cannot be raised any more, because another transaction has replaced this one.',
+  };
+  const isNotKnown = {
+    reason: 'not-known-to-server',
+    message:
+      'The fee cannot be raised right now, because the server does not know this transaction.',
+  };
+  const confirmed = { spentBy: pendingTxid, height: 850_000 };
+  const replaced = { spentBy: 'e'.repeat(64), height: null };
+  const notKnown = { spentBy: null, height: null };
+
+  it.each([
+    ['this transaction stands in a block', confirmed, hasConfirmed],
+    ['another waiting transaction spends the coin', replaced, wasReplaced],
+    [
+      'another transaction in a block spends the coin',
+      { ...replaced, height: 850_000 },
+      wasReplaced,
+    ],
+    ['no transaction spends the coin', notKnown, isNotKnown],
+  ])('says so when %s', async (_label, answer, refusal) => {
+    const classify = secondScans(() => Promise.resolve(answer));
+    await expect(check(pending(), { classify })).resolves.toEqual({
+      status: 'refused',
+      ...refusal,
+    });
+  });
+
+  it.each([
+    ['confirmed before replaced', confirmed, replaced, hasConfirmed],
+    ['confirmed before not known', confirmed, notKnown, hasConfirmed],
+    ['replaced before not known', replaced, notKnown, wasReplaced],
+  ])('with different answers for its coins: %s', async (_label, one, other, refusal) => {
+    for (const [ofFirst, ofSecond] of [
+      [one, other],
+      [other, one],
+    ]) {
+      function classify(outpoint: string) {
+        return Promise.resolve(outpoint.startsWith(first.txid) ? ofFirst : ofSecond);
+      }
+      await expect(check(pending(), { classify })).resolves.toMatchObject(refusal);
+    }
+  });
+
+  it.each([
+    ['has confirmed', confirmed, hasConfirmed],
+    ['was replaced', replaced, wasReplaced],
+    ['is not known', notKnown, isNotKnown],
+  ])(
+    'a transaction that %s says so before it says to wait for an unconfirmed coin',
+    async (_label, answer, refusal) => {
+      await expect(
+        check(pending(), {
+          classify: outpoint =>
+            outpoint.startsWith(first.txid)
+              ? Promise.reject(new Error('not indexed'))
+              : Promise.resolve(answer),
+          isConfirmed: () => Promise.resolve(false),
+        })
+      ).resolves.toMatchObject(refusal);
+    }
+  );
+
+  // The coins of a confirmed transaction are spent, so the account lists them no more.
+  it.each([
+    ['has confirmed', confirmed, hasConfirmed],
+    ['was replaced', replaced, wasReplaced],
+  ])('a transaction that %s says so when its coins are gone', async (_label, answer, refusal) => {
+    await expect(
+      check(pending(), {
+        readCoins: () => Promise.resolve([]),
+        classify: () => Promise.resolve(answer),
+      })
+    ).resolves.toMatchObject(refusal);
+  });
+
+  it('a coin the account does not hold stays unknown when its spender cannot be read', async () => {
+    await expect(
+      check(pending(), {
+        readCoins: () => Promise.resolve([first]),
+        classify: () => Promise.reject(new Error('HTTP 503')),
+      })
+    ).resolves.toMatchObject({ reason: 'input-not-known', message: cannotBeRaised });
+  });
+
+  it('an answer that names this transaction as waiting, without a content, is not checked', async () => {
+    const classify = secondScans(() => Promise.resolve({ spentBy: pendingTxid, height: null }));
+    await expect(check(pending(), { classify })).resolves.toMatchObject({
+      reason: 'input-not-checked',
+      message: couldNotBeChecked,
+    });
+  });
+
+  // Which sentence a person reads can change with the spender; that the bump is held cannot.
+  describe('is held for every reason, whoever spends another input', () => {
+    const twoOwn = { outputs: [pays(paymentAddress, 20_000), pays(paymentAddress, 49_000)] };
+    const toTaproot = { outputs: [pays(taprootAddress, 20_000), pays(paymentAddress, 49_000)] };
+    const [paid, change] = pending().outputs;
+    const dataOutput = { script: new Uint8Array([0x6a, 1, 1]), address: null, valueSats: 0 };
+    interface Situation {
+      over?: Partial<Pending>;
+      /** The transaction itself, for one no `Pending` describes. */
+      original?: OriginalTransaction;
+      ports?: Partial<Parameters<typeof checkBump>[0]>;
+      /** The answer for the second input; the first has each spender in turn. */
+      ofSecond?(): Promise<ReplacedInputAnswer>;
+    }
+    function noAnswer() {
+      return Promise.reject(new Error('HTTP 503'));
+    }
+    const situations: Record<string, Situation> = {
+      'change-output': { over: twoOwn },
+      'output-without-address': {
+        original: { ...pending(), outputs: [paid, dataOutput, change] },
+      },
+      'input-not-known': { ports: { readCoins: () => Promise.resolve([first]) } },
+      'input-carries-assets': {
+        ofSecond: () => Promise.resolve(hasAssets(assetDetails.cat)),
+      },
+      'foreign-script-output': {
+        over: toTaproot,
+        ports: { readOwnAddresses: () => Promise.resolve(new Set([paymentAddress])) },
+      },
+      'coins-not-read': { ports: { readCoins: noAnswer } },
+      'input-not-checked': { ofSecond: noAnswer },
+      'own-addresses-not-known': {
+        over: toTaproot,
+        ports: { readOwnAddresses: () => Promise.resolve(null) },
+      },
+      'input-unconfirmed': {
+        ofSecond: noAnswer,
+        ports: { isConfirmed: () => Promise.resolve(false) },
+      },
+      'spenders-blocked': {
+        ports: {
+          readDescendants: () =>
+            Promise.resolve({ status: 'blocked', reason: 'cat-mint', detail: 'd'.repeat(64) }),
+        },
+      },
+    };
+
+    it.each(Object.entries(situations))(
+      '%s',
+      async (reason, { over, original, ports, ofSecond }) => {
+        function checkWith(ofFirst: ReplacedInputAnswer) {
+          return check(original ?? pending(over), {
+            classify: outpoint =>
+              outpoint.startsWith(first.txid)
+                ? Promise.resolve(ofFirst)
+                : (ofSecond?.() ?? Promise.resolve(cleanScan)),
+            ...ports,
+          });
+        }
+        await expect(checkWith(cleanScan)).resolves.toMatchObject({ status: 'refused', reason });
+        for (const spender of [confirmed, replaced, notKnown]) {
+          await expect(checkWith(spender)).resolves.toMatchObject({ status: 'refused' });
+        }
+      }
+    );
+  });
+
   it('does not call a coin unconfirmed when that could not be read', async () => {
     await expect(
       check(pending(), {
@@ -468,13 +643,15 @@ describe('checkBump: a fee bump needs clean inputs of its own and its change las
     });
   });
 
-  // The transaction being replaced spends its inputs in the mempool. A content
-  // scan that reads spent coins as unusable would refuse every fee bump.
+  // The transaction being replaced spends its inputs in the mempool, and both
+  // indexes and the bitcoin API say so. A content scan that reads spent coins as
+  // unusable would refuse every fee bump.
   it('allows inputs that only the pending transaction itself spends', async () => {
     const plain: OutputAnswers = {
       ord: {
         address: paymentAddress,
         indexed: true,
+        spent: true,
         inscriptions: [],
         runes: {},
         sat_ranges: [[5_000_000_100, 5_000_000_103]],
@@ -482,6 +659,7 @@ describe('checkBump: a fee bump needs clean inputs of its own and its change las
       cat21Ord: {
         address: paymentAddress,
         indexed: true,
+        spent: true,
         cats: [],
         runes: null,
         sat_ranges: [[5_000_000_100, 5_000_000_103]],
@@ -496,7 +674,7 @@ describe('checkBump: a fee bump needs clean inputs of its own and its change las
             new Response(
               JSON.stringify({
                 spent: true,
-                txid: 'c'.repeat(64),
+                txid: pendingTxid,
                 vin: 0,
                 status: { confirmed: false },
               }),
@@ -506,11 +684,13 @@ describe('checkBump: a fee bump needs clean inputs of its own and its change las
         : outputs(input)
     );
     await expect(
-      check(pending(), { classify: outpoint => classifyOutpointAt(outpoint, mainnetIndexes) })
+      check(pending(), {
+        classify: outpoint =>
+          classifyReplacedInputAt(outpoint, mainnetIndexes, {
+            esploraApiUrl: 'https://esplora.test/api',
+            pendingTxid: pendingTxid,
+          }),
+      })
     ).resolves.toMatchObject({ status: 'allowed' });
   });
-});
-
-describe('an input of the pending transaction that somebody else spends', () => {
-  it.todo('stops the bump and says whether it confirmed or was replaced');
 });

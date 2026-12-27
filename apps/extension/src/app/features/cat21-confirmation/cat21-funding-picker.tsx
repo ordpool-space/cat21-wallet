@@ -3,6 +3,7 @@ import { COIN_LIST_ARIA_LABEL, COST_LINE_LABELS } from 'ordpool-sdk/core';
 
 import { Cat21CoinContentLine } from './cat21-coin-content-line';
 import type { FundingPickerModel, FundingPickerRow } from './cat21-funding-notice.model';
+import { shownAssetText } from './shown-asset-text';
 
 /** A card whose coin cannot pay for the action is dimmed (FORM-CONCEPT "The coin list"). */
 const cannotFundOpacity = 0.5;
@@ -52,7 +53,7 @@ export function Cat21FundingPicker({ model, open, onPick, onScan }: Cat21Funding
               overflowWrap="anywhere"
               data-testid="cat21-funding-picker-list-line"
             >
-              {model.listLine}
+              {shownAssetText(model.listLine)}
             </styled.p>
           ) : null}
           <styled.span textStyle="label.02" data-testid="cat21-funding-picker-title">
@@ -166,7 +167,7 @@ function PickerRow({ row, onPick, onScan }: PickerRowProps) {
           data-testid="cat21-funding-picker-landing-refusal"
           data-kind={row.landingRefusal.kind}
         >
-          {row.landingRefusal.userMessage}
+          {shownAssetText(row.landingRefusal.userMessage)}
         </styled.span>
       ) : null}
       {card.statusNotes.map(note => (

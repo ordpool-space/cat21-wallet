@@ -15,7 +15,7 @@ import {
   readReceiveAddress,
   stashCat21Request,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitForCatAtOutput,
 } from './regtest-harness';
 
@@ -67,7 +67,7 @@ test.describe('CAT-21 autonomous transfer (Path 3 / NMH, regtest chain truth)', 
     // The autonomous guard refuses a dirty coin, so this one is funded clean.
     await fundCleanCoin(fundingAddress, 0.001);
     const catMintTxid = mintCatViaRawTx(ordinalsAddress);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     // A cat's id is its mint txid.
     expect(catId).toBe(catMintTxid);
@@ -123,7 +123,7 @@ test.describe('CAT-21 autonomous transfer (Path 3 / NMH, regtest chain truth)', 
 
     // 3. INDEXER TRUTH: the SAME cat now lives on the transfer output 0.
     mine(1);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const output = await waitForCatAtOutput(transferTxid, 0);
     expect(output.cats).toContain(cat21OrdKeyOf(catId));
     expect(output.address).toBe(recipient);

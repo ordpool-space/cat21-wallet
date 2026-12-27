@@ -112,14 +112,15 @@ test.describe('the closed window of a signPsbt request', () => {
     );
   }
 
-  /** The network takes every transaction; the result has what was sent to it. */
+  /** The network takes every transaction and answers its id; the result has what was sent to it. */
   async function servePost(context: BrowserContext) {
     const posted: string[] = [];
     await context.route(
       url => url.pathname.endsWith('/tx'),
       route => {
-        posted.push(route.request().postData() ?? '');
-        return route.fulfill({ body: 'ef'.repeat(32) });
+        const hex = route.request().postData() ?? '';
+        posted.push(hex);
+        return route.fulfill({ body: btc.Transaction.fromRaw(hexToBytes(hex)).id });
       }
     );
     return posted;

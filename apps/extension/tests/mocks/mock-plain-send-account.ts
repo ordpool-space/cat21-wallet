@@ -33,6 +33,8 @@ interface PlainSendCoin extends AddressCoinMock {
   inscriptionCount?: number;
   /** The coin is the output of a mint and carries its cat. */
   hasCat?: boolean;
+  /** The input of an unconfirmed transaction that spends the coin; unspent without one. */
+  spentBy?: { txid: string; vin: number };
 }
 
 /** The transaction output a coin is, as the network lists it. */
@@ -97,6 +99,8 @@ export async function mockOrdOutputs(context: BrowserContext, coins: PlainSendCo
     const answer = {
       address: coin.address,
       indexed: true,
+      // ord looks into the mempool too.
+      spent: coin.spentBy !== undefined,
       value: coin.value,
       // Common sats, inside one block's subsidy.
       sat_ranges: [[1953000000001000, 1953000000001000 + coin.value]],
@@ -118,6 +122,16 @@ export async function mockCoinContents(context: BrowserContext, coins: PlainSend
     route.fulfill({ status: 404, body: 'unknown output' })
   );
   await mockOrdOutputs(context, coins);
+  // The read of a cat's coin asks the bitcoin API whether the coin is spent.
+  await context.route('**/api/tx/*/outspend/*', route => {
+    const [vout, , txid] = new URL(route.request().url()).pathname.split('/').reverse();
+    const coin = coins.find(c => c.txid === txid && String(c.vout) === vout);
+    if (!coin) return route.fallback();
+    if (coin.spentBy === undefined) return route.fulfill({ json: { spent: false } });
+    return route.fulfill({
+      json: { spent: true, ...coin.spentBy, status: { confirmed: false } },
+    });
+  });
 }
 
 /** `addresses` hold what `txs` pay to them, common sats, and nothing else. */

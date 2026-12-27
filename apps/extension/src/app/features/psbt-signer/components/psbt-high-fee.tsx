@@ -4,7 +4,7 @@ import type { AssetConsent } from 'ordpool-sdk/core';
 
 import { Callout } from '@leather.io/ui';
 
-import { Cat21AssetConsent } from '@app/features/cat21-confirmation/cat21-asset-consent';
+import { ConsentBox } from '@app/features/cat21-confirmation/consent-box';
 
 import { highFeeCopy } from '../high-fee';
 import { useAmountText } from '../hooks/use-amount-text';
@@ -32,7 +32,7 @@ export function PsbtHighFee({
         <styled.span overflowWrap="anywhere" data-testid={SendCryptoAssetSelectors.PsbtHighFee}>
           {highFeeCopy.warning(amountText(fee), sentence)}
         </styled.span>
-        <Cat21AssetConsent
+        <ConsentBox
           request={{ token, statements: [highFeeCopy.consent] }}
           consents={given}
           onChange={onChange}

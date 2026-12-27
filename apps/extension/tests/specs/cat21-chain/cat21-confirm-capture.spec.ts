@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { BITCOIN_API_BASE_URL_MAINNET } from '@leather.io/models';
+
 import { test } from '../../fixtures/fixtures';
 import { expectConfirmRowFaces, expectProceedsLine } from './cost-line-expect';
 import { readReceiveAddress } from './regtest-harness';
@@ -71,6 +73,13 @@ async function expectCatRowNumber(page: Page): Promise<void> {
 }
 
 test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
+  // The read of the cat's coin asks the bitcoin API whether it is spent; it is not.
+  test.beforeEach(async ({ context }) => {
+    await context.route(`${BITCOIN_API_BASE_URL_MAINNET}/tx/${CAT_ID}/outspend/0`, route =>
+      route.fulfill({ json: { spent: false } })
+    );
+  });
+
   test('captures every cat approval dialog at popup + wide width', async ({
     page,
     extensionId,

@@ -13,6 +13,7 @@ const NOTHING = {
   catSat: null,
   rareSat: null,
   rareSats: [],
+  moreRareSats: false,
   incomplete: false,
   runeBalances: null,
 };

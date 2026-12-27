@@ -28,8 +28,9 @@ const NOT_FOUND =
 const OTHER_NETWORK = 'The wallet and the orderbook are on different networks.';
 
 /**
- * Every refusal that cat21-indexer 0bc71b2 answers before it stores a bid, with its status and
- * what the person and the agent read. Read from its source on 2026-12-24.
+ * The listed refusals that cat21-indexer 7d9a5c93f1a730ebc99e0e204c4991db6d5e0d5a answers
+ * before it stores a bid, with their status and what the person and the agent read. Read from its
+ * source on 2026-12-25. `funding-too-many-inputs` is not listed and leaves the outcome open.
  */
 const ANSWERS: Record<BidRefusalCode, readonly [status: number, person: string, agent: string]> = {
   'network-mismatch': [400, OTHER_NETWORK, OTHER_NETWORK],
@@ -88,6 +89,13 @@ const ANSWERS: Record<BidRefusalCode, readonly [status: number, person: string, 
   'psbt-unsupported-input-type': [400, ...FORM],
   'psbt-signature-missing': [400, ...FORM],
   'psbt-signature-invalid': [400, ...FORM],
+  'psbt-duplicate-input': [400, ...FORM],
+  'psbt-inputs-below-outputs': [400, ...FORM],
+  'psbt-fee-below-minimum': [
+    400,
+    'Its network fee is lower than nodes accept. Choose a higher fee rate, then try again.',
+    'Its network fee is lower than nodes accept. The same request is refused again; one with a higher fee rate makes a new bid.',
+  ],
   'session-address-mismatch': [403, ...FORM],
   'session-headers-missing': [401, ...SIGN_IN],
   'session-not-a-session-message': [401, ...SIGN_IN],

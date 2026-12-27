@@ -18,7 +18,7 @@ import {
   newRegtestAddress,
   readReceiveAddress,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitOutpointClassifiedDirty,
   waitOutputIndexed,
 } from './regtest-harness';
@@ -35,7 +35,7 @@ import {
  * Mutation: in `determineUtxosForSpend` return the fee as size times rate; the
  * case without a change output goes RED.
  *
- * Prereqs: the regtest stack WITH the full ord (:8081), as for the other
+ * Prereqs: the regtest stack WITH the full ord, as for the other
  * cat21-chain specs.
  */
 const SITE = 'http://localhost:4999/';
@@ -75,7 +75,7 @@ test.describe('A site asks for a plain BTC send (regtest)', () => {
         valueSats: DIRTY_SATS,
       });
       mine(3);
-      await waitElectrsSynced();
+      await waitEsploraSynced();
       await waitOutputIndexed(dirty.txid, dirty.vout);
       await waitOutpointClassifiedDirty(dirty.outpoint);
 
@@ -105,7 +105,7 @@ test.describe('A site asks for a plain BTC send (regtest)', () => {
         .toBe(1);
 
       mine(1);
-      await waitElectrsSynced();
+      await waitEsploraSynced();
       const tx = await getEsploraTx(capture.txids[0]);
       expect(tx.status.confirmed).toBe(true);
       expect(await answer).toMatchObject({ result: { txid: capture.txids[0] } });

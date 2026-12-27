@@ -22,7 +22,7 @@ import {
   postRawTx,
   readReceiveAddress,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
 } from './regtest-harness';
 
 /**
@@ -56,8 +56,8 @@ test('the fee of twelve coins at the minimum rate is the smallest the node takes
   if (!address) throw new Error('no taproot address');
   for (let coin = 0; coin < COINS; coin++) fundAddressUnconfirmed(address, COIN_SATS / 1e8);
   mine(1);
-  await waitElectrsSynced();
-  // electrs indexes the history of an address after the block itself.
+  await waitEsploraSynced();
+  // rbitcoin indexes the history of an address after the block itself.
   await expect
     .poll(async () => (await getAddressUtxos(address)).length, { timeout: 60_000 })
     .toBe(COINS);
@@ -125,7 +125,7 @@ test('the wallet sends two coins at the minimum rate, and the send confirms', as
   await expect.poll(() => capture.txids.length, { message: 'the send never broadcast' }).toBe(1);
 
   mine(1);
-  await waitElectrsSynced();
+  await waitEsploraSynced();
   const tx = await getEsploraTx(capture.txids[0]);
   expect(tx.status.confirmed).toBe(true);
   expect(tx.vin.map(input => `${input.txid}:${input.vout}`).sort()).toEqual(

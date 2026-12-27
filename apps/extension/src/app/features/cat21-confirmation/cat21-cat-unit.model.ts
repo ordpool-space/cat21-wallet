@@ -4,15 +4,19 @@ import {
   type CatUtxoAsset,
   type CatUtxoContentPort,
   type CatUtxoRead,
+  type CatUtxoRefusal,
   type CatUtxoRefusalReason,
   CatUtxoRefusedError,
+  type CoinCardContentLine,
   type CoinLinkFor,
+  NAMED_ONE_BY_ONE_MAX,
   type NamedCoinContent,
   assertCatUtxoMovable,
   bidAcceptRefusal,
   canonicalCatIds,
   canonicalInscriptionIds,
   catUtxoAssetLabel,
+  coinAssetLines,
   consentGiven,
   readBidAcceptContent,
   readCatUtxoForAccept,
@@ -24,7 +28,8 @@ import type { Cat21Intent } from '@background/cat21/types';
 /**
  * What sits on the cat UTXO a transfer, a buy or an accept moves, or an ask
  * bids, as the dialog shows it before Approve, under the rule execute
- * applies, so a refusal shows before the click:
+ * applies, so a refusal shows before the click. A coin that is already spent is
+ * refused with the SDK's sentence for the action. The rules:
  *
  * - transfer: everything on the cat's sat (its bonus cats, an ord inscription
  *   on the same sat) is one unit and moves together; anything on another sat,
@@ -66,8 +71,8 @@ export type CatUnitState =
       rule: 'transfer' | 'bid';
       outpoint: string;
       reason: CatUtxoRefusalReason;
-      /** The SDK's sentence, naming what is on the coin and what leaves with it. */
-      message: string;
+      /** The SDK's refusal a confirmation lifts; its sentence names what is on the coin. */
+      refusal: CatUtxoRefusal;
       assets: CatUtxoAsset[];
     };
 
@@ -112,19 +117,21 @@ export function namesOnCoin(
  * Reads the cat UTXO through the port and applies the rule of the action:
  * the transfer rule without `bid`, ord's offer rule with it. A failed read
  * is refused as unknown content by the SDK, never read as "only the cat".
+ * `action` is what the coin is read for; it words the refusal of a spent one.
  */
 export async function readCatUnit(
   port: CatUtxoContentPort,
   outpoint: string,
+  action: 'transfer' | 'accept' | 'ask' | 'create-bid',
   bid?: TradeNames
 ): Promise<CatUnitState> {
   const rule = bid ? 'bid' : 'transfer';
   try {
-    if (!bid) {
-      const content = await assertCatUtxoMovable(port, outpoint);
+    if (action === 'transfer' || !bid) {
+      const content = await assertCatUtxoMovable(port, outpoint, 'transfer');
       return { status: 'movable', outpoint, assets: content.assets };
     }
-    const content = await readBidAcceptContent(port, outpoint);
+    const content = await readBidAcceptContent(port, outpoint, action);
     if (bid.source === 'invalid') {
       return {
         status: 'refused',
@@ -164,25 +171,28 @@ function refusedState(err: unknown, rule: 'transfer' | 'bid', outpoint: string):
  * confirmable read: what a confirmation lifts is `needs-consent`, a refusal
  * no confirmation lifts (for an accept: a name given twice, nothing on the
  * coin, a named item missing, an item away from the first sat; for a
- * transfer: no cat, an asset without a position) stays `refused`.
+ * transfer: no cat, another cat than the request names, an asset without a
+ * position) stays `refused`.
  */
 export async function readConfirmableCatUnit(
   port: CatUtxoContentPort,
   outpoint: string,
-  acceptNames: NamedCoinContent | null
+  /** The cat a transfer's request names, or the names of an accept. */
+  action: { transferOf: string } | { names: NamedCoinContent }
 ): Promise<CatUnitState> {
-  const rule = acceptNames ? 'bid' : 'transfer';
+  const rule = 'transferOf' in action ? 'transfer' : 'bid';
   try {
-    const read: CatUtxoRead = acceptNames
-      ? await readCatUtxoForAccept(port, outpoint, acceptNames)
-      : await readCatUtxoForTransfer(port, outpoint);
+    const read: CatUtxoRead =
+      'transferOf' in action
+        ? await readCatUtxoForTransfer(port, outpoint, action.transferOf)
+        : await readCatUtxoForAccept(port, outpoint, action.names);
     if (read.leaving == null) return { status: 'movable', outpoint, assets: read.content.assets };
     return {
       status: 'needs-consent',
       rule,
       outpoint,
       reason: read.leaving.refusal.reason,
-      message: new CatUtxoRefusedError(outpoint, read.leaving.refusal).userMessage,
+      refusal: read.leaving.refusal,
       assets: read.content.assets,
     };
   } catch (err) {
@@ -261,10 +271,14 @@ export function refusedAcceptLabel(
   return state.status === 'refused' ? cantAcceptLabel : null;
 }
 
-/** One named asset: its label ("Cat #12", "inscription <id>") and where it links. */
+/**
+ * One named asset: its label ("Cat #12", "inscription <id>") and where it
+ * links; or a count ("12 inscriptions") with the line of every asset behind it.
+ */
 export interface CatUnitItem {
   label: string;
   href: string | null;
+  lines?: CoinCardContentLine[];
 }
 
 export type CatUnitView =
@@ -299,18 +313,69 @@ function itemOf(asset: CatUtxoAsset, linkFor: CoinLinkFor): CatUnitItem {
 }
 
 /**
+ * The coin's assets as the notice lists them: one by one, and a kind with more
+ * than anyone reads by name (`NAMED_ONE_BY_ONE_MAX`) as the SDK's one counted
+ * line, where its first asset would stand.
+ */
+function itemsOf(assets: readonly CatUtxoAsset[], linkFor: CoinLinkFor): CatUnitItem[] {
+  const counted = new Set<CatUtxoAsset['kind']>();
+  return assets.flatMap(asset => {
+    const alike = assets.filter(other => other.kind === asset.kind);
+    if (alike.length <= NAMED_ONE_BY_ONE_MAX) return [itemOf(asset, linkFor)];
+    if (counted.has(asset.kind)) return [];
+    counted.add(asset.kind);
+    return countedLines(alike, linkFor).map(line => ({
+      label: line.text,
+      href: line.href,
+      lines: line.items,
+    }));
+  });
+}
+
+function countedLines(assets: readonly CatUtxoAsset[], linkFor: CoinLinkFor) {
+  const cats = assets.flatMap(asset =>
+    asset.kind === 'cat' ? [{ catId: asset.catId, number: asset.number, sat: asset.sat }] : []
+  );
+  return coinAssetLines(
+    {
+      inscriptionIds: assets.flatMap(asset =>
+        asset.kind === 'inscription' ? [asset.inscriptionId] : []
+      ),
+      runeNames: [],
+      runeBalances: null,
+      catIds: cats.map(cat => cat.catId),
+      cats,
+      catSat: null,
+      rareSat: null,
+      rareSats: [],
+      moreRareSats: false,
+      incomplete: false,
+    },
+    { linkFor }
+  );
+}
+
+/**
  * What the dialog renders, or null when the action moves no cat UTXO. A
  * movable coin names every asset on the cat's sat, the cat itself included,
  * so a bonus cat or an inscription that goes along is never a surprise.
+ *
+ * `request` is the confirmation the dialog offers for this coin, or null: the
+ * SDK's sentence for a coin that could not be read points to the box only when
+ * there is one.
  */
-export function describeCatUnit(state: CatUnitState, linkFor: CoinLinkFor): CatUnitView | null {
+export function describeCatUnit(
+  state: CatUnitState,
+  linkFor: CoinLinkFor,
+  request: AssetConsentRequest | null
+): CatUnitView | null {
   if (state.status === 'not-applicable') return null;
   if (state.status === 'loading') return { kind: 'checking' };
   if (state.status === 'needs-consent') {
     return {
       kind: 'confirm',
-      message: state.message,
-      items: state.assets.map(asset => itemOf(asset, linkFor)),
+      message: new CatUtxoRefusedError(state.outpoint, state.refusal, request).userMessage,
+      items: itemsOf(state.assets, linkFor),
     };
   }
   if (state.status === 'refused') {
@@ -319,12 +384,12 @@ export function describeCatUnit(state: CatUnitState, linkFor: CoinLinkFor): CatU
       kind: 'refused',
       title: bid ? 'This coin can’t be traded' : 'This cat’s coin can’t move',
       message: state.message,
-      items: bid ? state.assets.map(asset => itemOf(asset, linkFor)) : [],
+      items: bid ? itemsOf(state.assets, linkFor) : [],
     };
   }
   return {
     kind: 'moves',
     heading: 'On the cat’s sat, moving together:',
-    items: state.assets.map(asset => itemOf(asset, linkFor)),
+    items: itemsOf(state.assets, linkFor),
   };
 }

@@ -2,12 +2,12 @@
  * Session-token acquisition + caching for Orderbook mutations.
  *
  * A session token is a BIP-322 signature (ordinals / taproot key)
- * over the SDK's canonical message:
- *
- *   "Cat21 session: I control <address>, valid until <validUntilIso>"
+ * over the SDK's canonical message (`buildCat21SessionMessage`), which names
+ * the orderbook, the address, the end of the session and what a site can do
+ * with it.
  *
  * One signature authorises POST/DELETE mutations for
- * CAT21_SESSION_VALIDITY_MS (24 h). Cached in localStorage keyed by
+ * `ownSessionMs` (1 h). Cached in localStorage keyed by
  * address (the popup's chrome-extension origin persists it across
  * popup openings), re-signed only when missing / expired / rejected.
  *
@@ -18,11 +18,9 @@
  *
  * Mirrors cat21-indexer frontend/src/app/shared/cat21-session.service.ts.
  */
-import {
-  CAT21_SESSION_VALIDITY_MS,
-  buildCat21SessionMessage,
-  checkSessionValidity,
-} from 'ordpool-sdk/core';
+import { buildCat21SessionMessage, checkSessionValidity } from 'ordpool-sdk/core';
+
+import { ownSessionMs } from '@shared/cat21/own-session';
 
 import { CachedCat21Session, Cat21SessionHeaders } from './cat21-orderbook.types';
 
@@ -99,7 +97,7 @@ export async function getOrCreateCat21Session(args: {
   const cached = readCachedCat21Session(args.address, nowMs, storage);
   if (cached) return toHeaders(cached);
 
-  const validUntilIso = new Date(nowMs + CAT21_SESSION_VALIDITY_MS).toISOString();
+  const validUntilIso = new Date(nowMs + ownSessionMs).toISOString();
   const message = buildCat21SessionMessage({ address: args.address, validUntilIso });
   const signatureBase64 = await args.signBip322(message);
 

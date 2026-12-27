@@ -1,5 +1,6 @@
 import {
   CAT21_POSTAGE_SATS,
+  type FiatRate,
   LEDGER_LABELS,
   type ProceedsLedger,
   buildProceedsLedger,
@@ -249,10 +250,16 @@ export function proceedsLedger(
  * Without a price (null, or a price that is not above zero) there is none.
  */
 export function fiatAtPrice(price: Money | null): (sats: number) => string | null {
-  if (!price) return () => null;
-  const perBtc = price.amount.shiftedBy(-price.decimals).toNumber();
-  const rate = perBtc > 0 ? perBtc : null;
-  return sats => formatFiatAmount(sats, rate, { currency: price.symbol });
+  const fiat = fiatRateOf(price);
+  if (!fiat) return () => null;
+  return sats => formatFiatAmount(sats, fiat.rate, fiat);
+}
+
+/** The price of one BTC as the SDK's coin cards take it, by the same rule. */
+export function fiatRateOf(price: Money | null): FiatRate | null {
+  if (!price) return null;
+  const rate = price.amount.shiftedBy(-price.decimals).toNumber();
+  return rate > 0 ? { rate, currency: price.symbol } : null;
 }
 
 /** An amount in sats with its fiat value in brackets, or sats alone without a price. */

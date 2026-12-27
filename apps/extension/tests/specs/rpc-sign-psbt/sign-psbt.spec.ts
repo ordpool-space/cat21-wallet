@@ -32,16 +32,26 @@ import { connectSite } from '../../fixtures/connected-site';
 import { test } from '../../fixtures/fixtures';
 import { takeUxPicture } from '../../fixtures/ux-picture';
 
-// HACK -- Cat21: a broadcast answer counts only when it is a txid (64 hex,
-// ordpool-sdk's txidFromBroadcastResponse), so the mocked answer is one; the
-// upstream string 'not-a-real-txid-response' is not.
-const BROADCAST_TXID = 'f'.repeat(64);
+/** HACK -- Cat21: the transaction of a broadcast request, unsigned inputs included. */
+function postedTransaction(request: Request) {
+  const hex = request.postData() ?? '';
+  return btc.Transaction.fromRaw(hexToBytes(hex), { allowUnknownInputs: true });
+}
 
-// HACK -- Cat21: what electrs answers when the node refuses a transaction
-// (`src/rest.rs`). Only a refusal says it was not sent; upstream answers 500.
+/**
+ * HACK -- Cat21: the network takes the transaction and answers its id, as electrs does:
+ * a broadcast counts only with the id of what was sent. Upstream answers the string
+ * 'not-a-real-txid-response'.
+ */
+function answerWithTxid(route: Route) {
+  return route.fulfill({ body: postedTransaction(route.request()).id });
+}
+
+// HACK -- Cat21: what rbitcoin answers when the node refuses a transaction
+// (`rbitcoin-esplora/src/handlers.rs`). Only a refusal says it was not sent; upstream answers 500.
 const refusedByNode = {
   status: 400,
-  contentType: 'text/plain',
+  contentType: 'text/plain; charset=utf-8',
   body: 'sendrawtransaction RPC error: {"code":-26,"message":"min relay fee not met"}',
 };
 
@@ -226,8 +236,7 @@ test.describe('Sign PSBT', () => {
    * It is the one that was asked for: a signature of a segwit input does not change the txid.
    */
   function txidOf(request: Request, requested: btc.Transaction) {
-    const hex = request.postData() ?? '';
-    const { id } = btc.Transaction.fromRaw(hexToBytes(hex), { allowUnknownInputs: true });
+    const { id } = postedTransaction(request);
     test.expect(id).toEqual(bytesToHex(sha256(sha256(requested.unsignedTx)).reverse()));
     return id;
   }
@@ -285,11 +294,7 @@ test.describe('Sign PSBT', () => {
     // HACK -- Cat21: a fee as high as this one is compared with the present rates.
     const ratesRead = await answerTestnetFeeRates(context);
     const psbt = createTestPsbt();
-    const reqPromise = interceptBroadcastRequest(context, route =>
-      route.fulfill({
-        body: BROADCAST_TXID,
-      })
-    );
+    const reqPromise = interceptBroadcastRequest(context, answerWithTxid);
     const [result] = await Promise.all([
       initiatePsbtSigning(page)({
         network: LOOPBACK_TESTNET,
@@ -333,11 +338,7 @@ test.describe('Sign PSBT', () => {
     // HACK -- Cat21: a fee as high as this one is compared with the present rates.
     const ratesRead = await answerTestnetFeeRates(context);
     const psbt = createTestPsbt();
-    const requestPromise = interceptBroadcastRequest(context, route =>
-      route.fulfill({
-        body: BROADCAST_TXID,
-      })
-    );
+    const requestPromise = interceptBroadcastRequest(context, answerWithTxid);
 
     const [result] = await Promise.all([
       initiatePsbtSigning(page)({
@@ -562,11 +563,7 @@ test.describe('Sign PSBT', () => {
 
     test('that all taproot inputs are signed and broadcast', async ({ page, context }) => {
       const psbt = createTaprootTestPsbt();
-      const reqPromise = interceptBroadcastRequest(context, route =>
-        route.fulfill({
-          body: BROADCAST_TXID,
-        })
-      );
+      const reqPromise = interceptBroadcastRequest(context, answerWithTxid);
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
           network: LOOPBACK_TESTNET,
@@ -616,11 +613,7 @@ test.describe('Sign PSBT', () => {
       context,
     }) => {
       const psbt = createTaprootTestPsbtWithoutTapInternalKey();
-      const reqPromise = interceptBroadcastRequest(context, route =>
-        route.fulfill({
-          body: BROADCAST_TXID,
-        })
-      );
+      const reqPromise = interceptBroadcastRequest(context, answerWithTxid);
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
           network: LOOPBACK_TESTNET,
@@ -694,11 +687,7 @@ test.describe('Sign PSBT', () => {
 
     test('that all mixed inputs are signed and broadcast', async ({ page, context }) => {
       const psbt = createMixedTestPsbt();
-      const reqPromise = interceptBroadcastRequest(context, route =>
-        route.fulfill({
-          body: BROADCAST_TXID,
-        })
-      );
+      const reqPromise = interceptBroadcastRequest(context, answerWithTxid);
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
           network: LOOPBACK_TESTNET,
@@ -850,9 +839,7 @@ test.describe('Sign PSBT', () => {
       context,
     }) => {
       const psbt = createSingleKeyDescriptorPsbt();
-      const requestPromise = interceptBroadcastRequest(context, route =>
-        route.fulfill({ body: BROADCAST_TXID })
-      );
+      const requestPromise = interceptBroadcastRequest(context, answerWithTxid);
 
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({

@@ -1,5 +1,6 @@
-import { ordOutputFetch } from '@tests/unit/ord-output-fetch';
-import { cat21OrdKeyOfCat, parseCatId } from 'ordpool-sdk/core';
+import { cat21OrdBase, ordBase, ordOutputFetch } from '@tests/unit/ord-output-fetch';
+import { NoAnswerError, cat21OrdKeyOfCat, parseCatId } from 'ordpool-sdk/core';
+import { builtCoinAnswers, routesForCoinAnswers } from 'ordpool-sdk/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { OrdCat21, OrdOutput } from '@leather.io/services';
@@ -14,7 +15,13 @@ import {
 import { Cat21AskPublishError } from '@app/common/cat21-orderbook/cat21-orderbook.types';
 import { ordAnswers } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 
-import { askPublisher, ordContentPorts, orderbookReads, postBidWithSession } from './cat21-deps-io';
+import {
+  type CoinReadNetwork,
+  askPublisher,
+  ordContentPorts,
+  orderbookReads,
+  postBidWithSession,
+} from './cat21-deps-io';
 
 vi.mock('@app/common/cat21-orderbook/cat21-orderbook-client', async importOriginal => ({
   ...(await importOriginal<typeof import('@app/common/cat21-orderbook/cat21-orderbook-client')>()),
@@ -102,7 +109,8 @@ describe('orderbookReads: an orderbook that does not answer', () => {
 
 describe('postBidWithSession: what can fail comes before the coins are noted', () => {
   const NOW = Date.parse('2026-12-24T12:00:00Z');
-  const DAY = 24 * 60 * 60_000;
+  const HOUR = 60 * 60_000;
+  const DAY = 24 * HOUR;
   const bid = {
     network: 'mainnet' as const,
     catTxid: 'ab'.repeat(32),
@@ -197,12 +205,13 @@ describe('postBidWithSession: what can fail comes before the coins are noted', (
   });
 
   it('signs in again when the orderbook’s clock is past the session', async () => {
-    const { run, steps } = poster({ serverMs: NOW + 0.5 * DAY, cachedUntilMs: NOW + 0.25 * DAY });
+    const { run, steps } = poster({ serverMs: NOW + 0.5 * HOUR, cachedUntilMs: NOW + 0.25 * HOUR });
     await run();
     expect(steps).toEqual([read, 'sign in', 'note', 'post fresh']);
   });
 
   it.each([
+    ['more than an hour behind', NOW + 1.5 * HOUR],
     ['days behind', NOW + 2 * DAY],
     ['weeks ahead', NOW - 14 * DAY],
   ])('notes and posts nothing with a clock that is %s, and says so', async (_label, serverMs) => {
@@ -647,17 +656,26 @@ describe('askPublisher: the one ask pipeline of the sell form and the agent', ()
   });
 });
 
+/** The bitcoin API of the network under test, which knows what is spent. */
+const ESPLORA_BASE = 'https://electrs.example';
+
+function chain(mode: CoinReadNetwork['mode']): CoinReadNetwork {
+  return { mode, bitcoinUrl: ESPLORA_BASE };
+}
+
 describe('ordContentPorts: the content scan of the given network', () => {
   const outpoint = `${'7'.repeat(64)}:0`;
 
   it('scans a regtest coin with the regtest setting, so a mainnet scan would refuse its answer', async () => {
     vi.stubGlobal('fetch', ordOutputFetch({ [outpoint]: ordAnswers.palindromeRegtest }));
     // The build's regtest setting leaves the palindrome uncounted: clean.
-    expect(await ordContentPorts('regtest', () => undefined).classifyOutpoint(outpoint)).toEqual({
+    expect(
+      await ordContentPorts(chain('regtest'), () => undefined).classifyOutpoint(outpoint)
+    ).toEqual({
       verdict: 'clean',
     });
     await expect(
-      ordContentPorts('mainnet', () => undefined).classifyOutpoint(outpoint)
+      ordContentPorts(chain('mainnet'), () => undefined).classifyOutpoint(outpoint)
     ).rejects.toThrow(/not an address on it/);
   });
 
@@ -665,7 +683,7 @@ describe('ordContentPorts: the content scan of the given network', () => {
     const fetched = vi.fn(ordOutputFetch({ [outpoint]: ordAnswers.palindromeRegtest }));
     vi.stubGlobal('fetch', fetched);
     const caller = new AbortController();
-    const ports = ordContentPorts('regtest', () => caller.signal);
+    const ports = ordContentPorts(chain('regtest'), () => caller.signal);
     expect(await ports.classifyOutpoint(outpoint)).toEqual({ verdict: 'clean' });
     const before = fetched.mock.calls.length;
     caller.abort();
@@ -675,27 +693,132 @@ describe('ordContentPorts: the content scan of the given network', () => {
 
   it('a scan with a signal of its own ends with that one, not with the caller', async () => {
     vi.stubGlobal('fetch', ordOutputFetch({ [outpoint]: ordAnswers.palindromeRegtest }));
-    const ports = ordContentPorts('regtest', () => AbortSignal.abort());
+    const ports = ordContentPorts(chain('regtest'), () => AbortSignal.abort());
     expect(await ports.classifyOutpoint(outpoint, new AbortController().signal)).toEqual({
       verdict: 'clean',
     });
     await expect(
-      ordContentPorts('regtest', () => undefined).classifyOutpoint(outpoint, AbortSignal.abort())
+      ordContentPorts(chain('regtest'), () => undefined).classifyOutpoint(
+        outpoint,
+        AbortSignal.abort()
+      )
     ).rejects.toThrow('The coin check was given up.');
+  });
+
+  it('a scan the indexes never answer ends with the SDK’s own error, unwrapped', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', () => new Promise(() => undefined));
+    const scan = ordContentPorts(chain('regtest'), () => undefined).classifyOutpoint(outpoint);
+    const rejected = expect(scan).rejects.toBeInstanceOf(NoAnswerError);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await rejected;
   });
 
   it('rejects every read on a network without content indexes', async () => {
     vi.stubGlobal('fetch', ordOutputFetch({ [outpoint]: ordAnswers.palindromeMainnet }));
     await expect(
-      ordContentPorts('testnet', () => undefined).classifyOutpoint(outpoint)
+      ordContentPorts(chain('testnet'), () => undefined).classifyOutpoint(outpoint)
     ).rejects.toThrow(/no content index for testnet/);
     await expect(
-      ordContentPorts('signet', () => undefined).catUtxoContent.inspectCatUtxo(outpoint)
+      ordContentPorts(chain('signet'), () => undefined).catUtxoContent.inspectCatUtxo(outpoint)
     ).rejects.toThrow(/no content index for signet/);
   });
 });
 
-describe('the read of a cat’s coin', () => {
-  it.todo('asks the bitcoin API of the network whether the coin is spent');
-  it.todo('ends with the SDK’s own error, unwrapped, when a source never answers');
+describe('ordContentPorts: the read of a cat’s coin', () => {
+  const outpoint = `${'5a'.repeat(32)}:0`;
+  const outspendUrl = `${ESPLORA_BASE}/tx/${'5a'.repeat(32)}/outspend/0`;
+  const CAT_ID = parseCatId('c1'.repeat(32));
+  const routes = routesForCoinAnswers(
+    builtCoinAnswers({
+      outpoint,
+      value: 546,
+      cats: [{ key: cat21OrdKeyOfCat(CAT_ID), number: 9, offset: 0 }],
+    }),
+    { ordApiUrl: ordBase, cat21OrdApiUrl: cat21OrdBase, esploraApiUrl: ESPLORA_BASE }
+  );
+
+  /** Every source answers as built, except `other`, which `answerOther` answers. */
+  function serve(other: string | null, answerOther?: (init?: RequestInit) => Promise<Response>) {
+    const fetched = vi.fn((input: string | URL | Request, init?: RequestInit) => {
+      const url = urlOf(input);
+      if (url === other && answerOther) return answerOther(init);
+      const body = routes[url];
+      return Promise.resolve(
+        body === undefined
+          ? new Response('not found', { status: 404 })
+          : new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+      );
+    });
+    vi.stubGlobal('fetch', fetched);
+    return fetched;
+  }
+
+  function urlOf(input: string | URL | Request): string {
+    if (typeof input === 'string') return input;
+    return input instanceof URL ? input.href : input.url;
+  }
+
+  function json(body: object) {
+    return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+  }
+
+  function readCoin() {
+    return ordContentPorts(chain('regtest'), () => undefined).catUtxoContent.inspectCatUtxo(
+      outpoint
+    );
+  }
+
+  it('reads the coin at both indexes and asks the network’s own bitcoin API whether it is spent', async () => {
+    const fetched = serve(null);
+    expect(await readCoin()).toMatchObject({
+      indexed: true,
+      spent: false,
+      assets: [{ kind: 'cat', catId: CAT_ID, number: 9, satpoint: `${outpoint}:0` }],
+    });
+    expect(fetched.mock.calls.map(([input]) => urlOf(input))).toEqual(
+      expect.arrayContaining([
+        `${ordBase}/output/${outpoint}`,
+        `${cat21OrdBase}/output/${outpoint}`,
+        outspendUrl,
+      ])
+    );
+  });
+
+  it('a coin the bitcoin API knows as spent reads as spent', async () => {
+    serve(outspendUrl, () =>
+      Promise.resolve(json({ spent: true, txid: 'ee'.repeat(32), vin: 0, status: null }))
+    );
+    expect(await readCoin()).toMatchObject({ spent: true });
+  });
+
+  it.each([
+    ['the bitcoin API', outspendUrl],
+    ['the inscription index', `${ordBase}/output/${outpoint}`],
+    ['the cat index', `${cat21OrdBase}/output/${outpoint}`],
+  ])(
+    '%s that never answers ends the read after 30 s with the SDK’s own error, unwrapped',
+    async (_label, url) => {
+      vi.useFakeTimers();
+      serve(
+        url,
+        init =>
+          new Promise<Response>((_resolve, reject) => {
+            // As a real request ends: with the reason of its signal.
+            const signal = init?.signal;
+            signal?.addEventListener('abort', () => {
+              const reason: unknown = signal.reason;
+              reject(reason instanceof Error ? reason : new Error('no reason'));
+            });
+          })
+      );
+      let isSettled = false;
+      const read = readCoin().finally(() => (isSettled = true));
+      const rejected = expect(read).rejects.toBeInstanceOf(NoAnswerError);
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(isSettled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await rejected;
+    }
+  );
 });

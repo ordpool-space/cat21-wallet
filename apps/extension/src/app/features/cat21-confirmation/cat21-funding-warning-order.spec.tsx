@@ -37,6 +37,7 @@ const ASSETS: UtxoAssetDetail = {
   runeBalances: null,
   rareSats: [],
   incomplete: false,
+  moreRareSats: false,
 };
 const ASSET_COIN: FundingCandidate = {
   txid: '3'.repeat(64),
@@ -49,6 +50,7 @@ const MAINNET: FundingViewContext = {
   feeRate: 5,
   linkFor: (kind, ref) => defaultCoinLink(kind, ref),
   topology: 'separate-payment-address',
+  fiat: null,
 };
 const costs = {
   vsize: null,

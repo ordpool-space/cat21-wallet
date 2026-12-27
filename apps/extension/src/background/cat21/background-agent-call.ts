@@ -35,8 +35,6 @@ import {
   parseCatId,
 } from 'ordpool-sdk/core';
 
-import type { BitcoinNetworkModes } from '@leather.io/models';
-
 import type { AccountLimits } from '@shared/cat21/agent-limits';
 import { isAgentRequestOver, requestOverText } from '@shared/cat21/agent-request-end';
 import { staysKept } from '@shared/cat21/bid-refusals';
@@ -68,8 +66,10 @@ import { outputScriptOf } from '@app/pages/cat21-confirm/output-script-of';
 import { resolveCatFundingUtxo } from '@app/pages/cat21-confirm/resolve-cat-funding-utxo';
 
 import { evaluateCat21Caps } from './agent-policy-deps';
+import { answerForAgent } from './answer-for-agent';
 import { type AccountPublic, type ExpectedAccount, SignerError } from './background-signer';
 import { validateBidPsbtWithSdk } from './builders/validate-bid-psbt';
+import type { CoinReadNetwork } from './cat21-deps-io';
 import { type Cat21PostBidArgs, type Cat21RpcDeps, Cat21RpcService } from './cat21-rpc.service';
 import { storedAccount, storedAgentAccount } from './decode-agent-policy';
 import { assertOrderInUse } from './order-in-use';
@@ -133,9 +133,7 @@ export interface AgentCallWires {
   availableUtxos(fingerprint: string, nativeSegwitDescriptor: string): Promise<CoreFundingUtxo[]>;
   /** Which of these coins a transaction of this wallet holds, or held once; rejects when unknown. */
   touchedAmong(outpoints: readonly string[]): Promise<TouchedCoins>;
-  contentPorts(
-    network: BitcoinNetworkModes
-  ): Pick<Cat21RpcDeps, 'classifyOutpoint' | 'catUtxoContent'>;
+  contentPorts(network: CoinReadNetwork): Pick<Cat21RpcDeps, 'classifyOutpoint' | 'catUtxoContent'>;
   /**
    * The one way out for a signed transaction (`createSendTransaction`); answers its txid.
    * `lastLook` is asked right before it leaves.
@@ -590,7 +588,10 @@ export async function runAutonomousCat21Call(
         throw new Error(`funding-read-failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
-    ...wires.contentPorts(account.network),
+    ...wires.contentPorts({
+      mode: account.network,
+      bitcoinUrl: stored.networkConfiguration.chain.bitcoin.bitcoinUrl,
+    }),
     resolveCatUtxo: requested => {
       if (cat === null || requested !== catId) {
         throw new Error(
@@ -632,7 +633,7 @@ export async function runAutonomousCat21Call(
   };
 
   const service = new Cat21RpcService(deps);
-  const result = await runDeclared(service, declared);
+  const result = answerForAgent(await runDeclared(service, declared));
   if (sentMeanwhile.length > 0) return heldUp(sentMeanwhile, true);
   if (isTimeUp && !result.ok) {
     const mayBeOut = bidTries.open > 0 || result.value.detail?.includes(ASK_IS_OPEN) === true;

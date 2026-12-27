@@ -11,6 +11,7 @@ import { textOfShown } from '@app/features/shown-fee/text-of-shown';
 
 import type { Cat21ConfirmationCopy } from './cat21-confirmation-copy';
 import { cat21ConfirmationRows } from './cat21-confirmation-rows.recipe';
+import { shownAssetText } from './shown-asset-text';
 
 /**
  * A counterparty address (the seller's payout a bid pays) that arrived from an ask.
@@ -298,7 +299,7 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
             title={submitErrorTitle ?? undefined}
             overflowWrap="anywhere"
           >
-            {submitError}
+            {shownAssetText(submitError)}
           </ErrorLabel>
         ) : null}
         {isAgentAnswered ? (

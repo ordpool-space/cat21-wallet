@@ -1,3 +1,5 @@
+import { NoAnswerError } from 'ordpool-sdk/core';
+
 interface CoinCheckLineOptions {
   /** How many checks may run at the same time; the others wait in order. */
   atOnce: number;
@@ -10,8 +12,9 @@ interface CoinCheckLineOptions {
 function givenUp() {
   return new Error('The coin check was given up.');
 }
+/** The SDK's own error for a silent index: a list of checks ends early with it. */
 function noAnswer() {
-  return new Error('The content index did not answer in time.');
+  return new NoAnswerError('The content index did not answer in time.');
 }
 
 /** How many coins without an answer keep their place at the end; the oldest go first. */
@@ -45,6 +48,11 @@ interface CoinCheck {
  * silent index a check ends at the latest `checkMs` and twice `lastTryMs` after it
  * joined.
  *
+ * A caller can hand its list over a few coins at a time, the next one as soon as one has
+ * ended (the SDK's coin selection does). A check that joins in the very turn in which
+ * another one ended in a silence is such a next one, so it takes part in the last try and
+ * keeps no place after it.
+ *
  * A slow index that answers ends nothing as long as no coin hangs. When one hangs and
  * an answer takes longer than `lastTryMs`, the others can end with it, and have their
  * answers at the next try.
@@ -68,7 +76,10 @@ export function createCoinCheckLine({ atOnce, checkMs, lastTryMs }: CoinCheckLin
   let generation = 0;
   let finished = 0;
   let silences = 0;
-  let isLastTry = false;
+  /** The last try that runs: what was finished when it began, and the last check that takes part. */
+  let lastTry: { finished: number; joined: number } | null = null;
+  /** In the turn in which a check ended in a silence: the next one of its list takes part in the try. */
+  let isNextOfList = false;
 
   function nextOf(kind: Unanswered) {
     for (const [coin, how] of unanswered) {
@@ -103,10 +114,10 @@ export function createCoinCheckLine({ atOnce, checkMs, lastTryMs }: CoinCheckLin
   }
 
   function beginLastTry() {
-    isLastTry = true;
     const before = { finished, joined };
+    lastTry = before;
     setTimeout(() => {
-      isLastTry = false;
+      lastTry = null;
       if (finished !== before.finished) return;
       silences += 1;
       for (const check of [...running])
@@ -119,7 +130,11 @@ export function createCoinCheckLine({ atOnce, checkMs, lastTryMs }: CoinCheckLin
     endWithoutAnswer(check, 'ran out');
     // One that started before the last silence says nothing about the tries after it.
     const isSilent = finished === atStart.finished && silences === atStart.silences;
-    if (isSilent && !isLastTry && waiting.length > 0) beginLastTry();
+    if (!isSilent) return;
+    if (!lastTry && waiting.length > 0) beginLastTry();
+    isNextOfList = true;
+    // The timer comes after everything the ended check set off.
+    setTimeout(() => (isNextOfList = false), 0);
   }
 
   function checkInTurn<T>(
@@ -171,6 +186,10 @@ export function createCoinCheckLine({ atOnce, checkMs, lastTryMs }: CoinCheckLin
       const entry: CoinCheck = { coin, joined, generation, start, end };
       callerSignal?.addEventListener('abort', giveUp);
       waiting.push(entry);
+      if (isNextOfList) {
+        if (lastTry) lastTry.joined = joined;
+        else beginLastTry();
+      }
       // Not at once: a caller that asks for several coins has all of them in line first.
       queueMicrotask(startNext);
     });

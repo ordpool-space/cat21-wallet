@@ -4,7 +4,7 @@ import type { AssetConsent } from 'ordpool-sdk/core';
 
 import { Button, Callout } from '@leather.io/ui';
 
-import { Cat21AssetConsent } from '@app/features/cat21-confirmation/cat21-asset-consent';
+import { ConsentBox } from '@app/features/cat21-confirmation/consent-box';
 
 import { coinStandingCopy } from '../coin-standing';
 
@@ -32,7 +32,7 @@ export function PsbtSpentNotChecked({
         <styled.span data-testid={PsbtSelectors.PsbtSpentNotChecked}>
           {coinStandingCopy.notChecked}
         </styled.span>
-        <Cat21AssetConsent
+        <ConsentBox
           request={{ token, statements: [coinStandingCopy.consent] }}
           consents={given}
           onChange={onChange}

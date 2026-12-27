@@ -34,6 +34,7 @@ import type {
   Cat21MintIntent as SdkCat21MintIntent,
   Cat21PlaceBidIntent as SdkCat21PlaceBidIntent,
   Cat21TransferIntent as SdkCat21TransferIntent,
+  SentenceCount,
 } from 'ordpool-sdk/core';
 
 import type { SendRefusal } from '@shared/cat21/send-refusals';
@@ -205,6 +206,8 @@ export type Cat21RpcDenyReason =
   | 'funding-selection-changed'
   | 'asset-spend-not-permitted'
   | 'cat-utxo-refused'
+  /** A coin is not what its previous transaction says; nothing was signed. */
+  | 'coin-details-differ'
   /**
    * Whether the transaction went out is unknown: the request is out but its
    * answer did not come in time (the background relay's bound, or the MCP
@@ -221,7 +224,8 @@ export type Cat21RpcDenyReason =
  * `CatUtxoRefusedError` as data. `message` is the SDK's sentence naming the
  * assets (`userMessage`, which names a cat by its number where ord's own
  * wording names an id); a person sees it in the dialog as the denial's
- * `detail`, an agent gets the same fields.
+ * `detail`, an agent gets the same fields with the text for an agent
+ * (`answerForAgent`).
  */
 interface Cat21CatUtxoRefusal {
   outpoint: string;
@@ -263,6 +267,11 @@ export interface Cat21RpcDenied {
   reason: Cat21RpcDenyReason;
   detail?: string;
   /**
+   * Every asset behind a count in `detail` ("12 inscriptions"), in the order the
+   * person's window lists them; absent when `detail` counts nothing.
+   */
+  detailCounts?: SentenceCount[];
+  /**
    * Structured funding-decision facts, present only when a funding
    * expert-block stopped the flow. A person sees a coin picker; an agent on
    * the NMH bridge gets the same `cause`, recommended coin and every
@@ -301,6 +310,12 @@ export interface Cat21RpcDenied {
    * (`assetConsentFactsOf`). An agent never confirms; it reports.
    */
   consentFacts?: AssetConsentFacts;
+  /**
+   * The SDK's text for an agent, where it is not the sentence in `detail`.
+   * `answerForAgent` puts it in place of that sentence; it never leaves the wallet as
+   * a field of its own.
+   */
+  textForAgent?: string;
   /**
    * Set on a `broadcast-failed` denial when the API was busy and the node never
    * received the transaction: an agent may send it again after the seconds, as

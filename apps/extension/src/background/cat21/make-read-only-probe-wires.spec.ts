@@ -417,6 +417,7 @@ describe('wallet_status still answers when a read it can do without fails', () =
     catSat: null,
     rareSat: null,
     rareSats: [],
+    moreRareSats: false,
     incomplete: false,
     runeBalances: null,
   };

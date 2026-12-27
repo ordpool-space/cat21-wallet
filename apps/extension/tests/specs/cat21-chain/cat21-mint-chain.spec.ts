@@ -9,7 +9,7 @@ import {
   newCapture,
   readReceiveAddress,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitForCatAtOutput,
   waitOutputIndexed,
 } from './regtest-harness';
@@ -21,22 +21,17 @@ import {
  * regtest chain, derives its own bcrt addresses, is funded on-chain, then the
  * spec CLICKS the mint form's Review button and the confirmation dialog's
  * Approve button. The wallet builds the mint PSBT via ordpool-sdk, signs it
- * with its real keychain, and broadcasts it to electrs. We then prove:
+ * with its real keychain, and broadcasts it to rbitcoin. We then prove:
  *
- *   1. CHAIN TRUTH   — electrs reports the broadcast tx with locktime == 21
+ *   1. CHAIN TRUTH: rbitcoin reports the broadcast tx with locktime == 21
  *                      (the CAT-21 protocol marker; HARD RULE #1).
  *   2. INDEXER TRUTH — cat21-ord, after the block confirms, reports a cat on
  *                      the mint's output 0 (the recipient the user typed).
  *
- * Prerequisites (bring the stack up first):
- *   cd ordpool-sdk/e2e && docker compose -f docker-compose.regtest.yml \
- *     --profile ord up -d --build
- *
- * Run (local; the pinned Chromium override avoids re-downloading a build), with
- * the variables playwright.config.chain.ts names:
- *   PW_CHROMIUM_EXE=~/Library/Caches/ms-playwright/chromium-1234/chrome-mac/Chromium.app/Contents/MacOS/Chromium \
- *     pnpm --filter @leather.io/extension exec playwright test \
- *       --config playwright.config.chain.ts cat21-mint-chain
+ * The spec runs on a stack of its own: a slot of ordpool-sdk's
+ * `scripts/e2e-slots.mjs` names the ports and containers, in the environment of
+ * the stack's bootstrap and of this spec alike. The steps are in
+ * `.github/workflows/extension:cat21-chain-e2e.yml`.
  */
 test.describe('CAT-21 mint (regtest chain truth)', () => {
   test('mints a real cat: locktime=21 on chain, cat indexed by cat21-ord', async ({
@@ -62,11 +57,11 @@ test.describe('CAT-21 mint (regtest chain truth)', () => {
     expect(fundingAddress.startsWith('bcrt1q')).toBeTruthy();
     expect(recipientAddress.startsWith('bcrt1p')).toBeTruthy();
 
-    // 3. Fund the wallet on-chain, then wait until electrs + cat21-ord have
+    // 3. Fund the wallet on-chain, then wait until rbitcoin + cat21-ord have
     //    indexed the funding output (the mint's content-scan reads cat21-ord
     //    for every candidate funding UTXO).
     const { txid: fundingTxid } = await fundCleanCoin(fundingAddress, 0.001);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const fundingTx = await getEsploraTx(fundingTxid);
     const fundingVout = fundingTx.vout.findIndex(o => o.scriptpubkey_address === fundingAddress);
     expect(fundingVout).toBeGreaterThanOrEqual(0);
@@ -113,7 +108,7 @@ test.describe('CAT-21 mint (regtest chain truth)', () => {
 
     const mintTxid = capture.txids[capture.txids.length - 1];
 
-    // 7. CHAIN TRUTH: electrs confirms the marker.
+    // 7. CHAIN TRUTH: rbitcoin confirms the marker.
     const mintTx = await getEsploraTx(mintTxid);
     expect(mintTx.locktime).toBe(21);
     // Output 0 is the cat, at the wallet's own ordinals address.
@@ -121,7 +116,7 @@ test.describe('CAT-21 mint (regtest chain truth)', () => {
 
     // 8. INDEXER TRUTH: mine the tx in, then cat21-ord recognizes the cat.
     mine(1);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const output = await waitForCatAtOutput(mintTxid, 0);
     expect(output.cats.length).toBeGreaterThan(0);
     expect(output.cats[0]).toMatch(/^[0-9a-f]{64}i\d+$/);

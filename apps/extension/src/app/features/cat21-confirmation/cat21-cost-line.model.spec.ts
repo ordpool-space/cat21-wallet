@@ -406,8 +406,8 @@ describe('describeProceedsLine', () => {
 
 describe('formatCostAmount', () => {
   it('adds the fiat value in brackets, and shows sats alone without a price', () => {
-    expect(formatCostAmount(1_500, '$0.89')).toBe('1\u00A0500\u00A0sat ($0.89)');
-    expect(formatCostAmount(1_500, null)).toBe('1\u00A0500\u00A0sat');
+    expect(formatCostAmount(1_500, '$0.89')).toBe('1\u00A0500\u00A0sats ($0.89)');
+    expect(formatCostAmount(1_500, null)).toBe('1\u00A0500\u00A0sats');
   });
 });
 
@@ -434,8 +434,8 @@ describe('approveLabelWithAmount', () => {
   const CAT_ID = '01'.repeat(32);
 
   it('names the action and what the person pays', () => {
-    expect(approveLabelWithAmount(MINT, line, null)).toBe('Mint for 1\u00A0311\u00A0sat');
-    expect(approveLabelWithAmount(TRANSFER, line, null)).toBe('Send cat for 1\u00A0311\u00A0sat');
+    expect(approveLabelWithAmount(MINT, line, null)).toBe('Mint for 1\u00A0311\u00A0sats');
+    expect(approveLabelWithAmount(TRANSFER, line, null)).toBe('Send cat for 1\u00A0311\u00A0sats');
     const bid = {
       catId: CAT_ID,
       expectedCatIds: [CAT_ID],
@@ -445,7 +445,7 @@ describe('approveLabelWithAmount', () => {
       sellerPaymentAddress: ADDR,
       feeRate: 5,
     };
-    expect(approveLabelWithAmount(bid, line, null)).toBe('Place bid for 1\u00A0311\u00A0sat');
+    expect(approveLabelWithAmount(bid, line, null)).toBe('Place bid for 1\u00A0311\u00A0sats');
   });
 
   it('names the action and what the person receives', () => {
@@ -457,7 +457,7 @@ describe('approveLabelWithAmount', () => {
       paymentAddress: ADDR,
     };
     const listed = { totalSats: 50_000, rows: [] };
-    expect(approveLabelWithAmount(ask, null, listed)).toBe('List for 50\u00A0000\u00A0sat');
+    expect(approveLabelWithAmount(ask, null, listed)).toBe('List for 50\u00A0000\u00A0sats');
     const accept = {
       bidPsbt: 'aabb',
       expectedCatId: CAT_ID,
@@ -467,7 +467,7 @@ describe('approveLabelWithAmount', () => {
       expectedSellerUtxo: { txid: 'aa'.repeat(32), vout: 0 },
     };
     expect(approveLabelWithAmount(accept, null, { totalSats: 21_500, rows: [] })).toBe(
-      'Accept for 21\u00A0500\u00A0sat'
+      'Accept for 21\u00A0500\u00A0sats'
     );
   });
 
@@ -480,7 +480,7 @@ describe('approveLabelWithAmount', () => {
 describe('the tip in the line and the Approve hold', () => {
   it('names the tip and its shortened address in the line', () => {
     expect(costLineTipText({ sats: 500, address: ADDR })).toBe(
-      ', incl. 500\u00A0sat tip to bc1qw508…7kv8f3t4'
+      ', incl. 500\u00A0sats tip to bc1qw508…7kv8f3t4'
     );
   });
 

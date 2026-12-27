@@ -316,7 +316,8 @@ one of:
   `intent-invariant-violated`, `agent-disabled`, `policy-denied`,
   `transport-not-trusted-for-autonomous`, `inbound-bid-mismatch`,
   `funding-selection-changed`, `asset-spend-not-permitted`,
-  `cat-utxo-refused`, `result-unknown`, `broadcast-failed`. Structured
+  `cat-utxo-refused`, `coin-details-differ`, `result-unknown`,
+  `broadcast-failed`. Structured
   fields ride on the denial: `funding` (a funding block: cause, recommended
   coin, every candidate), `fundingSelectionChanged` (the previewed funding
   coin is gone or no longer covers, with the fresh recommendation),

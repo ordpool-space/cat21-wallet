@@ -111,9 +111,9 @@ afterEach(() => {
 });
 
 const ALICE = `0014${'a1'.repeat(20)}`;
-/** Spends output 0 of `parent` and pays 1,000 sats to Alice. */
+/** Spends output 0 of `parent`, with a filler for the signature, and pays 1,000 sats to Alice. */
 function rawTx(parent: string, lockTime = '00') {
-  return `0200000001${parent.repeat(32)}0000000000ffffffff01e80300000000000016${ALICE}${lockTime}000000`;
+  return `0200000001${parent.repeat(32)}000000000151ffffffff01e80300000000000016${ALICE}${lockTime}000000`;
 }
 
 it('the notes about transactions', async () => {

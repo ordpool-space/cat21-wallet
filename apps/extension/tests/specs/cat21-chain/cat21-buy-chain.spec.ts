@@ -14,7 +14,7 @@ import {
   newRegtestAddress,
   readReceiveAddress,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitForBackendBids,
   waitOutputIndexed,
 } from './regtest-harness';
@@ -48,7 +48,7 @@ function scriptHexFor(address: string): string {
  *
  * NO STUB: backend2.cat21.space is forwarded to the real cat21-indexer backend
  * running against regtest (the backend validates the bid's buyer inputs against
- * electrs + the cat against cat21-ord, then persists it). Prereqs: the regtest
+ * rbitcoin + the cat against cat21-ord, then persists it). Prereqs: the regtest
  * stack AND the backend up (see cat21-create-ask-chain.spec.ts).
  */
 test.describe('CAT-21 buy (regtest chain truth)', () => {
@@ -77,7 +77,7 @@ test.describe('CAT-21 buy (regtest chain truth)', () => {
     const sellerPaymentAddress = newRegtestAddress('bech32');
     const catMintTxid = mintCatViaRawTx(sellerCatAddress);
 
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const fundingTx = await getEsploraTx(fundingTxid);
     const fundingVout = fundingTx.vout.findIndex(
       o => o.scriptpubkey_address === buyerFundingAddress

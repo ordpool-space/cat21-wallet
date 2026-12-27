@@ -332,7 +332,10 @@ function expectNothingStored() {
 /** The posted transaction's txid. */
 async function postedTxid() {
   await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
-  return btc.Transaction.fromRaw(Buffer.from(mocks.post.mock.calls[0][0], 'hex')).id;
+  return txidOf(mocks.post.mock.calls[0][0]);
+}
+function txidOf(rawTx: string) {
+  return btc.Transaction.fromRaw(Buffer.from(rawTx, 'hex')).id;
 }
 function answered(error: { code: number; message: string; data?: object }) {
   return { jsonrpc: '2.0', id: requestId, error };
@@ -619,7 +622,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('the window of a %s request'
   });
 
   it('is closed after the site got the txid: nothing more', async () => {
-    mocks.post.mockResolvedValue(new Response('ef'.repeat(32), { status: 200 }));
+    mocks.post.mockImplementation(rawTx => Promise.resolve(new Response(txidOf(rawTx))));
     await openRequest(method);
     await approve(method);
     await waitFor(() => expect(browser.answers).toHaveLength(1));
@@ -733,7 +736,6 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('the window of a %s request'
 describe.each<Method>(['signPsbt', 'sendTransfer'])(
   'a %s request answered and not told',
   method => {
-    const sentTxid = 'ef'.repeat(32);
     const cancelled = answered({ code: 4001, message: 'User rejected signing PSBT request' });
     async function sent() {
       const result = expect.objectContaining({ txid: await postedTxid() });
@@ -746,7 +748,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])(
         'that was sent',
         sent,
         async () => {
-          mocks.post.mockImplementation(() => Promise.resolve(new Response(sentTxid)));
+          mocks.post.mockImplementation(rawTx => Promise.resolve(new Response(txidOf(rawTx))));
           await approve(method);
         },
       ],
@@ -834,9 +836,9 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])(
 
     it('is told when neither the answer nor the message got out: what was kept for it', async () => {
       mocks.post.mockImplementation(rawTx => {
-        network[btc.Transaction.fromRaw(Buffer.from(rawTx, 'hex')).id] = [];
+        network[txidOf(rawTx)] = [];
         browser.failWrites(1);
-        return Promise.resolve(new Response(sentTxid));
+        return Promise.resolve(new Response(txidOf(rawTx)));
       });
       await openRequest(method);
       await settle();
@@ -1475,9 +1477,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])(
     });
 
     it('leaves the site the txid that an earlier page of the request kept', async () => {
-      mocks.post.mockImplementation(hex =>
-        Promise.resolve(new Response(btc.Transaction.fromRaw(Buffer.from(hex, 'hex')).id))
-      );
+      mocks.post.mockImplementation(rawTx => Promise.resolve(new Response(txidOf(rawTx))));
       await openRequest(method);
       await settle();
       browser.loseMessages(1);

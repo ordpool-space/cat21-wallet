@@ -35,10 +35,10 @@ function output(script: string, sats: number) {
   return `${hex.encode(value)}${hex.encode(new Uint8Array([script.length / 2]))}${script}`;
 }
 
-/** A legacy transaction that spends output 5 of `parent`, pays `sats` to `script` and has change. */
+/** A signed legacy transaction that spends output 5 of `parent`, pays `sats` to `script` and has change. */
 function rawTx(script: string, sats: number, parent = '11'): string {
   const outputs = output(script, sats) + output(CHANGE, 700);
-  return `0200000001${parent.repeat(32)}0500000000ffffffff02${outputs}${'00'.repeat(4)}`;
+  return `0200000001${parent.repeat(32)}050000000151ffffffff02${outputs}${'00'.repeat(4)}`;
 }
 /** The same transaction as the network tells it; its coins are of the change address. */
 function onNetwork(raw: string, changes: Partial<NetworkTransaction> = {}): NetworkTransaction {
@@ -518,7 +518,7 @@ describe('earlier sends to a script', () => {
     const { ownSends, sendUnclear } = browserSession();
     const outputs = output(ALICE, 1_000) + output(BOB, 2_000) + output(CHANGE, 700);
     const txid = await sendUnclear(
-      `0200000001${'44'.repeat(32)}0500000000ffffffff03${outputs}${'00'.repeat(4)}`
+      `0200000001${'44'.repeat(32)}050000000151ffffffff03${outputs}${'00'.repeat(4)}`
     );
     expect((await ownSends.triesTo(OWNER, ALICE)).open).toEqual([txid]);
     expect((await ownSends.triesTo(OWNER, BOB)).open).toEqual([txid]);

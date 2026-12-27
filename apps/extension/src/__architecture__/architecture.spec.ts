@@ -281,6 +281,7 @@ describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', (
       .sort();
     expect(exported).toEqual([
       'askPublisher',
+      'classifyOutpointOn',
       'ordContentPorts',
       'orderbookReads',
       'postBidWithSession',
@@ -1467,8 +1468,11 @@ describe('popup-side deps wire every Cat21RpcDeps field', () => {
     // rebuilds them when it changes.
     const src = read(join(REPO_ROOT, HOOK_PATH));
     expect(src).toContain('const networkMode = network.chain.bitcoin.mode;');
-    expect(src).toContain('const contentPorts = ordContentPorts(networkMode, checksSignal);');
-    expect(src).toMatch(/\n {4}networkMode,\n/);
+    expect(src).toContain('const { bitcoinUrl } = network.chain.bitcoin;');
+    expect(src).toContain(
+      'const contentPorts = ordContentPorts({ mode: networkMode, bitcoinUrl }, checksSignal);'
+    );
+    expect(src).toMatch(/\n {4}networkMode,\n {4}bitcoinUrl,\n/);
   });
 
   it('the coin checks of a closed dialog, another account or a locked wallet do not start', () => {
@@ -2284,16 +2288,23 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     );
     const hook = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-cat21-cat-unit.ts'));
     expect(hook).toMatch(
-      /readCatUnit\(deps\.catUtxoContent, outpoint, tradeNames \?\? undefined\)/
-    );
-    expect(hook).toMatch(/readConfirmableCatUnit\(deps\.catUtxoContent, outpoint, null\)/);
-    expect(hook).toMatch(
-      /confirmable && declared\?\.kind === 'accept_bid' && tradeNames\?\.source === 'request'\) \{\s*return readConfirmableCatUnit\(deps\.catUtxoContent, outpoint, tradeNames\.names\);/
+      /readCatUnit\(\s*deps\.catUtxoContent,\s*outpoint,\s*coinReadAction\(declared\?\.kind\),\s*tradeNames \?\? undefined\s*\)/
     );
     expect(hook).toMatch(
-      /queryKey: \[\s*'cat21-cat-unit',\s*outpoint,\s*deps\.catUtxoContent,\s*tradeNames,\s*confirmable,\s*declared\?\.kind,\s*\]/
+      /const transferOf = declared\?\.kind === 'transfer' \? declared\.intent\.catId : null;/
     );
-    expect(src).toMatch(/describeCatUnit\(catUnit, fundingViewContext\.linkFor\)/);
+    expect(hook).toMatch(
+      /readConfirmableCatUnit\(deps\.catUtxoContent, outpoint, \{ transferOf \}\)/
+    );
+    expect(hook).toMatch(
+      /confirmable && declared\?\.kind === 'accept_bid' && tradeNames\?\.source === 'request'\) \{\s*return readConfirmableCatUnit\(deps\.catUtxoContent, outpoint, \{\s*names: tradeNames\.names,?\s*\}\);/
+    );
+    expect(hook).toMatch(
+      /queryKey: \[\s*'cat21-cat-unit',\s*outpoint,\s*deps\.catUtxoContent,\s*tradeNames,\s*confirmable,\s*declared\?\.kind,\s*transferOf,\s*\]/
+    );
+    expect(src).toMatch(
+      /describeCatUnit\(\s*catUnit,\s*fundingViewContext\.linkFor,\s*assetConsentRequest\s*\)/
+    );
     // The Cat row names the cat by the number cat21-ord gives for it.
     expect(src).toMatch(/makeCat21ConfirmationCopy\(intent, catQuery\.data\?\.number \?\? null\)/);
     expect(src).toMatch(/<Cat21CatUnitNotice\s+view=\{catUnitView\}/);
@@ -2303,7 +2314,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
       'const [assetConsents, setAssetConsents] = useState<AssetConsent[]>([]);'
     );
     expect(src).toMatch(
-      /<Cat21AssetConsent\s+request=\{assetConsentRequest\}\s+consents=\{assetConsents\}\s+onChange=\{changeAssetConsents\}/
+      /<Cat21AssetConsent\s+request=\{assetConsentRequest\}\s+linkFor=\{fundingViewContext\.linkFor\}\s+consents=\{assetConsents\}\s+onChange=\{changeAssetConsents\}/
     );
     // A tick sets the dialog's confirmations (and lets a click's refusal sentence go).
     expect(src).toMatch(
@@ -2598,7 +2609,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toMatch(/\[\.\.\.\(catCoinBox \? \[catCoinBox\] : \[\]\), \.\.\.landingBoxes\]/);
     // The sentence comes first in the funding slot, before the list it names.
     expect(src).toMatch(
-      /data-testid="cat21-consent-refusal"[\s\S]*?\{refusalSentence\}[\s\S]*?\{fundingArea\}/
+      /data-testid="cat21-consent-refusal"[\s\S]*?\{shownAssetText\(refusalSentence\)\}[\s\S]*?\{fundingArea\}/
     );
   });
 
@@ -4480,7 +4491,7 @@ describe('no request reaches Leather’s API: coins and history come address by 
       'return { choice: catFundingCoins(utxos), outbound: utxos.outbound };'
     );
     // `wallet_status` sorts the coins by the check of the choice.
-    expect(worker).toContain('ordContentPorts(network, () => signal).classifyOutpoint(outpoint),');
+    expect(worker).toContain('classifyOutpointOn(network, outpoint, signal),');
     expect(worker).toContain('checksSignal: () => agentCheckSignals.forCall(),');
     expect(worker.match(/touchedAmong: outpoints => spentCoins\.touchedAmong\(/gu)).toHaveLength(2);
   });

@@ -19,6 +19,12 @@ const wrongForm: BidRefusal = {
   person: FORM,
   agent: `${FORM} The same request is refused again.`,
 };
+const FEE_TOO_LOW = 'Its network fee is lower than nodes accept.';
+const feeTooLow: BidRefusal = {
+  status: 400,
+  person: `${FEE_TOO_LOW} Choose a higher fee rate, then try again.`,
+  agent: `${FEE_TOO_LOW} The same request is refused again; one with a higher fee rate makes a new bid.`,
+};
 const signInRefused: BidRefusal = {
   status: 401,
   person: 'The orderbook did not accept your sign-in. Approve again to post the same bid.',
@@ -48,6 +54,9 @@ const checkRefusals: Record<`psbt-${Cat21BidRejectionReason}`, BidRefusal> = {
   'psbt-unsupported-input-type': wrongForm,
   'psbt-signature-missing': wrongForm,
   'psbt-signature-invalid': wrongForm,
+  'psbt-duplicate-input': wrongForm,
+  'psbt-inputs-below-outputs': wrongForm,
+  'psbt-fee-below-minimum': feeTooLow,
 };
 
 /** The reasons of the orderbook's check of the sign-in. */

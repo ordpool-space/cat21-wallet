@@ -1,6 +1,11 @@
 import { useState } from 'react';
 
-import { type AssetConsent, consentGiven, defaultCoinLink } from 'ordpool-sdk/core';
+import {
+  type AssetConsent,
+  type CoinLinkKind,
+  consentGiven,
+  defaultCoinLink,
+} from 'ordpool-sdk/core';
 
 import { Cat21AssetConsent } from '@app/features/cat21-confirmation/cat21-asset-consent';
 import { Cat21CatUnitNotice } from '@app/features/cat21-confirmation/cat21-cat-unit-notice';
@@ -39,7 +44,10 @@ export function ConsentDialog({ intent, state, outlook, onApprove }: ConsentDial
   const [consents, setConsents] = useState<AssetConsent[]>([]);
   const request = consentRequestOf(outlook);
   const copy = makeCat21ConfirmationCopy(intent, 12);
-  const view = describeCatUnit(state, (kind, ref) => defaultCoinLink(kind, ref));
+  function linkFor(kind: CoinLinkKind, ref: string) {
+    return defaultCoinLink(kind, ref);
+  }
+  const view = describeCatUnit(state, linkFor, request);
   const confirmed = request && consentGiven(request, consents) ? [{ token: request.token }] : [];
   return (
     <Cat21ConfirmationDialog
@@ -53,7 +61,12 @@ export function ConsentDialog({ intent, state, outlook, onApprove }: ConsentDial
             view={view}
             consent={
               consentBoxShown(view, request) && request ? (
-                <Cat21AssetConsent request={request} consents={consents} onChange={setConsents} />
+                <Cat21AssetConsent
+                  request={request}
+                  linkFor={linkFor}
+                  consents={consents}
+                  onChange={setConsents}
+                />
               ) : undefined
             }
             onTryAgain={null}
