@@ -210,6 +210,16 @@ describe('the session', () => {
     expect(browser.session.all()).toEqual(isKept ? payments : {});
   });
 
+  it('the transactions a wallet sent go too with a session nobody can list', async () => {
+    const notes = { 'cat21:spent-coins': 'notes' };
+    const sent = { [SENT_TRANSACTIONS_KEY]: { walletId: WALLET_ID, sent: ['a transaction'] } };
+    const browser = start(root, { ...unlock, ...sent, ...notes });
+    browser.session.before.set('get', () => Promise.reject(new Error('IO error')));
+    await clearChromeStorage(WALLET_ID);
+    browser.session.before.delete('get');
+    expect(browser.session.all()).toEqual(notes);
+  });
+
   it('the transactions a wallet sent go in one step with it, the notes of spent coins stay', async () => {
     const notes = { 'cat21:spent-coins': 'notes' };
     const sent = { [SENT_TRANSACTIONS_KEY]: { walletId: WALLET_ID, sent: ['a transaction'] } };

@@ -87,7 +87,7 @@ export function clearChromeStorage(which: string | null | typeof DAMAGED) {
     // wallet it is of, and is not used for another one.
     ofUnreadableSession() {
       logger.error('The session could not be listed');
-      return [...sessionKeys, AGENT_MODE_OFF_KEY, OWN_SENDS_KEY];
+      return [...sessionKeys, AGENT_MODE_OFF_KEY, OWN_SENDS_KEY, SENT_TRANSACTIONS_KEY];
     },
   });
 }
