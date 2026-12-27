@@ -11,6 +11,8 @@ import { CAT21_LORE_POINTER, CAT21_WALLET_POSITIONING } from 'ordpool-sdk/core';
 import {
   BellAlarmIcon,
   BellIcon,
+  // HACK -- Cat21: for "Connected sites".
+  GlobeIcon,
   KeyIcon,
   MegaphoneIcon,
   // HACK -- Cat21: PulseIcon for the Cat21 Agent Mode settings entry
@@ -92,6 +94,14 @@ export function MenuButtons() {
         title="Cat21 Agent Mode"
         onClick={() => navigate(RouteUrls.Cat21AgentPolicy)}
         icon={<PulseIcon />}
+      />
+
+      {/* HACK -- Cat21: the sites that are connected, and the way to disconnect them. */}
+      <SettingsButton
+        variant="chevron"
+        title="Connected sites"
+        onClick={() => navigate(RouteUrls.ConnectedSites)}
+        icon={<GlobeIcon />}
       />
 
       <SettingsButton

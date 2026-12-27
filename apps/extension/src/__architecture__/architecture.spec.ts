@@ -4836,6 +4836,8 @@ describe('a stored wallet stays until the person removes it or another one is st
       'app/routes/hooks/use-on-wallet-lock.ts': ['inMemoryKeyActions.lockWallet.type'],
       // Reads the limits again after a change, and says on their page that agent mode is off.
       'app/store/agent-policy/use-agent-limits.ts': [],
+      // Reads the connected sites again after a change.
+      'app/pages/connected-sites/connected-sites.tsx': [],
       // Reads its own transactions again after a change of their records.
       'app/query/bitcoin/transaction/use-own-sends.ts': [],
       // Follows the id of the unlock, which no page shows.
