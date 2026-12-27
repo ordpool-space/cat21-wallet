@@ -628,9 +628,9 @@ code 16, "This site is not connected. Call getAddresses first."
 - The list goes with the wallet, in the same step, and an entry counts only while the wallet
   with its fingerprint is stored.
 
-Limits: a window that closes between storing and answering leaves the site connected although
-it hears a rejection; a request window that is open when its site is disconnected can still be
-approved.
+Limits: a window that closes between storing and answering, or in which the person presses Deny
+while Confirm still stores, leaves the site connected although it hears a rejection; a request
+window that is open when its site is disconnected can still be approved.
 
 ## Audit metadata
 
