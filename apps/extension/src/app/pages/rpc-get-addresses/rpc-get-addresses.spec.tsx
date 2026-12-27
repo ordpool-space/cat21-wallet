@@ -19,7 +19,11 @@ vi.mock('@app/store/accounts/account', () => ({
   useCurrentAccountId: () => mocks.current.account,
 }));
 vi.mock('@app/store/networks/networks.selectors', () => ({
-  useCurrentNetwork: () => ({ id: mocks.current.network }),
+  useCurrentNetwork: () => ({
+    id: mocks.current.network,
+    name: `The ${mocks.current.network}`,
+    chain: { bitcoin: { mode: mocks.current.network, bitcoinUrl: 'https://api.example' } },
+  }),
 }));
 vi.mock('@app/common/switch-account/use-switch-account-sheet-context', () => ({
   useSwitchAccountSheet: () => ({ toggleSwitchAccount: () => undefined }),
@@ -72,4 +76,10 @@ it.each([
   expect(confirm().disabled).toBe(false);
 });
 
-it.todo('names the network of the request when it is not mainnet');
+it('names the network of the request when it is not mainnet', () => {
+  const { rerender } = render(<RpcGetAddresses />);
+  expect(screen.queryByText(/^Network:/u)).toBeNull();
+  mocks.current = { ...start, network: 'testnet' };
+  rerender(<RpcGetAddresses />);
+  expect(screen.getByText(/^Network:/u).textContent).toBe('Network: The testnet');
+});

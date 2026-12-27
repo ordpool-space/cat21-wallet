@@ -114,6 +114,13 @@ vi.mock('@app/common/hooks/use-convert-to-fiat-amount', () => ({
 vi.mock('@app/query/common/compliance-checker/compliance-checker.query', () => ({
   useBreakOnNonCompliantEntity: () => undefined,
 }));
+const network = vi.hoisted(() => ({ mode: 'mainnet' }));
+vi.mock('@app/store/networks/networks.selectors', () => ({
+  useCurrentNetwork: () => ({
+    name: `The ${network.mode}`,
+    chain: { bitcoin: { mode: network.mode, bitcoinUrl: 'https://api.example' } },
+  }),
+}));
 vi.mock('@app/store/accounts/account', () => ({
   useCurrentAccountId: () => ({ fingerprint: 'f', accountIndex: 0 }),
 }));
@@ -379,4 +386,11 @@ describe('RpcSendTransfer: the end of the page', () => {
   });
 });
 
-it.todo('names the network of the request when it is not mainnet');
+it('names the network of the request when it is not mainnet', () => {
+  const { rerender } = render(<RpcSendTransfer />);
+  expect(screen.queryByText(/^Network:/u)).toBeNull();
+  network.mode = 'testnet';
+  rerender(<RpcSendTransfer />);
+  expect(screen.getByText(/^Network:/u).textContent).toBe('Network: The testnet');
+  network.mode = 'mainnet';
+});

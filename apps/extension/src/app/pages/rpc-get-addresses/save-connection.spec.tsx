@@ -31,7 +31,11 @@ vi.mock('@app/store/accounts/account', () => ({
   useCurrentAccountId: () => ({ fingerprint: 'aabbccdd', accountIndex: 1 }),
 }));
 vi.mock('@app/store/networks/networks.selectors', () => ({
-  useCurrentNetwork: () => ({ id: 'mainnet' }),
+  useCurrentNetwork: () => ({
+    id: 'mainnet',
+    name: 'Mainnet',
+    chain: { bitcoin: { mode: 'mainnet', bitcoinUrl: 'https://main.example/api' } },
+  }),
 }));
 vi.mock('@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks', () => ({
   useCurrentAccountNativeSegwitPayer: () => () => ({

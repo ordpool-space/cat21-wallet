@@ -1,7 +1,11 @@
+import { Stack } from 'leather-styles/jsx';
+
 import { closeWindow } from '@shared/utils';
 
 import { useSwitchAccountSheet } from '@app/common/switch-account/use-switch-account-sheet-context';
 import { CurrentAccountDisplayer } from '@app/features/current-account/current-account-displayer';
+// HACK -- Cat21: see its use below.
+import { PsbtRequestNetwork } from '@app/features/psbt-signer/psbt-request-network';
 import { textOfShown } from '@app/features/shown-fee/text-of-shown';
 import { useOnOriginTabClose } from '@app/routes/hooks/use-on-tab-closed';
 import { useCurrentAccountId } from '@app/store/accounts/account';
@@ -37,7 +41,13 @@ export function RpcGetAddresses() {
     <ConnectAccountLayout
       requester={origin}
       onClickRequestedByLink={focusInitiatingTab}
-      switchAccount={<CurrentAccountDisplayer onSelectAccount={toggleSwitchAccount} />}
+      // HACK -- Cat21: names a network that is not mainnet, since the site gets addresses of it.
+      switchAccount={
+        <Stack gap="space.04">
+          <CurrentAccountDisplayer onSelectAccount={toggleSwitchAccount} />
+          <PsbtRequestNetwork />
+        </Stack>
+      }
       onBeforeAnimation={saveConnection}
       onUserApprovesGetAddresses={onUserApproveGetAddresses}
       notConnectable={notConnectable}
