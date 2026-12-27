@@ -52,6 +52,7 @@ import { getPsbtTxInputs } from '@leather.io/bitcoin';
 import {
   BITCOIN_API_BASE_URL_SIGNET,
   BITCOIN_API_BASE_URL_TESTNET3,
+  BITCOIN_API_BASE_URL_TESTNET4,
   type BitcoinNetworkModes,
   WalletDefaultNetworkConfigurationIds,
 } from '@leather.io/models';
@@ -167,6 +168,7 @@ const foreignTxid = 'cd'.repeat(32);
 const apis = {
   mainnet: 'https://api.ordpool.space/api',
   testnet: BITCOIN_API_BASE_URL_TESTNET3,
+  testnet4: BITCOIN_API_BASE_URL_TESTNET4,
   signet: BITCOIN_API_BASE_URL_SIGNET,
 };
 
@@ -219,7 +221,7 @@ function differing(input: Input, difference: { script?: Uint8Array; amount?: big
 
 const network: Record<string, Record<string, EsploraAnswer>> = {};
 /** The bitcoin API of `mode` holds the coins of these inputs, as the inputs give them. */
-function serveCoins(inputs: Input[], mode: keyof typeof apis = 'mainnet') {
+function serveCoins(inputs: Input[], mode: Exclude<keyof typeof apis, 'testnet4'> = 'mainnet') {
   const answers: Record<string, EsploraOutput[]> = {};
   for (const input of inputs) {
     const outputs = (answers[String(input.txid)] ??= []);
@@ -495,6 +497,31 @@ describe('a signPsbt request', () => {
     await tickAssets();
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1]);
+  });
+
+  it.each([
+    ['testnet', 'Testnet3', 'testnet'],
+    ['testnet4', 'Testnet4', 'testnet'],
+    ['signet', 'Signet', 'signet'],
+  ] as const)('takes an approval for a coin that %s has', async (networkId, name, mode) => {
+    network[apis[networkId]] = { [txid]: [outputOf(paymentInput, mode)] };
+    openRequest({ inputs: [paymentInput], networkId });
+    await tickAssets();
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtRefusal)).toBeNull();
+    expect(screen.getByTestId(SendCryptoAssetSelectors.PsbtNetwork).textContent).toBe(
+      `Network: ${name}`
+    );
+    fireEvent.click(confirmButton());
+    expect(signatures(await signedPsbt())).toEqual([1]);
+  });
+
+  it('refuses a coin of testnet4 that its server lists at a mainnet address', async () => {
+    network[apis.testnet4] = { [txid]: [outputOf(paymentInput, 'mainnet')] };
+    openRequest({ inputs: [paymentInput], networkId: 'testnet4' });
+    const refusal = await screen.findByTestId(SendCryptoAssetSelectors.PsbtRefusal);
+    expect(refusal.textContent).toContain(differently);
+    expect(confirmButton()).toHaveProperty('disabled', true);
   });
 
   it('shows no network line on mainnet', async () => {
