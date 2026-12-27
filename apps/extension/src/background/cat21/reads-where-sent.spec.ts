@@ -11,6 +11,7 @@ import { spendOf } from '@shared/cat21/spent-outpoints';
 
 import { storedNetworkOf } from './decode-wallet-probe-state';
 import { createOneAtATime } from './one-at-a-time';
+import { OUTSPEND_TIMEOUT_MS } from './outspend-read';
 import { createOwnSends } from './own-sends';
 import { readsWhereItWasSent } from './reads-where-sent';
 import { createSendTransaction } from './send-transaction';
@@ -64,10 +65,13 @@ function wallet() {
     [added('mine', MINE), added('theirs', THEIRS)].map(network => [network.id, network])
   );
   const answers = new Map<string, (txids: string[]) => unknown[]>();
+  const broken = new Map<string, (signal: AbortSignal) => Promise<Response>>();
   const asked: URL[] = [];
-  vi.stubGlobal('fetch', (input: string) => {
+  vi.stubGlobal('fetch', (input: string, { signal }: { signal: AbortSignal }) => {
     const url = new URL(input);
     asked.push(url);
+    const failure = broken.get(url.origin);
+    if (failure) return failure(signal);
     const txids = url.searchParams.get('txids');
     if (txids === null) return Promise.resolve(new Response('not found', { status: 404 }));
     const answer = answers.get(url.origin) ?? neverSeen;
@@ -110,9 +114,25 @@ function wallet() {
     vi.advanceTimersByTime(SECOND_LOOK_MS);
     return (await coins.touchedAmong([COIN])).held.get(COIN) ?? 'free';
   }
+  /** What Home says of the transaction, and how its coin is held, after one look of each. */
+  async function look() {
+    // A server that does not answer is given up by the time limit of the question.
+    const giveUp = new AbortController();
+    const limit = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(giveUp.signal);
+    const looking = ownSends.linesOf(ON_TESTNET);
+    await vi.advanceTimersByTimeAsync(0);
+    giveUp.abort(new Error('signal timed out'));
+    const [line] = await looking;
+    const held = (await coins.touchedAmong([COIN])).held.get(COIN) ?? 'free';
+    if (limit.mock.calls.length > 0) expect(limit).toHaveBeenCalledWith(OUTSPEND_TIMEOUT_MS);
+    limit.mockRestore();
+    return { home: line.state, coin: held };
+  }
   return {
     answers,
+    broken,
     heldInTheEnd,
+    look,
     standing: async () => {
       const question = { outpoints: [COIN], txid: OTHER, networkId: NetworkIds.testnet };
       return (await coins.standingOf(question)).standing;
@@ -259,5 +279,65 @@ describe('what became of its coin is asked where it was sent', () => {
     await sendUnclear('theirs');
     answers.set(THEIR_SERVER, seen);
     expect(await heldInTheEnd()).toBe('sent');
+  });
+});
+
+describe('its coin is free, and Home says so, only by the word of every server it was sent to', () => {
+  type Wallet = ReturnType<typeof wallet>;
+  function breaks(how: (signal: AbortSignal) => Promise<Response>) {
+    return ({ broken }: Wallet) => broken.set(MY_SERVER, how);
+  }
+  function untilGivenUp(signal: AbortSignal) {
+    return new Promise<Response>((_resolve, reject) => {
+      function giveUp() {
+        reject(new DOMException('The operation was aborted.', 'AbortError'));
+      }
+      if (signal.aborted) giveUp();
+      signal.addEventListener('abort', giveUp);
+    });
+  }
+  const waysToFail: [string, (of: Wallet) => unknown][] = [
+    ['answers with an error', breaks(() => Promise.resolve(new Response('oops', { status: 503 })))],
+    ['cannot be reached', breaks(() => Promise.reject(new TypeError('Failed to fetch')))],
+    ['does not answer', breaks(untilGivenUp)],
+    ['is of a network that is not in the wallet any more', of => of.networks.delete('mine')],
+  ];
+
+  describe.each([
+    ['the only one', ['mine']],
+    ['one of two, and the other one does not know the transaction', ['mine', 'theirs']],
+  ])('a server that is %s', (_which, sentOn) => {
+    it.each(waysToFail)('and %s frees nothing', async (_label, fail) => {
+      const of = wallet();
+      for (const networkId of sentOn) await of.sendUnclear(networkId);
+      fail(of);
+      // Ten looks, each far enough from the last one to be the second answer.
+      vi.advanceTimersByTime(RELEASE_MS);
+      for (let looks = 0; looks < 10; looks += 1) {
+        expect(await of.look()).toEqual({ home: 'unclear', coin: 'unclear' });
+        vi.advanceTimersByTime(SECOND_LOOK_MS);
+      }
+
+      of.broken.clear();
+      of.networks.set('mine', added('mine', MINE));
+      expect(await of.look()).toEqual({ home: 'unclear', coin: 'soon-free' });
+      // Its first answer alone is not enough, however often it is asked in the same minute.
+      vi.advanceTimersByTime(SECOND_LOOK_MS - 1);
+      expect(await of.look()).toEqual({ home: 'unclear', coin: 'soon-free' });
+      vi.advanceTimersByTime(1);
+      expect(await of.look()).toEqual({ home: 'freed', coin: 'free' });
+    });
+  });
+
+  it('and a failed question between its two answers is none of them', async () => {
+    const of = wallet();
+    await of.sendUnclear('mine');
+    vi.advanceTimersByTime(RELEASE_MS);
+    expect(await of.look()).toEqual({ home: 'unclear', coin: 'soon-free' });
+    vi.advanceTimersByTime(SECOND_LOOK_MS);
+    of.broken.set(MY_SERVER, () => Promise.reject(new TypeError('Failed to fetch')));
+    expect(await of.look()).toEqual({ home: 'unclear', coin: 'soon-free' });
+    of.broken.clear();
+    expect(await of.look()).toEqual({ home: 'freed', coin: 'free' });
   });
 });
