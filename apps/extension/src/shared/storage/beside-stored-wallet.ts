@@ -1,7 +1,10 @@
+import { isDeepEqual } from 'remeda';
+
 import { logger } from '@shared/logger';
 
 import { compareBeforeEmptying } from './compare-stored-wallet';
-import { type FoundCopy, emptyCopy, readCopy } from './copy-place';
+import { type FoundCopy, emptyCopy, makeCopy, readCopy } from './copy-place';
+import { goesWithNewPassword } from './put-aside';
 import { hasSecondCopy } from './second-copy-switch';
 import { WALLET_NOTES_KEY, type WalletNotes, noNotes, withGone } from './wallet-notes';
 import { type Beside, StoredWalletError, ledgerId } from './wallet-of-window';
@@ -21,6 +24,16 @@ function whenNotDone(cause: unknown) {
   logger.error('What lies beside the wallet was not brought up to date', { error: String(cause) });
 }
 
+/**
+ * Nothing was changed, because the copy could not be brought up to date: nobody knows what is in
+ * it, or it cannot be emptied.
+ */
+class CopyInTheWayError extends StoredWalletError {
+  constructor(options?: { cause: unknown }) {
+    super('silent', options);
+  }
+}
+
 /** At a start: the copy as it was found, and the one deadline for all of the start. */
 interface AtStart {
   copy: FoundCopy;
@@ -29,14 +42,68 @@ interface AtStart {
 
 function besideWith(atStart?: AtStart): Beside {
   return {
-    beforeStoring(_next, { id, notes }) {
-      if (notes === undefined) return Promise.reject(new StoredWalletError('unreadable'));
-      const next = { ...withGone(notes, [], id), isEmptyOnPurpose: false };
-      const isSame = !notes.isEmptyOnPurpose && next.begun === notes.begun;
-      return Promise.resolve(isSame ? {} : { [WALLET_NOTES_KEY]: next });
+    async beforeStoring(next, { root, id, notes }, turn) {
+      if (notes === undefined || id === undefined) throw new StoredWalletError('unreadable');
+      const isReplaced = id !== null;
+      const { place } = await readCopy(turn.limit);
+      // With none stored, a wallet whose removal has begun is gone.
+      const held = compareBeforeEmptying(place, id ?? notes.begun ?? '', notes);
+      // The next start brings that one back.
+      if (!isReplaced && held === 'leave' && place.is === 'wallet')
+        throw new StoredWalletError('changed');
+      const isUnknown = held === 'leave' || held === 'take-unreadable';
+      // Beside a copy nobody can read a wallet is made only where none is expected to be.
+      const mayStay = !isReplaced && (notes.isEmptyOnPurpose || notes.begun !== null);
+      if (isUnknown && !mayStay) throw new CopyInTheWayError();
+
+      const listed = 'gone' in place ? place.gone : [];
+      if (held === 'take') {
+        const even = withGone(notes, listed, id ?? notes.begun);
+        // The local storage has the whole list before anything of the copy goes.
+        if (!isDeepEqual(even, notes)) {
+          await turn.note({ [WALLET_NOTES_KEY]: even }).catch((cause: unknown) => {
+            throw new CopyInTheWayError({ cause });
+          });
+        }
+        const isEmptied = await emptyCopy(place, even.gone, turn.limit);
+        if (!isEmptied && !mayStay) throw new CopyInTheWayError();
+      }
+
+      const old = isReplaced && id !== ledgerId ? [id] : [];
+      const after = {
+        ...withGone(notes, [...listed, ...old], next.id),
+        isEmptyOnPurpose: false,
+        isBesideUnknownCopy: isUnknown,
+      };
+      // `null` reads like no entry. Another wallet takes the rest along (`replaceStoredWallet`).
+      const left = isReplaced ? goesWithNewPassword(await turn.all(), root) : [];
+      return {
+        ...Object.fromEntries(left.map(name => [name, null])),
+        ...(isDeepEqual(after, notes) ? {} : { [WALLET_NOTES_KEY]: after }),
+      };
     },
-    afterStoring: () => Promise.resolve(),
-    notStored: () => Promise.resolve(),
+
+    async afterStoring({ root, id }, _before, turn) {
+      const notes = await turn.notes();
+      if (notes === undefined) throw new StoredWalletError('unreadable');
+      // The next start looks again, and puts aside what it finds then.
+      if (notes.isBesideUnknownCopy) return;
+      const { place } = await readCopy(turn.limit);
+      const held = compareBeforeEmptying(place, '', notes);
+      // What cannot be read is put aside before anything takes its place, which the start does.
+      if (held !== 'take' && held !== 'nothing-there') return;
+      if (id === ledgerId) await emptyCopy(place, notes.gone, turn.limit);
+      else await makeCopy(root, { copy: place, gone: notes.gone, until: turn.limit });
+    },
+
+    async notStored(_next, { root, id }, turn) {
+      if (id === null) return;
+      const notes = await turn.notes();
+      if (notes === undefined) throw new StoredWalletError('unreadable');
+      const { place } = await readCopy(turn.limit);
+      if (place.is !== 'none') return;
+      await makeCopy(root, { copy: place, gone: notes.gone, until: turn.limit });
+    },
 
     async beforeRemoval(stored, turn, endUnlock) {
       if (stored.notes === undefined) throw new StoredWalletError('unreadable');

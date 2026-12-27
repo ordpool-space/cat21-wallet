@@ -8,8 +8,10 @@
  * unreadable or damaged, the window shows the page of that. For every other reason to stop it
  * opens what is stored, or offers to make a wallet.
  *
- * Nothing of it happens before the switch (`second-copy-switch.ts`). No copy is made: a wallet
- * without one opens, and what lies in the copy beside it stays there.
+ * Beside a wallet that opens it makes the copy of that wallet. What else the copy holds is put
+ * aside before, unless a list names it; when it cannot be put aside, it stays there.
+ *
+ * Nothing of it happens before the switch (`second-copy-switch.ts`).
  */
 import { isDeepEqual } from 'remeda';
 
@@ -17,11 +19,12 @@ import { logger } from '@shared/logger';
 
 import { besideAtStart } from './beside-stored-wallet';
 import { compareAtStart } from './compare-stored-wallet';
-import { type FoundCopy, emptyCopy, readCopy } from './copy-place';
+import { type FoundCopy, emptyCopy, makeCopy, readCopy } from './copy-place';
 import { goesWithRemoval, goesWithWallet, unlockedSession } from './goes-with-wallet';
-import { isPutAside, stateAside } from './put-aside';
+import { asideOf, isPutAside } from './put-aside';
 import { hasSecondCopy } from './second-copy-switch';
-import { WALLET_NOTES_KEY, noNotes, withGone } from './wallet-notes';
+import { copiedWalletOf } from './wallet-copy';
+import { WALLET_NOTES_KEY, type WalletNotes, noNotes, withGone } from './wallet-notes';
 import {
   BESIDE_LIMIT_MS,
   STATE_VERSION,
@@ -29,6 +32,7 @@ import {
   StoredWalletError,
   ledgerId,
   startWithStored,
+  walletIdOf,
 } from './wallet-of-window';
 
 type Places = Parameters<typeof compareAtStart>[0];
@@ -74,6 +78,62 @@ function stateOf({ salt, keys }: CopiedWallet) {
   };
 }
 
+function putAside(content: unknown) {
+  const { name, entry } = asideOf(content);
+  return { [name]: entry };
+}
+
+/** Answers whether `content` is surely kept: it was read back and is the same. */
+async function isKeptAside(turn: StartTurn, content: unknown) {
+  try {
+    const { name, entry } = asideOf(content);
+    if (isDeepEqual((await turn.all())[name], entry)) return true;
+    await turn.note(putAside(content));
+    return isDeepEqual((await turn.all())[name], entry);
+  } catch (error) {
+    logger.error('What the copy holds was not put aside', { error: kindOf(error) });
+    return false;
+  }
+}
+
+interface Opened {
+  root: unknown;
+  isLedger: boolean;
+  /** As they are stored, with the whole list. */
+  notes: WalletNotes;
+  copy: FoundCopy;
+  isPutAsideFirst: boolean;
+}
+
+/**
+ * Brings the copy up to date beside a wallet that opens. It ends early when a step is not surely
+ * done: the wallet opens all the same, and the next start begins here again.
+ */
+async function matchCopy(
+  turn: StartTurn,
+  { root, isLedger, notes, copy: { place, content }, isPutAsideFirst }: Opened,
+  until: AbortSignal
+) {
+  if (!('gone' in place) && !isPutAsideFirst) return;
+  // A state of an older layout gets its copy once it is stored in the one of today.
+  if (!isLedger && copiedWalletOf(root) === null) return;
+  if (isPutAsideFirst && !(await isKeptAside(turn, content))) return;
+  const listed = 'gone' in place ? place.gone : [];
+  const isListShort = notes.gone.some(name => !listed.includes(name));
+  const isOwnThere = isLedger
+    ? place.is === 'none'
+    : place.is === 'wallet' && place.id === walletIdOf(root);
+  if (!isOwnThere || isListShort) {
+    turn.begin();
+    const isDone = isLedger
+      ? await emptyCopy(place, notes.gone, until)
+      : await makeCopy(root, { copy: place, gone: notes.gone, until });
+    if (!isDone) return;
+  }
+  if (notes.isBesideUnknownCopy)
+    await turn.note({ [WALLET_NOTES_KEY]: { ...notes, isBesideUnknownCopy: false } });
+}
+
 async function compareAndAct(turn: StartTurn, until: AbortSignal) {
   // Together, so a copy that does not answer takes no time from the storage.
   const [found, copy] = await Promise.all([turn.read(), readCopy(until)]);
@@ -90,7 +150,7 @@ async function compareAndAct(turn: StartTurn, until: AbortSignal) {
     await turn.bringBack(
       stateOf(copy.wallet),
       {
-        ...(verdict.do === 'bring-back' && verdict.putAside ? stateAside(found.root) : {}),
+        ...(verdict.do === 'bring-back' && verdict.putAside ? putAside(found.root) : {}),
         [WALLET_NOTES_KEY]: { ...noNotes, gone: notes.gone },
       },
       // What was put aside before stays there: no person removed or replaced a wallet.
@@ -103,13 +163,20 @@ async function compareAndAct(turn: StartTurn, until: AbortSignal) {
   const next = { ...notes, isEmptyOnPurpose: !isOpened && notes.isEmptyOnPurpose };
   if (!isDeepEqual(next, stored.notes)) await turn.note({ [WALLET_NOTES_KEY]: next });
   // The local storage has the whole list before anything of the copy goes.
-  const isEmptied = verdict.copy === 'emptied' && !(isOpened && verdict.putAside);
+  if (isOpened) {
+    const opened = {
+      root: found.root,
+      isLedger: stored.is === 'ledger',
+      notes: next,
+      copy,
+      isPutAsideFirst: verdict.putAside,
+    };
+    await matchCopy(turn, opened, until);
+    return;
+  }
   // Without a wallet in the copy only its list is stored, when a name is missing there.
-  const isListShort =
-    verdict.copy === 'stays' &&
-    copy.place.is === 'none' &&
-    next.gone.some(name => !listed.includes(name));
-  if (isEmptied || isListShort) {
+  const isListShort = copy.place.is === 'none' && next.gone.some(name => !listed.includes(name));
+  if (verdict.copy === 'emptied' || isListShort) {
     turn.begin();
     await emptyCopy(copy.place, next.gone, until);
   }

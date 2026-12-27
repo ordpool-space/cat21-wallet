@@ -146,6 +146,14 @@ const onPurpose = { ...nothingNoted, isEmptyOnPurpose: true };
 function afterRemovalOf(...roots: unknown[]) {
   return { ...freshLimits, [NOTES]: { ...onPurpose, gone: roots.map(idOf) } };
 }
+/** The same words as A, encrypted anew. */
+const A2 = walletRoot('A, under another password');
+const C = walletRoot('C');
+const besideUnknown = { ...nothingNoted, isBesideUnknownCopy: true };
+function asides() {
+  const local = Object.entries(browser.local.all());
+  return local.filter(([name]) => name.startsWith('cat21:put-aside:')).map(([, entry]) => entry);
+}
 const begunA = { ...nothingNoted, begun: idOf(A) };
 const unreadableCopy = { version: 1, wallet: 'no wallet', gone: [] };
 const unreadableWithB = { ...copyOf(B), gone: 'no list' };
@@ -600,7 +608,8 @@ describe('a removal that is broken off', () => {
             {
               ...(next === B && freshLimits),
               [ROOT]: next,
-              [NOTES]: { ...nothingNoted, gone: [idOf(A)] },
+              // The copy gave no answer.
+              [NOTES]: { ...nothingNoted, gone: [idOf(A)], isBesideUnknownCopy: true },
             },
           ]);
           database.before.clear();
@@ -784,7 +793,23 @@ describe('a start deletes nothing', () => {
       expect(both()).toEqual(before);
     }
   });
-  it.todo('when the second of two new passwords was broken off and the storage falls back');
+  it('when the second of two new passwords was broken off and the storage falls back', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const [index] of changeSteps.entries()) {
+        start({ [ROOT]: A }, copyOf(A));
+        await (await newWindow()).replace(A2, true);
+        const { local } = both();
+        const window = await newWindow();
+        await isBrokenOffAfter(index, () => window.replace(C, true));
+        start(local, database.all()?.wallet);
+        expect([idOf(A2), idOf(C)]).toContain(await opened());
+        expect([idOf(A2), idOf(C)]).toContain(await opened());
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('a copy that could not be deleted', () => {
@@ -805,7 +830,17 @@ describe('a copy that could not be deleted', () => {
     expect(database.all()).toEqual({ wallet: copyOf(null, [idOf(A)]) });
     expect(browser.local.all()[ROOT]).toEqual(root);
   });
-  it.todo('is tried again while another wallet is stored, whose own copy is never deleted');
+  it('is tried again while another wallet is stored, whose own copy is never deleted', async () => {
+    start({ [ROOT]: B, [NOTES]: { ...nothingNoted, gone: [idOf(A)] } }, copyOf(A));
+    database.before.set('put', failing).set('delete', failing);
+    expect(await opened()).toBe(idOf(B));
+    expect(database.all()).toEqual({ wallet: copyOf(A) });
+    database.before.clear();
+    for (const _start of [1, 2]) {
+      expect(await opened()).toBe(idOf(B));
+      expect(database.all()).toEqual({ wallet: copyOf(B, [idOf(A)]) });
+    }
+  });
 });
 
 describe('a wallet that is gone', () => {
@@ -819,8 +854,24 @@ describe('a wallet that is gone', () => {
       copy: { wallet: copyOf(null, [idOf(A)]) },
     });
   });
-  it.todo('does not come back when the storage falls back to it: the new one comes from the copy');
-  it.todo('can be restored with its words, has a new name and a copy again');
+  it.each([
+    ['another wallet took its place', B, false],
+    ['it got a new password', A2, true],
+  ])('does not come back when the storage falls back once %s', async (_, next, isSame) => {
+    start({ [ROOT]: A }, copyOf(A));
+    await (await newWindow()).replace(next, isSame);
+    start({ [ROOT]: A }, database.all()?.wallet);
+    expect(await opened()).toBe(idOf(next));
+    expect(browser.local.all()[ROOT]).toMatchObject({ softwareKeys: next.softwareKeys });
+  });
+  it('can be restored with its words, and has a copy again, from which it comes back', async () => {
+    start({ [ROOT]: A }, copyOf(A));
+    await (await worker()).remove(A);
+    await (await newWindow()).create(A2);
+    expect(database.all()).toEqual({ wallet: copyOf(A2, [idOf(A)]) });
+    start({}, database.all()?.wallet);
+    expect(await opened()).toBe(idOf(A2));
+  });
   it('restored with its words opens beside an old copy from before, which never comes back', async () => {
     start({ [ROOT]: A }, copyOf(A));
     await (await worker()).remove(A);
@@ -837,8 +888,6 @@ describe('a wallet that is gone', () => {
     database.put(copyOf(A));
     expect(await opened()).toBeNull();
   });
-  it.todo('is also one with the old password: only the new password opens the wallet after that');
-  it.todo('restored with its words comes back from that copy when the stored one is lost');
 });
 
 describe('a start that stops writes nothing in either place', () => {
@@ -938,8 +987,33 @@ describe('the lists', () => {
     await workerStarts();
     expect(database.all()).toEqual({ wallet: copyOf(A, [idOf(A)]) });
   });
-  it.todo('are never shorter after a start, a removal or a change, and hold every name either had');
-  it.todo('are the same in both places after a start and before the copy is emptied');
+  it('hold every name either had after a start, a new password, another wallet, a removal', async () => {
+    start({ [ROOT]: A, [NOTES]: { ...nothingNoted, gone: ['one'] } }, copyOf(A, ['two']));
+    function expectBoth(names: string[]) {
+      const { local, copy } = both();
+      expect(local[NOTES]).toMatchObject({ gone: expect.arrayContaining(names) });
+      expect(copy?.wallet).toMatchObject({ gone: expect.arrayContaining(names) });
+    }
+    const window = await newWindow();
+    expectBoth(['one', 'two']);
+    await window.replace(A2, true);
+    expectBoth(['one', 'two', idOf(A)]);
+    await window.replace(B, false);
+    expectBoth(['one', 'two', idOf(A), idOf(A2)]);
+    await window.remove();
+    expectBoth(['one', 'two', idOf(A), idOf(A2), idOf(B)]);
+  });
+  it('is whole in the local storage before the copy is emptied for a change', async () => {
+    start({ [ROOT]: A }, copyOf(A));
+    const window = await newWindow();
+    database.put(copyOf(A, ['two']));
+    let notes: unknown;
+    database.before.set('put', () => {
+      notes ??= browser.local.all()[NOTES];
+    });
+    await window.replace(A2, true);
+    expect(notes).toEqual({ ...nothingNoted, gone: ['two'] });
+  });
   it('is in the local storage when the database is gone, and goes into a new one', async () => {
     start({ [NOTES]: { ...onPurpose, gone: ['one'] } });
     expect(await opened()).toBeNull();
@@ -948,33 +1022,194 @@ describe('the lists', () => {
     await workerStarts();
     expect(database.durabilities).toEqual([]);
   });
-  it.todo('are still there after another wallet took the place');
-  it.todo('make their place unreadable when they cannot be read, and are not taken for empty');
+  it('that cannot be read stop the start in the local storage, and are put aside in the copy', async () => {
+    start({ [ROOT]: A, [NOTES]: { ...nothingNoted, gone: 'no list' } }, copyOf(A));
+    const before = both();
+    expect(await opened()).toBe('StoredWalletError: unreadable');
+    expect(both()).toEqual(before);
+
+    const content = { ...copyOf(A), gone: 'no list' };
+    start({ [ROOT]: A }, content);
+    expect(await opened()).toBe(idOf(A));
+    expect(asides()).toEqual([{ fingerprints: ['e87a850b'], content }]);
+    expect(database.all()).toEqual({ wallet: copyOf(A) });
+  });
 });
 
-describe.each(Object.entries(refusedChanges))('%s', (_, refusal) => {
-  it.todo('compares with the copy again directly before it empties it');
-  it.todo('is refused when the copy holds another wallet no list names, and nothing changed');
-  it.todo('is refused when nobody knows the copy, or it cannot be emptied, and nothing changed');
-  it.todo(`says, when it is refused for the copy: ${refusal}`);
-  it.todo('puts the old name on the list in the step that stores the new wallet');
-  it.todo('puts the old name on the list of the copy only once the new wallet is stored');
-  it.todo('makes the copy of the old wallet again when the new one surely was not stored');
-  it.todo('is stored also when the new copy cannot be made, and the next start makes it');
+describe.each(Object.entries(refusedChanges))('%s', (name, refusal) => {
+  const isSame = name === 'a new password';
+  const next = isSame ? A2 : B;
+  const isRefused = { name: 'StoredWalletError', refusal: 'silent' };
 
-  it.todo('broken off after each single write opens one of the two, and never stops');
-  describe.each(changeSteps)('broken off after: $step', ({ opens }) => {
-    it.todo(`opens the ${opens} wallet at the next start, with its password only, and never stops`);
-    it.todo('opens one of the two also when one place falls back to an earlier step');
-    it.todo('leaves nowhere a copy that the old password opens beside a newer wallet');
+  it.each<[string, unknown, (() => void)?]>([
+    ['another wallet no list names', copyOf(C)],
+    ['what cannot be read', unreadableCopy],
+    ['what cannot be read, with another wallet in it', { ...copyOf(C), gone: 'no list' }],
+    ['what a newer version wrote', { version: 2 }],
+    ['nobody knows what', copyOf(A), () => database.before.set('get', failing)],
+    [
+      'the wallet, which cannot be taken out',
+      copyOf(A),
+      () => database.before.set('put', failing).set('delete', failing),
+    ],
+  ])('is refused when the copy holds, directly before: %s', async (_, copy, fail) => {
+    start({ [ROOT]: A }, copyOf(A));
+    const window = await newWindow();
+    database.put(copy);
+    fail?.();
+    const before = both();
+    await expect(window.replace(next, isSame)).rejects.toMatchObject(isRefused);
+    expect(both()).toEqual(before);
+    expect(browser.local.writes).toEqual([]);
+    // The window goes on with the wallet it has.
+    await window.store(walletRoot('A', 'dark'));
+    expect(nameOfStored()).toBe(idOf(A));
   });
-  it.todo('comes back from the copy with the new password, not with the old one');
+  it('is refused when the list of the copy cannot be stored, and the copy stays', async () => {
+    start({ [ROOT]: A }, copyOf(A));
+    const window = await newWindow();
+    database.put(copyOf(A, ['two']));
+    browser.local.before.set('set', failing);
+    await expect(window.replace(next, isSame)).rejects.toMatchObject(isRefused);
+    expect(both()).toEqual({ local: { [ROOT]: A }, copy: { wallet: copyOf(A, ['two']) } });
+  });
+  it.todo(`says, when it is refused for the copy: ${refusal}`);
+  it('names the old one gone in the write that stores the new one, and in the copy after it', async () => {
+    start({ [ROOT]: A }, copyOf(A));
+    const window = await newWindow();
+    let copy: unknown;
+    browser.local.before.set('set', () => {
+      copy = database.all();
+    });
+    await window.replace(next, isSame);
+    expect(browser.local.writes).toEqual([
+      {
+        ...(!isSame && freshLimits),
+        [ROOT]: next,
+        [NOTES]: { ...nothingNoted, gone: [idOf(A)] },
+      },
+    ]);
+    expect(copy).toEqual({ wallet: copyOf(null) });
+    expect(database.all()).toEqual({ wallet: copyOf(next, [idOf(A)]) });
+  });
+  it('makes the copy of the old one again when the new one surely was not stored', async () => {
+    start({ [ROOT]: A }, copyOf(A));
+    const window = await newWindow();
+    browser.local.before.set('set', failing);
+    await expect(window.replace(next, isSame)).rejects.toMatchObject(isRefused);
+    expect(both()).toEqual({ local: { [ROOT]: A }, copy: { wallet: copyOf(A) } });
+  });
+  it('is stored also when the new copy cannot be made, and the next start makes it', async () => {
+    start({ [ROOT]: A }, copyOf(A));
+    const window = await newWindow();
+    browser.local.before.set('set', () => void database.before.set('put', failing));
+    await window.replace(next, isSame);
+    expect(nameOfStored()).toBe(idOf(next));
+    expect(database.all()).toEqual({ wallet: copyOf(null) });
+    database.before.clear();
+    browser.local.before.clear();
+    expect(await opened()).toBe(idOf(next));
+    expect(database.all()).toEqual({ wallet: copyOf(next, [idOf(A)]) });
+  });
+
+  describe('that is broken off', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+    async function brokenOffAfter(count: number) {
+      start({ [ROOT]: A }, copyOf(A));
+      const window = await newWindow();
+      // A name only the copy has, so that the lists are made even first.
+      database.put(copyOf(A, ['two']));
+      const isBrokenOff = await isBrokenOffAfter(count, () => window.replace(next, isSame));
+      if (count < changeSteps.length) expect(isBrokenOff).toBe(true);
+    }
+
+    it('has these writes in this order, and no copy the old password opens beside the new wallet', async () => {
+      const states = new Array<unknown>();
+      for (const [index] of changeSteps.entries()) {
+        await brokenOffAfter(index + 1);
+        const { local, copy } = both();
+        states.push([local[ROOT], local[NOTES], copy?.wallet]);
+      }
+      const even = { ...nothingNoted, gone: ['two'] };
+      const listed = { ...nothingNoted, gone: ['two', idOf(A)] };
+      expect(states).toEqual([
+        [A, even, copyOf(A, ['two'])],
+        [A, even, copyOf(null, ['two'])],
+        [next, listed, copyOf(null, ['two'])],
+        [next, listed, copyOf(next, ['two', idOf(A)])],
+      ]);
+    });
+    it.each(changeSteps.map((step, index) => ({ ...step, count: index + 1 })))(
+      'after "$step" opens the $opens wallet at the next start, which makes its copy',
+      async ({ opens, count }) => {
+        await brokenOffAfter(count);
+        expect(await opened()).toBe(idOf(opens === 'old' ? A : next));
+        const copy = opens === 'old' ? copyOf(A, ['two']) : copyOf(next, ['two', idOf(A)]);
+        expect(database.all()).toEqual({ wallet: copy });
+      }
+    );
+    it('opens one of the two also when one place falls back to another step', async () => {
+      const states = new Array<ReturnType<typeof both>>();
+      for (let count = 0; count <= changeSteps.length; count += 1) {
+        await brokenOffAfter(count);
+        states.push(both());
+      }
+      for (const { local } of states) {
+        for (const { copy } of states) {
+          start(local, copy?.wallet);
+          const name = await opened();
+          expect([idOf(A), idOf(next)]).toContain(name);
+          expect(await opened()).toBe(name);
+          expect(database.all()?.wallet).toMatchObject({
+            wallet: copiedWalletOf(name === idOf(A) ? A : next),
+          });
+        }
+      }
+    });
+  });
+
+  it('comes back from the copy when the stored one is lost', async () => {
+    start({ [ROOT]: A }, copyOf(A));
+    await (await newWindow()).replace(next, isSame);
+    start({}, database.all()?.wallet);
+    expect(await opened()).toBe(idOf(next));
+    expect(browser.local.all()[NOTES]).toEqual({ ...nothingNoted, gone: [idOf(A)] });
+  });
 });
 
 describe('the copy of the stored wallet', () => {
-  it.todo('is made at the next start when there is none, and by none for a Ledger');
-  it.todo('is made with a new wallet, and gets every name its list misses at a start');
-  it.todo('is not written over when it cannot be read any more once the new wallet is stored');
+  it('is made at the next start when there is none, and by none for a Ledger', async () => {
+    start({ [ROOT]: A });
+    await workerStarts();
+    expect(database.all()).toEqual({ wallet: copyOf(A) });
+    expect(browser.local.all()).toEqual({ [ROOT]: A });
+    start({ [ROOT]: ledger });
+    await workerStarts();
+    expect(database.all()).toEqual({});
+  });
+  it('is made with a new wallet, and gets every name its list misses at a start', async () => {
+    start({ [NOTES]: onPurpose });
+    await (await newWindow()).create(A);
+    expect(database.all()).toEqual({ wallet: copyOf(A) });
+    start({ [ROOT]: A, [NOTES]: { ...nothingNoted, gone: ['one'] } }, copyOf(A));
+    await workerStarts();
+    expect(database.all()).toEqual({ wallet: copyOf(A, ['one']) });
+  });
+  it('is not written over when it cannot be read any more once the new wallet is stored', async () => {
+    start({ [NOTES]: onPurpose });
+    const window = await newWindow();
+    browser.local.before.set('set', () => database.put(unreadableWithB));
+    await window.create(A);
+    expect(database.all()).toEqual({ wallet: unreadableWithB });
+    browser.local.before.clear();
+    expect(await opened()).toBe(idOf(A));
+    expect(asides()).toEqual([{ fingerprints: ['e87a850b'], content: unreadableWithB }]);
+  });
 });
 
 describe('a wallet that comes back from its copy', () => {
@@ -1007,7 +1242,19 @@ describe('a wallet that comes back from its copy', () => {
     browser.local.before.clear();
     expect(await opened()).toBe(idOf(A));
   });
-  it.todo('is there whole, with agent mode off, after a start that is broken off at any step');
+  it('is there whole, with agent mode off, after a start that is broken off at any step', async () => {
+    vi.useFakeTimers();
+    try {
+      for (let count = 0, isBrokenOff = true; isBrokenOff; count += 1) {
+        start({ ...rest, 'cat21:agent-limits': 'of another one' }, copyOf(A));
+        isBrokenOff = await isBrokenOffAfter(count, workerStarts);
+        expect(await opened()).toBe(idOf(A));
+        expect(browser.local.all()).toMatchObject(freshLimits);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it.todo('has agent mode off until the person saves the limits again');
   it.todo('comes back without the Ledger a state held beside it');
   it('is locked: the old unlock is gone before it is stored, or it is not stored', async () => {
@@ -1028,22 +1275,23 @@ describe('a wallet that comes back from its copy', () => {
     expect(name).toBe(idOf(A));
     expect(browser.local.writes).toHaveLength(1);
   });
-  it.todo('is not written over by a new wallet that a window without one stores meanwhile');
+  it('is not written over by a new wallet that a window without one stores meanwhile', async () => {
+    start({ [NOTES]: onPurpose }, copyOf(A));
+    database.before.set('get', failing);
+    const window = await newWindow();
+    database.before.clear();
+    await workerStarts();
+    await expect(window.create(B)).rejects.toMatchObject({ refusal: 'changed' });
+    expect(nameOfStored()).toBe(idOf(A));
+  });
 });
 
 describe('a damaged stored wallet', () => {
-  function aside() {
-    const names = Object.keys(browser.local.all()).filter(name =>
-      name.startsWith('cat21:put-aside:')
-    );
-    return names.map(name => browser.local.all()[name]);
-  }
-
   it('is put aside in the write that brings the other one back, byte for byte', async () => {
     start({ [ROOT]: damaged }, copyOf(A));
     expect(await opened()).toBe(idOf(A));
     expect(browser.local.writes).toHaveLength(1);
-    expect(aside()).toEqual([{ fingerprints: ['x'], content: damaged }]);
+    expect(asides()).toEqual([{ fingerprints: ['x'], content: damaged }]);
   });
   it('stays, and nothing comes back, when it cannot be put aside', async () => {
     start({ [ROOT]: damaged }, copyOf(A));
@@ -1055,7 +1303,7 @@ describe('a damaged stored wallet', () => {
   it('is put aside beside what is there already from an earlier time', async () => {
     start({ [ROOT]: damaged, 'cat21:put-aside:1': 'earlier' }, copyOf(A));
     expect(await opened()).toBe(idOf(A));
-    expect(aside()).toEqual(['earlier', { fingerprints: ['x'], content: damaged }]);
+    expect(asides()).toEqual(['earlier', { fingerprints: ['x'], content: damaged }]);
   });
   it('is not one of a newer version', async () => {
     start({ [ROOT]: { ...damaged, _persist: { version: 4, rehydrated: true } } }, copyOf(A));
@@ -1128,7 +1376,16 @@ describe('no wallet, on purpose', () => {
     expect(await opened()).toBe(idOf(A));
     expect(browser.local.all()[NOTES]).toEqual(nothingNoted);
   });
-  it.todo('refuses to make a wallet when the copy answers now and holds one no list names');
+  it('refuses to make a wallet when the copy answers now and holds one no list names', async () => {
+    start({ [NOTES]: onPurpose }, copyOf(A));
+    database.before.set('get', failing);
+    const window = await newWindow();
+    database.before.clear();
+    const before = both();
+    await expect(window.create(B)).rejects.toMatchObject({ refusal: 'changed' });
+    expect(both()).toEqual(before);
+    expect(await opened()).toBe(idOf(A));
+  });
 });
 
 describe('no wallet, nothing says why, and the copy gives no answer', () => {
@@ -1142,29 +1399,162 @@ describe('no wallet, nothing says why, and the copy gives no answer', () => {
 });
 
 describe('a wallet that was stored while nobody could read the copy', () => {
-  it.todo('is noted as such in the write that stores it: made, restored or a Ledger connected');
-  it.todo('is not noted when the copy could be read');
-  it.todo('is refused when nothing says that no wallet is stored on purpose');
-  it.todo('opens when the copy answers with another wallet, after "Sign out" of a damaged one too');
-  it.todo('has that other wallet put aside before its own copy is made, and once only');
-  it.todo('opens, and keeps the copy and the note, when that wallet cannot be put aside');
-  it.todo('is the same for a Ledger: it opens, and the copy and the note stay');
-  it.todo('opens, and ends the same, when the start is broken off between these two steps');
-  it.todo('does not open when a list names it, whatever this note says');
-  it.todo('loses the note as soon as its own copy was read back, and not before');
-  it.todo('stops beside another wallet once that note is gone');
-  it.todo('has no note left after a removal');
+  it.each([
+    ['silent', copyOf(B), true],
+    ['of a newer version', { version: 2 }, false],
+    ['not to be read', unreadableWithB, false],
+  ])('is noted as such in the write that stores it: the copy is %s', async (_, copy, isSilent) => {
+    for (const root of [A, ledger]) {
+      start({ [NOTES]: onPurpose }, copyOf(null));
+      const window = await newWindow();
+      database.put(copy);
+      if (isSilent) database.before.set('get', failing);
+      if (root === A) await window.create(A);
+      else await window.store(ledger);
+      expect(browser.local.writes).toEqual([
+        { ...(root === A && freshLimits), [ROOT]: root, [NOTES]: besideUnknown },
+      ]);
+      expect(database.all()).toEqual({ wallet: copy });
+    }
+  });
+  it('is not noted when the copy could be read and holds one that is gone', async () => {
+    start({ [NOTES]: { ...onPurpose, gone: [idOf(A)] } }, copyOf(null));
+    const window = await newWindow();
+    database.put(copyOf(A));
+    await window.create(B);
+    expect(browser.local.all()[NOTES]).toEqual({ ...nothingNoted, gone: [idOf(A)] });
+    expect(database.all()).toEqual({ wallet: copyOf(B, [idOf(A)]) });
+  });
+  it('is refused when nothing says that no wallet is stored on purpose', async () => {
+    for (const copy of [undefined, unreadableCopy, { version: 2 }]) {
+      start();
+      const window = await newWindow();
+      if (copy) database.put(copy);
+      else database.before.set('get', failing);
+      const before = both();
+      await expect(window.create(A)).rejects.toMatchObject({ refusal: 'silent' });
+      await expect(window.store(ledger)).rejects.toMatchObject({ refusal: 'silent' });
+      expect(both()).toEqual(before);
+    }
+  });
+  it('opens when the copy answers with another wallet, which is put aside once, before its own copy', async () => {
+    start({ [ROOT]: A, [NOTES]: besideUnknown }, copyOf(B));
+    const kept = { fingerprints: ['e87a850b'], content: copyOf(B) };
+    let before: unknown;
+    database.before.set('put', () => {
+      before = asides();
+    });
+    for (const _start of [1, 2]) {
+      expect(await opened()).toBe(idOf(A));
+      expect(before).toEqual([kept]);
+      expect(asides()).toEqual([kept]);
+      expect(browser.local.all()[NOTES]).toEqual(nothingNoted);
+      expect(database.all()).toEqual({ wallet: copyOf(A) });
+    }
+  });
+  it.each([
+    ['a wallet', A],
+    ['a Ledger', ledger],
+  ])(
+    'opens %s, and keeps the copy and the note, when that wallet cannot be put aside',
+    async (_, root) => {
+      start({ [ROOT]: root, [NOTES]: besideUnknown }, copyOf(B));
+      browser.local.before.set('set', () => Promise.reject(new Error('QUOTA_BYTES')));
+      const before = both();
+      expect(await opened()).toBe(idOf(root));
+      expect(both()).toEqual(before);
+    }
+  );
+  it('is on a Ledger: the other wallet is put aside, and the copy is empty after that', async () => {
+    start({ [ROOT]: ledger, [NOTES]: besideUnknown }, copyOf(B));
+    expect(await opened()).toBe(idOf(ledger));
+    expect(asides()).toEqual([{ fingerprints: ['e87a850b'], content: copyOf(B) }]);
+    expect(browser.local.all()[NOTES]).toEqual(nothingNoted);
+    expect(database.all()).toEqual({ wallet: copyOf(null) });
+  });
+  it('does not open when a list names it, whatever this note says', async () => {
+    start({ [ROOT]: A, [NOTES]: { ...besideUnknown, gone: [idOf(A)] } }, copyOf(B));
+    expect(await opened()).toBe(idOf(B));
+  });
+  it('loses the note as soon as its own copy was read back, and not before', async () => {
+    start({ [ROOT]: A, [NOTES]: besideUnknown });
+    database.before.set('put', failing);
+    expect(await opened()).toBe(idOf(A));
+    expect(browser.local.all()[NOTES]).toEqual(besideUnknown);
+    database.before.clear();
+    expect(await opened()).toBe(idOf(A));
+    expect(browser.local.all()[NOTES]).toEqual(nothingNoted);
+    expect(database.all()).toEqual({ wallet: copyOf(A) });
+  });
+  it('stops beside another wallet once that note is gone', async () => {
+    start({ [ROOT]: A, [NOTES]: besideUnknown });
+    await workerStarts();
+    database.put(copyOf(B));
+    const before = both();
+    await workerStarts();
+    expect(both()).toEqual(before);
+  });
+  it('has no note left after a removal', async () => {
+    start({ [ROOT]: A, [NOTES]: besideUnknown });
+    database.before.set('get', failing);
+    await (await worker()).remove(A);
+    expect(browser.local.all()).toEqual(afterRemovalOf(A));
+  });
 });
 
 describe('a copy that cannot be read', () => {
-  it.todo('is put aside, read back and compared, and then a new one is made');
-  it.todo('stays, and the wallet opens, when it cannot be put aside whole');
-  it.todo('stays as it is when it is silent or of a newer version, and the wallet opens');
+  it.each([
+    ['nothing', unreadableCopy, []],
+    ['another wallet', unreadableWithB, ['e87a850b']],
+    ['no record', 'no record', []],
+  ])(
+    'with %s to read in it is put aside, and then a new one is made',
+    async (_, content, fingerprints) => {
+      start({ [ROOT]: A }, content);
+      expect(await opened()).toBe(idOf(A));
+      expect(asides()).toEqual([{ fingerprints, content }]);
+      expect(database.all()).toEqual({ wallet: copyOf(A) });
+    }
+  );
+  it('stays, and the wallet opens, when it cannot be put aside whole', async () => {
+    start({ [ROOT]: A }, unreadableWithB);
+    const { local } = browser.chromeStorage;
+    const { set } = local;
+    // The browser says that it stored the entry, and it is not what was given to it.
+    local.set = async items => {
+      const [name] = Object.keys(items);
+      await set({ [name]: { fingerprints: [], content: 'less' } });
+    };
+    expect(await opened()).toBe(idOf(A));
+    expect(database.all()).toEqual({ wallet: unreadableWithB });
+  });
+  it('stays as it is when it is silent or of a newer version, and the wallet opens', async () => {
+    for (const copy of [copyOf(B), { version: 2 }]) {
+      start({ [ROOT]: A, [NOTES]: besideUnknown }, copy);
+      if (copy.version === 1) database.before.set('get', failing);
+      const before = both();
+      expect(await opened()).toBe(idOf(A));
+      expect(both()).toEqual(before);
+    }
+  });
 });
 
 describe('what was put aside', () => {
-  it.todo('is there once, also when the start is broken off before the new copy is made');
-  it.todo('is the whole content with the fingerprint of the wallet in it, so it can be read again');
+  it('is there once, also when the start is broken off before the new copy is made', async () => {
+    vi.useFakeTimers();
+    try {
+      for (let count = 0, isBrokenOff = true; isBrokenOff; count += 1) {
+        start({ [ROOT]: A, [NOTES]: besideUnknown }, copyOf(B));
+        isBrokenOff = await isBrokenOffAfter(count, workerStarts);
+        expect(await opened()).toBe(idOf(A));
+        expect(asides()).toEqual([{ fingerprints: ['e87a850b'], content: copyOf(B) }]);
+        expect(browser.local.all()[NOTES]).toEqual(nothingNoted);
+        expect(database.all()).toEqual({ wallet: copyOf(A) });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   const aside = { 'cat21:put-aside:1': { fingerprints: ['another'], content: B } };
   it('goes in the call that deletes the own wallet, also when another wallet is in it', async () => {
     start({ ...aside, [ROOT]: A }, copyOf(A));
@@ -1176,7 +1566,19 @@ describe('what was put aside', () => {
     expect(before).toMatchObject(aside);
     expect(browser.local.all()).toEqual(afterRemovalOf(A));
   });
-  it.todo('goes in the write that puts another wallet in place, also when another one is in it');
+  it('goes in the write that puts another wallet in place, also when another one is in it', async () => {
+    start({ ...aside, [ROOT]: A }, copyOf(A));
+    await (await newWindow()).replace(C, false);
+    expect(browser.local.writes).toEqual([
+      {
+        ...freshLimits,
+        'cat21:put-aside:1': null,
+        [ROOT]: C,
+        [NOTES]: { ...nothingNoted, gone: [idOf(A)] },
+      },
+    ]);
+    expect(asides()).toEqual([]);
+  });
   it('is still there when the removal fails or is broken off before that call', async () => {
     start({ ...aside, [ROOT]: A }, copyOf(A));
     browser.local.before.set('remove', failing);
@@ -1194,10 +1596,47 @@ describe('what was put aside', () => {
       vi.useRealTimers();
     }
   });
-  it.todo('is still there when the other wallet is not stored');
-  it.todo('goes with a new password when no wallet can be read in it');
-  it.todo('goes with a new password when the same wallet is in it');
-  it.todo('stays with a new password when another wallet is in it');
+  it('is still there when the other wallet is not stored', async () => {
+    for (const fail of [
+      () => browser.local.before.set('set', failing),
+      () => database.before.set('get', failing),
+    ]) {
+      start({ ...aside, [ROOT]: A }, copyOf(A));
+      const window = await newWindow();
+      fail();
+      await expect(window.replace(C, false)).rejects.toMatchObject({ refusal: 'silent' });
+      expect(browser.local.all()).toEqual({ ...aside, [ROOT]: A });
+    }
+  });
+  it('is still there when the step that puts another wallet in place is broken off before', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const count of [0, 1]) {
+        start({ ...aside, [ROOT]: A }, copyOf(A));
+        const window = await newWindow();
+        expect(await isBrokenOffAfter(count, () => window.replace(C, false))).toBe(true);
+        expect(browser.local.all()).toEqual({ ...aside, [ROOT]: A });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it.each([
+    ['goes with a new password when no wallet can be read in it', [], true],
+    ['goes with a new password when the same wallet is in it', ['e87a850b'], true],
+    ['stays with a new password when another wallet is in it', ['another'], false],
+    ['stays with a new password when another wallet is in it too', ['e87a850b', 'another'], false],
+  ])('%s', async (_, fingerprints, isGone) => {
+    const entry = { 'cat21:put-aside:1': { fingerprints, content: 'any' } };
+    start({ ...entry, logs: ['a line'], [ROOT]: A }, copyOf(A));
+    await (await newWindow()).replace(A2, true);
+    expect(browser.local.all()).toEqual({
+      ...(isGone ? { 'cat21:put-aside:1': null } : entry),
+      logs: ['a line'],
+      [ROOT]: A2,
+      [NOTES]: { ...nothingNoted, gone: [idOf(A)] },
+    });
+  });
 });
 
 describe('a page that stopped beside a whole stored wallet', () => {
@@ -1228,8 +1667,26 @@ describe('a state of a newer version', () => {
 });
 
 describe('a state of an older layout', () => {
-  it.todo('opens first and is stored in the layout of today; the copy is made after that');
-  it.todo('is compared by its name, so one that is gone does not open');
+  const older = {
+    keys: {
+      ids: ['default'],
+      entities: { default: { type: 'software', encryptedSecretKey: 'A', salt: 'a salt' } },
+    },
+    _persist: { version: 1, rehydrated: true },
+  };
+  it('opens first, and the copy is made once it is stored in the layout of today', async () => {
+    start({ [ROOT]: older });
+    const window = await newWindow();
+    expect(nameOfStored()).toBe(idOf(A));
+    expect(database.all()).toEqual({});
+    await window.store(A);
+    await workerStarts();
+    expect(database.all()).toEqual({ wallet: copyOf(A) });
+  });
+  it('is compared by its name, so one that is gone does not open', async () => {
+    start({ [ROOT]: older }, copyOf(B, [idOf(A)]));
+    expect(await opened()).toBe(idOf(B));
+  });
 });
 
 describe('a wallet on a Ledger', () => {
@@ -1240,12 +1697,36 @@ describe('a wallet on a Ledger', () => {
     expect(both()).toEqual(before);
     expect(nameOfStored()).toBe(idOf(ledger));
   });
-  it.todo('is there after it was removed, connected again and started');
-  it.todo('stays when it was connected after a wallet with words was removed, which stays gone');
+  it('is there after it was removed, connected again and started', async () => {
+    start({ [NOTES]: onPurpose });
+    for (const _time of [1, 2]) {
+      const window = await newWindow();
+      await window.store(ledger);
+      expect(await opened()).toBe(idOf(ledger));
+      expect(browser.local.all()[NOTES]).toEqual(nothingNoted);
+      await window.remove();
+      expect(await opened()).toBeNull();
+    }
+  });
+  it('stays when it was connected after a wallet with words was removed, which stays gone', async () => {
+    start({ [ROOT]: A }, copyOf(A));
+    const window = await newWindow();
+    await window.remove();
+    await window.store(ledger);
+    database.put(copyOf(A));
+    expect(await opened()).toBe(idOf(ledger));
+    expect(database.all()).toEqual({ wallet: copyOf(null, [idOf(A)]) });
+  });
 });
 
 describe('the time and the turn', () => {
-  it.todo('a start beside a change never brings back what was stored before it');
+  it('a start beside a change never brings back what was stored before it', async () => {
+    start({ [ROOT]: A }, copyOf(A));
+    const window = await newWindow();
+    await Promise.all([window.replace(B, false), workerStarts(), workerStarts()]);
+    expect(nameOfStored()).toBe(idOf(B));
+    expect(database.all()).toEqual({ wallet: copyOf(B, [idOf(A)]) });
+  });
   it.each([
     ['open', 'does not answer', A],
     ['open', 'does not answer', undefined],
@@ -1301,6 +1782,14 @@ describe('the time and the turn', () => {
         const { remove } = await worker();
         expect(await timeOf(() => remove(A))).toBeLessThanOrEqual(READ_LIMIT_MS);
         expect(browser.local.all()).toEqual(afterRemovalOf(A));
+
+        // A refusal asks the copy twice too: before the change, and once it is not stored.
+        start({ [ROOT]: A }, copyOf(A));
+        const window = await newWindow();
+        database.before.set(step, never);
+        const replaced = timeOf(() => window.replace(B, false).catch(() => undefined));
+        expect(await replaced).toBeLessThanOrEqual(READ_LIMIT_MS);
+        expect(nameOfStored()).toBe(idOf(A));
       } finally {
         vi.useRealTimers();
       }

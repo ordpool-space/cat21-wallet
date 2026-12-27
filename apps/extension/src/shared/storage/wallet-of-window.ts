@@ -220,6 +220,11 @@ async function readStored(): Promise<StoredNow> {
   return { root, id: idIn(root), notes: readNotes(stored[WALLET_NOTES_KEY]) };
 }
 
+/** Everything in the local storage. */
+function readAll(): Promise<Record<string, unknown>> {
+  return chrome.storage.local.get(null);
+}
+
 async function inTurn<T>(step: () => Promise<T>): Promise<T> {
   return await navigator.locks.request(LOCK_NAME, step);
 }
@@ -292,6 +297,8 @@ interface BesideTurn {
   note(entries: Record<string, unknown>): Promise<void>;
   /** The notes as they are stored now. */
   notes(): Promise<WalletNotes | undefined>;
+  /** Everything in the local storage. */
+  all(): Promise<Record<string, unknown>>;
 }
 
 export interface Beside {
@@ -345,6 +352,7 @@ async function withLimit<T>(call: (turn: BesideTurn) => Promise<T>): Promise<T> 
         await write;
       },
       notes: async () => (await readStored()).notes,
+      all: readAll,
     });
   } finally {
     clearTimeout(timer);
@@ -413,7 +421,7 @@ interface Removal {
 async function entriesOf({ keep, isOfSession, ofUnreadableSession }: Removal) {
   try {
     const [local, session] = await Promise.all([
-      chrome.storage.local.get(null),
+      readAll(),
       chrome.storage.session
         .get(null)
         .then(entries => Object.keys(entries).filter(isOfSession))
@@ -535,7 +543,7 @@ export async function removeLeft(
   await inTurnWithin(CHANGE_LIMIT_MS, async begin => {
     const { id } = await readStored();
     if (id === undefined) return;
-    const [local, session] = await Promise.all([chrome.storage.local.get(null), readSession()]);
+    const [local, session] = await Promise.all([readAll(), readSession()]);
     const empty = Object.keys(local).filter(name => local[name] === null);
     const left = leftIn(session, id);
     begin();
@@ -698,6 +706,8 @@ export interface StartTurn {
   begin(): void;
   /** Stores entries beside the wallet, which stays as it is. */
   note(entries: Record<string, unknown>): Promise<void>;
+  /** Everything in the local storage. */
+  all(): Promise<Record<string, unknown>>;
   /**
    * Finishes the removal that has begun, and deletes the wallet it names when that is still there.
    * It fails when none has begun or another wallet is stored.
@@ -730,6 +740,7 @@ export function startWithStored(step: (turn: StartTurn) => Promise<void>): Promi
         begin();
         await chrome.storage.local.set(entries);
       },
+      all: readAll,
       async remove(removal, beside) {
         const stored = await readStored();
         const begun = stored.notes?.begun ?? null;

@@ -66,7 +66,7 @@ interface MayTake {
  * and looks in one before it: nobody writes between the two, because the caller has the lock of
  * the stored wallet. A record of a newer version is never written over and never deleted.
  */
-export interface WalletCopy {
+interface WalletCopy {
   /** Fails when the database gives no answer. */
   read(until?: AbortSignal): Promise<ReadCopy>;
   /** Answers once the record was read back. The list that is there stays part of it. */
@@ -87,6 +87,8 @@ const RECORD = 'wallet';
  * How long one call may take. It is less than `BESIDE_LIMIT_MS`, so a step whose first call gets
  * no answer can still write what follows from that. Two of them, one before a change and one
  * after it, take no longer than `READ_LIMIT_MS`, which another window waits for its start.
+ *
+ * @knipignore -- also read by the spec, which knip does not count.
  */
 export const COPY_LIMIT_MS = 2_000;
 

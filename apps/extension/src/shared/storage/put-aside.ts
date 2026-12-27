@@ -1,3 +1,6 @@
+import { sha256 } from '@noble/hashes/sha256';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
+
 /** Each content that was put aside has an entry of its own in the local storage. */
 const PUT_ASIDE_PREFIX = 'cat21:put-aside:';
 
@@ -9,15 +12,36 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** The fingerprints of the wallets in a state, as far as they can be read. */
-function fingerprintsIn(root: unknown) {
-  if (!isRecord(root) || !isRecord(root.softwareKeys)) return [];
-  const { entities } = root.softwareKeys;
-  return isRecord(entities) ? Object.keys(entities) : [];
+/** The fingerprints of the wallets in a state or in a record of the copy, as far as they can be read. */
+function fingerprintsIn(content: unknown): string[] {
+  if (!isRecord(content)) return [];
+  const { softwareKeys, wallet } = content;
+  if (isRecord(softwareKeys) && isRecord(softwareKeys.entities))
+    return Object.keys(softwareKeys.entities);
+  const keys = isRecord(wallet) && Array.isArray(wallet.keys) ? wallet.keys : [];
+  return keys.flatMap((key: unknown) =>
+    isRecord(key) && typeof key.id === 'string' ? [key.id] : []
+  );
 }
 
-/** The entry that keeps a whole state, so that it can be read again. */
-export function stateAside(root: unknown) {
-  const name = `${PUT_ASIDE_PREFIX}${crypto.randomUUID()}`;
-  return { [name]: { fingerprints: fingerprintsIn(root), content: root } };
+/**
+ * The entry that keeps a whole content, so that it can be read again. Its name follows from the
+ * content: a start that was broken off puts the same one aside once.
+ */
+export function asideOf(content: unknown) {
+  const name = `${PUT_ASIDE_PREFIX}${bytesToHex(sha256(utf8ToBytes(JSON.stringify(content))))}`;
+  return { name, entry: { fingerprints: fingerprintsIn(content), content } };
+}
+
+/**
+ * The names of what goes when the words of `root` are stored under a new password: what was put
+ * aside of the same words, and what names no wallet. Another wallet stays there.
+ */
+export function goesWithNewPassword(entries: Record<string, unknown>, root: unknown) {
+  const own = fingerprintsIn(root);
+  return Object.keys(entries).filter(name => {
+    const entry = entries[name];
+    if (!isPutAside(name) || !isRecord(entry) || !Array.isArray(entry.fingerprints)) return false;
+    return entry.fingerprints.every(fingerprint => own.includes(fingerprint));
+  });
 }
