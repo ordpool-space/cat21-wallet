@@ -4399,10 +4399,12 @@ describe('no request reaches Leather’s API: coins and history come address by 
       /const walletChangeMark = createWalletChangeMark\(\{\s*onChanged: chrome\.storage\.onChanged,\s*limitsChanges: \(\) => agentLimits\.changeCount\(\),\s*\}\);/u
     );
     expect(worker.match(/\bchangeMark: walletChangeMark,/gu)).toHaveLength(1);
-    // Each coin at the built-in server of its own network.
-    expect(worker).toMatch(
-      /\breadSpend: \(network, question\) =>\s*readCoinSpend\(defaultNetworksKeyedById\[network\]\.chain\.bitcoin\.bitcoinUrl, question\),/u
+    // Each coin and each payment at the server it was sent to, and at no built-in one instead.
+    expect(worker).toContain(
+      'const { readSpend, readWhereabouts, readTransaction } = readsWhereItWasSent(readStoredNetwork);'
     );
+    expect(worker.match(/\breadSpend\b/gu)).toHaveLength(2);
+    expect(worker.match(/\bdefaultNetworksKeyedById\b/gu)).toBeNull();
   });
 
   it('the agent reads its coins through the 30 s cache that never serves a failed read', () => {

@@ -8,7 +8,6 @@ import '@shared/install-stacks-switch-off';
 
 import type { AgentPolicy } from 'ordpool-sdk/core';
 
-import { defaultNetworksKeyedById } from '@leather.io/models';
 import type { RpcRequests } from '@leather.io/rpc';
 import {
   getCat21OrdApiClient,
@@ -62,7 +61,7 @@ import { makeReadOnlyProbeWires } from './cat21/make-read-only-probe-wires';
 import { answerCat21SpendPort } from './cat21/manual-spend-booking';
 import { createOneAtATime } from './cat21/one-at-a-time';
 import { assertOrderInUse } from './cat21/order-in-use';
-import { readCoinSpend, readCoinSpenders } from './cat21/outspend-read';
+import { readCoinSpenders } from './cat21/outspend-read';
 import { createOwnSends } from './cat21/own-sends';
 import { fetchCat21Request } from './cat21/popup-bridge';
 import { postTransaction } from './cat21/post-transaction';
@@ -257,23 +256,21 @@ const agentLimits = createAgentLimits({
 });
 // HACK -- Cat21: the one queue of the session records that are written together.
 const sessionRecordsInTurn = createOneAtATime();
+// HACK -- Cat21: what became of a transaction or a coin is asked where it was sent.
+const { readSpend, readWhereabouts, readTransaction } = readsWhereItWasSent(readStoredNetwork);
 // HACK -- Cat21: the coins this wallet's transactions spend, one per service
-// worker, so every check and note goes through its one queue. Each coin is
-// asked for at the built-in server of its own network.
+// worker, so every check and note goes through its one queue.
 const spentCoins = createSpentCoins({
   area: chrome.storage.session,
   inTurn: sessionRecordsInTurn,
   now: () => Date.now(),
-  readSpend: (network, question) =>
-    readCoinSpend(defaultNetworksKeyedById[network].chain.bitcoin.bitcoinUrl, question),
+  readSpend,
   // Who spends the coins of a request is asked where the request is for.
   readSpenders: readCoinSpenders,
   networkOf: readStoredNetwork,
 });
 // HACK -- Cat21: key access on this worker's storage areas.
 const keyAccess = keyAccessOn({ session: unlockedSession, local: chrome.storage.local });
-// HACK -- Cat21: what became of a transaction is asked where it was sent.
-const { readWhereabouts, readTransaction } = readsWhereItWasSent(readStoredNetwork);
 // HACK -- Cat21: what this wallet sent itself and nobody knows the outcome of, in the same
 // queue as the notes of the coins, since both are written together.
 const ownSends = createOwnSends({

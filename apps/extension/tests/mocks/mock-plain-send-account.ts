@@ -3,13 +3,14 @@ import { type BrowserContext, type Page, expect } from '@playwright/test';
 import * as btc from '@scure/btc-signer';
 import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
-import type { BitcoinTx } from '@leather.io/models';
+import { type BitcoinTx, WalletDefaultNetworkConfigurationIds } from '@leather.io/models';
 
 import { closeOnceAnswered, followRequests } from '../fixtures/close-once-answered';
 import { seeToEnd } from '../fixtures/see-to-end';
 import { EndOfRequestSelectors } from '../selectors/requests.selectors';
 import { SendCryptoAssetSelectors } from '../selectors/send.selectors';
 import { esploraNotFound, esploraTransaction, sentTransaction } from '../unit/esplora-tx-fetch';
+import { onBuiltIn } from '../unit/sent-on';
 import { mockNothingSpent } from './mock-nothing-spent';
 import { type AddressCoinMock, mockEsploraAddressCoins } from './mock-utxos';
 
@@ -65,13 +66,17 @@ function coinAt(address: string, tag: string, value: number): PlainSendCoin {
 /** The wallet knows that it signed for `coins` before. */
 export function noteSignedBefore(page: Page, coins: PlainSendCoin[]) {
   return page.evaluate(
-    async ({ outpoints, earlier }) => {
-      const note = { network: 'mainnet', notes: [], answer: null, freedFrom: [earlier] };
+    async ({ outpoints, network, sentOn, earlier }) => {
+      const note = { network, sentOn: [sentOn], notes: [], answer: null, freedFrom: [earlier] };
       await chrome.storage.session.set({
         'cat21:spent-coins': Object.fromEntries(outpoints.map(outpoint => [outpoint, note])),
       });
     },
-    { outpoints: coins.map(({ txid, vout }) => `${txid}:${vout}`), earlier: 'b2'.repeat(32) }
+    {
+      outpoints: coins.map(({ txid, vout }) => `${txid}:${vout}`),
+      ...onBuiltIn(WalletDefaultNetworkConfigurationIds.mainnet),
+      earlier: 'b2'.repeat(32),
+    }
   );
 }
 

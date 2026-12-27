@@ -43,6 +43,7 @@ import { requestWindow } from '@tests/unit/request-window';
 import { isWatched, openWindow, scrollToEnd } from '@tests/unit/scrolled-window';
 import { followSendRecords } from '@tests/unit/send-records';
 import { sendingWorker } from '@tests/unit/sending-worker';
+import { onBuiltIn } from '@tests/unit/sent-on';
 import { messageCoin, messageOutput } from '@tests/unit/signed-message';
 import { givePagesTime } from '@tests/unit/whole-page';
 import { createUnsecuredToken } from 'jsontokens';
@@ -53,6 +54,7 @@ import {
   BITCOIN_API_BASE_URL_SIGNET,
   BITCOIN_API_BASE_URL_TESTNET3,
   type BitcoinNetworkModes,
+  WalletDefaultNetworkConfigurationIds,
 } from '@leather.io/models';
 import { truncateMiddle } from '@leather.io/utils';
 
@@ -4806,6 +4808,8 @@ describe('a coin of the wallet that another transaction spends, without a note o
       serveCoins(inputs);
       openRequest(wayIn, { inputs });
       await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+      const { network, sentOn } = onBuiltIn(WalletDefaultNetworkConfigurationIds.mainnet);
+      const builtInNote = { network, sentOn: [sentOn] };
       const earlier = 'cd'.repeat(32);
       const note = {
         id: 'try-1',
@@ -4817,7 +4821,7 @@ describe('a coin of the wallet that another transaction spends, without a note o
       };
       worker.session.set('cat21:spent-coins', {
         [`${txidNamed(txid)}:0`]: {
-          network: 'mainnet',
+          ...builtInNote,
           notes: [note],
           answer: null,
           freedFrom: [],

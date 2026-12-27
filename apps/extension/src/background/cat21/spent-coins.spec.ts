@@ -9,7 +9,7 @@ import {
 } from '@leather.io/models';
 
 import { UNCONFIRMED_ASK_MS } from '@shared/cat21/spent-coin-refusals';
-import type { SpendAttempt } from '@shared/cat21/spent-outpoints';
+import type { SentOn, SpendAttempt } from '@shared/cat21/spent-outpoints';
 
 import { createOneAtATime } from './one-at-a-time';
 import type { CoinQuestion, CoinSpend, CoinSpender } from './outspend-read';
@@ -19,6 +19,7 @@ const KEY = 'cat21:spent-coins';
 const ACCOUNT = 'aabbccdd:0';
 const COIN = `${'a1'.repeat(32)}:0`;
 const OTHER = `${'a2'.repeat(32)}:1`;
+const { sentOn: ON_MAINNET } = onBuiltIn(NetworkIds.mainnet);
 const TX_A = 'b1'.repeat(32);
 const TX_B = 'b2'.repeat(32);
 
@@ -28,7 +29,7 @@ function browserSession() {
   const fails = { get: false, set: false };
   const clock = { ms: 1_000_000 };
   let tries = 0;
-  const readSpend = vi.fn((_network: NetworkIds, _question: CoinQuestion) =>
+  const readSpend = vi.fn((_sentOn: SentOn, _question: CoinQuestion) =>
     Promise.resolve<CoinSpend>('unspent')
   );
   const readSpenders = vi.fn((_bitcoinUrl: string, outpoints: readonly string[]) =>
@@ -102,7 +103,8 @@ describe('a transaction is noted before it is sent', () => {
       at: clock.ms,
       line: attempt.id,
     };
-    const coin = { network: NetworkIds.testnet4, answer: null, freedFrom: [] };
+    const { network, sentOn } = onBuiltIn(NetworkIds.testnet4);
+    const coin = { network, sentOn: [sentOn], answer: null, freedFrom: [] };
     expect(items.get(KEY)).toEqual({
       [COIN]: { ...coin, notes: [{ ...note, outcome: 'unclear' }] },
     });
@@ -173,7 +175,7 @@ describe('a transaction that replaces another on purpose', () => {
     await worker.settle(bump, 'sent', { replacedTxid: TX_A });
     clock.ms += RELEASE_MS;
     await heldBy(worker);
-    expect(readSpend.mock.calls).toEqual([['mainnet', { outpoint: COIN, spentBy: [TX_A, TX_B] }]]);
+    expect(readSpend.mock.calls).toEqual([[ON_MAINNET, { outpoint: COIN, spentBy: [TX_A, TX_B] }]]);
     expect(await worker.hold(tryOf(TX_A))).toBe('sent');
   });
 
@@ -432,7 +434,7 @@ describe('transactions that replace one another', () => {
       await worker.touchedAmong([OTHER]);
       clock.ms += SECOND_LOOK_MS;
     }
-    const free = { network: 'mainnet', notes: [], answer: null };
+    const free = { network: 'mainnet', sentOn: [ON_MAINNET], notes: [], answer: null };
     expect(items.get(KEY)).toEqual({
       [COIN]: { ...free, freedFrom: [TX_A, TX_B] },
       [OTHER]: { ...free, freedFrom: [TX_B] },
@@ -670,9 +672,19 @@ it('each coin is asked of its own network, with every transaction noted on it', 
   clock.ms += RELEASE_MS;
   expect(await heldBy(worker)).toEqual({ [COIN]: 'soon-free', [OTHER]: 'soon-free' });
   expect(readSpend.mock.calls).toEqual([
-    ['testnet4', { outpoint: COIN, spentBy: [TX_A, TX_B] }],
-    ['mainnet', { outpoint: OTHER, spentBy: [TX_B] }],
+    [onBuiltIn(NetworkIds.testnet4).sentOn, { outpoint: COIN, spentBy: [TX_A, TX_B] }],
+    [ON_MAINNET, { outpoint: OTHER, spentBy: [TX_B] }],
   ]);
+});
+
+it('a coin is asked for on the chain of its last note only', async () => {
+  const { startWorker, tryOf, clock, readSpend } = browserSession();
+  const worker = startWorker();
+  await worker.hold(tryOf(TX_A, [COIN], NetworkIds.testnet4));
+  await worker.hold(tryOf(TX_A, [COIN], NetworkIds.mainnet));
+  clock.ms += RELEASE_MS;
+  await heldBy(worker);
+  expect(readSpend.mock.calls.map(([sentOn]) => sentOn)).toEqual([ON_MAINNET]);
 });
 
 describe('storage that does not work', () => {
@@ -697,11 +709,19 @@ describe('storage that does not work', () => {
   });
 
   const note = { id: 'a', txid: TX_A, accountId: ACCOUNT, at: 1, outcome: 'sent', line: 'a' };
-  const coin = { network: 'mainnet', notes: [note], answer: null, freedFrom: [] };
+  const coin = {
+    network: 'mainnet',
+    sentOn: [ON_MAINNET],
+    notes: [note],
+    answer: null,
+    freedFrom: [],
+  };
   it.each([
     ['no record', []],
     ['another outpoint', { nowhere: coin }],
     ['another network', { [COIN]: { ...coin, network: 'elsewhere' } }],
+    ['no place it was sent to', { [COIN]: { ...coin, sentOn: [] } }],
+    ['a place without a server', { [COIN]: { ...coin, sentOn: [{ networkId: 'mainnet' }] } }],
     ['another note', { [COIN]: { ...coin, notes: [{ ...note, txid: 'b1' }] } }],
     ['a note of no account', { [COIN]: { ...coin, notes: [{ ...note, accountId: undefined }] } }],
     ['another outcome', { [COIN]: { ...coin, notes: [{ ...note, outcome: 'gone' }] } }],
@@ -803,9 +823,7 @@ describe('a transaction a site gets signed', () => {
     const before = structuredClone(items.get(KEY));
     readSpend.mockResolvedValueOnce(spend);
     expect(await standingOf(worker, [OTHER, COIN], TX_B)).toBe(standing);
-    expect(readSpend.mock.calls).toEqual([
-      [NetworkIds.mainnet, { outpoint: COIN, spentBy: [TX_A] }],
-    ]);
+    expect(readSpend.mock.calls).toEqual([[ON_MAINNET, { outpoint: COIN, spentBy: [TX_A] }]]);
     // An answer from before the ten minutes frees nothing later.
     expect(items.get(KEY)).toEqual(before);
   });
@@ -831,9 +849,7 @@ describe('a transaction a site gets signed', () => {
     const { worker, readSpend } = await freedCoin();
     readSpend.mockResolvedValueOnce(spend);
     expect(await standingOf(worker, [OTHER, COIN], TX_B)).toBe(found);
-    expect(readSpend.mock.calls).toEqual([
-      [NetworkIds.mainnet, { outpoint: COIN, spentBy: [TX_A] }],
-    ]);
+    expect(readSpend.mock.calls).toEqual([[ON_MAINNET, { outpoint: COIN, spentBy: [TX_A] }]]);
   });
 
   it('finds a freed coin free for the transaction it was held for', async () => {

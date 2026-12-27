@@ -1,4 +1,5 @@
 import { hex } from '@scure/base';
+import { onBuiltIn } from '@tests/unit/sent-on';
 import { spendersNotAsked } from '@tests/unit/spenders-not-asked';
 import { BroadcastNotSentError, BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,7 +12,7 @@ import {
 import type { SendOrder } from '@shared/cat21/send-order';
 import { SEND_REFUSALS, SendRefusedError } from '@shared/cat21/send-refusals';
 import { UNCONFIRMED_ASK_MS } from '@shared/cat21/spent-coin-refusals';
-import { type SpendAttempt, spendOf } from '@shared/cat21/spent-outpoints';
+import { type SentOn, type SpendAttempt, spendOf } from '@shared/cat21/spent-outpoints';
 
 import { createOneAtATime } from './one-at-a-time';
 import {
@@ -69,7 +70,7 @@ function order(rawTx: string, changes: Partial<SendOrder> = {}): SendOrder {
 function browserSession() {
   const items = new Map<string, unknown>();
   const storage = { isFull: false };
-  const readSpend = vi.fn((_network: NetworkIds, _question: CoinQuestion) =>
+  const readSpend = vi.fn((_sentOn: SentOn, _question: CoinQuestion) =>
     Promise.reject<CoinSpend>(new Error('the network is not asked here'))
   );
   const condition = vi.fn((_order: SendOrder) => Promise.resolve());
@@ -511,9 +512,10 @@ describe('a coin of somebody else', () => {
     vi.setSystemTime(Date.now() + SECOND_LOOK_MS);
     expect(await send(order(second))).toBe(spendOf(second).txid);
     const question = { outpoint: FOREIGN, spentBy: [spendOf(first).txid] };
+    const { sentOn } = onBuiltIn(NetworkIds.mainnet);
     expect(readSpend.mock.calls).toEqual([
-      ['mainnet', question],
-      ['mainnet', question],
+      [sentOn, question],
+      [sentOn, question],
     ]);
   });
 

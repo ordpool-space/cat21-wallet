@@ -22,12 +22,14 @@ import {
   walletWrapper,
 } from '@tests/unit/psbt-signing-wallet';
 import { sendingWorker } from '@tests/unit/sending-worker';
+import { onBuiltIn } from '@tests/unit/sent-on';
 import { addressOnMainnet, shownRequest } from '@tests/unit/shown-request';
 import { messageCoin, messageOutput } from '@tests/unit/signed-message';
 import { Psbt } from 'bitcoinjs-lib';
 import AppClient from 'ledger-bitcoin';
 
 import { getPsbtTxInputs } from '@leather.io/bitcoin';
+import { WalletDefaultNetworkConfigurationIds } from '@leather.io/models';
 
 import { UNLOCK_ID_KEY } from '@shared/storage/unlocked-key';
 import { openStoredWallet } from '@shared/storage/wallet-of-window';
@@ -698,8 +700,10 @@ describe('the signer asks once more whether the coins are spent', () => {
 
   it('and signs none that this wallet signed for in the meantime', async () => {
     const args = request();
+    const { network, sentOn } = onBuiltIn(WalletDefaultNetworkConfigurationIds.mainnet);
     const note = {
-      network: 'mainnet',
+      network,
+      sentOn: [sentOn],
       notes: [
         {
           id: 'try-1',

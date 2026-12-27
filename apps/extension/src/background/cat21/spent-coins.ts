@@ -19,11 +19,12 @@
  * it takes no further member.
  *
  * Otherwise only the network frees a coin. `RELEASE_MS` after its last note the
- * fixed server of its own network is asked, whatever network the wallet is on
- * by then. The coin is free once that server has said twice, at least
+ * server its transaction was sent to is asked (`SentOn`), whatever network the wallet is
+ * on by then. The coin is free once that server has said twice, at least
  * `SECOND_LOOK_MS` apart, that nothing spends it and that it knows none of the
  * noted transactions: a server that has just started shows an empty mempool for
- * a moment. Any other answer in between starts this anew, and a failed one says
+ * a moment. Of several servers all have to say so. One that is no longer in the wallet
+ * says nothing, so the coin stays out until the browser session ends. Any other answer in between starts this anew, and a failed one says
  * nothing. A coin that is spent stays out: for good in a block, else until the
  * next look `UNCONFIRMED_ASK_MS` later.
  *
@@ -41,13 +42,16 @@ import {
   COIN_STANDINGS,
   type CoinStanding,
   type HeldAs,
+  type SentOn,
   type SpendAttempt,
   type SpendOutcome,
   type StandingAnswer,
   type StandingQuestion,
   isFixedNetworkId,
   isOutpoint,
+  isSentOn,
   isTxid,
+  withSentOn,
   worstOf,
 } from '@shared/cat21/spent-outpoints';
 import { logger } from '@shared/logger';
@@ -93,6 +97,8 @@ interface NetworkAnswer {
 
 interface SpentCoin {
   network: SpendAttempt['network'];
+  /** Where its transactions were sent, each network with its server once. */
+  sentOn: SentOn[];
   notes: SpendNote[];
   answer: NetworkAnswer | null;
   /**
@@ -121,8 +127,8 @@ interface SpentCoinsDeps {
   /** The one queue of every step that reads and writes these records, or others with them. */
   inTurn: ReturnType<typeof createOneAtATime>;
   now(): number;
-  /** Asks the fixed server of `network` what became of the coin; rejects when it cannot tell. */
-  readSpend(network: SpendAttempt['network'], question: CoinQuestion): Promise<CoinSpend>;
+  /** Asks the server of `sentOn` what became of the coin; rejects when it cannot tell. */
+  readSpend(sentOn: SentOn, question: CoinQuestion): Promise<CoinSpend>;
   /** Asks a server who spends each coin; one it does not answer for is missing. */
   readSpenders(
     bitcoinUrl: string,
@@ -167,6 +173,9 @@ function isSpentCoin(value: unknown): value is SpentCoin {
   return (
     isRecord(value) &&
     isFixedNetworkId(value.network) &&
+    Array.isArray(value.sentOn) &&
+    value.sentOn.length > 0 &&
+    value.sentOn.every(isSentOn) &&
     Array.isArray(value.notes) &&
     value.notes.every(isSpendNote) &&
     isAnswer(value.answer) &&
@@ -296,7 +305,7 @@ function heldAs(coin: SpentCoin): HeldAs | null {
 
 function withNote(
   coins: SpentCoinMap,
-  { id, txid, accountId, network, outpoints }: SpendAttempt,
+  { id, txid, accountId, network, sentOn, outpoints }: SpendAttempt,
   { outcome, at, line, isTurnedDown }: Pick<SpendNote, 'outcome' | 'at' | 'line' | 'isTurnedDown'>
 ): void {
   for (const outpoint of outpoints) {
@@ -305,6 +314,8 @@ function withNote(
     const answer = coin && isSpentOnNetwork(coin) ? coin.answer : null;
     coins.set(outpoint, {
       network,
+      // A server of another chain knows nothing of what was sent on this one.
+      sentOn: withSentOn(coin?.network === network ? coin.sentOn : [], sentOn),
       notes: [
         ...notes,
         { id, txid, accountId, at, outcome, line, ...(isTurnedDown ? { isTurnedDown } : {}) },
@@ -458,11 +469,25 @@ export function createSpentCoins({
     };
   }
 
+  /**
+   * What became of a coin by the word of every server its transactions were sent to: a spend
+   * one of them names is enough, "unspent" takes all. Rejects when one of them said nothing
+   * and no other named a spend.
+   */
+  async function spendOfCoin({ sentOn }: SpentCoin, question: CoinQuestion): Promise<CoinSpend> {
+    const answers = await Promise.allSettled(sentOn.map(where => readSpend(where, question)));
+    const spends = answers.flatMap(answer => (answer.status === 'fulfilled' ? answer.value : []));
+    if (spends.includes('confirmed')) return 'confirmed';
+    if (spends.includes('unconfirmed')) return 'unconfirmed';
+    for (const answer of answers) if (answer.status === 'rejected') throw answer.reason;
+    return 'unspent';
+  }
+
   /** Asks the network about a coin that is due, and keeps the answer. */
   async function askNetwork(outpoint: string, asked: SpentCoin): Promise<void> {
     let spend: CoinSpend;
     try {
-      spend = await readSpend(asked.network, {
+      spend = await spendOfCoin(asked, {
         outpoint,
         spentBy: asked.notes.map(({ txid }) => txid),
       });
@@ -602,10 +627,10 @@ export function createSpentCoins({
      * Whether a site may have `outpoints` signed for the transaction `txid`, worst answer
      * first. Who spends a coin is asked at the server of the network the request is for,
      * whoever made that transaction; a coin it does not answer for is `unchecked`, never
-     * free. The fixed server of its own network is asked about a coin whose
+     * free. Where a coin's own transaction was sent is asked about one whose
      * other transaction may not be out, also when it has freed the coin once: that
      * transaction can still come. No answer is kept. Rejects when the notes cannot be
-     * read, or that server does not answer.
+     * read, or a server it was sent to does not answer.
      */
     async standingOf({ outpoints, txid, networkId }: StandingQuestion): Promise<StandingAnswer> {
       const coins = await inTurn(load);
@@ -634,7 +659,7 @@ export function createSpentCoins({
           }
           if (!coin || standing === 'spent-in-block') return standing;
           const spentBy = [...coin.notes.map(note => note.txid), ...coin.freedFrom];
-          const spend = await readSpend(coin.network, { outpoint, spentBy });
+          const spend = await spendOfCoin(coin, { outpoint, spentBy });
           if (spend === 'unspent') return standing;
           return spend === 'confirmed' ? 'spent-in-block' : 'spent';
         })

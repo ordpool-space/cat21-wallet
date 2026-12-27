@@ -14,13 +14,14 @@ import { createOneAtATime } from './one-at-a-time';
 import { createOwnSends } from './own-sends';
 import { readsWhereItWasSent } from './reads-where-sent';
 import { createSendTransaction } from './send-transaction';
-import { createSpentCoins } from './spent-coins';
+import { RELEASE_MS, SECOND_LOOK_MS, createSpentCoins } from './spent-coins';
 
 const ACCOUNT = 'aabbccdd:0';
 const ON_TESTNET = { accountId: ACCOUNT, network: NetworkIds.testnet };
 const ALICE = `0014${'a1'.repeat(20)}`;
 /** The same in both byte orders. */
 const PARENT = '11'.repeat(32);
+const COIN = `${PARENT}:0`;
 /** Spends output 0 of `PARENT` and pays 1,000 sats to `ALICE`. */
 const RAW = `0200000001${PARENT}0000000000ffffffff01e80300000000000016${ALICE}${'00'.repeat(4)}`;
 const { txid: TXID } = spendOf(RAW);
@@ -85,12 +86,8 @@ function wallet() {
     },
   };
   const shared = { area, inTurn: createOneAtATime(), now: () => Date.now() };
-  const { readWhereabouts, readTransaction } = readsWhereItWasSent(networkOf);
-  const coins = createSpentCoins({
-    ...shared,
-    readSpend: () => Promise.reject(new Error('not asked here')),
-    ...spendersNotAsked,
-  });
+  const { readSpend, readWhereabouts, readTransaction } = readsWhereItWasSent(networkOf);
+  const coins = createSpentCoins({ ...shared, readSpend, ...spendersNotAsked });
   const ownSends = createOwnSends({
     ...shared,
     coins,
@@ -106,8 +103,20 @@ function wallet() {
     post: () => Promise.reject(new TypeError('Failed to fetch')),
     keepSent: () => Promise.resolve(),
   });
+  /** What the coin is held as after the two looks that can free it. */
+  async function heldInTheEnd() {
+    vi.advanceTimersByTime(RELEASE_MS);
+    await coins.touchedAmong([COIN]);
+    vi.advanceTimersByTime(SECOND_LOOK_MS);
+    return (await coins.touchedAmong([COIN])).held.get(COIN) ?? 'free';
+  }
   return {
     answers,
+    heldInTheEnd,
+    standing: async () => {
+      const question = { outpoints: [COIN], txid: OTHER, networkId: NetworkIds.testnet };
+      return (await coins.standingOf(question)).standing;
+    },
     networks,
     ownSends,
     /** Every server that was asked something, once. */
@@ -199,5 +208,56 @@ describe('a transaction sent on two networks of one chain', () => {
     answers.set(THEIR_SERVER, seen);
     expect(await ownSends.linesOf(ON_TESTNET)).toEqual([]);
     expect(servers()).toEqual([THEIR_SERVER]);
+  });
+});
+
+describe('what became of its coin is asked where it was sent', () => {
+  it.each([
+    ['an added network', 'mine', MY_SERVER],
+    ['the built-in network', NetworkIds.testnet, BUILT_IN_SERVER],
+  ])('on %s: at its server and at no other', async (_label, networkId, server) => {
+    const { heldInTheEnd, sendUnclear, servers, standing } = wallet();
+    await sendUnclear(networkId);
+    expect(await standing()).toBe('signed-before');
+    expect(await heldInTheEnd()).toBe('free');
+    expect(servers()).toEqual([server]);
+  });
+
+  it.each([
+    ['is removed', null],
+    ['has another server by now', added('mine', THEIRS)],
+  ])('its network %s: nobody is asked, and it stays out', async (_label, changed) => {
+    const { heldInTheEnd, networks, sendUnclear, servers, standing } = wallet();
+    await sendUnclear('mine');
+    if (changed) networks.set('mine', changed);
+    else networks.delete('mine');
+    expect(await heldInTheEnd()).toBe('unclear');
+    await expect(standing()).rejects.toThrow('The network it was sent on is not in the wallet');
+    expect(servers()).toEqual([]);
+    networks.set('mine', added('mine', MINE));
+    expect(await heldInTheEnd()).toBe('free');
+    expect(servers()).toEqual([MY_SERVER]);
+  });
+
+  it('sent on two networks: it is free only when both say so', async () => {
+    const { answers, heldInTheEnd, networks, sendUnclear, servers, standing } = wallet();
+    await sendUnclear('mine');
+    await sendUnclear('theirs');
+    networks.delete('mine');
+    expect(await heldInTheEnd()).toBe('unclear');
+    networks.set('mine', added('mine', MINE));
+    expect(await heldInTheEnd()).toBe('free');
+    expect(servers()).toEqual([THEIR_SERVER, MY_SERVER]);
+
+    answers.set(THEIR_SERVER, seen);
+    expect(await standing()).toBe('spent');
+  });
+
+  it('sent on two networks: one that has the transaction is enough to keep it out', async () => {
+    const { answers, heldInTheEnd, sendUnclear } = wallet();
+    await sendUnclear('mine');
+    await sendUnclear('theirs');
+    answers.set(THEIR_SERVER, seen);
+    expect(await heldInTheEnd()).toBe('sent');
   });
 });
