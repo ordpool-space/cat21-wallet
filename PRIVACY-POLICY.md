@@ -145,12 +145,7 @@ A site you connect (an approved `getAddresses` request) receives the
 native-segwit and Taproot address of your current account with their
 public keys and derivation paths. No connection request gives a site your
 extended public key, so a site cannot derive the account's other
-addresses or follow their history. A sign-in, message or transaction
-request in the format of old Stacks sites, once you approve it, gives the
-site the account's Stacks address or public key; such a sign-in also gives
-it the account's bitcoin addresses, those of the test networks included,
-their public keys and, from every wallet but a Ledger, a private key that
-the wallet derives for that site alone. A request you approve to sign returns
+addresses or follow their history. A request you approve to sign returns
 its signature or signed transaction to the site. Account avatars and the
 icons of requesting sites are drawn in the wallet and fetched from no service.
 
