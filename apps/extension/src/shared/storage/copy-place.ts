@@ -3,6 +3,7 @@ import { logger } from '@shared/logger';
 import type { compareAtStart } from './compare-stored-wallet';
 import { type CopyRecord, copiedWalletOf, idOfCopied, walletCopy } from './wallet-copy';
 import type { GoneWallets } from './wallet-notes';
+import { piecesIn } from './wallet-pieces';
 
 type CopyPlace = Parameters<typeof compareAtStart>[0]['copy'];
 
@@ -24,7 +25,7 @@ export async function readCopy(until: AbortSignal): Promise<FoundCopy> {
         return { place: found, wallet: null, content: null };
       case 'unreadable':
         return {
-          place: { is: 'unreadable', id: found.id },
+          place: { is: 'unreadable', id: found.id, pieces: piecesIn(found.content) },
           wallet: null,
           content: found.content,
         };

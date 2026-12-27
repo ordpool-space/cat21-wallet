@@ -9,6 +9,7 @@ import { hasSecondCopy } from './second-copy-switch';
 import { isSaidToHaveNoWallet } from './start-outcome';
 import { WALLET_NOTES_KEY, type WalletNotes, namesIn, noNotes, withGone } from './wallet-notes';
 import { type Beside, StoredWalletError, ledgerId } from './wallet-of-window';
+import { ownPiecesIn } from './wallet-pieces';
 
 type Stored = Parameters<Beside['beforeRemoval']>[0];
 type Turn = Parameters<Beside['beforeRemoval']>[1];
@@ -20,6 +21,11 @@ type Turn = Parameters<Beside['beforeRemoval']>[1];
 function removedId({ id, notes }: Stored) {
   if (id === null) return notes?.begun ?? null;
   return id === undefined || id === ledgerId ? null : id;
+}
+
+/** What the copy may hold of the wallet in `root`, which the notes name `id`. */
+function ownOf({ root }: Pick<Stored, 'root'>, id: string | null) {
+  return { id: id ?? '', pieces: ownPiecesIn(root) };
 }
 
 function whenNotDone(cause: unknown) {
@@ -38,15 +44,18 @@ export class CopyInTheWayError extends StoredWalletError {
 
 /**
  * A removal a person confirmed for a wallet that can be read beside notes that cannot. Nobody can
- * note there that it has begun, so it goes on only once the copy surely holds nothing that is not
- * known. It answers the new notes, for the write in which the wallet goes: before it, the notes
+ * note there that it has begun, so the removal is refused as soon as anything can be recognised in
+ * the copy that may be another wallet: a wallet no list names, or a salt, an encrypted key or a
+ * fingerprint that is not of the stored one. A copy of a newer version or without an answer refuses
+ * it too. One in which nobody can recognise anything goes with the wallet, because a person confirmed
+ * the removal. It answers the new notes, for the write in which the wallet goes: before it, the notes
  * are the same as ever, and after it, no wallet is left beside notes nobody can read.
  */
 async function beforeRemovalBesideUnreadable(stored: Stored, turn: Turn) {
   const own = removedId(stored);
   const known = { ...noNotes, gone: namesIn((await turn.all())[WALLET_NOTES_KEY]) };
   const { place } = await readCopy(turn.limit);
-  const held = compareBeforeEmptying(place, own ?? '', known);
+  const held = compareBeforeEmptying(place, ownOf(stored, own), known);
   // The list of the copy stays there too, so it is in both places.
   const notes = withGone(known, 'gone' in place ? place.gone : [], null);
   const isEmpty =
@@ -70,7 +79,7 @@ function besideWith(atStart?: AtStart): Beside {
       const isReplaced = id !== null;
       const { place } = await readCopy(turn.limit);
       // With none stored, a wallet whose removal has begun is gone.
-      const held = compareBeforeEmptying(place, id ?? notes.begun ?? '', notes);
+      const held = compareBeforeEmptying(place, ownOf({ root }, id ?? notes.begun), notes);
       // The next start brings that one back.
       if (!isReplaced && held === 'leave' && place.is === 'wallet')
         throw new StoredWalletError('changed');
@@ -120,7 +129,7 @@ function besideWith(atStart?: AtStart): Beside {
       // The next start looks again, and puts aside what it finds then.
       if (notes.isBesideUnknownCopy) return;
       const { place } = await readCopy(turn.limit);
-      const held = compareBeforeEmptying(place, '', notes);
+      const held = compareBeforeEmptying(place, ownOf({ root }, null), notes);
       // What cannot be read is put aside before anything takes its place, which the start does.
       if (held !== 'take' && held !== 'nothing-there') return;
       if (id === ledgerId) await emptyCopy(place, notes.gone, turn.limit);
@@ -154,7 +163,7 @@ function besideWith(atStart?: AtStart): Beside {
       }
 
       const { place } = atStart?.copy ?? (await readCopy(until));
-      const held = compareBeforeEmptying(place, own ?? '', notes);
+      const held = compareBeforeEmptying(place, ownOf(stored, own), notes);
       // It can take the place of the damaged one, which the next start does.
       if (stored.id === undefined && place.is === 'wallet' && held === 'leave')
         throw new StoredWalletError('changed');
@@ -185,7 +194,8 @@ function besideWith(atStart?: AtStart): Beside {
       const notes = { ...noNotes, gone, isEmptyOnPurpose: true };
       await turn.note({ ...unwritten, [WALLET_NOTES_KEY]: notes });
       const { place } = await readCopy(until);
-      if (compareBeforeEmptying(place, '', notes) !== 'leave') await emptyCopy(place, gone, until);
+      if (compareBeforeEmptying(place, ownOf(stored, null), notes) !== 'leave')
+        await emptyCopy(place, gone, until);
     },
 
     async notRemoved(stored, turn) {

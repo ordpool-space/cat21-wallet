@@ -12,6 +12,7 @@
  * wallet, or the same one, goes. When it cannot be kept, nothing takes its place.
  */
 import type { GoneWallets, WalletNotes } from './wallet-notes';
+import { hasOtherPiece } from './wallet-pieces';
 
 type StoredPlace =
   /** The local storage gave no answer in time, so the notes are not known either. */
@@ -23,15 +24,27 @@ type StoredPlace =
   /** A state of the layout of today whose Secret Key nobody can ever read (`isDamaged`). */
   | { is: 'damaged'; notes: WalletNotes }
   | { is: 'none'; notes: WalletNotes }
-  /** `isNewer`: the state is of a newer version of the wallet. */
-  | { is: 'wallet'; id: string; isNewer: boolean; notes: WalletNotes }
+  /**
+   * `isNewer`: the state is of a newer version of the wallet. `pieces`: its salt, encrypted keys and
+   * fingerprints.
+   */
+  | {
+      is: 'wallet';
+      id: string;
+      pieces: readonly unknown[];
+      isNewer: boolean;
+      notes: WalletNotes;
+    }
   | { is: 'ledger'; isNewer: boolean; notes: WalletNotes };
 
 type CopyPlace =
   | { is: 'silent' }
   | { is: 'newer' }
-  /** The record or its list cannot be read. `id` names the wallet that still can. */
-  | { is: 'unreadable'; id: string | null }
+  /**
+   * The record or its list cannot be read. `id` names the wallet that still can. Without one,
+   * `pieces` are what can be recognised of a wallet all the same.
+   */
+  | { is: 'unreadable'; id: string | null; pieces: readonly unknown[] }
   | { is: 'none'; gone: GoneWallets }
   | { is: 'wallet'; id: string; gone: GoneWallets };
 
@@ -92,14 +105,21 @@ type HeldInCopy =
   | 'unreadable-with-another'
   | 'out-of-reach';
 
-function heldIn(copy: CopyPlace, isNamed: (id: string) => boolean): HeldInCopy {
+/** `own`: the pieces of the wallet that changes or goes. Those of a gone one nobody has any more. */
+function heldIn(
+  copy: CopyPlace,
+  isNamed: (id: string) => boolean,
+  own: readonly unknown[]
+): HeldInCopy {
   switch (copy.is) {
     case 'none':
       return 'nothing';
     case 'wallet':
       return isNamed(copy.id) ? 'named' : 'another';
     case 'unreadable':
-      return copy.id === null || isNamed(copy.id) ? 'unreadable' : 'unreadable-with-another';
+      if (copy.id === null ? hasOtherPiece(copy.pieces, own) : !isNamed(copy.id))
+        return 'unreadable-with-another';
+      return 'unreadable';
     default:
       return 'out-of-reach';
   }
@@ -140,7 +160,8 @@ export function compareAtStart({ stored, copy }: Places): StartVerdict {
   }
   const { begun, isEmptyOnPurpose } = stored.notes;
   const gone = goneIn(stored.notes, copy);
-  const held = heldIn(copy, id => gone.has(id) || id === begun);
+  const own = stored.is === 'wallet' ? stored.pieces : [];
+  const held = heldIn(copy, id => gone.has(id) || id === begun, own);
   const isCopyKnown = 'gone' in copy;
   const left = held === 'named' || held === 'unreadable' ? 'emptied' : 'stays';
 
@@ -168,17 +189,21 @@ export function compareAtStart({ stored, copy }: Places): StartVerdict {
 }
 
 /**
- * Directly before the copy is emptied for a change of the wallet `own` names. `take`: it holds
- * that wallet or one that is gone. `take-unreadable`: no other wallet can be read in it, so a
- * confirmed removal deletes it. `leave`: another one is there, or nobody can say. A removal
- * whose note is stored goes on beside a copy it leaves, and one without the note stops. Another
- * wallet is refused with both of the last two, and a new password too, unless the copy gives no
- * answer or is of a newer version. Of the notes only the list counts here: whoever finishes a
- * removal hands in the name `begun` holds as `own`.
+ * Directly before the copy is emptied for a change of the wallet `own` names, with its `pieces`.
+ * `take`: it holds that wallet or one that is gone. `take-unreadable`: nothing can be recognised
+ * in it that may be another wallet, so a confirmed removal deletes it. `leave`: another one is
+ * there or may be, or nobody can say. A removal whose note is stored goes on beside a copy it
+ * leaves, and one without the note stops. Another wallet is refused with both of the last two, and
+ * a new password too, unless the copy gives no answer or is of a newer version. Of the notes only
+ * the list counts here: whoever finishes a removal hands in the name `begun` holds as `own`.
  */
-export function compareBeforeEmptying(copy: CopyPlace, own: string, notes: WalletNotes) {
+export function compareBeforeEmptying(
+  copy: CopyPlace,
+  own: { id: string; pieces: readonly unknown[] },
+  notes: WalletNotes
+) {
   const gone = goneIn(notes, copy);
-  switch (heldIn(copy, id => gone.has(id) || id === own)) {
+  switch (heldIn(copy, id => gone.has(id) || id === own.id, own.pieces)) {
     case 'nothing':
       return 'nothing-there';
     case 'named':

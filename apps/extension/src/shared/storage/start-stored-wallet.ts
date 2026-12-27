@@ -41,11 +41,13 @@ import {
   storedWalletId,
   walletIdOf,
 } from './wallet-of-window';
+import { ownPiecesIn } from './wallet-pieces';
 
 type Places = Parameters<typeof compareAtStart>[0];
 type CopiedWallet = NonNullable<FoundCopy['wallet']>;
 
 function storedPlace({
+  root,
   id,
   notes,
   isDamaged,
@@ -55,7 +57,8 @@ function storedPlace({
   if (isDamaged) return { is: 'damaged', notes };
   if (id === undefined) return { is: 'unreadable' };
   if (id === null) return { is: 'none', notes };
-  return id === ledgerId ? { is: 'ledger', isNewer, notes } : { is: 'wallet', id, isNewer, notes };
+  if (id === ledgerId) return { is: 'ledger', isNewer, notes };
+  return { is: 'wallet', id, pieces: ownPiecesIn(root), isNewer, notes };
 }
 
 /** The state a wallet of the copy is stored in again: like a new one, with its first account. */

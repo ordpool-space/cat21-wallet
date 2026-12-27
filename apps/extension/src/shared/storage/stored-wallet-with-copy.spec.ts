@@ -167,6 +167,27 @@ function asides() {
 const begunA = { ...nothingNoted, begun: idOf(A) };
 const unreadableCopy = { version: 1, wallet: 'no wallet', gone: [] };
 const unreadableWithB = { ...copyOf(B), gone: 'no list' };
+function keysOnly(key: Record<string, unknown>) {
+  return { version: 1, wallet: { keys: [key] }, gone: [] };
+}
+/** No wallet can be read in these, and what can be recognised in each is not of the stored one. */
+const withPiecesOfB: [string, unknown][] = [
+  ['a salt alone', { version: 1, wallet: { salt: 'another salt', keys: [] }, gone: [] }],
+  ['an encrypted key without a salt', keysOnly({ encryptedSecretKey: 'B' })],
+  [
+    'an encrypted key beside the salt of the stored wallet',
+    { version: 1, wallet: { salt: 'a salt', keys: [{ encryptedSecretKey: 'B' }] }, gone: [] },
+  ],
+  ['an encrypted key that is no text', keysOnly({ id: 'e87a850b', encryptedSecretKey: 7 })],
+  ['a fingerprint alone', keysOnly({ id: 'deadbeef' })],
+  ['an encrypted key somewhere else', { rest: [{ encryptedSecretKey: 'B' }] }],
+];
+/** Damaged as well, and all that can be recognised in it is of A. */
+const withPiecesOfA = {
+  version: 1,
+  wallet: { salt: 'a salt', keys: [{ id: 'e87a850b', encryptedSecretKey: 'A' }, null] },
+  gone: [],
+};
 const unreadableNotes = [
   'no notes',
   { ...nothingNoted, begun: 1 },
@@ -433,14 +454,42 @@ describe('a removal', () => {
     expect(await opened()).toBeNull();
     expect(database.all()).toEqual({ wallet: copyOf(null, [idOf(A)]) });
   });
-  it('deletes an unreadable copy when no other wallet can be read in it', async () => {
-    start({ [ROOT]: A }, unreadableCopy);
-    await (await worker()).remove(A);
-    expect(both()).toEqual({
-      local: afterRemovalOf(A),
-      copy: { wallet: copyOf(null, [idOf(A)]) },
-    });
+  it('deletes an unreadable copy when nothing in it may be another wallet', async () => {
+    for (const copy of [unreadableCopy, withPiecesOfA]) {
+      start({ [ROOT]: A }, copy);
+      await (await worker()).remove(A);
+      expect(both()).toEqual({
+        local: afterRemovalOf(A),
+        copy: { wallet: copyOf(null, [idOf(A)]) },
+      });
+    }
   });
+  it.each(withPiecesOfB)(
+    'leaves a damaged copy with %s, also at the next start, and is refused without the note',
+    async (_what, copy) => {
+      start({ [ROOT]: A }, copy);
+      await (await worker()).remove(A);
+      expect(both()).toEqual({ local: afterRemovalOf(A), copy: { wallet: copy } });
+      expect(await opened()).toBeNull();
+      expect(database.all()).toEqual({ wallet: copy });
+
+      start({ [ROOT]: A }, copy);
+      browser.local.before.set('set', failing);
+      const removal = (await worker()).remove(A);
+      await expect(removal).rejects.toMatchObject({ refusal: 'silent' });
+      expect(both()).toEqual({ local: { [ROOT]: A }, copy: { wallet: copy } });
+    }
+  );
+  it.each(withPiecesOfB)(
+    'that broke off is finished by a start, which leaves a damaged copy with %s',
+    async (_what, copy) => {
+      for (const root of [{ [ROOT]: A }, {}]) {
+        start({ ...root, [NOTES]: begunA }, copy);
+        expect(await opened()).toBeNull();
+        expect(both()).toEqual({ local: afterRemovalOf(A), copy: { wallet: copy } });
+      }
+    }
+  );
   it.each([
     ['unreadable, with another wallet in it', unreadableWithB],
     ['of a newer version', { version: 2 }],
@@ -548,7 +597,8 @@ describe('a removal of a wallet that can be read, beside notes that cannot', () 
   it.each([
     ['holds a wallet the unreadable notes name', [idOf(B), 1], copyOf(B)],
     ['holds the same words under an old password its own list names', 1, copyOf(A2, [idOf(A2)])],
-    ['cannot be read, and no wallet in it can', 1, unreadableCopy],
+    ['cannot be read, and nothing in it can be recognised', 1, unreadableCopy],
+    ['is damaged, and all that can be recognised is of that wallet', 1, withPiecesOfA],
     ['is not there', 1, undefined],
   ])('goes on beside a copy that %s', async (_is, gone, copy) => {
     start({ [ROOT]: A, [NOTES]: { gone } }, copy);
@@ -560,6 +610,11 @@ describe('a removal of a wallet that can be read, beside notes that cannot', () 
     ['holds another wallet that no list names', copyOf(B), []],
     ['holds the same words under an old password that no list names', copyOf(A2), []],
     ['is unreadable, with another wallet in it', unreadableWithB, []],
+    ...withPiecesOfB.map(([what, copy]): [string, unknown, []] => [
+      `is damaged, with ${what}`,
+      copy,
+      [],
+    ]),
     ['is of a newer version', { version: 2 }, []],
     ['is silent', copyOf(A), ['get']],
     ['can be neither emptied nor deleted', copyOf(A), ['put', 'delete']],
@@ -2096,6 +2151,22 @@ describe('what was put aside', () => {
       [NOTES]: { ...nothingNoted, gone: [idOf(A)] },
     });
   });
+  it.each([
+    ['stays', 'a salt of another wallet', { wallet: { salt: 'another salt', keys: [] } }],
+    ['stays', 'a key of another wallet', { rest: { encryptedSecretKey: 'B' } }],
+    ['goes', 'the salt of that wallet', { wallet: { salt: 'a salt', keys: [] } }],
+  ])(
+    '%s with a new password when no key can be read in it, but %s',
+    async (does, _what, content) => {
+      start({ [ROOT]: A }, content);
+      const window = await newWindow();
+      const entry = { fingerprints: [], content };
+      expect(asides()).toEqual([entry]);
+      await window.replace(A2, true);
+      // `null` reads like no entry.
+      expect(asides()).toEqual([does === 'goes' ? null : entry]);
+    }
+  );
   it('stays with a new password when a key in it has no name', async () => {
     const [own] = copiedWalletOf(A)?.keys ?? [];
     const wallet = { salt: 'a salt', keys: [own, { encryptedSecretKey: 'of nobody knows whom' }] };

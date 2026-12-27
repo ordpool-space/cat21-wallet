@@ -1,6 +1,8 @@
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 
+import { hasOtherPiece, ownPiecesIn, piecesIn } from './wallet-pieces';
+
 /** Each content that was put aside has an entry of its own in the local storage. */
 const PUT_ASIDE_PREFIX = 'cat21:put-aside:';
 
@@ -33,14 +35,16 @@ export function asideOf(content: unknown) {
 
 /**
  * The names of what goes when the words of `root` are stored under a new password: what was put
- * aside of the same words, and what holds no key. Another wallet stays there, and so does a key
- * nobody can tell from another wallet's.
+ * aside of the same words, and what holds no key and nothing else that may be of another wallet.
+ * Another wallet stays there, and so does a key nobody can tell from another wallet's.
  */
 export function goesWithNewPassword(entries: Record<string, unknown>, root: unknown) {
   const own = fingerprintsIn(root);
   return Object.keys(entries).filter(name => {
     const entry = entries[name];
     if (!isPutAside(name) || !isRecord(entry) || !Array.isArray(entry.fingerprints)) return false;
+    if (entry.fingerprints.length === 0)
+      return !hasOtherPiece(piecesIn(entry.content), ownPiecesIn(root));
     return entry.fingerprints.every(fingerprint => own.includes(fingerprint));
   });
 }

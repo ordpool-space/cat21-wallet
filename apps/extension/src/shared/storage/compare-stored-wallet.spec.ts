@@ -22,11 +22,14 @@ const noNotes: WalletNotes = {
 function noted(notes: Partial<WalletNotes>): WalletNotes {
   return { ...noNotes, ...notes };
 }
+function piecesOf(id: string) {
+  return [`the salt of ${id}`, `the key of ${id}`];
+}
 function stored(id: string, notes: Partial<WalletNotes> = {}): Stored {
-  return { is: 'wallet', id, isNewer: false, notes: noted(notes) };
+  return { is: 'wallet', id, pieces: piecesOf(id), isNewer: false, notes: noted(notes) };
 }
 function newer(id: string, notes: Partial<WalletNotes> = {}): Stored {
-  return { is: 'wallet', id, isNewer: true, notes: noted(notes) };
+  return { is: 'wallet', id, pieces: piecesOf(id), isNewer: true, notes: noted(notes) };
 }
 function noneStored(notes: Partial<WalletNotes> = {}): Stored {
   return { is: 'none', notes: noted(notes) };
@@ -44,12 +47,29 @@ function noCopy(...gone: string[]): Copy {
   return { is: 'none', gone };
 }
 function unreadable(id: string | null = null): Copy {
-  return { is: 'unreadable', id };
+  return { is: 'unreadable', id, pieces: id === null ? [] : piecesOf(id) };
 }
+/** No wallet can be named in it, and these can be recognised. */
+function piecesIn(...pieces: string[]): Copy {
+  return { is: 'unreadable', id: null, pieces };
+}
+const [saltOfA, keyOfA] = piecesOf('A');
+/** One alone is enough, also beside one of the wallet that goes. */
+const piecesOfC = [
+  piecesIn('the salt of C'),
+  piecesIn('the key of C'),
+  piecesIn(saltOfA, 'the key of C'),
+];
 /** These are never touched. */
 const outOfReach: Copy[] = [{ is: 'silent' }, { is: 'newer' }];
 /** Nobody knows what is in them. */
-const notKnown: Copy[] = [...outOfReach, unreadable(), unreadable('A'), unreadable('B')];
+const notKnown: Copy[] = [
+  ...outOfReach,
+  ...piecesOfC,
+  unreadable(),
+  unreadable('A'),
+  unreadable('B'),
+];
 const everyCopy: Copy[] = [copyOf('A'), copyOf('B', 'A'), noCopy(), noCopy('A'), ...notKnown];
 const besideUnknown = { isBesideUnknownCopy: true };
 
@@ -82,14 +102,18 @@ const cases: Case[] = [
   {
     says: 'a removal had begun: finishes it, and deletes an unreadable copy without another wallet',
     places: [
-      ...beside(stored('A', { begun: 'A' }), [unreadable(), unreadable('A')]),
+      ...beside(stored('A', { begun: 'A' }), [
+        unreadable(),
+        unreadable('A'),
+        piecesIn(saltOfA, keyOfA),
+      ]),
       ...beside(stored('A', { begun: 'A', gone: ['B'] }), [unreadable('B')]),
     ],
     answer: { do: 'finish-removal', copy: 'emptied', then: 'no-wallet' },
   },
   {
     says: 'a removal had begun: finishes it, and leaves a copy out of reach or of another wallet',
-    places: beside(stored('A', { begun: 'A' }), [...outOfReach, unreadable('B')]),
+    places: beside(stored('A', { begun: 'A' }), [...outOfReach, ...piecesOfC, unreadable('B')]),
     answer: { do: 'finish-removal', copy: 'stays', then: 'no-wallet' },
   },
   {
@@ -138,7 +162,7 @@ const cases: Case[] = [
   },
   {
     says: 'the copy is unreadable: opens, puts it aside, and makes a new one',
-    places: beside(stored('A'), [unreadable(), unreadable('A'), unreadable('B')]),
+    places: beside(stored('A'), [...piecesOfC, unreadable(), unreadable('A'), unreadable('B')]),
     answer: { do: 'open', copy: 'made', putAside: true },
   },
   {
@@ -185,6 +209,7 @@ const cases: Case[] = [
       noCopy(),
       noCopy('A'),
       ...outOfReach,
+      ...piecesOfC,
       unreadable('B'),
     ]),
     answer: { do: 'finish-removal', copy: 'stays', then: 'no-wallet' },
@@ -230,6 +255,7 @@ const cases: Case[] = [
     says: 'none is stored on purpose, and the copy is out of reach or of another wallet: it stays',
     places: beside(noneStored({ gone: ['A'], isEmptyOnPurpose: true }), [
       ...outOfReach,
+      ...piecesOfC,
       unreadable('B'),
     ]),
     answer: { do: 'no-wallet', copy: 'stays' },
@@ -313,12 +339,12 @@ const emptyingCases: EmptyingCase[] = [
   },
   {
     says: 'takes an unreadable one, for a removal only, when no other wallet can be read in it',
-    copies: [unreadable(), unreadable('A'), unreadable('B')],
+    copies: [unreadable(), unreadable('A'), unreadable('B'), piecesIn(saltOfA, keyOfA)],
     answer: 'take-unreadable',
   },
   {
-    says: 'leaves one that is out of reach, or unreadable with another wallet in it',
-    copies: [...outOfReach, unreadable('C')],
+    says: 'leaves one that is out of reach, or unreadable with what may be another wallet in it',
+    copies: [...outOfReach, ...piecesOfC, unreadable('C')],
     answer: 'leave',
   },
   { says: 'has nothing to take', copies: [noCopy(), noCopy('A')], answer: 'nothing-there' },
@@ -511,6 +537,14 @@ describe('what the stored wallet and its copy say together', () => {
       expect(broken).toEqual([]);
     });
 
+    it('still holds what may be of another wallet, also after a removal', () => {
+      const broken = brokenBy({
+        isAbout: ({ before: { copy } }) => piecesOfC.includes(copy),
+        isKept: ({ before: { copy }, after }) => [after.copy, ...after.aside].includes(copy),
+      });
+      expect(broken).toEqual([]);
+    });
+
     it('has touched no copy that was silent or of a newer version', () => {
       const broken = brokenBy({
         isAbout: ({ before }) => before.copy.is === 'silent' || before.copy.is === 'newer',
@@ -589,7 +623,8 @@ describe('what the stored wallet and its copy say together', () => {
 
 describe('directly before the copy is emptied', () => {
   it.each(emptyingCases)('$says', ({ copies, answer }) => {
-    const answers = copies.map(copy => compareBeforeEmptying(copy, 'A', noted({ gone: ['B'] })));
+    const own = { id: 'A', pieces: piecesOf('A') };
+    const answers = copies.map(copy => compareBeforeEmptying(copy, own, noted({ gone: ['B'] })));
     expect(answers).toEqual(copies.map(() => answer));
   });
 });
