@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import { HStack, styled } from 'leather-styles/jsx';
 
@@ -33,15 +33,15 @@ export function isWithOwnPage(stop: ReturnType<typeof startOutcome>['stop']): st
 }
 
 /**
- * For a stored wallet that is whole: the person gets to its words before it goes. Neither is there
- * when another wallet is stored than the window stopped for, or when its words cannot be shown.
+ * For a stored wallet that is whole: the person gets to its words before it goes. In place of that
+ * `otherwise`, when another wallet is stored than the window stopped for, or when its words cannot
+ * be shown.
  */
-function WaysWithWholeWallet() {
+export function WaysWithWholeWallet({ otherwise }: { otherwise: ReactNode }) {
   const wallet = useWholeStoredWallet();
   if (wallet === 'reading') return null;
   const isMeant = wallet !== null && wallet.id === startOutcome().walletId;
-  if (!isMeant || (!wallet.secretKeys && !wallet.isLedger))
-    return <Button onClick={reloadWindow}>Reload</Button>;
+  if (!isMeant || (!wallet.secretKeys && !wallet.isLedger)) return otherwise;
   return (
     <>
       {wallet.secretKeys && <ViewStoredSecretKeys {...wallet.secretKeys} />}
@@ -57,7 +57,11 @@ function WaysWithWholeWallet() {
 export function StoppedStart({ because }: { because: WithOwnPage }) {
   return (
     <PageWithoutState data-testid={`stored-wallet-${because}`} text={texts[because]}>
-      {because === 'damaged-copy-not-known' ? <SignOutOfDamagedWallet /> : <WaysWithWholeWallet />}
+      {because === 'damaged-copy-not-known' ? (
+        <SignOutOfDamagedWallet />
+      ) : (
+        <WaysWithWholeWallet otherwise={<Button onClick={reloadWindow}>Reload</Button>} />
+      )}
     </PageWithoutState>
   );
 }

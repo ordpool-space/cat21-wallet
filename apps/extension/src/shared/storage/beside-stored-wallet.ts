@@ -7,10 +7,11 @@ import { type FoundCopy, emptyCopy, makeCopy, readCopy } from './copy-place';
 import { goesWithNewPassword } from './put-aside';
 import { hasSecondCopy } from './second-copy-switch';
 import { isSaidToHaveNoWallet } from './start-outcome';
-import { WALLET_NOTES_KEY, type WalletNotes, noNotes, withGone } from './wallet-notes';
+import { WALLET_NOTES_KEY, type WalletNotes, namesIn, noNotes, withGone } from './wallet-notes';
 import { type Beside, StoredWalletError, ledgerId } from './wallet-of-window';
 
 type Stored = Parameters<Beside['beforeRemoval']>[0];
+type Turn = Parameters<Beside['beforeRemoval']>[1];
 
 /**
  * The wallet a removal is of, as the notes name it: `null` for a Ledger and for a damaged wallet.
@@ -33,6 +34,27 @@ export class CopyInTheWayError extends StoredWalletError {
   constructor(options?: { cause: unknown }) {
     super('silent', options);
   }
+}
+
+/**
+ * A removal a person confirmed for a wallet that can be read beside notes that cannot. Nobody can
+ * note there that it has begun, so it goes on only once the copy surely holds nothing that is not
+ * known. It answers the new notes, for the write in which the wallet goes: before it, the notes
+ * are the same as ever, and after it, no wallet is left beside notes nobody can read.
+ */
+async function beforeRemovalBesideUnreadable(stored: Stored, turn: Turn) {
+  const own = removedId(stored);
+  const known = { ...noNotes, gone: namesIn((await turn.all())[WALLET_NOTES_KEY]) };
+  const { place } = await readCopy(turn.limit);
+  const held = compareBeforeEmptying(place, own ?? '', known);
+  // The list of the copy stays there too, so it is in both places.
+  const notes = withGone(known, 'gone' in place ? place.gone : [], null);
+  const isEmpty =
+    held === 'nothing-there' ||
+    (held !== 'leave' && (await emptyCopy(place, notes.gone, turn.limit)));
+  if (!isEmpty) throw new StoredWalletError('silent');
+  const { gone } = withGone(notes, own === null ? [] : [own], null);
+  return { [WALLET_NOTES_KEY]: { ...noNotes, gone, isEmptyOnPurpose: true } };
 }
 
 /** At a start: the copy as it was found, and the one deadline for all of the start. */
@@ -115,7 +137,11 @@ function besideWith(atStart?: AtStart): Beside {
     },
 
     async beforeRemoval(stored, turn, endUnlock) {
-      if (stored.notes === undefined) throw new StoredWalletError('unreadable');
+      if (stored.notes === undefined) {
+        // A start removes only what a note names, and without a name nobody knows what would go.
+        if (atStart || typeof stored.id !== 'string') throw new StoredWalletError('unreadable');
+        return beforeRemovalBesideUnreadable(stored, turn);
+      }
       const until = atStart?.until ?? turn.limit;
       const own = removedId(stored);
       let notes: WalletNotes = { ...withGone(stored.notes, [], own), begun: own };
@@ -147,6 +173,7 @@ function besideWith(atStart?: AtStart): Beside {
       }
       // Without the note nobody finishes it, and the copy would bring the wallet back.
       if (own !== null && !hasBegun && !isEmpty) throw new StoredWalletError('silent');
+      return {};
     },
 
     async afterRemoval(stored, turn, unwritten) {
@@ -179,7 +206,7 @@ const nothingBeside: Beside = {
   beforeStoring: () => Promise.resolve({}),
   afterStoring: () => Promise.resolve(),
   notStored: () => Promise.resolve(),
-  beforeRemoval: () => Promise.resolve(),
+  beforeRemoval: () => Promise.resolve({}),
   afterRemoval: () => Promise.resolve(),
   notRemoved: () => Promise.resolve(),
   whenNotDone,

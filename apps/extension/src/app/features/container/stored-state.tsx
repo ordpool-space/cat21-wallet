@@ -11,7 +11,12 @@ import { stateUnreadableText, walletDamagedText } from '@app/common/wallet-chang
 
 import { SignOutOfDamagedWallet } from './damaged-wallet';
 import { PageWithoutState } from './page-without-state';
-import { NoWalletKnownPage, StoppedStart, isWithOwnPage } from './stopped-start';
+import {
+  NoWalletKnownPage,
+  StoppedStart,
+  WaysWithWholeWallet,
+  isWithOwnPage,
+} from './stopped-start';
 import { StoredSecretKeys } from './stored-secret-keys';
 
 /** Stands in front of every page: without the stored state none of them can say what is true. */
@@ -30,8 +35,10 @@ export function StoredState({ children }: { children: ReactNode }) {
     >
       <Button onClick={reloadWindow}>Reload</Button>
       {isDamaged && <SignOutOfDamagedWallet />}
-      {/* The notes beside a whole wallet can be what nobody can read. */}
-      {!isDamaged && hasSecondCopy && <StoredSecretKeys />}
+      {/* The start read a whole wallet, so its notes are what nobody can read. */}
+      {stop === 'unreadable' && <WaysWithWholeWallet otherwise={null} />}
+      {/* It read nothing. What can be read now is only shown. */}
+      {!isDamaged && stop !== 'unreadable' && hasSecondCopy && <StoredSecretKeys />}
     </PageWithoutState>
   );
 }

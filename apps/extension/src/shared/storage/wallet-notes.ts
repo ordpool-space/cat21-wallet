@@ -81,6 +81,11 @@ export function readNotes(value: unknown): WalletNotes | undefined {
   return { begun, gone, isEmptyOnPurpose, isBesideUnknownCopy };
 }
 
+/** The names on the list of notes, also when the rest of them cannot be read. */
+export function namesIn(value: unknown): GoneWallets {
+  return isRecord(value) && Array.isArray(value.gone) ? value.gone.filter(isFilledText) : [];
+}
+
 /**
  * The notes with more names on the list. What `begun` names goes there too, unless it is the
  * wallet that is `stored`: otherwise that one is gone already.

@@ -86,7 +86,7 @@ export const stoppedStarts: Record<string, StartState> = {
     notes: 'unreadable',
     copy: 'own',
     sentence: 'unreadable',
-    buttons: ['Reload', 'View Secret Key'],
+    buttons: ['Reload', 'View Secret Key', 'Remove wallet'],
   },
 };
 

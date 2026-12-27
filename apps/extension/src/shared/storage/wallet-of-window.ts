@@ -326,9 +326,15 @@ export interface Beside {
   notStored(next: StoredWallet, before: StoredNow, turn: BesideTurn): Promise<void>;
   /**
    * Before anything of the wallet goes. When it fails, nothing is removed. `endUnlock` ends the
-   * unlock already here; without it, it ends right after the wallet is gone.
+   * unlock already here; without it, it ends right after the wallet is gone. It answers what has
+   * to be stored in the very write in which the wallet goes, and nothing when no write has to be
+   * both. Then nothing of it is there while the wallet is, and it is there once the wallet is not.
    */
-  beforeRemoval(stored: StoredNow, turn: BesideTurn, endUnlock: () => Promise<void>): Promise<void>;
+  beforeRemoval(
+    stored: StoredNow,
+    turn: BesideTurn,
+    endUnlock: () => Promise<void>
+  ): Promise<Record<string, unknown>>;
   /**
    * Once the wallet is surely gone. `unwritten` is what should have begun anew before and could not
    * be stored: it goes into the same write as the notes.
@@ -488,14 +494,25 @@ async function removeInTurn(
     return followsWhenStill(stored, now, beside, turn => beside.notRemoved(stored, turn));
   }
   begin();
+  let alongside: Record<string, unknown>;
   try {
-    await withLimit(turn => beside.beforeRemoval(stored, turn, endUnlock));
+    alongside = await withLimit(turn => beside.beforeRemoval(stored, turn, endUnlock));
     // It may have taken long, and nothing is removed once the time is over.
     begin();
   } catch (error) {
     if (await isStillThere(null)) throw error;
     // A note that has begun may stand, and the next start finishes the removal then.
     throw new StoredWalletError('unknown', { cause: error });
+  }
+  if (Object.keys(alongside).length > 0) {
+    // `null` reads like no entry, and the entries themselves go below.
+    const emptied = Object.fromEntries(names.local.map(name => [name, null]));
+    try {
+      await chrome.storage.local.set({ ...emptied, ...fresh, ...alongside });
+    } catch (cause) {
+      await isStillThere(null);
+      throw new StoredWalletError('unknown', { cause });
+    }
   }
   let unwritten = fresh;
   if (!isAtStart || stored.id !== null) {

@@ -45,7 +45,7 @@ const beside: Beside = {
   },
   beforeRemoval() {
     note('before the removal');
-    return Promise.resolve();
+    return Promise.resolve({});
   },
   afterRemoval() {
     note('after the removal');
@@ -315,7 +315,7 @@ it.each([
       const change = step.run(page, {
         ...beside,
         beforeStoring: () => answer.promise.then(() => ({})),
-        beforeRemoval: () => answer.promise,
+        beforeRemoval: () => answer.promise.then(() => ({})),
       });
       const outcome = expect(change).rejects.toMatchObject({ refusal });
       await vi.advanceTimersByTimeAsync(page.CHANGE_LIMIT_MS);

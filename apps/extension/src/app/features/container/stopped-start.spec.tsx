@@ -390,21 +390,24 @@ describe('"Remove wallet"', () => {
     }
   );
 
-  it.each(['gone', 'gone-copy-not-known'])('leaves a way to a new wallet: %s', async name => {
-    startIn(stoppedStarts[name]);
-    await openWindow();
-    await removeWallet();
-    await waitFor(() => expect(mocks.reload).toHaveBeenCalledTimes(1));
-    await openWindow();
-    expect(await screen.findByText('the first page')).toBeTruthy();
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
+  it.each(['gone', 'gone-copy-not-known', 'unreadable'])(
+    'leaves a way to a new wallet: %s',
+    async name => {
+      startIn(stoppedStarts[name]);
+      await openWindow();
+      await removeWallet();
+      await waitFor(() => expect(mocks.reload).toHaveBeenCalledTimes(1));
+      await openWindow();
+      expect(await screen.findByText('the first page')).toBeTruthy();
+      expect(screen.queryByRole('alert')).toBeNull();
+    }
+  );
 
-  it.each(['two-wallets', 'gone'])(
+  it.each(['two-wallets', 'unreadable'])(
     'is not there for a wallet the window did not stop for, and neither are its words: %s',
     async name => {
       startIn(stoppedStarts[name]);
-      const id = `stored-wallet-${name}`;
+      const id = `stored-${name === 'unreadable' ? 'state-unreadable' : 'wallet-two-wallets'}`;
       browser.local.before.set('get', () => {
         if (!screen.queryByTestId(id)) return undefined;
         browser.local.before.clear();
@@ -416,7 +419,7 @@ describe('"Remove wallet"', () => {
     }
   );
 
-  it.each(['gone', 'gone-copy-not-known'])(
+  it.each(['gone', 'unreadable'])(
     'is not there when the words of the wallet cannot be shown: %s',
     async name => {
       // The oldest layout: the state is text.
