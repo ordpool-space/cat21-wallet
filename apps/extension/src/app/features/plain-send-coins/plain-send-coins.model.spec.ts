@@ -24,10 +24,7 @@ import {
 } from './plain-send-coins.model';
 import type { CoinScan, ContentCheck } from './plain-send-coins.types';
 
-vi.mock('@leather.io/services', () => ({
-  getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
-  getCat21OrdBasePath: () => 'https://ord.cat21.space',
-}));
+vi.mock('@leather.io/services', () => ({}));
 
 /**
  * What a plain BTC send may spend (HQ "Never let a user spend an asset to the
@@ -236,22 +233,23 @@ describe('planPlainSendCoins on a network without content indexes', () => {
 
 describe('the per-network endpoint map', () => {
   it('names endpoints for mainnet and regtest, none for testnet and signet', () => {
-    const indexed = {
-      ordApiUrl: 'https://ord.ordpool.space',
-      cat21OrdApiUrl: 'https://ord.cat21.space',
+    const onRegtest = {
+      ordApiUrl: 'http://localhost:8081',
+      cat21OrdApiUrl: 'http://localhost:8080',
     };
     // Mainnet scans with the palindrome check always on; regtest with the
     // build's setting, off unless the build turns it on.
     expect(contentIndexEndpoints('mainnet')).toEqual({
-      ...indexed,
+      ordApiUrl: 'https://ord.ordpool.space',
+      cat21OrdApiUrl: 'https://ord.cat21.space',
       contentScan: { network: 'mainnet' },
     });
     expect(contentIndexEndpoints('regtest')).toEqual({
-      ...indexed,
+      ...onRegtest,
       contentScan: { network: 'regtest', rarePalindromes: 'off' },
     });
     expect(contentIndexEndpoints('regtest', 'on')).toEqual({
-      ...indexed,
+      ...onRegtest,
       contentScan: { network: 'regtest', rarePalindromes: 'on' },
     });
     expect(contentIndexEndpoints('testnet')).toBeNull();

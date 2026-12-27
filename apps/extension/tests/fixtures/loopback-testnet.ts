@@ -8,7 +8,8 @@ export const LOOPBACK_TESTNET = 'loopback-testnet';
 
 /**
  * Adds a testnet to the wallet whose bitcoin API runs on this machine. Under
- * the id of a network the wallet has, it takes that one's place.
+ * the id of a network the wallet has, it takes that one's place. The answer
+ * carries `bitcoinUrl`, the address the wallet knows the API by.
  */
 export async function startLoopbackTestnet(
   page: Page,
@@ -16,6 +17,7 @@ export async function startLoopbackTestnet(
   id: string = LOOPBACK_TESTNET
 ) {
   const api = await startLoopbackBitcoinApi();
+  const bitcoinUrl = `${api.url}/api`;
   await addNetwork(page, extensionId, {
     id,
     name: 'Loopback testnet',
@@ -23,7 +25,7 @@ export async function startLoopbackTestnet(
     url: 'http://localhost:3999',
     bitcoinNetwork: 'testnet3',
     mode: 'testnet',
-    bitcoinUrl: `${api.url}/api`,
+    bitcoinUrl,
   });
-  return api;
+  return { ...api, bitcoinUrl };
 }

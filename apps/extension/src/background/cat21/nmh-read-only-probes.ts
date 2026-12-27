@@ -36,6 +36,7 @@
  *   in : { type: 'cat21_ord_status',  id: string }
  *   out: { type: 'cat21_ord_status:result',
  *          payload: { reachable: boolean, ... } }
+ *          or { error } on a network that has no cat21-ord
  *
  * Everything is dependency-injected so the spec can drive the
  * handler without a real `chrome.runtime.connectNative` port or a
@@ -47,6 +48,8 @@
  * limits) come back. The point of cat-21 mode is that the agent can
  * orient itself without bothering the user.
  */
+import { NoServerError } from '@leather.io/models';
+
 /** Reply envelope shape; the host parses `type.endsWith(':result')`. */
 // HACK -- Cat21: removed `export` (post-message envelope shape; consumers construct inline). HARD RULE #5.
 interface ReadOnlyProbeReply {
@@ -114,7 +117,7 @@ interface HandleReadOnlyProbeDeps {
   orderbookAsks(page: number): Promise<unknown>;
   /** A page (from 1, by own cats) of the open bids on the account's own cats. */
   orderbookBids(page: number): Promise<unknown>;
-  /** Returns the cat21-ord status snapshot, or `{reachable:false}` on error. */
+  /** The cat21-ord status snapshot; `NoServerError` on a network that has no cat21-ord. */
   readCat21OrdStatus(): Promise<Cat21OrdStatusSnapshot>;
 }
 
@@ -181,6 +184,10 @@ export async function handleReadOnlyProbe(
         const status = await deps.readCat21OrdStatus();
         return { type: 'cat21_ord_status:result', payload: status };
       } catch (err) {
+        // Without a cat21-ord nothing can be down, so the answer does not say `reachable`.
+        if (err instanceof NoServerError) {
+          return { type: 'cat21_ord_status:result', payload: { error: err.message } };
+        }
         return {
           type: 'cat21_ord_status:result',
           payload: { reachable: false, error: errorMessage(err) },

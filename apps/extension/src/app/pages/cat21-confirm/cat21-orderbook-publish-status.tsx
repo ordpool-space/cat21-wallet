@@ -1,6 +1,7 @@
 import { Flex, styled } from 'leather-styles/jsx';
 import { NBSP } from 'ordpool-sdk/core';
 
+import { noOrderbookSentence } from '@leather.io/models';
 import { Button } from '@leather.io/ui';
 
 import {
@@ -39,6 +40,8 @@ function errorCopy(error: Cat21OrderbookError): string {
       return 'Network mismatch between the wallet and the orderbook.';
     case 'rate-limited':
       return 'Too many asks in a short time. Wait a minute and try again.';
+    case 'no-orderbook':
+      return noOrderbookSentence;
     case 'network-error':
       return 'Could not reach the orderbook. Check your connection and try again.';
     case 'rejected':

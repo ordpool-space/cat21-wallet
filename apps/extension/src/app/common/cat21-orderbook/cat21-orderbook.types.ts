@@ -25,9 +25,6 @@
 import type { BidRefusalCode } from '@shared/cat21/bid-refusals';
 import { ASK_IS_OPEN } from '@shared/cat21/outcome-unknown';
 
-/** The orderbook backend. Same instance cat21.space talks to. */
-export const CAT21_ORDERBOOK_BASE_URL = 'https://backend2.cat21.space';
-
 /**
  * POST /api/v1/asks request body, field-for-field mirror of the
  * backend's CreateAskDto. The backend cross-checks every claim
@@ -96,6 +93,8 @@ type Cat21OrderbookBidErrorCode =
   | 'session-rejected'
   /** Any other answer: a 5xx, a code that is not listed, a body that cannot be read. */
   | 'rejected'
+  /** The network has no orderbook, so nobody was asked. */
+  | 'no-orderbook'
   /** Fetch failed / backend unreachable. */
   | 'network-error';
 
@@ -142,6 +141,8 @@ export type Cat21OrderbookErrorCode =
   | 'rate-limited'
   /** Anything else the backend rejected (bad DTO, unknown code). */
   | 'rejected'
+  /** The network has no orderbook, so nobody was asked. */
+  | 'no-orderbook'
   /** Fetch failed / backend unreachable. */
   | 'network-error';
 

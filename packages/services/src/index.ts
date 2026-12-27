@@ -17,7 +17,6 @@ export * from './collectibles/cat21-asset.service';
 export { mapOrdCat21ToCat21Asset } from './collectibles/collectibles.utils';
 export * from './infrastructure/api/cat21-ord/cat21-ord-api.client';
 export * from './infrastructure/api/cat21-ord/cat21-ord-api.schema';
-export * from './infrastructure/api/cat21-ord/cat21-ord-api.utils';
 /* HACK -- Cat21: the reading of a broadcast's answer and the agent-mode
  * policy live in ordpool-sdk (CLAUDE.md scope cut). */
 export * from './coin-selection/bitcoin-coin-selection.service';

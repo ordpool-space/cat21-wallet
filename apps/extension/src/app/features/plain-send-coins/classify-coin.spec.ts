@@ -13,10 +13,7 @@ import { ordAnswers, palindromeSat } from './plain-send-coins.fixtures';
  * network rejects, so it is never read as clean.
  */
 
-vi.mock('@leather.io/services', () => ({
-  getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
-  getCat21OrdBasePath: () => 'https://ord.cat21.space',
-}));
+vi.mock('@leather.io/services', () => ({}));
 
 const outpoint = `${'7'.repeat(64)}:0`;
 

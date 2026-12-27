@@ -6,9 +6,3 @@ describe('the guard around the ways to ask a server', () => {
   it.todo('sends no cookies and no referrer with a fetch');
   it.todo('writes each refusal without the query and keeps it where the browser tests read it');
 });
-
-describe('the callers and their network', () => {
-  it.todo('ask on regtest the servers of this computer, for cats, content, asks and bids');
-  it.todo('ask nobody for a cat on a test network');
-  it.todo('read the fee rates of a test network from its own bitcoin API');
-});

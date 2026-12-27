@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { NoServerError } from '@leather.io/models';
+
 import { handleReadOnlyProbe, isReadOnlyProbeRequest } from './nmh-read-only-probes';
 
 describe('isReadOnlyProbeRequest', () => {
@@ -98,6 +100,24 @@ describe('handleReadOnlyProbe', () => {
     expect(reply).toEqual({
       type: 'cat21_ord_status:result',
       payload: { reachable: false, error: 'ECONNREFUSED' },
+    });
+  });
+
+  it('cat21_ord_status on a network without a cat21-ord says so, with no word on an outage', async () => {
+    const reply = await handleReadOnlyProbe(
+      { type: 'cat21_ord_status', id: 'r1' },
+      {
+        listCatsAtActiveAccount: () => Promise.reject(new Error('not called')),
+        readWalletStatus: () => Promise.reject(new Error('not called')),
+        orderbookAsks: () => Promise.reject(new Error('not called')),
+        orderbookBids: () => Promise.reject(new Error('not called')),
+        readFeeRates: () => Promise.reject(new Error('not called')),
+        readCat21OrdStatus: () => Promise.reject(new NoServerError('cat21-ord', 'testnet4')),
+      }
+    );
+    expect(reply).toEqual({
+      type: 'cat21_ord_status:result',
+      payload: { error: 'Cats are not listed on this network.' },
     });
   });
 

@@ -126,12 +126,33 @@ export function serverFor(
   return server?.url ?? null;
 }
 
-/** `serverFor`, for a caller that cannot go on without the server. */
+/** What a person or an agent reads on a network without a cat21-ord. */
+export const catsNotListedSentence = 'Cats are not listed on this network.';
+/** What a person or an agent reads on a network without an orderbook. */
+export const noOrderbookSentence = 'There is no orderbook on this network.';
+
+function noServerText(purpose: ServerPurpose, network: ServerNetwork | 'testnet') {
+  if (purpose === 'cat21-ord') return catsNotListedSentence;
+  if (purpose === 'orderbook') return noOrderbookSentence;
+  return `no ${purpose} server for ${network}`;
+}
+
+/** The table names no server for the purpose on the network, so nobody was asked. */
+export class NoServerError extends Error {
+  constructor(
+    readonly purpose: ServerPurpose,
+    network: ServerNetwork | 'testnet'
+  ) {
+    super(noServerText(purpose, network));
+  }
+}
+
+/** `serverFor`, for a caller that cannot go on without the server: rejects with `NoServerError`. */
 export function requireServerFor(
   purpose: ServerPurpose,
   network: ServerNetwork | 'testnet'
 ): string {
   const server = serverFor(purpose, network);
-  if (server === null) throw new Error(`no ${purpose} server for ${network}`);
+  if (server === null) throw new NoServerError(purpose, network);
   return server;
 }

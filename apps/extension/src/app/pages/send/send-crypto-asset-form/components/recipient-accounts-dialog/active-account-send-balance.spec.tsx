@@ -34,10 +34,7 @@ const reads = vi.hoisted(() => {
   return stub;
 });
 
-vi.mock('@leather.io/services', () => ({
-  getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
-  getCat21OrdBasePath: () => 'https://ord.cat21.space',
-}));
+vi.mock('@leather.io/services', () => ({}));
 // The private-mode text needs the store; it shows its children when private mode is off.
 vi.mock('@app/components/privacy/private-text', () => ({
   PrivateText: ({ children }: { children: ReactNode }) => children,

@@ -52,7 +52,6 @@ vi.mock('@app/query/bitcoin/utxos/utxos.query', () => ({
   useGetAccountUtxosQuery: () => coinQuery.current,
 }));
 vi.mock('@leather.io/services', () => ({
-  getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
   emptyUtxos: { available: [], confirmed: [], inbound: [], outbound: [] },
   getHttpCacheService: () => ({ clear: () => Promise.resolve() }),
   getUtxosService: () => ({ getAccountUtxos: () => Promise.resolve() }),

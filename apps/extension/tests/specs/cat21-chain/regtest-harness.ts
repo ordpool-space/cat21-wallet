@@ -27,6 +27,8 @@ import {
 } from 'ordpool-sdk/e2e';
 import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
+import { requireServerFor } from '@leather.io/models';
+
 /**
  * A route can fire while the context is being torn down: the test body finished,
  * but an in-flight wallet fetch is still routing. The teardown then surfaces as
@@ -82,8 +84,8 @@ export function ignoreClosedContext(
  *   - Every wallet Bitcoin request is `http://localhost:3011/...`;
  *     interception forwards it to the stack's rbitcoin, or lets it pass when
  *     the stack listens at that very address.
- *   - cat21-ord is hardcoded to ord.cat21.space in the wallet; interception
- *     rewrites that host to the stack's cat21-ord.
+ *   - cat21-ord, the full ord and the orderbook are the regtest rows of the
+ *     wallet's table of servers; interception forwards each to the stack's.
  */
 
 // Which stack this is comes from the environment of its slot (ordpool-sdk
@@ -124,7 +126,10 @@ function orderbookUrl(): string {
 /** The built-in regtest network (mode='regtest', so bcrt address derivation). */
 export const REGTEST_NETWORK_ID = 'regtest';
 /** Host of every wallet Bitcoin request on regtest. */
-const WALLET_BITCOIN_HOST = 'localhost:3011';
+const WALLET_BITCOIN_HOST = new URL(requireServerFor('bitcoin-api', 'regtest')).host;
+const WALLET_CAT21_ORD = requireServerFor('cat21-ord', 'regtest');
+const WALLET_ORD = requireServerFor('ord', 'regtest');
+const WALLET_ORDERBOOK = requireServerFor('orderbook', 'regtest');
 
 // ── bitcoind control (docker exec bitcoin-cli) ──────────────────────────────
 
@@ -956,7 +961,7 @@ export interface BroadcastCapture {
    */
   utxoResponses: number;
   /**
-   * Bodies POSTed to the CAT-21 Orderbook (backend2.cat21.space), captured so a
+   * Bodies POSTed to the CAT-21 Orderbook, captured so a
    * create-ask test can find the published ask; the request itself goes
    * to the real regtest orderbook backend (`orderbookUrl`).
    */
@@ -981,9 +986,10 @@ function txidOfRawTx(rawHex: string): string {
 
 /**
  * Install the regtest route rewrites on the browser context:
- *   - localhost:3011    -> rbitcoin (wallet Bitcoin client)
- *   - ord.cat21.space   -> cat21-ord (wallet cat21-ord client)
- *   - ord.ordpool.space -> the full ord (wallet classify scan)
+ *   - localhost:3011 -> rbitcoin (wallet Bitcoin client)
+ *   - localhost:8080 -> cat21-ord (wallet cat21-ord client)
+ *   - localhost:8081 -> the full ord (wallet classify scan)
+ *   - localhost:3333 -> the orderbook backend
  *   - the precise fee endpoint -> the SDK's captured answer (rbitcoin has no
  *     fee endpoint; the mint uses the form's rate)
  *
@@ -1028,13 +1034,9 @@ export async function installRegtestRoutes(
 
   // cat21-ord client host rewrite.
   await context.route(
-    url => url.hostname === 'ord.cat21.space',
+    url => url.origin === WALLET_CAT21_ORD,
     ignoreClosedContext(async route => {
-      const target = route
-        .request()
-        .url()
-        .replace('https://ord.cat21.space', ordUrl())
-        .replace('http://ord.cat21.space', ordUrl());
+      const target = route.request().url().replace(WALLET_CAT21_ORD, ordUrl());
       const resp = await route.fetch({ url: target });
       const bodyText = await resp.text();
       await route.fulfill({ response: resp, body: bodyText });
@@ -1042,33 +1044,29 @@ export async function installRegtestRoutes(
   );
 
   // Full-ord host rewrite: the four-class funding-safety scan reads
-  // inscriptions + runes + rare sats from `ord.ordpool.space`. cat21-ord
+  // inscriptions + runes + rare sats from the full ord. cat21-ord
   // (--index-cat21) cannot answer these, so every cat21 action that selects
   // funding hits this host per candidate; forward it to the stock ord.
   await context.route(
-    url => url.hostname === 'ord.ordpool.space',
+    url => url.origin === WALLET_ORD,
     ignoreClosedContext(async route => {
-      const target = route
-        .request()
-        .url()
-        .replace('https://ord.ordpool.space', ordStockUrl())
-        .replace('http://ord.ordpool.space', ordStockUrl());
+      const target = route.request().url().replace(WALLET_ORD, ordStockUrl());
       const resp = await route.fetch({ url: target });
       const bodyText = await resp.text();
       await route.fulfill({ response: resp, body: bodyText });
     })
   );
 
-  // CAT-21 Orderbook: forward backend2.cat21.space to the REAL cat21-indexer
+  // CAT-21 Orderbook: forward the wallet's requests to the REAL cat21-indexer
   // backend running locally against regtest. The ask POST (with its
   // BIP-322 session headers + body) is replayed verbatim; the backend verifies
   // the session, cross-checks cat ownership against the local cat21-ord, and
   // persists the ask in MariaDB. No stub.
   await context.route(
-    url => url.hostname === 'backend2.cat21.space',
+    url => url.origin === WALLET_ORDERBOOK,
     ignoreClosedContext(async route => {
       const req = route.request();
-      const target = req.url().replace(/https?:\/\/backend2\.cat21\.space/, orderbookUrl());
+      const target = req.url().replace(WALLET_ORDERBOOK, orderbookUrl());
       if (req.method() === 'POST') {
         capture.orderbookPosts.push({
           path: new URL(req.url()).pathname,

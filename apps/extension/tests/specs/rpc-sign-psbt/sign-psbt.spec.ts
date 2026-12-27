@@ -241,6 +241,12 @@ test.describe('Sign PSBT', () => {
     return id;
   }
 
+  /** HACK -- Cat21: the testnet's bitcoin API answers for its fee rates too. */
+  function answerFeeRates(context: BrowserContext) {
+    if (!testnet) throw new Error('The testnet is not running');
+    return answerTestnetFeeRates(context, testnet.bitcoinUrl);
+  }
+
   /** HACK -- Cat21: the network has the coins the PSBT spends, as the PSBT describes them. */
   function publishCoins(hex: string) {
     if (!testnet) throw new Error('The testnet is not running');
@@ -292,7 +298,7 @@ test.describe('Sign PSBT', () => {
     context,
   }) => {
     // HACK -- Cat21: a fee as high as this one is compared with the present rates.
-    const ratesRead = await answerTestnetFeeRates(context);
+    const ratesRead = await answerFeeRates(context);
     const psbt = createTestPsbt();
     const reqPromise = interceptBroadcastRequest(context, answerWithTxid);
     const [result] = await Promise.all([
@@ -315,7 +321,7 @@ test.describe('Sign PSBT', () => {
 
   test('that only requested inputs are signed', async ({ page, context }) => {
     // HACK -- Cat21: a fee as high as this one is compared with the present rates.
-    const ratesRead = await answerTestnetFeeRates(context);
+    const ratesRead = await answerFeeRates(context);
     const psbt = createTestPsbt();
     const [result] = await Promise.all([
       initiatePsbtSigning(page)({
@@ -336,7 +342,7 @@ test.describe('Sign PSBT', () => {
 
   test('that the request can be signed and broadcast', async ({ page, context }) => {
     // HACK -- Cat21: a fee as high as this one is compared with the present rates.
-    const ratesRead = await answerTestnetFeeRates(context);
+    const ratesRead = await answerFeeRates(context);
     const psbt = createTestPsbt();
     const requestPromise = interceptBroadcastRequest(context, answerWithTxid);
 
@@ -375,7 +381,7 @@ test.describe('Sign PSBT', () => {
 
   test('that the request to sign can be canceled', async ({ page, context }) => {
     // HACK -- Cat21: a fee as high as this one is compared with the present rates.
-    const ratesRead = await answerTestnetFeeRates(context);
+    const ratesRead = await answerFeeRates(context);
     const psbt = createTestPsbt();
     const [result] = await Promise.all([
       initiatePsbtSigning(page)({
@@ -423,7 +429,7 @@ test.describe('Sign PSBT', () => {
 
   test('that failed broadcasts return an error to the app', async ({ page, context }) => {
     // HACK -- Cat21: a fee as high as this one is compared with the present rates.
-    const ratesRead = await answerTestnetFeeRates(context);
+    const ratesRead = await answerFeeRates(context);
     const psbt = createTestPsbt();
     const requestPromise = interceptBroadcastRequest(context, route =>
       route.fulfill(refusedByNode)
@@ -457,7 +463,7 @@ test.describe('Sign PSBT', () => {
   // HACK -- Cat21: the server's answer does not say whether the network has it.
   test('that an unknown outcome is told as unknown', async ({ page, context }) => {
     // A fee as high as this one is compared with the present rates.
-    const ratesRead = await answerTestnetFeeRates(context);
+    const ratesRead = await answerFeeRates(context);
     const psbt = createTestPsbt();
     const requestPromise = interceptBroadcastRequest(context, route =>
       route.fulfill({ status: 502, body: 'an error, it failed' })

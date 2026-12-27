@@ -49,7 +49,7 @@ function scanWith(utxos: (typeof CAT)[]): DescriptorScan {
   };
 }
 
-function service(networkId: 'mainnet' | 'testnet4') {
+function service(networkId: 'mainnet' | 'regtest' | 'testnet4') {
   const settings: SettingsService = {
     getSettings: () => ({
       network: defaultNetworksKeyedById[networkId],
@@ -70,15 +70,18 @@ function service(networkId: 'mainnet' | 'testnet4') {
 }
 
 describe('UtxosService.getDescriptorUtxos', () => {
-  it('on mainnet routes the UTXO cat21-ord reports as holding a cat into protected, never available', async () => {
-    const { utxos } = service('mainnet');
-    const totals = await utxos.getDescriptorUtxos('f', 'wpkh(xpub)');
-    expect(totals.protected.map(u => u.txid)).toEqual([CAT.txid]);
-    expect(totals.available.map(u => u.txid)).toEqual([PLAIN.txid]);
-  });
+  it.each(['mainnet', 'regtest'] as const)(
+    'on %s routes the UTXO cat21-ord reports as holding a cat into protected, never available',
+    async networkId => {
+      const { utxos } = service(networkId);
+      const totals = await utxos.getDescriptorUtxos('f', 'wpkh(xpub)');
+      expect(totals.protected.map(u => u.txid)).toEqual([CAT.txid]);
+      expect(totals.available.map(u => u.txid)).toEqual([PLAIN.txid]);
+    }
+  );
 
-  it('INTENDED BOUNDARY: off mainnet no cat21-ord probe runs and the protected bucket is empty', async () => {
-    // WAL HARD RULE #2 applies on mainnet only: testnet and signet have no
+  it('INTENDED BOUNDARY: without a cat21-ord no probe runs and the protected bucket is empty', async () => {
+    // WAL HARD RULE #2 applies where the table of servers has a cat21-ord: testnet and signet have no
     // cat21-ord, and probing anyway would (fail closed) lock every UTXO and
     // block every send there. This pins that boundary as a decision.
     const { utxos, fetchOutput } = service('testnet4');

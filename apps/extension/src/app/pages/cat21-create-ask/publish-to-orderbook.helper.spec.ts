@@ -1,6 +1,7 @@
 import { cat21OrdKeyOfCat, parseCatId } from 'ordpool-sdk/core';
 import { describe, expect, it, vi } from 'vitest';
 
+import { NoServerError } from '@leather.io/models';
 import type { OrdCat21, OrdOutput } from '@leather.io/services';
 
 import { Cat21AskPublishError } from '@app/common/cat21-orderbook/cat21-orderbook.types';
@@ -147,6 +148,17 @@ describe('publishFailureOf: what the sell form shows for a failed publish', () =
         )
       )
     ).toEqual({ code: 'cats-bundle-drift', detail: 'bundle changed' });
+  });
+
+  it('says that the network has no orderbook, and nothing of the kind without a cat21-ord', () => {
+    expect(publishFailureOf(new NoServerError('orderbook', 'testnet4'))).toEqual({
+      code: 'no-orderbook',
+      detail: 'There is no orderbook on this network.',
+    });
+    expect(publishFailureOf(new NoServerError('cat21-ord', 'testnet4'))).toEqual({
+      code: 'network-error',
+      detail: 'Cats are not listed on this network.',
+    });
   });
 
   it('shows any other failure as a network error with its message', () => {

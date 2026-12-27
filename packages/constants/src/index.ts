@@ -10,8 +10,6 @@ import type {
   StxAsset,
 } from '@leather.io/models';
 
-export const gaiaUrl = 'https://hub.blockstack.org';
-
 export const ZERO_INDEX = 0;
 
 export const HIRO_EXPLORER_URL = 'https://explorer.hiro.so';
@@ -19,8 +17,8 @@ export const MEMPOOL_BASE_URL = 'https://mempool.space';
 /**
  * Explorer the wallet sends users to for mainnet transactions and blocks:
  * ordpool.space decodes the CAT-21 marker on a transaction. MEMPOOL_BASE_URL
- * serves the test networks only (their fee rates and bitcoin API, and the
- * testnet3, testnet4 and signet explorer links); ordpool v2 is mainnet-only.
+ * serves the explorer links of testnet3, testnet4 and signet only; ordpool v2
+ * is mainnet-only.
  */
 export const ORDPOOL_BASE_URL = 'https://ordpool.space';
 /** Cat detail pages, the public home of a cat. */

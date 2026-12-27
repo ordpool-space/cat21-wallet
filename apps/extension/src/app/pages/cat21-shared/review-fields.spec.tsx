@@ -31,6 +31,7 @@ vi.mock('@app/store/accounts/account', () => ({
 }));
 vi.mock('@app/store/networks/networks.selectors', () => ({
   useCurrentNetworkId: () => wallet.network,
+  useCurrentNetwork: () => ({ chain: { bitcoin: { bitcoinNetwork: wallet.network } } }),
 }));
 vi.mock('@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks', () => ({
   useNativeSegwitAccountIndexAddressIndexZero: () => OWN,

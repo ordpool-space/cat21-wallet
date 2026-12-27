@@ -1,5 +1,7 @@
 import type { Cat21BidRejectionReason, VerifyBip322RejectionReason } from 'ordpool-sdk/core';
 
+import { noOrderbookSentence } from '@leather.io/models';
+
 import { BID_IS_KEPT, type BidTries } from './kept-bids';
 
 /** One refusal: the status it comes with, and what is said after "it is not posted". */
@@ -221,6 +223,11 @@ export function createBidAttempt(tries: BidTries) {
       tries.open += 1;
       const result = await post();
       if (result.ok) return;
+      if (result.error.code === 'no-orderbook') {
+        // Nobody was asked, so this try cannot be posted.
+        tries.open -= 1;
+        throw new Error(noOrderbookSentence, { cause: result.error });
+      }
       const failure = new BidPostError(result.error.code, earlierMayBePosted, {
         cause: result.error,
       });

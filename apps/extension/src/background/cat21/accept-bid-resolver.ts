@@ -24,6 +24,10 @@
  */
 import { type CatId, isCatId, parseCatId } from 'ordpool-sdk/core';
 
+import { NoServerError } from '@leather.io/models';
+
+import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
+
 import type { Cat21AcceptBidIntent, Cat21RpcResult } from './types';
 
 /** A bid id as the orderbook assigns it: a UUID v4, as `orderbook_bids` checks it. */
@@ -39,6 +43,33 @@ export interface AcceptBidPorts {
   catSatpoint(catId: CatId): Promise<string>;
   /** The orderbook's open bids on one coin, raw JSON. */
   bidsOnOutpoint(txid: string, vout: number): Promise<unknown>;
+}
+
+/**
+ * How long the cat21-ord read of a `cat21_accept_bid` may take, as long as an
+ * orderbook read (`cat21-deps-io.ts`): it runs in the autonomous queue, so a read that never answers
+ * must not hold the calls behind it.
+ */
+const CAT21_ORD_READ_TIMEOUT_MS = 10_000;
+
+/** Where cat21-ord has the cat now, for `cat21_accept_bid`; the agent reads why it is not known. */
+export async function readCatSatpoint(
+  client: Parameters<typeof fetchCatById>[0],
+  catId: CatId
+): Promise<string> {
+  try {
+    const cat = await fetchCatById(client, catId, {
+      skipCache: true,
+      signal: AbortSignal.timeout(CAT21_ORD_READ_TIMEOUT_MS),
+    });
+    return cat.satpoint;
+  } catch (err) {
+    // The network has no cat21-ord, so another id or another try changes nothing.
+    if (err instanceof NoServerError) throw err;
+    throw new Error(
+      `cat21-ord did not answer for ${catId} in time or does not know it: take the id from list_cats and try again`
+    );
+  }
 }
 
 type AcceptBidResolution =

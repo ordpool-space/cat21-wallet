@@ -17,6 +17,8 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
+import { serverFor } from '@leather.io/models';
+
 import { AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY } from '@shared/storage/agent-limits-keys';
 import { goesWithWallet } from '@shared/storage/goes-with-wallet';
 import { SPEND_LEDGER_DAMAGED_KEY, SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
@@ -291,9 +293,10 @@ describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', (
 
   it('the orderbook POST targets backend2.cat21.space and that host is in the manifest', () => {
     const client = read(
-      join(EXTENSION_ROOT, 'src/app/common/cat21-orderbook/cat21-orderbook.types.ts')
+      join(EXTENSION_ROOT, 'src/app/common/cat21-orderbook/cat21-orderbook-client.ts')
     );
-    expect(client).toContain("'https://backend2.cat21.space'");
+    expect(client.match(/erverFor\('orderbook', args\.network\)/gu)).toHaveLength(4);
+    expect(serverFor('orderbook', 'mainnet')).toBe('https://backend2.cat21.space');
     const manifest = read(join(EXTENSION_ROOT, 'scripts/generate-manifest.js'));
     expect(manifest).toContain("'https://backend2.cat21.space/*'");
   });
@@ -1110,7 +1113,7 @@ describe('HARD RULE #2: no spend auto-spends a coin that is not proven clean', (
       .filter(file => !/\.spec\.tsx?$/u.test(file))
       .filter(file => file.includes(MODULE.slice(0, -1)))
       .filter(file => !file.endsWith('content-index-endpoints.ts'))
-      .filter(file => /\bgetCat21OrdBasePath\(/u.test(liveCode(read(file))))
+      .filter(file => /\b(?:serverFor|requireServerFor)\('cat21-ord'/u.test(liveCode(read(file))))
       .map(file => relative(SRC, file));
     expect(offenders).toEqual([]);
   });
@@ -3193,10 +3196,8 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     }
     expect(
       read(join(REPO_ROOT, 'packages/services/src/infrastructure/api/ordpool/ordpool-prices.ts'))
-    ).toContain('const ordpoolPricesUrl = `${ORDPOOL_API_URL}/api/v1/prices`;');
-    expect(read(join(REPO_ROOT, 'packages/models/src/network/network.model.ts'))).toContain(
-      "export const ORDPOOL_API_URL = 'https://api.ordpool.space';"
-    );
+    ).toContain("const ordpoolPricesUrl = requireServerFor('price', 'mainnet');");
+    expect(serverFor('price', 'mainnet')).toBe('https://api.ordpool.space/api/v1/prices');
     expect(code('src/app/query/common/market-data/vendors/ordpool-market-data.query.ts')).toContain(
       'queryFn: () => fetchOrdpoolPrices(),'
     );

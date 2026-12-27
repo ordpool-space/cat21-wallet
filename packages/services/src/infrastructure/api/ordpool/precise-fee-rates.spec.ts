@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { defaultNetworksKeyedById } from '@leather.io/models';
 
+import { HttpCacheService } from '../../cache/http-cache.service';
+import { OrdpoolFeeRatesClient } from './ordpool-fee-rates.client';
 import { fetchPreciseFeeRates, preciseFeesUrl } from './precise-fee-rates';
 
 // A real answer of https://api.ordpool.space/api/v1/fees/precise,
@@ -18,6 +20,34 @@ function jsonResponse(body: string): Response {
   });
 }
 
+class NoCache extends HttpCacheService {
+  fetchWithCacheInternal<T>(_key: unknown[], fetchFn: () => Promise<T>): Promise<T> {
+    return fetchFn();
+  }
+  clearInternal(): Promise<void> {
+    return Promise.resolve();
+  }
+}
+
+/** Where a wallet asks for its rates on `networkId` with the bitcoin API the person entered. */
+async function askedWithEnteredApi(
+  networkId: 'mainnet' | 'testnet' | 'testnet4' | 'signet' | 'regtest',
+  bitcoinUrl: string
+) {
+  const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(CAPTURED_PRECISE_FEES));
+  vi.stubGlobal('fetch', fetchMock);
+  const builtIn = defaultNetworksKeyedById[networkId];
+  const network = {
+    ...builtIn,
+    chain: { ...builtIn.chain, bitcoin: { ...builtIn.chain.bitcoin, bitcoinUrl } },
+  };
+  const client = new OrdpoolFeeRatesClient(new NoCache(), {
+    getSettings: () => ({ network, quoteCurrency: 'USD', assetVisibility: {} }),
+  });
+  await client.fetchBitcoinFeeRates();
+  return fetchMock.mock.calls.map(([url]) => url);
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -28,31 +58,35 @@ describe('preciseFeesUrl', () => {
     ['testnet', 'https://mempool.space/testnet/api/v1/fees/precise'],
     ['testnet4', 'https://mempool.space/testnet4/api/v1/fees/precise'],
     ['signet', 'https://mempool.space/signet/api/v1/fees/precise'],
+    ['regtest', 'http://localhost:3011/v1/fees/precise'],
   ] as const)('asks for the %s rates at %s', (networkId, url) => {
-    const { bitcoinNetwork, bitcoinUrl } = defaultNetworksKeyedById[networkId].chain.bitcoin;
-    expect(preciseFeesUrl(bitcoinNetwork, bitcoinUrl)).toBe(url);
+    expect(preciseFeesUrl(defaultNetworksKeyedById[networkId].chain.bitcoin.bitcoinUrl)).toBe(url);
+  });
+});
+
+describe('the rates of a network the person entered', () => {
+  it('come on mainnet from the server on this computer it names, not from ordpool', async () => {
+    expect(await askedWithEnteredApi('mainnet', 'http://localhost:3999/api')).toEqual([
+      'http://localhost:3999/api/v1/fees/precise',
+    ]);
   });
 
-  it('asks ordpool for mainnet rates whatever bitcoin API the network names', () => {
-    expect(preciseFeesUrl('mainnet', 'https://example.com/api')).toBe(MAINNET_URL);
+  it('come on each test network from the server on this computer it names, not from the public test API', async () => {
+    expect(await askedWithEnteredApi('testnet', 'http://localhost:3103/api')).toEqual([
+      'http://localhost:3103/api/v1/fees/precise',
+    ]);
+    expect(await askedWithEnteredApi('testnet4', 'http://localhost:3104/api')).toEqual([
+      'http://localhost:3104/api/v1/fees/precise',
+    ]);
+    expect(await askedWithEnteredApi('signet', 'http://localhost:3105/api')).toEqual([
+      'http://localhost:3105/api/v1/fees/precise',
+    ]);
   });
 
-  it('asks mempool.space’s public test API whatever bitcoin API a test network names', () => {
-    expect(preciseFeesUrl('testnet3', 'https://example.com/api')).toBe(
-      'https://mempool.space/testnet/api/v1/fees/precise'
-    );
-    expect(preciseFeesUrl('testnet4', 'https://example.com/api')).toBe(
-      'https://mempool.space/testnet4/api/v1/fees/precise'
-    );
-    expect(preciseFeesUrl('signet', 'https://example.com/api')).toBe(
-      'https://mempool.space/signet/api/v1/fees/precise'
-    );
-  });
-
-  it('asks a regtest network’s own bitcoin API, the only one that knows its mempool', () => {
-    expect(preciseFeesUrl('regtest', 'http://localhost:3011')).toBe(
-      'http://localhost:3011/v1/fees/precise'
-    );
+  it('come on regtest from the server on this computer it names, not from the built-in regtest', async () => {
+    expect(await askedWithEnteredApi('regtest', 'http://localhost:3010/api/proxy')).toEqual([
+      'http://localhost:3010/api/proxy/v1/fees/precise',
+    ]);
   });
 });
 
