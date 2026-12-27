@@ -1,6 +1,7 @@
 /**
  * The session entry with the transactions this wallet sent itself and does not know the
- * outcome of. Only the service worker reads and writes it (`own-sends.ts`).
+ * outcome of. Only the service worker reads and writes it (`own-sends.ts`), and it goes
+ * with the wallet (`goes-with-wallet.ts`).
  */
 export const OWN_SENDS_KEY = 'cat21:own-sends';
 

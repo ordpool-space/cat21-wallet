@@ -3403,7 +3403,9 @@ describe('the coins of this wallet’s transactions have one keeper, the service
     expect(main).toMatch(
       /const sentTransactions = createSentTransactions\(\{\s*area: chrome\.storage\.session,\s*inTurn: sessionRecordsInTurn,\s*readWalletId: storedWalletId,/u
     );
-    expect(goesWithWallet.isOfSession('cat21:sent-transactions')).toBe(true);
+    for (const entry of ['cat21:sent-transactions', 'cat21:own-sends', 'cat21:send-again']) {
+      expect(goesWithWallet.isOfSession(entry)).toBe(true);
+    }
     expect(goesWithWallet.isOfSession('cat21:spent-coins')).toBe(false);
     expect(main).toContain('sent: sentTransactions,');
     const naming = code.filter(({ text }) => text.includes('cat21:sent-transactions'));
@@ -3427,6 +3429,7 @@ describe('the coins of this wallet’s transactions have one keeper, the service
     expect(naming(/\bOWN_SENDS_KEY\b/u)).toEqual([
       'app/query/bitcoin/transaction/use-own-sends.ts',
       'background/cat21/own-sends.ts',
+      'shared/storage/goes-with-wallet.ts',
       'shared/storage/own-sends-keys.ts',
     ]);
     // The signed transaction: one module writes and reads it; it goes with the unlock and

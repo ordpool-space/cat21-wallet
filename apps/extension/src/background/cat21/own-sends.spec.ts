@@ -163,16 +163,19 @@ describe('a record goes with the notes of the coins', () => {
       expect(area.set).toHaveBeenCalledTimes(1);
       expect(area.set.mock.calls[0][0]).toEqual({
         'cat21:spent-coins': expect.anything(),
-        [KEY]: [
-          expect.objectContaining({
-            txid: spendOf(TO_ALICE).txid,
-            payouts: [
-              { script: ALICE, sats: 1_000 },
-              { script: CHANGE, sats: 700 },
-            ],
-            outcome: { is: 'open' },
-          }),
-        ],
+        [KEY]: {
+          walletId: 'this wallet',
+          sends: [
+            expect.objectContaining({
+              txid: spendOf(TO_ALICE).txid,
+              payouts: [
+                { script: ALICE, sats: 1_000 },
+                { script: CHANGE, sats: 700 },
+              ],
+              outcome: { is: 'open' },
+            }),
+          ],
+        },
       });
       return Promise.resolve(new Response(spendOf(TO_ALICE).txid));
     });
@@ -190,10 +193,31 @@ describe('a record goes with the notes of the coins', () => {
 
   it('records that cannot be read: nothing is sent', async () => {
     const { items, post, send } = browserSession();
-    items.set(KEY, [{ txid: 'no txid' }]);
+    items.set(KEY, { walletId: 'this wallet', sends: [{ txid: 'no txid' }] });
     await expect(send(order(TO_ALICE))).rejects.toMatchObject({ reason: 'spent-coins-unreadable' });
     expect(post).not.toHaveBeenCalled();
     expect(items.has('cat21:spent-coins')).toBe(false);
+  });
+
+  it('they are of one wallet: the first of another one begins them anew', async () => {
+    const { ownSends, sendUnclear } = browserSession();
+    const first = await sendUnclear(TO_ALICE);
+    const second = await sendUnclear(TO_BOB);
+    const lines = await ownSends.linesOf(OWNER);
+    expect(new Set(lines.map(({ txid }) => txid))).toEqual(new Set([first, second]));
+    const next = await sendUnclear(rawTx(BOB, 900, '33'), { walletId: 'the next wallet' });
+    expect((await ownSends.linesOf(OWNER)).map(({ txid }) => txid)).toEqual([next]);
+  });
+
+  it('a wallet that went while the network was asked leaves nothing behind', async () => {
+    const { items, ownSends, readWhereabouts, sendUnclear } = browserSession();
+    await sendUnclear(TO_ALICE);
+    readWhereabouts.mockImplementationOnce(() => {
+      items.delete(KEY);
+      return Promise.resolve({ is: 'known' });
+    });
+    expect(await ownSends.linesOf(OWNER)).toEqual([]);
+    expect(items.has(KEY)).toBe(false);
   });
 
   it('both are again what they were when the last look refuses', async () => {
@@ -286,7 +310,7 @@ describe('the line on Home', () => {
     expect(await ownSends.linesOf(OWNER)).toEqual([]);
     expect(await ownSends.linesOf(OWNER)).toEqual([]);
     expect(readWhereabouts).toHaveBeenCalledTimes(1);
-    expect(items.get(KEY)).toMatchObject([{ outcome: { is: 'sent' }, payouts: [] }]);
+    expect(items.get(KEY)).toMatchObject({ sends: [{ outcome: { is: 'sent' }, payouts: [] }] });
     expect(items.get(SEND_AGAIN_KEY)).toBeNull();
   });
 
@@ -546,8 +570,11 @@ describe('earlier sends that hold up a mint of an agent', () => {
 
   function recordsIn(items: Map<string, unknown>): object[] {
     const stored = items.get(KEY);
-    if (!Array.isArray(stored)) throw new Error('no records are stored');
-    return stored;
+    if (typeof stored !== 'object' || stored === null || !('sends' in stored)) {
+      throw new Error('no records are stored');
+    }
+    if (!Array.isArray(stored.sends)) throw new Error('no records are stored');
+    return stored.sends;
   }
 
   it('do so while their outcome is open, also when nothing shows on Home', async () => {
@@ -647,10 +674,8 @@ describe('earlier sends that hold up a mint of an agent', () => {
     async knownTries => {
       const { items, ownSends, sendUnclear } = browserSession();
       await sendUnclear(FIRST);
-      items.set(
-        KEY,
-        recordsIn(items).map(record => ({ ...record, knownTries }))
-      );
+      const sends = recordsIn(items).map(record => ({ ...record, knownTries }));
+      items.set(KEY, { walletId: 'this wallet', sends });
       await expect(ownSends.holdingUpAgent(OWNER, ALICE)).rejects.toThrow('own-sends-unreadable');
     }
   );

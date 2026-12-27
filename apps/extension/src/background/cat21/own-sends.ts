@@ -3,7 +3,8 @@
  * what became of them. Not in it: what a site or a seller gets signed, since somebody else
  * sends that. In `chrome.storage.session`, like the notes of the coins (`spent-coins.ts`)
  * and in the same queue: a record is written in the one call that writes those, before the
- * request leaves.
+ * request leaves. They name the wallet they are of and go in the same step as it
+ * (`goes-with-wallet.ts`).
  *
  * One record has two readers. The line on Home is over once the network knows the
  * transaction, once a block holds one of its coins, or once its coins are free and the
@@ -123,6 +124,21 @@ function isPayout(value: unknown): value is Payout {
   return isRecord(value) && typeof value.script === 'string' && Number.isSafeInteger(value.sats);
 }
 
+interface SendsOfWallet {
+  /** The name of the wallet that sent them (`wallet-of-window.ts`). */
+  walletId: string | null;
+  sends: OwnSend[];
+}
+
+function isSendsOfWallet(value: unknown): value is SendsOfWallet {
+  return (
+    isRecord(value) &&
+    (value.walletId === null || typeof value.walletId === 'string') &&
+    Array.isArray(value.sends) &&
+    value.sends.every(isOwnSend)
+  );
+}
+
 function isOwnSend(value: unknown): value is OwnSend {
   return (
     isRecord(value) &&
@@ -201,12 +217,14 @@ export function createOwnSends(deps: OwnSendsDeps) {
     return `${network} ${txid}`;
   }
 
-  async function load(): Promise<OwnSend[]> {
-    const stored = (await area.get(OWN_SENDS_KEY))[OWN_SENDS_KEY] ?? [];
-    if (!Array.isArray(stored) || !stored.every(isOwnSend)) {
-      throw new Error('own-sends-unreadable');
-    }
+  /** The stored records with their wallet; null when nothing was sent, or the wallet went. */
+  async function loadOfWallet(): Promise<SendsOfWallet | null> {
+    const stored = (await area.get(OWN_SENDS_KEY))[OWN_SENDS_KEY] ?? null;
+    if (stored !== null && !isSendsOfWallet(stored)) throw new Error('own-sends-unreadable');
     return stored;
+  }
+  async function load(): Promise<OwnSend[]> {
+    return (await loadOfWallet())?.sends ?? [];
   }
   async function loadSendAgain(): Promise<SendAgain | null> {
     const stored = (await area.get(SEND_AGAIN_KEY))[SEND_AGAIN_KEY];
@@ -216,13 +234,15 @@ export function createOwnSends(deps: OwnSendsDeps) {
   /** Changes the records, and forgets the signed transaction once its own is over. */
   async function change(step: (sends: OwnSend[]) => OwnSend[]): Promise<void> {
     await inTurn(async () => {
-      const sends = step(await load());
+      const stored = await loadOfWallet();
+      const sends = step(stored?.sends ?? []);
       const again = await loadSendAgain();
       const isStillOpen = sends.some(
         send => again && keyOf(send) === keyOf(again) && isOpen(send) && !send.isOffHome
       );
       await area.set({
-        [OWN_SENDS_KEY]: sends,
+        // Without them the wallet went meanwhile, and nothing of it is written again.
+        ...(stored ? { [OWN_SENDS_KEY]: { ...stored, sends } } : {}),
         ...(again && !isStillOpen ? { [SEND_AGAIN_KEY]: null } : {}),
       });
     });
@@ -406,7 +426,10 @@ export function createOwnSends(deps: OwnSendsDeps) {
      */
     async recordOf(attempt: SpendAttempt, order: SendOrder): Promise<AlsoStored> {
       const { txid, network, sentOn, accountId, outpoints } = attempt;
-      const before = await load();
+      const { walletId } = order;
+      const stored = await loadOfWallet();
+      // What another wallet left behind is not of this one.
+      const before = stored?.walletId === walletId ? stored.sends : [];
       const again = await loadSendAgain();
       const earlier = before.find(send => keyOf(send) === keyOf(attempt));
       function isSharing(coins: readonly string[]) {
@@ -440,10 +463,13 @@ export function createOwnSends(deps: OwnSendsDeps) {
         again !== null && keyOf(again) !== keyOf(attempt) && isSharing(again.outpoints);
       return {
         entries: {
-          [OWN_SENDS_KEY]: [...kept, next],
+          [OWN_SENDS_KEY]: { walletId, sends: [...kept, next] },
           ...(isTaken ? { [SEND_AGAIN_KEY]: null } : {}),
         },
-        ifRefused: { [OWN_SENDS_KEY]: before, ...(isTaken ? { [SEND_AGAIN_KEY]: again } : {}) },
+        ifRefused: {
+          [OWN_SENDS_KEY]: { walletId, sends: before },
+          ...(isTaken ? { [SEND_AGAIN_KEY]: again } : {}),
+        },
       };
     },
 

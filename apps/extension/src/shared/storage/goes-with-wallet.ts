@@ -1,7 +1,7 @@
 import { logger } from '@shared/logger';
 
 import { AGENT_MODE_OFF_KEY, noAgentLimits } from './agent-limits-keys';
-import { SEND_AGAIN_KEY } from './own-sends-keys';
+import { OWN_SENDS_KEY, SEND_AGAIN_KEY } from './own-sends-keys';
 import { SENT_TRANSACTIONS_KEY } from './sent-transactions-key';
 import { SPEND_LEDGER_DAMAGED_KEY, SPEND_LEDGER_KEY } from './spend-ledger-key';
 import { UNLOCKED_KEY, UNLOCK_ID_KEY, isUnlockOf } from './unlocked-key';
@@ -9,9 +9,10 @@ import { type DAMAGED, removeLeft, removeStoredWallet, storedWalletId } from './
 
 /**
  * Entries that name the wallet they are of: an unfinished send form and an agent's request
- * that is shown, one entry each, and the transactions the wallet sent, all in one.
+ * that is shown, one entry each, the transactions the wallet sent, all in one, and likewise
+ * its payments whose outcome is not known.
  */
-const sessionPrefixes = ['form-state-', 'cat21-request-', SENT_TRANSACTIONS_KEY];
+const sessionPrefixes = ['form-state-', 'cat21-request-', SENT_TRANSACTIONS_KEY, OWN_SENDS_KEY];
 const unlockKeys = ['encryptionKey', UNLOCKED_KEY, UNLOCK_ID_KEY];
 // The signed transaction that may be sent again belongs to the unlock.
 const sessionKeys = [...unlockKeys, SEND_AGAIN_KEY];
@@ -86,7 +87,7 @@ export function clearChromeStorage(which: string | null | typeof DAMAGED) {
     // wallet it is of, and is not used for another one.
     ofUnreadableSession() {
       logger.error('The session could not be listed');
-      return [...sessionKeys, AGENT_MODE_OFF_KEY];
+      return [...sessionKeys, AGENT_MODE_OFF_KEY, OWN_SENDS_KEY];
     },
   });
 }
