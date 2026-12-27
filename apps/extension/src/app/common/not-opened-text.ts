@@ -7,6 +7,7 @@ import {
   storageUnreadableText,
   twoWalletsText,
   walletChangedText,
+  walletNotReadText,
 } from './wallet-change-texts';
 
 const notOpenedTexts = {
@@ -37,12 +38,15 @@ export function canBeSentAgain(text: string) {
 
 /**
  * What a person reads when a password did not lead to the Secret Key. It is called invalid
- * only when the key derived from it does not open the one that is there.
+ * only when the key derived from it does not open the one that is there. `isRestoreOffered` is
+ * for a page of a locked wallet: any other window can hold the last copy of the words.
  */
-export function notOpenedText(error: unknown, hasTwoWallets: boolean) {
+export function notOpenedText(error: unknown, hasTwoWallets: boolean, isRestoreOffered = false) {
   const reason = error instanceof SecretKeyNotOpenedError ? error.reason : 'unknown';
   // With two wallets under one salt a right password may fail to open one.
   if (reason === 'not-opened' && hasTwoWallets) return twoWalletsText;
+  // Restoring one of two wallets would remove both.
+  if (reason === 'unreadable' && isRestoreOffered && !hasTwoWallets) return walletNotReadText;
   return reason === 'unknown' ? notFinishedText(error) : notOpenedTexts[reason];
 }
 

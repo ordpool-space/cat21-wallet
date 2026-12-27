@@ -5150,7 +5150,7 @@ describe('a window writes only the wallet it was opened with', () => {
       'app/pages/cat21-confirm/amount-shown.ts': 2,
       'app/pages/cat21-confirm/cat21-orderbook-publish-status.tsx': 2,
       // Each with the windows it is for beside it.
-      'app/common/wallet-change-texts.ts': 12,
+      'app/common/wallet-change-texts.ts': 13,
       'app/features/container/old-window.tsx': 1,
       'app/features/container/stored-state.tsx': 1,
       'app/features/errors/app-error-boundary.tsx': 1,

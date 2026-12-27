@@ -48,6 +48,8 @@ const texts = {
   invalid: 'The password you entered is invalid',
   damaged:
     'The wallet could not read your encrypted Secret Key. This is not about your password. Do not remove or reset the wallet.',
+  restore:
+    'Your wallet could not be read. We did not delete it. Close the browser completely and open it again. If this message stays, restore your wallet with your Secret Key.',
   notChecked: 'The wallet could not check your password. Try again.',
   noSalt:
     'The wallet could not open your Secret Key with this password. If you are sure the password is right, do not remove or reset the wallet.',
@@ -152,6 +154,9 @@ function shown() {
 }
 
 describe.each(['Unlock', 'View Secret Key'])('the page "%s"', name => {
+  // Only the locked wallet has the way back. The other page belongs to a wallet that is open.
+  const cannotBeRead = name === 'Unlock' ? texts.restore : texts.damaged;
+
   it.each([
     [12, secretKey],
     [24, `${'abandon '.repeat(23)}art`],
@@ -205,6 +210,7 @@ describe.each(['Unlock', 'View Secret Key'])('the page "%s"', name => {
       const page = await openPage(name, { salt, encryptedSecretKey: damaged, secondEntry });
       page.enter(password);
       (await derivationAt(0)).end();
+      // Not to restore one: it would take the place of both.
       expect(await sentence()).toBe(texts.damaged);
     });
   });
@@ -281,16 +287,24 @@ describe.each(['Unlock', 'View Secret Key'])('the page "%s"', name => {
     const page = await openPage(name, { salt, encryptedSecretKey: damaged() });
     page.enter(password);
     (await derivationAt(0)).end();
-    expect(await sentence()).toBe(texts.damaged);
+    expect(await sentence()).toBe(cannotBeRead);
     expect(page.stored()).toEqual(page.before);
     expect(page.opened.mock.calls).toEqual([]);
     expect(openSession.mock.calls).toEqual([]);
   });
 
+  it('says to restore the wallet only where "Forgot password?" stands', async () => {
+    const page = await openPage(name, { salt, encryptedSecretKey: '' });
+    page.enter(password);
+    const isRestoreNamed = (await sentence()) === texts.restore;
+    expect(isRestoreNamed).toBe(name === 'Unlock');
+    expect(screen.queryByText('Forgot password?') !== null).toBe(isRestoreNamed);
+  });
+
   it('says so without a stored salt too', async () => {
     const page = await openPage(name, { encryptedSecretKey: encryptedSecretKey.slice(2) });
     page.enter(password);
-    expect(await sentence()).toBe(texts.damaged);
+    expect(await sentence()).toBe(cannotBeRead);
     expect(page.stored()).toEqual(page.before);
   });
 
@@ -301,7 +315,7 @@ describe.each(['Unlock', 'View Secret Key'])('the page "%s"', name => {
     const page = await openPage(name, { salt: storedSalt, encryptedSecretKey: '' });
     const asked = vi.spyOn(page.workers[0], 'postMessage');
     page.enter(password);
-    expect(await sentence()).toBe(texts.damaged);
+    expect(await sentence()).toBe(cannotBeRead);
     expect(asked.mock.calls).toEqual([]);
     expect(page.stored()).toEqual(page.before);
   });
@@ -430,6 +444,3 @@ describe.each(['Unlock', 'View Secret Key'])('the page "%s"', name => {
     }
   );
 });
-
-it.todo('only the page with "Forgot password?" says to restore a wallet that cannot be read');
-it.todo('and not even that page with two wallets in one state');

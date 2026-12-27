@@ -457,10 +457,50 @@ describe('the password of an old window', { timeout: 60_000 }, () => {
     expect(everythingStored()).toEqual(before);
     expect(messages).toEqual([]);
   });
-});
 
-it.todo('no sentence about an unreadable Secret Key sends a person out of an old window');
-it.todo('and none sends them out of the page after a crash');
+  /** The page of a window that crashed, over this state. */
+  async function showCrashPage(state: object) {
+    vi.stubGlobal('VERSION', '0.0.0');
+    // React writes the caught error to the console as well.
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { RouterErrorBoundary } = await import('@app/features/errors/app-error-boundary');
+    const { RouterProvider, createMemoryRouter } = await import('react-router');
+    const { configureStore } = await import('@reduxjs/toolkit');
+    function Crash(): null {
+      throw new Error('a crash');
+    }
+    const router = createMemoryRouter([
+      { path: '/', element: <Crash />, errorElement: <RouterErrorBoundary /> },
+    ]);
+    render(
+      <Provider store={configureStore({ reducer: () => state })}>
+        <RouterProvider router={router} />
+      </Provider>
+    );
+    await screen.findByText('Before you reload, make sure you have your Secret Key written down.');
+  }
+
+  it.each([
+    { place: 'an old window', entry: 'abcd' },
+    { place: 'the page after a crash', entry: 'abcd' },
+    { place: 'the page after a crash', entry: undefined },
+  ])(
+    'that cannot be read never sends the person out of $place: $entry',
+    async ({ place, entry }) => {
+      if (place === 'an old window') await openOldWindowWith({ entry });
+      else {
+        await (await openWindow()).make(FIRST, 'first password');
+        const { store } = await import('@app/store');
+        const state = JSON.parse(JSON.stringify(store.getState()));
+        state.softwareKeys.entities[state.softwareKeys.ids[0]].encryptedSecretKey = entry;
+        await showCrashPage(state);
+      }
+      await askFor('first password');
+      expect(await sentence()).toBe(texts.damaged);
+      expect(document.body.textContent).not.toMatch(/close the browser|restore your wallet/iu);
+    }
+  );
+});
 
 it('a window with the stored wallet closes with a lock', async () => {
   await (await openWindow()).make(FIRST, 'first password');

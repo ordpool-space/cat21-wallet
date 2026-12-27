@@ -74,14 +74,22 @@ export function RequestPassword({ onSuccess, showForgotPassword = false }: Reque
       setError('The password you entered is invalid');
       */
       logNotOpened(error);
-      setError(notOpenedText(error, hasTwoWallets));
+      setError(notOpenedText(error, hasTwoWallets, showForgotPassword));
     }
     stopWaitingMessage();
     const unlockSuccessTimeMs = performance.now();
     analytics.track('complete_unlock', {
       durationMs: unlockSuccessTimeMs - startUnlockTimeMs,
     });
-  }, [startWaitingMessage, stopWaitingMessage, unlockWallet, password, hasTwoWallets, onSuccess]);
+  }, [
+    startWaitingMessage,
+    stopWaitingMessage,
+    unlockWallet,
+    password,
+    hasTwoWallets,
+    showForgotPassword,
+    onSuccess,
+  ]);
 
   return (
     <Page>

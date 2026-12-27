@@ -62,6 +62,13 @@ export const passwordNotCheckedText = 'The wallet could not check your password.
 export const notFinishedOpeningText =
   'The wallet could not finish this step. This is not about your password. Do not remove or reset the wallet. Try again.';
 
+/**
+ * For the password page of a locked wallet, where "Forgot password?" leads to the restore. No
+ * other window says it: one can hold the last copy of the words.
+ */
+export const walletNotReadText =
+  'Your wallet could not be read. We did not delete it. Close the browser completely and open it again. If this message stays, restore your wallet with your Secret Key.';
+
 /** After a wrong password, where two wallets are stored under one salt. */
 export const twoWalletsText =
   'Two wallets were saved in this browser at the same time, so your password may not open them. Do not remove or reset anything yet. First find the Secret Key you wrote down. If you wrote down two, keep both: only they can bring your wallets back.';
