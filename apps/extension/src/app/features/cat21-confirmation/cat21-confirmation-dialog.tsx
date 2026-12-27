@@ -104,7 +104,8 @@ interface Cat21ConfirmationDialogProps {
   /** The intent came from an agent over the wallet's bridge, not from the person's click. */
   requestedByAgent?: boolean;
   /**
-   * The agent has its one answer: the values stay readable, and nothing is approved any more.
+   * The agent has its one answer: the values stay readable, nothing is approved any more and
+   * only Close is left.
    */
   isAgentAnswered?: boolean;
 }
@@ -297,6 +298,11 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
             {submitError}
           </ErrorLabel>
         ) : null}
+        {isAgentAnswered ? (
+          <styled.p textStyle="body.02" data-testid="cat21-confirmation-agent-answered">
+            The agent already has its answer to this request, so nothing more happens here.
+          </styled.p>
+        ) : null}
         {onOpenLimits ? (
           <Button
             variant="ghost"
@@ -334,7 +340,7 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
             type="button"
             data-testid="cat21-confirmation-reject"
           >
-            {copy.rejectButtonLabel}
+            {isAgentAnswered ? 'Close' : copy.rejectButtonLabel}
           </Button>
           <ApproveButton
             // Outlined once an error shows: a solid button under a red "you

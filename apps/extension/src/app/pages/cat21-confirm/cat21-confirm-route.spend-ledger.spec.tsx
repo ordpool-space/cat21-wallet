@@ -3216,6 +3216,9 @@ describe('an action an agent asks for and a person confirms', () => {
   const LOCKED_AFTER =
     'The wallet was locked or reloaded after this was signed, so nothing was sent. Start again.';
 
+  const ANSWERED =
+    'The agent already has its answer to this request, so nothing more happens here.';
+
   /** The wallet's own note of a storage that took too long: no text for a person or an agent. */
   const TIMEOUT_TEXT = 'the storage of the requests did not answer';
 
@@ -3356,10 +3359,12 @@ describe('an action an agent asks for and a person confirms', () => {
       },
       left: () => page.findByText('Left', undefined, SETTLED),
       toldWhenLeft: () => toldWhenLeft,
-      /** The values stay, and nothing is approved any more. */
+      /** The values stay, nothing is approved any more, and the last button closes. */
       async expectOver() {
         const button = await page.findByTestId('cat21-confirmation-approve', undefined, SETTLED);
         await waitFor(() => expect(button.hasAttribute('disabled')).toBe(true), SETTLED);
+        expect(page.getByTestId('cat21-confirmation-agent-answered').textContent).toBe(ANSWERED);
+        expect(page.getByTestId('cat21-confirmation-reject').textContent).toBe('Close');
       },
     };
   }
@@ -4451,6 +4456,23 @@ describe('an action an agent asks for and a person confirms', () => {
     30_000
   );
 
+  it('refused once: the notice of an earlier try takes no tick any more', async () => {
+    mocks.triesTo.mockResolvedValue(['ef'.repeat(32)]);
+    mocks.sign.mockRejectedValueOnce(new Error('not signed'));
+    const agent = await agentAsks('cat21_mint', {
+      recipient: RECIPIENT,
+      feeRate: 2,
+      mode: 'manual',
+    });
+    const open = await openWindow(agent.address);
+    const box = await open.page.findByTestId('earlier-try-checkbox', undefined, SETTLED);
+    expect(box.matches(':disabled')).toBe(false);
+    fireEvent.click(box);
+    fireEvent.click(await open.approvable());
+    await open.expectOver();
+    expect(open.page.getByTestId('earlier-try-checkbox').matches(':disabled')).toBe(true);
+  }, 30_000);
+
   it('a tab with the request, and no page behind it, is not closed', async () => {
     const agent = await agentAsks('cat21_mint', {
       recipient: RECIPIENT,
@@ -4556,6 +4578,7 @@ describe('an action an agent asks for and a person confirms', () => {
       await waitFor(() => expect(mocks.postBid).toHaveBeenCalledTimes(2), SETTLED);
       const [[first], [second]] = mocks.postBid.mock.calls;
       expect(second.psbtBase64).toBe(first.psbtBase64);
+      expect(open.page.queryByTestId('cat21-confirmation-agent-answered')).toBeNull();
     }, 30_000);
 
     it('asked for again after one it did not confirm: booked again, and both spend the coin of the cat', async () => {

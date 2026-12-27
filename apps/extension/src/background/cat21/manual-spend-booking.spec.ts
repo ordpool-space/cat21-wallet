@@ -160,6 +160,34 @@ describe("the popup's spend questions to the service worker", () => {
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(20_000);
   });
 
+  it('counts two bids on one cat, each with a coin of its own, both in full', async () => {
+    const { wires, ledger } = await harness({ policy: POLICY });
+    for (const coin of [7, 8]) {
+      const bid = btc.Transaction.fromPSBT(hex.decode(manualSendHex()));
+      const { txid: _, ...paying } = bid.getInput(0);
+      const tx = new btc.Transaction();
+      // The seller's coin with the cat, which this account does not sign.
+      tx.addInput({
+        txid: new Uint8Array(32).fill(5),
+        index: 0,
+        witnessUtxo: {
+          script: btc.OutScript.encode(btc.Address(btc.NETWORK).decode(BIP84_SECOND_ADDRESS)),
+          amount: 546n,
+        },
+      });
+      tx.addInput({ ...paying, txid: new Uint8Array(32).fill(coin) });
+      tx.addOutputAddress(BIP84_SECOND_ADDRESS, 19_546n, btc.NETWORK);
+      expect(
+        await answerCat21SpendRequest(
+          { ...BOOK, psbtHex: hex.encode(tx.toPSBT()), inputIndexes: [1] },
+          OWN_PAGE,
+          wires
+        )
+      ).toEqual({ ok: true, sats: 20_000 });
+    }
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(40_000);
+  });
+
   it("answers the day's spend from the ledger, the agent's bookings included", async () => {
     const { wires, ledger } = await harness();
     await ledger.book(ACCOUNT_ID, 7_000);
