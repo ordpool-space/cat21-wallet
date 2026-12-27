@@ -1,7 +1,7 @@
 import { bytesToHex } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
 import { requestWindow } from '@tests/unit/request-window';
-import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { RpcErrorCode } from '@leather.io/rpc';
 
@@ -9,13 +9,16 @@ import { RpcErrorMessage } from '@shared/rpc/methods/validation.utils';
 
 import { answerClosedRequests, answerReturnedDocument } from './answer-closed-request';
 import { getAddressesHandler } from './rpc-methods/get-addresses';
+import { getInfoHandler } from './rpc-methods/get-info';
 import { openHandler } from './rpc-methods/open';
 import { sendTransferHandler } from './rpc-methods/send-transfer';
 import { signMessageHandler } from './rpc-methods/sign-message';
 import { signPsbtHandler } from './rpc-methods/sign-psbt';
+import { supportedMethodsHandler } from './rpc-methods/supported-methods';
 
 /** What a site hears for each request that opens a window, when the browser opens none, and
- * when its page was left as the window closed. */
+ * when its page was left as the window closed; and which page the window and the answers belong
+ * to, for every method of the wallet. */
 
 const mocks = vi.hoisted(() => ({ popup: vi.fn() }));
 vi.mock('@background/popup', () => ({ popup: mocks.popup }));
@@ -95,7 +98,8 @@ function port(): chrome.runtime.Port {
     name: 'test-port',
     sender: {
       documentId: 'DOC-4F2A',
-      frameId: 0,
+      // A child frame, not the top one.
+      frameId: 42,
       url: 'https://app.example.com/',
       tab: {
         id: 7,
@@ -170,7 +174,64 @@ describe.each(Object.entries(sites))('a %s request', (method, ask) => {
 });
 
 describe('the page that asked', () => {
-  it.todo('is named to the window of each method that opens one');
-  it.todo('alone hears that its window was closed');
-  it.todo('alone hears the answer of a method that needs no window');
+  const sendMessage = vi.fn(() => Promise.resolve());
+  let browser: ReturnType<typeof requestWindow>;
+  beforeEach(() => {
+    browser = requestWindow();
+    vi.stubGlobal('chrome', {
+      ...browser.chrome,
+      runtime: { ...browser.chrome.runtime, getManifest: () => ({ version: '1.2.3' }) },
+      tabs: { ...browser.chrome.tabs, sendMessage },
+    });
+    sendMessage.mockClear();
+    mocks.popup.mockReset().mockResolvedValue({ id: browser.windowId });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  test.each(Object.entries(sites))('is named to the window of %s', async (_, ask) => {
+    await ask();
+    await new Promise(resolve => setTimeout(resolve));
+    expect(mocks.popup).toHaveBeenCalledTimes(1);
+    const [{ url }] = mocks.popup.mock.calls[0];
+    const params = new URLSearchParams(String(url).split('?')[1]);
+    expect(params.get('documentId')).toBe('DOC-4F2A');
+    expect(params.get('tabId')).toBe('7');
+    expect(params.has('frameId')).toBe(false);
+  });
+
+  test.each(Object.entries(sites).filter(([method]) => method !== 'open'))(
+    'alone hears that the window of %s was closed',
+    async (_, ask) => {
+      answerClosedRequests();
+      await ask();
+      expect(sendMessage).not.toHaveBeenCalled();
+      browser.close();
+      await vi.waitFor(() => expect(sendMessage).toHaveBeenCalled());
+      expect(sendMessage.mock.calls).toEqual([
+        [
+          7,
+          expect.objectContaining({
+            id,
+            error: expect.objectContaining({ code: RpcErrorCode.USER_REJECTION }),
+          }),
+          { documentId: 'DOC-4F2A' },
+        ],
+      ]);
+    }
+  );
+
+  // `open` is answered as its window is there; the other two open none.
+  test.each<[string, () => unknown]>([
+    ['open', sites.open],
+    ['getInfo', () => getInfoHandler[1]({ jsonrpc: '2.0', id, method: 'getInfo' }, port())],
+    [
+      'supportedMethods',
+      () => supportedMethodsHandler[1]({ jsonrpc: '2.0', id, method: 'supportedMethods' }, port()),
+    ],
+  ])('alone hears the answer to %s', async (_, ask) => {
+    await ask();
+    expect(sendMessage.mock.calls).toEqual([
+      [7, expect.objectContaining({ id, result: expect.anything() }), { documentId: 'DOC-4F2A' }],
+    ]);
+  });
 });
