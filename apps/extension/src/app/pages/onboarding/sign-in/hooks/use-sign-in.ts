@@ -17,7 +17,7 @@ import { holdsWallet, lookAtStoredWallet, ownWalletId } from '@shared/storage/wa
 import { analytics } from '@shared/utils/analytics';
 
 // HACK -- Cat21: see submitMnemonicForm.
-import { keepBackedUp } from '@app/common/backed-up-key';
+import { forgetMade, keepBackedUp } from '@app/common/backed-up-key';
 import { compareStoredWallet, keepPhraseToRestore } from '@app/common/phrase-to-restore';
 import {
   unreadableWithWordsText,
@@ -113,6 +113,7 @@ export function useSignIn(canReplace: boolean) {
         dispatch(inMemoryKeyActions.generateWalletKey(parsedKeyInput));
         // The person entered these words.
         keepBackedUp(parsedKeyInput);
+        forgetMade();
         goToPassword();
         return;
       }

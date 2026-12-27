@@ -26,8 +26,9 @@ import { useHasStateRehydrated } from '@app/store';
 
 import { useSyncAddressMonitor } from '../address-monitor/use-sync-address-monitor';
 import { useRestoreFormState } from '../popup-send-form-restoration/use-restore-form-state';
-// HACK -- Cat21: see its use below.
+// HACK -- Cat21: see their uses below.
 import { OldWindow } from './old-window';
+import { useFinishAccountSearch } from './use-finish-account-search';
 
 initalizeAnalytics();
 
@@ -54,6 +55,8 @@ export function Container() {
   useLeaveOncePaid();
   /* HACK -- Cat21: the active account's address reads go first. */
   useActiveAccountScansFirst();
+  // HACK -- Cat21: a restored wallet whose accounts were not all looked for.
+  useFinishAccountSearch();
 
   useEffect(() => {
     analytics.page('view', `${pathname}`);
