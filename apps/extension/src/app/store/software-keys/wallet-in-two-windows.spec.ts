@@ -64,6 +64,7 @@ async function openWindow() {
   const { createNewAccount } = await import('../chains/stx-chain.actions');
   const { settingsSlice } = await import('../settings/settings.slice');
   const restoring = await import('@app/common/phrase-to-restore');
+  const { keepMade } = await import('@app/common/backed-up-key');
   const wallet = await import('@shared/storage/wallet-of-window');
   const { askToRemoveWallet } = await import('@app/common/ask-worker');
   const { resetWallet } = await import('@leather.io/state');
@@ -89,7 +90,10 @@ async function openWindow() {
     store,
     wallet,
     setPassword,
-    enter: (phrase: string) => store.dispatch(inMemoryKeyActions.generateWalletKey(phrase)),
+    enter(phrase: string) {
+      keepMade(phrase);
+      store.dispatch(inMemoryKeyActions.generateWalletKey(phrase));
+    },
     restore: (secretKey: string, isSameWallet: boolean) =>
       restoring.keepPhraseToRestore({
         secretKey,
@@ -583,6 +587,8 @@ describe('a wallet restored in place of the stored one', { timeout: 60_000 }, ()
     const page = await lockedWithPolicy();
     page.restore(SECOND, false);
     const other = await openWindow();
+    // The end of the search is a write of its own, after the one compared here.
+    search.result = () => new Promise<number>(() => undefined);
     other.restore(FIRST, true);
     await other.setPassword('other password');
     await other.flush();

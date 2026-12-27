@@ -11,8 +11,9 @@ import { sendMessage } from '@shared/messages';
 import { removeOwnWallet } from '@shared/storage/wallet-of-window';
 import { analytics } from '@shared/utils/analytics';
 
-// HACK -- Cat21: see signOut and setPassword.
+// HACK -- Cat21: see signOut, generateWalletKey and setPassword.
 import { askToRemoveWallet } from '@app/common/ask-worker';
+import { keepMade } from '@app/common/backed-up-key';
 import { queryClient } from '@app/common/persistence';
 import { phraseToRestore } from '@app/common/phrase-to-restore';
 import { runAndGoOn } from '@app/common/run-and-go-on';
@@ -20,7 +21,10 @@ import { matchLocalStorageToWallet, partiallyClearLocalStorage } from '@app/comm
 /* HACK -- Cat21: unlock and an account switch make the next address scan a
    full gap scan. */
 import { forgetAddressScanFrontiers } from '@app/query/bitcoin/address-scan';
+/* HACK -- Cat21: see `btcClient`. Upstream:
 import { useBitcoinClient } from '@app/query/bitcoin/clients/bitcoin-client';
+*/
+import { mainnetBitcoinClient } from '@app/query/bitcoin/clients/mainnet-bitcoin-client';
 import { useBnsV2Client } from '@app/query/stacks/bns/bns-v2-client';
 import { useAppDispatch } from '@app/store';
 import { useCurrentAccountId } from '@app/store/accounts/account';
@@ -38,7 +42,10 @@ export function useKeyActions() {
   const dispatch = useAppDispatch();
   const activeSoftwareKey = useActiveSoftwareKey();
   const activeAccount = useCurrentAccountId();
+  /* HACK -- Cat21: it is asked for mainnet addresses, also in a window on another network. Upstream:
   const btcClient = useBitcoinClient();
+  */
+  const btcClient = mainnetBitcoinClient;
   const stxClient = useStacksClient();
   const bnsV2Client = useBnsV2Client();
 
@@ -70,9 +77,13 @@ export function useKeyActions() {
           return;
         }
         /* HACK -- Cat21: the wallet is made of this phrase alone, and no other window
-           is told of a removal. */
-        dispatch(inMemoryKeyActions.forgetWalletKeys());
+           is told of a removal. Upstream:
         return dispatch(inMemoryKeyActions.generateWalletKey(generateMnemonic()));
+        */
+        dispatch(inMemoryKeyActions.forgetWalletKeys());
+        const secretKey = generateMnemonic();
+        keepMade(secretKey);
+        return dispatch(inMemoryKeyActions.generateWalletKey(secretKey));
       },
 
       /* HACK -- Cat21: the password is checked, whatever becomes of the address scan. */

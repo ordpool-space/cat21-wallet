@@ -53,8 +53,10 @@ vi.mock('@shared/utils/analytics', () => ({
   analytics: { track: () => undefined, untypedTrack: () => undefined, page: () => undefined },
   identifyUser: () => Promise.resolve(),
 }));
+/** The last account the search for transactions finds. */
+const search = vi.hoisted(() => ({ result: () => Promise.resolve(0) }));
 vi.mock('@app/common/account-restoration/account-restore', () => ({
-  recurseAccountsForActivity: () => Promise.resolve(0),
+  recurseAccountsForActivity: () => search.result(),
 }));
 /** Runs as the password page asks which page is open, to go on from it. */
 const step = vi.hoisted<{ afterSave(): void }>(() => ({ afterSave: () => undefined }));
@@ -152,6 +154,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await endTabs();
+  search.result = () => Promise.resolve(0);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -685,6 +688,8 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
         await toWords();
         fireEvent.click(view.getByTestId(OnboardingSelectors.BackUpSecretKeyBtn));
       } else {
+        // The end of the search is a write of its own, after the ones compared here.
+        search.result = () => new Promise<number>(() => undefined);
         await twoTabsAndAWallet();
         fireEvent.click(view.getByText('forgot'));
         await paste(otherWords);

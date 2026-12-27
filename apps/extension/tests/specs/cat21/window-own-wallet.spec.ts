@@ -170,6 +170,10 @@ test.describe('a wallet that ends in another window', () => {
       await newer.home.signOut();
       await newer.onboarding.signInExistingUser(secretKey);
       await expect.poll(async () => (await readStored(context)).id).not.toBe(before.id);
+      // The search for accounts writes once more when it ends: its note goes.
+      await expect
+        .poll(async () => (await readStored(context)).accounts, { timeout: 60_000 })
+        .not.toContain('isSearchOpen');
       const stored = await readStored(context);
       expect(stored.wallets).toHaveLength(1);
 

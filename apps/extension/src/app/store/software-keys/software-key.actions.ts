@@ -35,6 +35,7 @@ import {
   StoredWalletError,
   createStoredWallet,
   lookAtStoredWallet,
+  ownWalletId,
   replaceStoredWallet,
 } from '@shared/storage/wallet-of-window';
 import { assumedZeroFingerprint } from '@shared/utils';
@@ -43,6 +44,7 @@ import { identifyUser } from '@shared/utils/analytics';
 import { recurseAccountsForActivity } from '@app/common/account-restoration/account-restore';
 // HACK -- Cat21: see setWalletEncryptionPassword.
 import { askToEndWalletUse } from '@app/common/ask-worker';
+import { isMade } from '@app/common/backed-up-key';
 /* HACK -- Cat21: Stacks off in cat21-wallet, and the BNS restore check with it. */
 import { queryClient } from '@app/common/persistence';
 import { forgetPhraseToRestore, phraseToRestore } from '@app/common/phrase-to-restore';
@@ -51,14 +53,21 @@ import { matchLocalStorageToWallet, partiallyClearLocalStorage } from '@app/comm
 import { AppThunk, stateAfter } from '@app/store';
 import { initalizeWalletSession } from '@app/store/session-restore';
 
-import { getNativeSegwitMainnetAddressFromMnemonic } from '../accounts/blockchain/bitcoin/native-segwit-account.hooks';
-import { getTaprootMainnetAddressFromMnemonic } from '../accounts/blockchain/bitcoin/taproot-account.hooks';
+import {
+  getNativeSegwitMainnetAddress,
+  getNativeSegwitMainnetAddressFromMnemonic,
+} from '../accounts/blockchain/bitcoin/native-segwit-account.hooks';
+import {
+  getTaprootMainnetAddress,
+  getTaprootMainnetAddressFromMnemonic,
+} from '../accounts/blockchain/bitcoin/taproot-account.hooks';
 /* HACK -- Cat21: Stacks off in cat21-wallet; used only by the Stacks restore checks.
 import { getStacksAddressByIndex } from '../accounts/blockchain/stacks/stacks-keychain';
 */
 import { stxChainSlice } from '../chains/stx-chain.slice';
 import { selectActiveWalletKey } from '../in-memory-key/in-memory-key.selectors';
 import { inMemoryKeySlice } from '../in-memory-key/in-memory-key.slice';
+import { isOwnStateStored } from '../utils/own-state-stored';
 import { selectWalletEntities } from '../wallets/wallet.selectors';
 import { selectSoftwareKeys, selectWalletSalt } from './software-key.selectors';
 import { keySlice } from './software-key.slice';
@@ -141,6 +150,10 @@ function setWalletEncryptionPassword(args: {
               accountIndex: lastAccountIndex,
             }),
           ]),
+      // Only a Secret Key this window made itself surely has no accounts from before.
+      ...(restored === null && isMade(secretKey)
+        ? []
+        : [stxChainSlice.actions.openAccountSearch(fingerprint)]),
     ];
     const root = storedPartOf(stateAfter(getState(), actions));
     /** From here on the wallet is stored, also when the person leaves the page. */
@@ -165,6 +178,8 @@ function setWalletEncryptionPassword(args: {
       // A payment the other wallet noted while it was replaced.
       if (!isSameWallet) await removeLeftOver();
     }
+    // The search that begins below is the one of this window.
+    mayBeginAccountSearch();
     // The wallet is stored. Whoever called reads a rejection as "not stored", so nothing
     // from here on rejects.
     if (!isSameWallet) {
@@ -185,6 +200,66 @@ function setWalletEncryptionPassword(args: {
       return;
     }
 
+    // HACK -- Cat21: upstream searches here.
+    void searchForAccounts({
+      fingerprint,
+      btcClient,
+      addressesOf: () => ({
+        nativeSegwitAddressOf: getNativeSegwitMainnetAddressFromMnemonic(secretKey),
+        taprootAddressOf: getTaprootMainnetAddressFromMnemonic(secretKey),
+      }),
+    })(dispatch, getState, undefined);
+
+    /* HACK -- Cat21: dispatched above. Upstream:
+    // Multi-wallet structure
+    dispatch(
+      userAddsWallet({
+        wallet: {
+          createdOn: new Date().toISOString(),
+          fingerprint: getMnemonicRootKeyFingerprint(secretKey),
+          type: 'software',
+        },
+        accountKeychains: [],
+      })
+    );
+
+    // Single wallet key slice structure
+    dispatch(
+      keySlice.actions.createSoftwareWalletComplete({
+        salt,
+        key: {
+          type: 'software',
+          id: getMnemonicRootKeyFingerprint(secretKey),
+          encryptedSecretKey,
+        },
+      })
+    );
+    */
+  };
+}
+
+interface AccountSearch {
+  fingerprint: string;
+  /** Asked for mainnet addresses, so it is the one of our server. */
+  btcClient: BitcoinClient;
+  addressesOf(): {
+    nativeSegwitAddressOf: ReturnType<typeof getNativeSegwitMainnetAddress>;
+    taprootAddressOf: ReturnType<typeof getTaprootMainnetAddress>;
+  };
+}
+
+/**
+ * HACK -- Cat21: finds the accounts of the window's own wallet that were used before. It only adds
+ * accounts, and gives none to another wallet. `isSearchOpen` goes once they are stored.
+ */
+export function searchForAccounts(search: AccountSearch): AppThunk {
+  const { fingerprint, btcClient, addressesOf } = search;
+  const walletId = ownWalletId();
+  function assertStillOwn() {
+    if (!walletId || ownWalletId() !== walletId) throw new StoredWalletError('changed');
+  }
+
+  return (dispatch, getState) => {
     //
     // Recursive account activity lookup functions
     // -------------------------------------------
@@ -224,6 +299,7 @@ function setWalletEncryptionPassword(args: {
     */
     async function doesBitcoinAddressHaveHistory(address: string | undefined) {
       if (!address) throw new Error('Restore lookup: an account address could not be derived');
+      assertStillOwn();
       return (await btcClient.addressApi.getAddressTransactionCount(address)) > 0;
     }
 
@@ -236,8 +312,7 @@ function setWalletEncryptionPassword(args: {
     try {
       const start = performance.now();
       // HACK -- Cat21: here, since a wallet that is stored stays so when they fail.
-      const nativeSegwitAddressOf = getNativeSegwitMainnetAddressFromMnemonic(secretKey);
-      const taprootAddressOf = getTaprootMainnetAddressFromMnemonic(secretKey);
+      const { nativeSegwitAddressOf, taprootAddressOf } = addressesOf();
 
       void recurseAccountsForActivity({
         async doesAddressHaveActivityFn(index) {
@@ -264,11 +339,17 @@ function setWalletEncryptionPassword(args: {
           return hasNativeSegwitHistory || hasTaprootHistory;
         },
       })
+        /* HACK -- Cat21: see `known`. Upstream:
         .then(recursiveActivityIndex => {
-          // HACK -- Cat21: the same wallet has the accounts it had, also those never used.
-          const known = isSameWallet
-            ? (getState().chains.stx[fingerprint]?.highestAccountIndex ?? 0)
-            : 0;
+        */
+        .then(async recursiveActivityIndex => {
+          // HACK -- Cat21: the accounts there are stay, also those another window made meanwhile.
+          const { root } = await lookAtStoredWallet();
+          assertStillOwn();
+          const known = Math.max(
+            getState().chains.stx[fingerprint]?.highestAccountIndex ?? 0,
+            lastAccountIndexIn(root, fingerprint) ?? 0
+          );
           dispatch(
             stxChainSlice.actions.restoreAccountIndex({
               fingerprint,
@@ -281,6 +362,10 @@ function setWalletEncryptionPassword(args: {
             recursiveActivityIndex,
             time: (end - start) / 1000 + ' seconds',
           });
+          // HACK -- Cat21: accounts that are not stored are searched for again.
+          if (!(await isOwnStateStored())) return;
+          assertStillOwn();
+          dispatch(stxChainSlice.actions.endAccountSearch(fingerprint));
         })
         /* HACK -- Cat21: one failed probe rejects the whole lookup and no
            account above the first is restored; say so instead of leaving an
@@ -291,33 +376,18 @@ function setWalletEncryptionPassword(args: {
     } catch {
       // Errors during account restore are non-critical and can fail silently
     }
-
-    /* HACK -- Cat21: dispatched above. Upstream:
-    // Multi-wallet structure
-    dispatch(
-      userAddsWallet({
-        wallet: {
-          createdOn: new Date().toISOString(),
-          fingerprint: getMnemonicRootKeyFingerprint(secretKey),
-          type: 'software',
-        },
-        accountKeychains: [],
-      })
-    );
-
-    // Single wallet key slice structure
-    dispatch(
-      keySlice.actions.createSoftwareWalletComplete({
-        salt,
-        key: {
-          type: 'software',
-          id: getMnemonicRootKeyFingerprint(secretKey),
-          encryptedSecretKey,
-        },
-      })
-    );
-    */
   };
+}
+
+/** The wallet whose accounts this window has searched for, or is about to. */
+let searchedId: string | null = null;
+
+/** HACK -- Cat21: once in a window for each wallet, also when the search does not end. */
+export function mayBeginAccountSearch() {
+  const walletId = ownWalletId();
+  if (!walletId || searchedId === walletId) return false;
+  searchedId = walletId;
+  return true;
 }
 
 /** Not the text of the error: it can name what it failed on. */

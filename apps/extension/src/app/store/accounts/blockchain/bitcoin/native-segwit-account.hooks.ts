@@ -126,9 +126,19 @@ export function useNativeSegwitAccountIndexAddressIndexZero(accountId: AccountId
   return payer?.payment.address as string;
 }
 
+/* HACK -- Cat21: in two steps, since an unlocked wallet has its root keychain. Upstream:
 export function getNativeSegwitMainnetAddressFromMnemonic(secretKey: string) {
   return (accountIndex: number) => {
     const rootNode = deriveRootKeychainFromMnemonicSync(secretKey);
+*/
+export function getNativeSegwitMainnetAddressFromMnemonic(secretKey: string) {
+  return getNativeSegwitMainnetAddress(deriveRootKeychainFromMnemonicSync(secretKey));
+}
+
+export function getNativeSegwitMainnetAddress(
+  rootNode: ReturnType<typeof deriveRootKeychainFromMnemonicSync>
+) {
+  return (accountIndex: number) => {
     const account = deriveNativeSegwitAccountFromRootKeychain(rootNode, 'mainnet')(accountIndex);
     return getNativeSegwitPaymentFromAddressIndex(
       deriveAddressIndexZeroFromAccount(account.keychain),
