@@ -92,10 +92,10 @@ permission?":
 - `nativeMessaging` — bridge to the optional MCP host binary for
   Claude Desktop / Cursor integration. Allowed_origins on the host
   manifest pins our extension ID; no other extension can reach the host.
-- `host_permissions`: a fixed list (see
-  `apps/extension/scripts/generate-manifest.js`): the CAT-21 project's
-  cat21-ord, ord and orderbook hosts, the Bitcoin mempool APIs, the Leather and Hiro APIs the fork still uses, and
-  localhost for dapp development.
+- `host_permissions`: the servers the wallet asks, generated from one table
+  (`packages/models/src/network/wallet-servers.ts`): the CAT-21 project's
+  bitcoin API, ord, cat21-ord and orderbook, mempool.space for the bitcoin
+  test networks, and this computer (`localhost`, `127.0.0.1`) for regtest.
 
 ## Assets to upload
 
