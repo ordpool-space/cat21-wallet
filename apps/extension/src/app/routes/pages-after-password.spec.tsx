@@ -98,6 +98,7 @@ const outcomes: Record<string, Outcome> = {
     '/view-secret-key',
     '/settings',
     '/cat21-agent-policy',
+    '/connected-sites',
     '/cat21-mint',
     '/cat21-transfer',
     '/cat21-create-ask',

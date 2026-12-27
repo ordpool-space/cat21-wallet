@@ -84,6 +84,7 @@ test('the settings have no page for developers', () => {
     'Secret Key',
     'Theme',
     'Cat21 Agent Mode',
+    'Connected sites',
     'Notification',
     'HelpNever send anyone your Secret Key.',
     'FeedbackNever send anyone your Secret Key.',

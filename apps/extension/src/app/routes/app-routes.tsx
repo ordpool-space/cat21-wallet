@@ -34,6 +34,7 @@ import { Cat21CreateAskPage } from '@app/pages/cat21-create-ask/cat21-create-ask
 import { Cat21ListPage } from '@app/pages/cat21-list/cat21-list-page';
 import { Cat21MintPage } from '@app/pages/cat21-mint/cat21-mint-page';
 import { Cat21TransferPage } from '@app/pages/cat21-transfer/cat21-transfer-page';
+import { ConnectedSitesPage } from '@app/pages/connected-sites/connected-sites';
 import { FundPage } from '@app/pages/fund/fund';
 import { Home } from '@app/pages/home/home';
 import { ManageTokensPage } from '@app/pages/manage-tokens/manage-tokens';
@@ -285,6 +286,15 @@ function useAppRoutes() {
             element={
               <AccountGate>
                 <Cat21AgentPolicyWizard />
+              </AccountGate>
+            }
+          />
+
+          <Route
+            path={RouteUrls.ConnectedSites}
+            element={
+              <AccountGate>
+                <ConnectedSitesPage />
               </AccountGate>
             }
           />

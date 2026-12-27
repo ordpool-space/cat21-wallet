@@ -44,6 +44,8 @@ export enum RouteUrls {
 
   // Cat21 agent-policy wizard — iter 10c.
   Cat21AgentPolicy = '/cat21-agent-policy',
+  // HACK -- Cat21: the sites that are connected, from the settings.
+  ConnectedSites = '/connected-sites',
 
   // Cat21 manual-flow Mint form — iter 13c. Recipient + fee-rate
   // form that lands on Cat21MintConfirm with the intent in
