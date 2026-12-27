@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test';
+import { openTestSite } from '@tests/fixtures/test-site';
 
 import { test } from '../../fixtures/fixtures';
 
@@ -20,7 +21,7 @@ test.describe('request channel', () => {
   }) => {
     await page.goto(`chrome-extension://${extensionId}/index.html`);
     await onboardingPage.signInWithTestAccount(extensionId);
-    await page.goto('localhost:3000', { waitUntil: 'networkidle' });
+    await openTestSite(page);
 
     // Evaluated in the page as a website would run it: the providers exist
     // there only, so the call is written as page script.

@@ -1,4 +1,6 @@
 import type { BrowserContext, Page, Route } from '@playwright/test';
+// HACK -- Cat21: the way to the test site.
+import { openTestSite } from '@tests/fixtures/test-site';
 /* HACK -- Cat21: used only by a test commented out below (Chainalysis off).
 import { delay } from '@leather.io/utils';
 */
@@ -34,7 +36,9 @@ test.describe('Compliance checks', () => {
     await mockPlainSendAccount(context, [paymentCoin('a1', 100_000)]);
     await globalPage.setupAndUseApiCalls(extensionId);
     await onboardingPage.signInWithTestAccount(extensionId);
-    await page.goto('localhost:3000', { waitUntil: 'networkidle' });
+    // HACK -- Cat21: ready once the wallet's provider is there. Upstream:
+    // await page.goto('localhost:3000', { waitUntil: 'networkidle' });
+    await openTestSite(page);
   });
 
   async function openIllegalTransfer(page: Page) {

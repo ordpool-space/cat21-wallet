@@ -1,4 +1,6 @@
-import { expect } from '@playwright/test';
+import { type Page, expect } from '@playwright/test';
+import { followRequests } from '@tests/fixtures/close-once-answered';
+import { expectOnlyWindow, openTestSite } from '@tests/fixtures/test-site';
 
 import { test } from '../../fixtures/fixtures';
 
@@ -14,14 +16,13 @@ test.describe('openSwap', () => {
     extensionId,
     onboardingPage,
   }) => {
+    followRequests(context);
     await page.goto(`chrome-extension://${extensionId}/index.html`);
     await onboardingPage.signInWithTestAccount(extensionId);
-    await page.goto('localhost:3000', { waitUntil: 'networkidle' });
+    await openTestSite(page);
 
-    let windowsOpened = 0;
-    context.on('page', () => {
-      windowsOpened += 1;
-    });
+    const opened: Page[] = [];
+    context.on('page', window => opened.push(window));
 
     // Evaluated in the page as a website would call it: the provider object
     // exists there only, so the call is written as page script.
@@ -36,6 +37,8 @@ test.describe('openSwap', () => {
 
     expect(swap).toMatchObject({ jsonrpc: '2.0', error: { code: -32601 } });
     expect(unknown).toMatchObject({ jsonrpc: '2.0', error: { code: -32601 } });
-    expect(windowsOpened).toBe(0);
+    expect(opened).toHaveLength(0);
+    // A window for either request would open before the one of a later request.
+    await expectOnlyWindow(page, opened);
   });
 });

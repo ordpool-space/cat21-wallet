@@ -1,6 +1,7 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { type BrowserContext, type Page, expect } from '@playwright/test';
 import * as btc from '@scure/btc-signer';
+import { openTestSite } from '@tests/fixtures/test-site';
 import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
 import { type BitcoinTx, WalletDefaultNetworkConfigurationIds } from '@leather.io/models';
@@ -198,7 +199,7 @@ async function readAgainWhenUnrouted(popup: Page) {
  * makes the test fail, so every test ends with one that has arrived.
  */
 export async function openSendRequest(context: BrowserContext, site: Page, amountSats: number) {
-  await site.goto('localhost:3000', { waitUntil: 'networkidle' });
+  await openTestSite(site);
   const popupOpened = context.waitForEvent('page');
   const request = JSON.stringify({
     recipients: [{ address: RECIPIENT, amount: String(amountSats) }],

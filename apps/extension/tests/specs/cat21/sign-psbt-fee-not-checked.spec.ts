@@ -4,6 +4,7 @@ import * as btc from '@scure/btc-signer';
 import { closeOnceAnswered, waitForOpenRequests } from '@tests/fixtures/close-once-answered';
 import { confirmWithoutCheckedFee, readToEnd } from '@tests/fixtures/confirm-signature';
 import { requestReady } from '@tests/fixtures/request-ready';
+import { openTestSite } from '@tests/fixtures/test-site';
 import { TEST_ACCOUNT_1_TAPROOT_ADDRESS } from '@tests/mocks/constants';
 import { RECIPIENT, mockPlainSendAccount } from '@tests/mocks/mock-plain-send-account';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
@@ -126,7 +127,7 @@ test.describe('a signPsbt request whose fee could not be checked', () => {
     await page.goto(`chrome-extension://${extensionId}/index.html`);
     await signInWithTestAccount(extensionId);
     await waitForOpenRequests(page, []);
-    await page.goto('localhost:3000', { waitUntil: 'networkidle' });
+    await openTestSite(page);
   }
 
   test('is confirmed with its box, and once more when the fee is known by then', async ({

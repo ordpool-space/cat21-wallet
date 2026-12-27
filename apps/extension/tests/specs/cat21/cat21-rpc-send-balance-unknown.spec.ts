@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import { clickThatClosesPopup } from '@tests/click-that-closes-popup';
+import { openTestSite } from '@tests/fixtures/test-site';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,7 +35,7 @@ test.describe('A site send request with an unread balance', () => {
 
     await page.goto(`chrome-extension://${extensionId}/index.html`);
     await onboardingPage.signInWithTestAccount(extensionId);
-    await page.goto('localhost:3000', { waitUntil: 'networkidle' });
+    await openTestSite(page);
 
     const popupOpened = context.waitForEvent('page');
     // Evaluated in the page as a website would call it: the provider object

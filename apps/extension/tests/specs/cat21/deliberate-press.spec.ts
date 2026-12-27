@@ -1,6 +1,7 @@
 import { type Locator, type Page, expect } from '@playwright/test';
 import { clickThatClosesPopup } from '@tests/click-that-closes-popup';
 import { waitForOpenRequests } from '@tests/fixtures/close-once-answered';
+import { openTestSite } from '@tests/fixtures/test-site';
 import { mockPlainSendAccount, paymentCoin } from '@tests/mocks/mock-plain-send-account';
 
 import { test } from '../../fixtures/fixtures';
@@ -46,7 +47,7 @@ test('a connect request is not approved by a double click before its second has 
   page,
 }) => {
   await waitForOpenRequests(page, []);
-  await page.goto('localhost:3000', { waitUntil: 'networkidle' });
+  await openTestSite(page);
   let isAnswered = false;
   // The window opens with its clock standing, so it is drawn in its first moment.
   await stopClock(page);

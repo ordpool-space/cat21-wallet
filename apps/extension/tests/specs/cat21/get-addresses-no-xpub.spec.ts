@@ -1,4 +1,5 @@
 import { type BrowserContext, type Page, expect } from '@playwright/test';
+import { openTestSite } from '@tests/fixtures/test-site';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,7 +42,7 @@ test('getAddresses answers with the two bitcoin addresses and nothing else', asy
 }) => {
   await page.goto(`chrome-extension://${extensionId}/index.html`);
   await onboardingPage.signInWithTestAccount(extensionId);
-  await page.goto('localhost:3000', { waitUntil: 'networkidle' });
+  await openTestSite(page);
 
   const answer = requestAddresses(page);
   await approve(context);

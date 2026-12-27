@@ -4,6 +4,8 @@ import { clickThatClosesPopup } from '@tests/click-that-closes-popup';
 import { followRequests, waitForOpenRequests } from '@tests/fixtures/close-once-answered';
 // HACK -- Cat21: "Sign" waits for the end of what is signed.
 import { seeToEnd } from '@tests/fixtures/see-to-end';
+// HACK -- Cat21: the way to the test site.
+import { openTestSite } from '@tests/fixtures/test-site';
 import { EndOfRequestSelectors } from '@tests/selectors/requests.selectors';
 
 import { test } from '../../fixtures/fixtures';
@@ -17,7 +19,9 @@ test.describe('Message signing', () =>
       await globalPage.setupAndUseApiCalls(extensionId);
       await onboardingPage.signInWithTestAccount(extensionId);
       await waitForOpenRequests(page, []);
-      await page.goto('localhost:3000', { waitUntil: 'networkidle' });
+      // HACK -- Cat21: ready once the wallet's provider is there. Upstream:
+      // await page.goto('localhost:3000', { waitUntil: 'networkidle' });
+      await openTestSite(page);
     });
 
     function clickActionButton(context: BrowserContext) {

@@ -3,6 +3,7 @@ import { expect } from '@playwright/test';
 import * as btc from '@scure/btc-signer';
 import { closeOnceAnswered } from '@tests/fixtures/close-once-answered';
 import { readToEnd } from '@tests/fixtures/confirm-signature';
+import { openTestSite } from '@tests/fixtures/test-site';
 import { expectInView } from '@tests/fixtures/window-sizes';
 import {
   PAYMENT_ADDRESS,
@@ -29,7 +30,7 @@ test('the first amount of a signPsbt request stands above the bar with the butto
   await mockPlainSendAccount(context, [coin]);
   await page.goto(`chrome-extension://${extensionId}/index.html`);
   await onboardingPage.signInWithTestAccount(extensionId);
-  await page.goto('localhost:3000', { waitUntil: 'networkidle' });
+  await openTestSite(page);
 
   const tx = new btc.Transaction();
   tx.addInput({

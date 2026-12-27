@@ -3,6 +3,8 @@ import { BrowserContext, Page } from '@playwright/test';
 import { clickThatClosesPopup } from '@tests/click-that-closes-popup';
 // HACK -- Cat21: "Approve" waits for the end of the window's page.
 import { seeToEnd } from '@tests/fixtures/see-to-end';
+// HACK -- Cat21: the way to the test site.
+import { openTestSite } from '@tests/fixtures/test-site';
 import { TEST_ACCOUNT_1_TAPROOT_ADDRESS } from '@tests/mocks/constants';
 // HACK -- Cat21: this wallet is on mainnet, so the account, its coins and the
 // recipient are; the transaction it posts is kept.
@@ -93,7 +95,9 @@ test.describe('RPC: sendTransfer', () => {
     sent = await mockPlainSendAccount(context, [coin, taprootCoin]);
     await globalPage.gotoNakedRoot(extensionId);
     await onboardingPage.signInWithTestAccount(extensionId);
-    await page.goto('localhost:3000', { waitUntil: 'networkidle' });
+    // HACK -- Cat21: ready once the wallet's provider is there. Upstream:
+    // await page.goto('localhost:3000', { waitUntil: 'networkidle' });
+    await openTestSite(page);
   });
 
   test('that the request can be broadcast', async ({ page, context }) => {

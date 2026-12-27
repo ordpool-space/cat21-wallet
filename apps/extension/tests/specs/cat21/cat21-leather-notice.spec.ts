@@ -1,4 +1,5 @@
 import { type Page, expect } from '@playwright/test';
+import { openTestSite, reloadTestSite } from '@tests/fixtures/test-site';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +25,7 @@ const OUT_DIR =
 async function openTestPage(page: Page, extensionId: string, signIn: () => Promise<void>) {
   await page.goto(`chrome-extension://${extensionId}/index.html`);
   await signIn();
-  await page.goto('localhost:3000', { waitUntil: 'networkidle' });
+  await openTestSite(page);
 }
 
 /** Fires the DOM event Leather's inpage script fires for a request. */
@@ -86,7 +87,7 @@ test.describe('Leather notice', () => {
     await notice(page).getByRole('button', { name: 'Close' }).click();
     await expect(page.locator('[data-cat21-leather-notice]')).toHaveCount(0);
 
-    await page.reload({ waitUntil: 'networkidle' });
+    await reloadTestSite(page);
     await leatherRequest(page);
     await expect(notice(page)).toBeVisible();
   });
@@ -101,7 +102,7 @@ test.describe('Leather notice', () => {
     await notice(page).getByRole('button', { name: "Don't show again" }).click();
     await expect(page.locator('[data-cat21-leather-notice]')).toHaveCount(0);
 
-    await page.reload({ waitUntil: 'networkidle' });
+    await reloadTestSite(page);
     await leatherRequest(page);
     await ownRoundTrip(page);
     await expect(page.locator('[data-cat21-leather-notice]')).toHaveCount(0);

@@ -4,6 +4,7 @@ import * as btc from '@scure/btc-signer';
 import { closeOnceAnswered, waitForOpenRequests } from '@tests/fixtures/close-once-answered';
 import { readToEnd } from '@tests/fixtures/confirm-signature';
 import { requestReady } from '@tests/fixtures/request-ready';
+import { openTestSite } from '@tests/fixtures/test-site';
 import {
   PAYMENT_ADDRESS,
   RECIPIENT,
@@ -33,7 +34,7 @@ test('a signPsbt request whose signature leaves the transaction open says so bes
   await page.goto(`chrome-extension://${extensionId}/index.html`);
   await onboardingPage.signInWithTestAccount(extensionId);
   await waitForOpenRequests(page, []);
-  await page.goto('localhost:3000', { waitUntil: 'networkidle' });
+  await openTestSite(page);
 
   const sighashType = btc.SigHash.ALL_ANYONECANPAY;
   const tx = new btc.Transaction();

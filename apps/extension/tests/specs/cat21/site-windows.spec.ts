@@ -2,8 +2,9 @@ import { type BrowserContext, type Page, expect } from '@playwright/test';
 
 import { RpcErrorCode, endpoints } from '@leather.io/rpc';
 
-import { closeOnceAnswered, followRequests } from '../../fixtures/close-once-answered';
+import { followRequests } from '../../fixtures/close-once-answered';
 import { test } from '../../fixtures/fixtures';
+import { expectOnlyWindow } from '../../fixtures/test-site';
 
 /**
  * The ways of old Stacks sites into the wallet: each is refused, and none opens a window.
@@ -62,15 +63,6 @@ async function openSite(context: BrowserContext) {
   const opened: Page[] = [];
   context.on('page', window => opened.push(window));
   return { site, opened };
-}
-
-/** Asks for the addresses: the only window there is now, so no other one is on its way. */
-async function expectOnlyWindow(site: Page, opened: Page[]) {
-  await site.evaluate(`void window.Cat21Provider.request('getAddresses').catch(() => undefined)`);
-  await expect
-    .poll(() => opened.map(window => new URL(window.url()).hash.split('?')[0]))
-    .toEqual(['#/get-addresses']);
-  await closeOnceAnswered(opened[0]);
 }
 
 test.describe('a site of the old kind', () => {

@@ -5,6 +5,7 @@ import {
   waitForOpenRequests,
 } from '@tests/fixtures/close-once-answered';
 import { requestReady } from '@tests/fixtures/request-ready';
+import { openTestSite } from '@tests/fixtures/test-site';
 import { isTextInside } from '@tests/fixtures/text-inside';
 import {
   RECIPIENT,
@@ -146,7 +147,7 @@ async function openTransfer({ context, page }: Fixtures): Promise<Opened> {
 }
 
 async function openMessage({ context, page }: Fixtures): Promise<Opened> {
-  await page.goto('localhost:3000', { waitUntil: 'networkidle' });
+  await openTestSite(page);
   const message = Array.from({ length: 40 }, (_, line) => `Line ${line + 1}`).join('\n');
   const popupOpens = context.waitForEvent('page');
   const answer = page.evaluate<unknown>(

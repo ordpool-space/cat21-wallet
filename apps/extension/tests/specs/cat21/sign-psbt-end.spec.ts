@@ -4,6 +4,7 @@ import * as btc from '@scure/btc-signer';
 import { closeOnceAnswered, waitForOpenRequests } from '@tests/fixtures/close-once-answered';
 import { confirmWithAssetTick } from '@tests/fixtures/confirm-signature';
 import { requestReady } from '@tests/fixtures/request-ready';
+import { openTestSite } from '@tests/fixtures/test-site';
 import {
   PAYMENT_ADDRESS,
   RECIPIENT,
@@ -40,7 +41,7 @@ test.beforeEach(async ({ context, extensionId, onboardingPage, page }) => {
   await page.goto(`chrome-extension://${extensionId}/index.html`);
   await onboardingPage.signInWithTestAccount(extensionId);
   await waitForOpenRequests(page, []);
-  await page.goto('localhost:3000', { waitUntil: 'networkidle' });
+  await openTestSite(page);
 });
 
 /** Holds what the coin carries until `release`, so that a window has its size first. */
