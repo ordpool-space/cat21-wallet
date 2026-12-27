@@ -38,6 +38,7 @@ import {
   passwordField,
   pathOfWindow,
   served,
+  ways as storageWays,
   unlock,
   words,
 } from '@tests/unit/app-window';
@@ -549,6 +550,68 @@ describe('the page with the Secret Key', { timeout: 60_000 }, () => {
     await pastTheLimit();
     await answerNow();
     expectWordsStay();
+  });
+
+  async function removeElsewhere() {
+    await storageWays['was removed']();
+    await browser.chromeStorage.session.remove(sessionOfUnlock);
+  }
+  const otherWallets: Record<string, () => Promise<unknown>> = {
+    'was removed': removeElsewhere,
+    async 'was removed, with a transaction that may be out'() {
+      const { sendNoted } = await import('@app/common/sends-of-window');
+      const tx = new btc.Transaction();
+      tx.addInput({ txid: coin, index: 0 });
+      tx.addOutput({ script, amount: 79_000n });
+      const order = { rawTx: bytesToHex(tx.unsignedTx), replacedTxid: null };
+      act(() => void sendNoted(order, () => new Promise<never>(() => undefined)));
+      await removeElsewhere();
+    },
+    async 'was removed, which nothing told'() {
+      browser.stopTelling();
+      await removeElsewhere();
+    },
+    async 'was replaced, and the other one locked and unlocked,'() {
+      await storageWays['was replaced']();
+      await browser.chromeStorage.session.remove(sessionOfUnlock);
+      await unlockElsewhere();
+    },
+  };
+
+  it.each(Object.entries(otherWallets))(
+    'keeps the words of a wallet that %s elsewhere',
+    async (_, change) => {
+      await showWords();
+      await act(async () => void (await change()));
+      fireEvent.focus(window);
+      await pastTheLimit();
+      expectWordsStay();
+      pressCopy();
+      await pastTheLimit();
+      expectWordsStay();
+      expect(copies).toEqual([]);
+
+      // Hidden by the person they are given again for the password alone, which the notice asks for.
+      pressShow();
+      expect(wordsOnPage()).toBe(hidden);
+      pressShow();
+      await pastTheLimit();
+      expect(pathOfWindow()).toBe(RouteUrls.ViewSecretKey);
+      expect(wordsOnPage()).toBe(hidden);
+      expect(screen.getByRole('button', { name: 'View Secret Key' })).toBeDefined();
+    }
+  );
+
+  it('gives the words of a wallet that was replaced elsewhere without a lock', async () => {
+    await showWords();
+    await act(() => storageWays['was replaced']());
+    // The next unlock follows this one, so nothing was locked in between.
+    await unlockElsewhere();
+    fireEvent.focus(window);
+    await pastTheLimit();
+    expectWordsStay();
+    pressCopy();
+    await waitFor(() => expect(copies).toEqual([words]));
   });
 
   it('keeps the words a person has shown who leaves the window and comes back', async () => {

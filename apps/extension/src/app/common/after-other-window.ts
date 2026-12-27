@@ -1,4 +1,4 @@
-import { oldWindow } from '@shared/storage/wallet-of-window';
+import { assertOwnWallet, oldWindow } from '@shared/storage/wallet-of-window';
 import { within } from '@shared/storage/within';
 
 import { store } from '@app/store';
@@ -35,11 +35,15 @@ const LOCK_LIMIT_MS = 3_000;
 
 /**
  * Whether the wallet is still in the unlock this window has its keys from. It can have missed a
- * lock, also when the wallet was unlocked again since. `unsure` when the storage does not say.
+ * lock, also when the wallet was unlocked again since. `unsure` when the storage does not say,
+ * and when the wallet is not the stored one any more: that ends the unlock too, without a lock.
  */
 function lockOfWindow(): Promise<'open' | 'locked' | 'unsure'> {
   async function look() {
-    return (await isStillIn(unlockOfWindow())) ? 'open' : 'locked';
+    if (await isStillIn(unlockOfWindow())) return 'open';
+    // A removal takes the wallet first and the unlock after it, so this read comes second.
+    await assertOwnWallet();
+    return 'locked';
   }
   return within(LOCK_LIMIT_MS, 'reading the lock', look()).catch(() => 'unsure');
 }
@@ -48,12 +52,14 @@ function lockOfWindow(): Promise<'open' | 'locked' | 'unsure'> {
  * Whether the stored Secret Key may be shown or copied here: only while the wallet is surely open.
  * Otherwise the password is asked, and what was shown is gone with its page. No reason is given
  * there, since nothing was to be signed. Words a person already sees go only for a sure lock:
- * they can be the last place these words are read in.
+ * they can be the last place these words are read in. A window whose wallet is not the stored one
+ * stays on the page: the password page could leave no way back to them, and its notice asks for
+ * the password of that wallet itself.
  */
 export async function mayShowStoredKey(areShown: boolean) {
   const lock = await lockOfWindow();
   if (lock === 'open') return true;
-  if (lock === 'locked' || !areShown) askForPassword();
+  if (lock === 'locked' || (!areShown && oldWindow() === null)) askForPassword();
   return false;
 }
 
