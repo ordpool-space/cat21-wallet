@@ -8,7 +8,8 @@
  * unreadable or damaged, the window shows the page of that. For every other reason to stop it
  * opens what is stored, or offers to make a wallet.
  *
- * Nothing of it happens before the switch (`second-copy-switch.ts`). No copy is made: a wallet without one opens, and what lies in the copy beside it stays there.
+ * Nothing of it happens before the switch (`second-copy-switch.ts`). No copy is made: a wallet
+ * without one opens, and what lies in the copy beside it stays there.
  */
 import { isDeepEqual } from 'remeda';
 

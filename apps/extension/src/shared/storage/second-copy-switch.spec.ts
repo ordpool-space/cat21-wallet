@@ -76,6 +76,10 @@ it('an installation, a start and every change write no note and open no database
   expect(browser.local.all()).toEqual({ ...freshLimits, [ROOT]: B });
   await page.remove();
   expect(browser.local.all()).toEqual(freshLimits);
+  // Also with nothing stored a removal empties the rest and begins the limits anew.
+  await browser.local.put({ logs: ['a line'], 'cat21:agent-limits': 'of before' });
+  await page.remove();
+  expect(browser.local.all()).toEqual(freshLimits);
   await page.store(ledger);
   expect(browser.local.all()).toEqual({ ...freshLimits, [ROOT]: ledger });
   await openWindow();

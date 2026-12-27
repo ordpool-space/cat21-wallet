@@ -14,7 +14,12 @@ import { unique } from 'remeda';
  */
 export type GoneWallets = readonly string[];
 
-/** In one entry of the local storage, which outlives the wallet. */
+/**
+ * In one entry of the local storage, which outlives the wallet. Notes that cannot be read stop
+ * the start, so a later version of the wallet keeps these four fields as they are: this build
+ * reads them beside whatever is new, and drops the rest when it writes. What must not be
+ * dropped needs an entry of its own.
+ */
 export interface WalletNotes {
   /**
    * The wallet whose removal a person confirmed and which is not finished yet. Written before

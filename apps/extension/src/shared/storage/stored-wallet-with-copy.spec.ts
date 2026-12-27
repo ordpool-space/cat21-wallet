@@ -762,6 +762,28 @@ describe('a start deletes nothing', () => {
     await Promise.all([unlock, starting]);
     expect(browser.local.all()).toEqual({ [ROOT]: A, [NOTES]: nothingNoted });
   });
+  it('when the step that deletes finds no removal that has begun for what is stored', async () => {
+    for (const local of [
+      { [ROOT]: B, [NOTES]: begunA },
+      { [ROOT]: ledger, [NOTES]: begunA },
+      { [ROOT]: damaged, [NOTES]: begunA },
+      { [ROOT]: A },
+      { [ROOT]: A, [NOTES]: 'no notes' },
+      { logs: ['a line'] },
+    ]) {
+      start(local, copyOf(A));
+      const before = both();
+      vi.resetModules();
+      const page = await import('./wallet-of-window');
+      const { goesWithRemoval } = await import('./goes-with-wallet');
+      const { besideStoredWallet } = await import('./beside-stored-wallet');
+      const removal = page.startWithStored(turn =>
+        turn.remove(goesWithRemoval, besideStoredWallet)
+      );
+      await expect(removal).rejects.toMatchObject({ refusal: 'changed' });
+      expect(both()).toEqual(before);
+    }
+  });
   it.todo('when the second of two new passwords was broken off and the storage falls back');
 });
 
@@ -1037,6 +1059,14 @@ describe('a damaged stored wallet', () => {
   });
   it.todo('is not one whose migration to the layout of today fails, which stops the start');
   it.todo('is not one that was not read in time, which stops the start');
+});
+
+describe('notes of a later version', () => {
+  it('that keep the fields of today are read, whatever else is in them', async () => {
+    start({ [ROOT]: A, [NOTES]: { ...begunA, more: 'of later' } }, copyOf(A));
+    expect(await opened()).toBeNull();
+    expect(browser.local.all()).toEqual(afterRemovalOf(A));
+  });
 });
 
 describe('no wallet, on purpose', () => {

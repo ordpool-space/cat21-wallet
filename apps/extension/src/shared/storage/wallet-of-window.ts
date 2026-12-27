@@ -448,16 +448,22 @@ export function removeStoredWallet(
     const stored = await readStored();
     const isMeant = which === DAMAGED ? isDamaged(stored) : isNamed(stored, which);
     if (!isMeant) throw new StoredWalletError('changed');
-    await removeInTurn(stored, removal, beside, begin);
+    await removeInTurn(stored, removal, { beside, begin, isAtStart: false });
   });
 }
 
-/** The steps of a removal, also of one that a start finishes: then no wallet may be left to delete. */
+interface RemovalTurn {
+  beside: Beside;
+  begin(): void;
+  /** Without a wallet a start only finishes; for a person the rest of the storage goes then too. */
+  isAtStart: boolean;
+}
+
+/** The steps of a removal, also of one that a start finishes. */
 async function removeInTurn(
   stored: StoredNow,
   removal: Removal,
-  beside: Beside,
-  begin: () => void
+  { beside, begin, isAtStart }: RemovalTurn
 ) {
   const names = await entriesOf(removal);
   const fresh = removal.fresh();
@@ -478,7 +484,7 @@ async function removeInTurn(
     throw new StoredWalletError('unknown', { cause: error });
   }
   let unwritten = fresh;
-  if (stored.id !== null) {
+  if (!isAtStart || stored.id !== null) {
     const hasBegunAnew = await chrome.storage.local.set(fresh).then(
       () => true,
       (cause: unknown) => {
@@ -692,7 +698,10 @@ export interface StartTurn {
   begin(): void;
   /** Stores entries beside the wallet, which stays as it is. */
   note(entries: Record<string, unknown>): Promise<void>;
-  /** Removes the stored wallet, if there is one, and what belongs to it. */
+  /**
+   * Finishes the removal that has begun, and deletes the wallet it names when that is still there.
+   * It fails when none has begun or another wallet is stored.
+   */
   remove(removal: Removal, beside: Beside): Promise<void>;
   /**
    * Stores a wallet that was not removed, with `alongside`, and empties in the same write what
@@ -721,7 +730,14 @@ export function startWithStored(step: (turn: StartTurn) => Promise<void>): Promi
         begin();
         await chrome.storage.local.set(entries);
       },
-      remove: async (removal, beside) => removeInTurn(await readStored(), removal, beside, begin),
+      async remove(removal, beside) {
+        const stored = await readStored();
+        const begun = stored.notes?.begun ?? null;
+        // Nobody clicks for this deletion, so it asks again whose removal has begun.
+        const isBegun = begun !== null && (stored.id === null || stored.id === begun);
+        if (!isBegun) throw new StoredWalletError('changed');
+        await removeInTurn(stored, removal, { beside, begin, isAtStart: true });
+      },
       async bringBack(root, alongside, removal) {
         const names = await entriesOf(removal);
         const left = names.local.filter(name => !removal.isKept(name));
