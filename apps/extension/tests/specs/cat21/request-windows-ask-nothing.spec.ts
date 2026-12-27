@@ -112,24 +112,29 @@ function ownPsbt() {
   return bytesToHex(tx.toPSBT());
 }
 
-/** The addresses in what the extension asks for from now on: its pages and its service worker. */
+/** What names an account in a request: an address of it, or its key, which leads to all of them. */
+const accountPart = '\\b(?:bc1|tb1|bcrt1)[a-z0-9]{39,59}\\b|[xt]pub[A-Za-z0-9]{50,}';
+
+/** Those in what the extension asks for from now on: its pages and its service worker. */
 function listenForAddresses(context: BrowserContext) {
   const asked: string[] = [];
   context.on('request', request => {
     const url = request.url();
     if (url.startsWith('chrome-extension://')) return;
     const text = `${url} ${request.postData() ?? ''}`;
-    asked.push(...(text.match(/\b(?:bc1|tb1|bcrt1)[a-z0-9]{39,59}\b/gu) ?? []));
+    asked.push(...(text.match(new RegExp(accountPart, 'gu')) ?? []));
   });
   return asked;
 }
 
 /** The same from the window itself, which also knows what it asked before a listener was there. */
 function askedByWindow(popup: Page) {
-  return popup.evaluate(() =>
-    performance
-      .getEntriesByType('resource')
-      .flatMap(({ name }) => name.match(/\b(?:bc1|tb1|bcrt1)[a-z0-9]{39,59}\b/gu) ?? [])
+  return popup.evaluate(
+    part =>
+      performance
+        .getEntriesByType('resource')
+        .flatMap(({ name }) => name.match(new RegExp(part, 'gu')) ?? []),
+    accountPart
   );
 }
 
