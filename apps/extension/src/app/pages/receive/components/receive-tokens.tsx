@@ -42,6 +42,8 @@ export function ReceiveTokens({
         }}
         onClickQrCode={onClickQrBtc}
         title="Bitcoin (BTC)"
+        // HACK -- Cat21: the page "My cats" sends no cat from this address.
+        note="For bitcoin only"
       />
       <ReceiveItem
         address={btcAddressTaproot}
@@ -52,7 +54,10 @@ export function ReceiveTokens({
           toast.success('Copied to clipboard!');
         }}
         onClickQrCode={onClickQrBtcTaproot}
-        title="Bitcoin Taproot"
+        // HACK -- Cat21: this address is where cats are received. Upstream:
+        // title="Bitcoin Taproot"
+        title="CAT-21 cats"
+        note="Taproot address"
       />
       {/* HACK -- Cat21: Stacks off in cat21-wallet. No Stacks address to
           receive on, and no SIP-10 rows: nothing here asks ALEX for tokens. */}

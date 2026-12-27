@@ -4035,6 +4035,18 @@ describe('Cat21RpcService.buy', () => {
       expect(deps.broadcast).not.toHaveBeenCalled();
     });
 
+    it('lands the cat at the main Taproot address of the buyer', async () => {
+      const result = await service.placeBid(makeBuyIntent(), 'popup');
+      if (!result.ok || result.value.kind !== 'bid') throw new Error('expected bid success');
+      const bidTx = btc.Transaction.fromPSBT(
+        new Uint8Array(Buffer.from(result.value.psbtBase64, 'base64')),
+        { allowUnknownInputs: true }
+      );
+      expect(bidTx.getOutput(0).script).toEqual(
+        btc.OutScript.encode(btc.Address(btc.NETWORK).decode(ACCOUNT_ORDINALS_ADDR))
+      );
+    });
+
     it('posts the bid with the buyer/seller addresses + single-cat bundle', async () => {
       await service.placeBid(makeBuyIntent(), 'popup');
       const postArgs = deps.postBid.mock.calls[0][0];

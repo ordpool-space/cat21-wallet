@@ -18,7 +18,11 @@ test.describe('Receive Dialog', () => {
     await test.expect(dialog.getByText('Tokens')).toBeVisible();
     await test.expect(dialog.getByText('Collectibles')).toBeVisible();
     await test.expect(dialog.getByText('Bitcoin (BTC)')).toBeVisible();
-    await test.expect(dialog.getByText('Bitcoin Taproot')).toBeVisible();
+    await test.expect(dialog.getByText('For bitcoin only')).toBeVisible();
+    // HACK -- Cat21: the Taproot address is where cats are received. Upstream:
+    // await test.expect(dialog.getByText('Bitcoin Taproot')).toBeVisible();
+    await test.expect(dialog.getByText('CAT-21 cats')).toBeVisible();
+    await test.expect(dialog.getByText('Taproot address')).toBeVisible();
     // HACK -- Cat21: Stacks is switched off, so it has no row. Upstream:
     // await test.expect(dialog.getByText('Stacks')).toBeVisible();
     await test.expect(dialog.getByText('Stacks')).toHaveCount(0);

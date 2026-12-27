@@ -1,4 +1,94 @@
-import { it } from 'vitest';
+// @vitest-environment jsdom
+import '@tests/unit/jsdom-bytes';
 
-it.todo('the row for cats has the main Taproot address, the one for bitcoin the payment address');
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { HomePageSelectors } from '@tests/selectors/home.selectors';
+import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
+import { segwitPayment, taprootPayment, walletWrapper } from '@tests/unit/psbt-signing-wallet';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import { truncateMiddle } from '@leather.io/utils';
+
+import { ToastContext } from '@app/features/toasts/use-toast';
+
+import { ReceiveBtcModal } from './receive-btc';
+import { ReceiveSheet } from './receive-dialog';
+
+/** What the person is told to hand out for a cat, and what for bitcoin. */
+
+const copied = vi.hoisted(() => new Array<string>());
+vi.mock('@app/common/utils/copy-to-clipboard', () => ({
+  copyToClipboard(text: string) {
+    copied.push(text);
+    return Promise.resolve();
+  },
+}));
+vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => undefined } }));
+
+const toast = {
+  error: vi.fn(),
+  info: vi.fn(),
+  success: vi.fn(),
+  promise: vi.fn(),
+  keep: vi.fn(),
+  endKept: vi.fn(),
+  closeKept: vi.fn(),
+  kept: [],
+};
+function show(page: React.JSX.Element) {
+  render(<ToastContext.Provider value={toast}>{page}</ToastContext.Provider>, {
+    wrapper: walletWrapper(),
+  });
+}
+const catAddress = taprootPayment().address;
+const bitcoinAddress = segwitPayment().address;
+
+beforeEach(() => {
+  copied.length = 0;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = () => undefined;
+      unobserve = () => undefined;
+      disconnect = () => undefined;
+    }
+  );
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it.each([
+  ['CAT-21 cats', 'Taproot address', HomePageSelectors.ReceiveBtcTaprootQrCodeBtn, catAddress],
+  [
+    'Bitcoin (BTC)',
+    'For bitcoin only',
+    HomePageSelectors.ReceiveBtcNativeSegwitQrCodeBtn,
+    bitcoinAddress,
+  ],
+])(
+  'the row "%s" says "%s", and shows and copies the main address for it',
+  async (title, note, qr, address) => {
+    show(<ReceiveSheet />);
+    expect(screen.getByText(title).textContent).toBe(`${title}${note}`);
+    let row: Element | null = screen.getByTestId(qr);
+    while (row && !row.textContent?.includes(title)) row = row.parentElement;
+    // The two icons have a name each.
+    expect(row?.textContent).toBe(`${title}${note}${truncateMiddle(address ?? '', 6)}CopyQrCode`);
+    const copy = screen.getByTestId(qr).previousElementSibling;
+    if (!copy) throw new Error('There is no button to copy');
+    fireEvent.click(copy);
+    await waitFor(() => expect(copied).toEqual([address]));
+  }
+);
+
+it.each([
+  ['btc-taproot' as const, catAddress],
+  ['btc' as const, bitcoinAddress],
+])('the page of %s shows the main address', (type, address) => {
+  show(<ReceiveBtcModal type={type} />);
+  expect(screen.getByTestId(SharedComponentsSelectors.AddressDisplayer).textContent).toBe(address);
+});
+
 it.todo('the page of the payment address says that it is for bitcoin only');
