@@ -850,6 +850,29 @@ describe('a mint of an agent and earlier sends to its recipient', () => {
     expect(await runAutonomousCat21Call(mint, wires)).toMatchObject({ ok: true });
   });
 
+  it.each([['with the password it had', 'this wallet']])(
+    'is refused also after a mint to somebody else, %s',
+    async (_label, walletId) => {
+      const { wires, broadcast, storedWallet, txid } = await accountAfterOne();
+      const third = { txid: 'ad'.repeat(32), vout: 0, value: 200_000 };
+      vi.mocked(wires.availableUtxos).mockResolvedValue([FUNDING, SECOND, third]);
+      storedWallet.id = walletId;
+      const elsewhere = { ...mint, payload: { ...mint.payload, recipient: BIP84_SECOND_ADDRESS } };
+      expect(await runAutonomousCat21Call(elsewhere, wires)).toMatchObject({ ok: true });
+      expect(await runAutonomousCat21Call(mint, wires)).toEqual({
+        ok: false,
+        value: {
+          reason: 'intent-invariant-violated',
+          detail: REFUSED,
+          earlierTxids: [txid],
+        },
+      });
+      expect(broadcast).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it.todo('is refused also after a mint to somebody else, after the same words got a new password');
+
   it('goes to another recipient meanwhile', async () => {
     const { wires } = await accountAfterOne();
     const elsewhere = { ...mint, payload: { ...mint.payload, recipient: BIP84_SECOND_ADDRESS } };
