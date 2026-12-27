@@ -108,6 +108,8 @@ interface Cat21ConfirmationDialogProps {
    * only Close is left.
    */
   isAgentAnswered?: boolean;
+  /** What it says instead with `isAgentAnswered` once the agent surely got nothing in time. */
+  agentGoneText?: string | null;
 }
 
 /**
@@ -187,6 +189,7 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
     onOpenLimits,
     requestedByAgent,
     isAgentAnswered = false,
+    agentGoneText = null,
   } = props;
   const approveDisabled = isHeld || isAgentAnswered;
   const rowValues = cat21ConfirmationRows();
@@ -300,7 +303,8 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
         ) : null}
         {isAgentAnswered ? (
           <styled.p textStyle="body.02" data-testid="cat21-confirmation-agent-answered">
-            The agent already has its answer to this request, so nothing more happens here.
+            {agentGoneText ??
+              'The agent already has its answer to this request, so nothing more happens here.'}
           </styled.p>
         ) : null}
         {onOpenLimits ? (

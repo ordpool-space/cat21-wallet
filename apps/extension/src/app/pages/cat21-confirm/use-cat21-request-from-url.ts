@@ -5,6 +5,7 @@ import type { Cat21Transport } from '@background/cat21/mode-resolver';
 import {
   RequestStorageTimeoutError,
   type SessionStorageLike,
+  endOverdueCat21Request,
   fetchCat21Request,
 } from '@background/cat21/popup-bridge';
 import type { Cat21Intent } from '@background/cat21/types';
@@ -36,6 +37,9 @@ import type { Cat21Intent } from '@background/cat21/types';
  * popup-open and popup-load, or the request came for another wallet than
  * the stored one. The dialog surfaces a clean
  * "request expired" message instead of crashing.
+ *
+ * `status === 'over'` is an agent's request that surely sent nothing and that
+ * the agent no longer waits for.
  */
 // HACK -- Cat21: removed `export` (the hook returns this; consumers read fields via inference). HARD RULE #5: restore on direct use.
 type Cat21RequestFromUrlState =
@@ -48,7 +52,10 @@ type Cat21RequestFromUrlState =
       transport: Cat21Transport;
       /** Something may have left for the request before this page was loaded. */
       isMaybeOut: boolean;
+      /** When the call arrived, which the end of an agent's request counts from. */
+      stashedAt: number;
     }
+  | { status: 'over'; requestId: string }
   | { status: 'expired'; requestId: string }
   /** `message` is what the storage said, null when it said nothing in time. */
   | { status: 'error'; requestId: string; message: string | null };
@@ -119,7 +126,9 @@ export function useCat21RequestFromUrl(
         const stashed = await fetchCat21Request(storage, requestId);
         if (cancelled) return;
         if (!stashed) {
-          setState({ status: 'expired', requestId });
+          // Without an answer nothing says that it sent nothing.
+          const isOver = await endOverdueCat21Request(storage, requestId).catch(() => false);
+          if (!cancelled) setState({ status: isOver ? 'over' : 'expired', requestId });
           return;
         }
         setState({
@@ -128,6 +137,7 @@ export function useCat21RequestFromUrl(
           intent: stashed.intent,
           transport: stashed.transport,
           isMaybeOut: stashed.outgoingTxid !== undefined,
+          stashedAt: stashed.stashedAt,
         });
       } catch (err) {
         if (cancelled) return;

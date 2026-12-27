@@ -4321,11 +4321,131 @@ describe('an action an agent asks for and a person confirms', () => {
       }, 40_000);
     });
 
-    it.todo('over while it is open: it says so, nothing is approved, and Close closes it');
-    it.todo('over, then loaded again: it says so, not only that it expired');
-    it.todo('signed past the end: the agent heard that nothing was sent, and nothing leaves');
-    it.todo('about to leave right before the end: it leaves, and the agent hears so');
-    it.todo('may have left in another window: it never says that nothing was sent');
+    describe('the end of its time', () => {
+      const left = type === 'cat21_place_bid' || isAsk ? 'published' : 'sent';
+      const NO_LONGER_WAITS = `The agent is no longer waiting for this request, so nothing was ${left}. Ask the agent to try again if you still want this.`;
+      const NOT_ANSWERED = `The person did not answer in time, so nothing was ${left} for this request. Ask them before you call again.`;
+      const TIMERS = { shouldAdvanceTime: true } as const;
+
+      beforeEach(() => {
+        vi.useFakeTimers(TIMERS);
+        return () => vi.useRealTimers();
+      });
+
+      /** The window of a request that arrived now, and the way to a moment after that. */
+      async function openAtArrival() {
+        const arrivedAt = Date.now();
+        const agent = await agentAsks(type, payload());
+        const open = await openWindow(agent.address, { isAlone: true });
+        const button = await open.approvable();
+        async function until(ms: number) {
+          await act(() => vi.advanceTimersByTimeAsync(arrivedAt + ms - Date.now()));
+        }
+        return { agent, open, button, until };
+      }
+
+      async function expectToldOver({ page }: Awaited<ReturnType<typeof openWindow>>) {
+        const told = await page.findByTestId(
+          'cat21-confirmation-agent-answered',
+          undefined,
+          SETTLED
+        );
+        await waitFor(() => expect(told.textContent).toBe(NO_LONGER_WAITS), SETTLED);
+        const approve = page.getByTestId('cat21-confirmation-approve');
+        await waitFor(() => expect(approve.hasAttribute('disabled')).toBe(true), SETTLED);
+        const reject = page.getByTestId('cat21-confirmation-reject');
+        await waitFor(() => expect(reject.hasAttribute('disabled')).toBe(false), SETTLED);
+        expect(reject.textContent).toBe('Close');
+        expect(page.queryByTestId('cat21-confirmation-error')).toBeNull();
+        return reject;
+      }
+
+      it('while it is open: it says so, nothing is approved, and Close closes it', async () => {
+        const { agent, open, button, until } = await openAtArrival();
+        await until(50_100);
+        const reject = await expectToldOver(open);
+        expect(agent.answered.mock.calls).toEqual([
+          [resultFor(type, { reason: 'broadcast-failed', detail: NOT_ANSWERED })],
+        ]);
+        fireEvent.click(button);
+        fireEvent.click(reject);
+        await waitFor(() => expect(toldAtClose).toEqual([0]), SETTLED);
+        expect(signatures()).toEqual([0, 0]);
+        expect(booked).toEqual([]);
+        expect(leaves()).not.toHaveBeenCalled();
+        expect(toAgent()).toEqual([]);
+      }, 40_000);
+
+      it('then loaded again: it says so, and expired only once its window is closed', async () => {
+        const { agent, until } = await openAtArrival();
+        await until(50_100);
+        const again = await loadAgain(agent.address);
+        const told = await again.page.findByTestId('cat21-confirm-over', undefined, SETTLED);
+        expect(told.textContent).toBe(NO_LONGER_WAITS);
+        [...closeListeners].forEach(listener => listener(WINDOW));
+        await waitFor(() => expect([...stored.keys()].some(key => isOfRequest([key]))).toBe(false));
+        const later = await loadAgain(agent.address);
+        await later.page.findByTestId('cat21-confirm-expired', undefined, SETTLED);
+      }, 40_000);
+
+      it('approved before it, signed past it: nothing leaves, and both hear so', async () => {
+        const past = Promise.withResolvers<void>();
+        const { agent, open, button, until } = await openAtArrival();
+        await until(49_000);
+        const waits = vi.fn(() => past.promise);
+        if (isAsk) {
+          // An ask is claimed before anything is signed: the read of its claim takes long.
+          const isClaim = onlyThe(2, 'read');
+          holdStorage = step => (isClaim(step) ? waits() : undefined);
+        } else {
+          const sign = mocks.sign.getMockImplementation();
+          mocks.sign.mockImplementation(async (psbt: Uint8Array, indexes?: number[]) => {
+            await waits();
+            return sign?.(psbt, indexes);
+          });
+        }
+        fireEvent.click(button);
+        await waitFor(() => expect(waits).toHaveBeenCalledTimes(1), SETTLED);
+        await until(50_100);
+        past.resolve();
+        await expectToldOver(open);
+        expect(leaves()).not.toHaveBeenCalled();
+        expect(toAgent()).toEqual([]);
+        expect(agent.answered.mock.calls).toEqual([
+          [resultFor(type, { reason: 'broadcast-failed', detail: NOT_ANSWERED })],
+        ]);
+      }, 40_000);
+
+      it('about to leave right before it: it leaves, and the agent hears so', async () => {
+        const way = Promise.withResolvers<unknown>();
+        leaves().mockReturnValue(way.promise);
+        const { agent, open, button, until } = await openAtArrival();
+        fireEvent.click(button);
+        await waitFor(() => expect(leaves()).toHaveBeenCalledTimes(1), SETTLED);
+        await until(55_000);
+        expect(agent.answered).not.toHaveBeenCalled();
+        expect(open.page.queryByText(NO_LONGER_WAITS)).toBeNull();
+        way.resolve(taken());
+        await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+        expect(agent.answered).toHaveBeenCalledWith(
+          expect.objectContaining({ payload: expect.objectContaining({ ok: true }) })
+        );
+      }, 40_000);
+
+      it('may have left in another window: this one never says that nothing was', async () => {
+        leaves().mockReturnValue(new Promise(() => undefined));
+        const { agent, open, until } = await openAtArrival();
+        const other = await openWindow(agent.address, { isAlone: true });
+        fireEvent.click(await other.approvable());
+        await waitFor(() => expect(leaves()).toHaveBeenCalledTimes(1), SETTLED);
+        await until(55_000);
+        expect(agent.answered).not.toHaveBeenCalled();
+        expect(open.page.queryByText(NO_LONGER_WAITS)).toBeNull();
+        const again = await loadAgain(agent.address);
+        await again.page.findByTestId('cat21-confirmation-reject', undefined, SETTLED);
+        expect(again.page.queryByText(NO_LONGER_WAITS)).toBeNull();
+      }, 40_000);
+    });
 
     it('cancelled while another window still checks: that one signs and books nothing', async () => {
       const { agent, first, otherButton } = await twoWindows();

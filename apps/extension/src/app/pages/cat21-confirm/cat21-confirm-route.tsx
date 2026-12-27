@@ -10,6 +10,11 @@ import { getCat21OrdApiClient, getOrdpoolOrdBasePath } from '@leather.io/service
 import { Button } from '@leather.io/ui';
 import { delay } from '@leather.io/utils';
 
+import {
+  agentNoLongerWaits,
+  isAgentRequestOver,
+  msToEndOfAgentRequest,
+} from '@shared/cat21/agent-request-end';
 import { BID_NOT_CONFIRMED } from '@shared/cat21/bid-refusals';
 import { catThumbnailSrc, fetchCatById } from '@shared/cat21/cat21-ord-cats';
 import { agentLockedDetail, agentWindowLockedSentence } from '@shared/cat21/damaged-spend-record';
@@ -110,6 +115,7 @@ import {
   cat21ActionForRoute,
   claimCat21Outgoing,
   clearCat21Request,
+  endOverdueCat21Request,
   endUnsentCat21Request,
   fetchCat21Request,
   inTime,
@@ -148,6 +154,11 @@ const LIMITS_MISSING = {
 
 /** How long the window waits until the service worker has the answer for the agent. */
 const ANSWER_TIMEOUT_MS = 3_000;
+
+/** Whether the time of the request is up and surely nothing left. No answer says neither. */
+function isSurelyOver(requestId: string): Promise<boolean> {
+  return endOverdueCat21Request(requestStorage(), requestId).catch(() => false);
+}
 
 /** Whether this page is in a window of its own, as the service worker opens it, and in no tab. */
 async function isWindowOfRequest(): Promise<boolean> {
@@ -231,6 +242,8 @@ function Cat21ConfirmRoute() {
   const isShown = useIsShown();
   // The agent has its one answer, so this window sends nothing for it any more.
   const [isAgentAnswered, setIsAgentAnswered] = useState(false);
+  // The agent no longer waits, and surely nothing left for its request.
+  const [isRequestOver, setIsRequestOver] = useState(false);
 
   const state = location.state as { intent?: Cat21Intent; madeFor?: unknown } | null;
   const stateIntent = state?.intent;
@@ -733,7 +746,38 @@ function Cat21ConfirmRoute() {
     throw new Error('the request takes no approval any more');
   }
 
-  function showRequestEnd(end: 'already-out' | 'ended') {
+  // Says that the agent no longer waits, only where the storage holds that nothing left.
+  async function showIfOver(): Promise<boolean> {
+    if (urlRequest.status !== 'ready' || !isAgentRequestOver(urlRequest.stashedAt)) return false;
+    const isOver = await isSurelyOver(urlRequest.requestId);
+    if (isOver) {
+      setIsRequestOver(true);
+      setIsAgentAnswered(true);
+    }
+    return isOver;
+  }
+
+  // The time of the request ends while the window is open.
+  const awaited =
+    urlRequest.status === 'ready' && transport === 'mcp-nmh' && !isAgentAnswered
+      ? urlRequest
+      : null;
+  const awaitedId = awaited?.requestId ?? null;
+  const arrivedAt = awaited?.stashedAt ?? null;
+  useEffect(() => {
+    if (awaitedId === null || arrivedAt === null) return;
+    const timer = setTimeout(() => {
+      void isSurelyOver(awaitedId).then(isOver => {
+        if (!isOver) return;
+        setIsRequestOver(true);
+        setIsAgentAnswered(true);
+      });
+    }, msToEndOfAgentRequest(arrivedAt));
+    return () => clearTimeout(timer);
+  }, [awaitedId, arrivedAt]);
+
+  async function showRequestEnd(end: 'already-out' | 'ended') {
+    if (end === 'ended' && (await showIfOver())) return;
     setError(maybeOutSentence());
     setOutcomeUnknown(true);
     if (end === 'ended' && transport === 'mcp-nmh') setIsAgentAnswered(true);
@@ -769,16 +813,17 @@ function Cat21ConfirmRoute() {
       // `claimOutgoing`. One that cannot be read signs nothing.
       const end = await readRequestEnd().catch(() => 'unreadable' as const);
       if (end === 'already-out' || end === 'ended') {
+        await showRequestEnd(end);
         setIsSubmitting(false);
-        showRequestEnd(end);
         return;
       }
       const result = end === 'unreadable' ? requestUnreadable() : await runService(action);
-      setIsSubmitting(false);
       if (outgoingRef.current === 'already-out' || outgoingRef.current === 'ended') {
-        showRequestEnd(outgoingRef.current);
+        await showRequestEnd(outgoingRef.current);
+        setIsSubmitting(false);
         return;
       }
+      setIsSubmitting(false);
       // Deliver the result to the agent's result bus (Path 3). What the person
       // sees below does not wait for it, only the way back does.
       const answered =
@@ -996,6 +1041,10 @@ function Cat21ConfirmRoute() {
         Request expired. Re-issue from the agent or open from the wallet UI.
       </div>
     );
+  }
+
+  if (urlRequest.status === 'over') {
+    return <div data-testid="cat21-confirm-over">{agentNoLongerWaits(declaredAction)}</div>;
   }
 
   if (urlRequest.status === 'error') {
@@ -1369,6 +1418,7 @@ function Cat21ConfirmRoute() {
         earlierMint.found,
       ])}
       isAgentAnswered={isAgentAnswered}
+      agentGoneText={isRequestOver ? agentNoLongerWaits(declaredAction) : null}
       onApprove={() => confirm(declared)}
       onReject={() => {
         if (urlRequest.status !== 'ready') {
