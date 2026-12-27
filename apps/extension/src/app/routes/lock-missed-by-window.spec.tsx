@@ -44,6 +44,7 @@ import {
 } from '@tests/unit/app-window';
 import { esploraTransaction, sentTransaction } from '@tests/unit/esplora-tx-fetch';
 import { answerAtOnce } from '@tests/unit/password-worker';
+import { openWindow, scrollToEnd, scrollUp } from '@tests/unit/scrolled-window';
 import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -686,6 +687,68 @@ describe('the page with the Secret Key', { timeout: 60_000 }, () => {
     await givePassword();
     pressShow();
     await waitFor(() => expect(wordsOnPage()).toBe(words));
+  });
+
+  const sentence = 'Scroll down to see all words.';
+  function backupButton() {
+    return screen.getByTestId<HTMLButtonElement>(OnboardingSelectors.BackUpSecretKeyBtn);
+  }
+  /** The last word is not in the window. */
+  async function showInSmallWindow() {
+    pressShow();
+    await waitFor(() => expect(wordsOnPage()).toBe(words));
+    // The window answers after the words are drawn.
+    await screen.findByText(sentence);
+    expect(backupButton().disabled).toBe(true);
+  }
+  function expectFree() {
+    expect(backupButton().disabled).toBe(false);
+    expect(screen.queryByText(sentence)).toBeNull();
+  }
+
+  it.each([
+    ['were seen to the end', true],
+    ['were not seen to the end', false],
+  ])(
+    'lets a person go on with one more scroll after the password, when words were taken away that %s',
+    async (_what, wereSeen) => {
+      await openKeyPage();
+      openWindow({ isInView: false });
+      await showInSmallWindow();
+      if (wereSeen) {
+        act(scrollToEnd);
+        expectFree();
+        act(scrollUp);
+      }
+      await changes['the wallet was locked']();
+      fireEvent.focus(window);
+      await expectPasswordAsked();
+
+      await unlock();
+      await givePassword();
+      expect(wordsOnPage()).toBe(hidden);
+      expect(backupButton().disabled).toBe(true);
+      expect(screen.queryByText(sentence)).toBeNull();
+      await showInSmallWindow();
+      act(scrollToEnd);
+      expectFree();
+      fireEvent.click(backupButton());
+      await waitFor(() => expect(pathOfWindow()).not.toBe(RouteUrls.ViewSecretKey));
+    }
+  );
+
+  it('waits for the last word also beside the notice of a wallet that was removed elsewhere', async () => {
+    await openKeyPage();
+    openWindow({ isInView: false });
+    await showInSmallWindow();
+    await act(async () => void (await otherWallets['was removed']()));
+    await screen.findByRole('button', { name: 'View Secret Key' });
+    expectWordsStay();
+    expect(screen.queryByText(sentence)).not.toBeNull();
+    expect(backupButton().disabled).toBe(true);
+    act(scrollToEnd);
+    expectWordsStay();
+    expectFree();
   });
 
   it.each(Object.entries(changes))(
