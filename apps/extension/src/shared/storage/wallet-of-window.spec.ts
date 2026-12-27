@@ -5,6 +5,7 @@
  * Proves: a window writes only the wallet it was opened with
  */
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { withNothingBeside } from '@tests/unit/nothing-beside';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const ROOT = 'persist:root';
@@ -55,7 +56,7 @@ function nothingBeside() {
 /** A window of its own: its module, not opened yet. */
 async function newWindow() {
   vi.resetModules();
-  return import('./wallet-of-window');
+  return withNothingBeside(await import('./wallet-of-window'));
 }
 async function openWindow() {
   const page = await newWindow();

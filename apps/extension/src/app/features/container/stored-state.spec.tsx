@@ -13,6 +13,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
 import { freshLimits } from '@tests/unit/fresh-limits';
+import { withNothingBeside } from '@tests/unit/nothing-beside';
 import { sendToRemovingWorker } from '@tests/unit/removing-worker';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -110,7 +111,7 @@ async function openWindow() {
   const { persistor, store } = await import('@app/store');
   const { StoredState } = await import('./stored-state');
   const { PersistGate } = await import('redux-persist/integration/react');
-  const wallet = await import('@shared/storage/wallet-of-window');
+  const wallet = withNothingBeside(await import('@shared/storage/wallet-of-window'));
   const { restoreWalletSession } = await import('@app/store/session-restore');
   const { userAddsWallet } = await import('@leather.io/state/wallet');
   const { settingsSlice } = await import('@app/store/settings/settings.slice');

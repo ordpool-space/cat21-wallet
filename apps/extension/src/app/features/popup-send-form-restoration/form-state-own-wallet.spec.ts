@@ -9,6 +9,7 @@
  */
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { withNothingBeside } from '@tests/unit/nothing-beside';
 import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -215,7 +216,7 @@ it.each(['is removed', 'is replaced with another Secret Key'])(
     // Of other tabs.
     await browser.session.put({ 'form-state-8': { walletId: WALLET_ID }, 'form-state-9': FORM });
     vi.resetModules();
-    const wallet = await import('@shared/storage/wallet-of-window');
+    const wallet = withNothingBeside(await import('@shared/storage/wallet-of-window'));
     const { clearChromeStorage, goesWithWallet } = await import('@shared/storage/goes-with-wallet');
     if (how === 'is removed') await clearChromeStorage(WALLET_ID);
     await wallet.openStoredWallet();

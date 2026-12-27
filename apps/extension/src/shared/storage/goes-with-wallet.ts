@@ -1,6 +1,7 @@
 import { logger } from '@shared/logger';
 
 import { AGENT_MODE_OFF_KEY, noAgentLimits } from './agent-limits-keys';
+import { besideStoredWallet } from './beside-stored-wallet';
 import { SENT_TRANSACTIONS_KEY } from './sent-transactions-key';
 import { SPEND_LEDGER_DAMAGED_KEY, SPEND_LEDGER_KEY } from './spend-ledger-key';
 import { UNLOCKED_KEY, UNLOCK_ID_KEY, isUnlockOf } from './unlocked-key';
@@ -77,7 +78,7 @@ export function removeLeftOver(): Promise<void> {
 
 /** Removes the wallet `which` names. Only the service worker calls it (`end-wallet.ts`). */
 export function clearChromeStorage(which: string | null | typeof DAMAGED) {
-  return removeStoredWallet(which, {
+  const removal = {
     ...goesWithWallet,
     // The wallet goes all the same, with the key that unlocks it. What may stay names the
     // wallet it is of, and is not used for another one.
@@ -85,5 +86,6 @@ export function clearChromeStorage(which: string | null | typeof DAMAGED) {
       logger.error('The session could not be listed');
       return [...sessionKeys, AGENT_MODE_OFF_KEY];
     },
-  });
+  };
+  return removeStoredWallet(which, removal, besideStoredWallet);
 }

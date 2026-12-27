@@ -243,6 +243,24 @@ export function whileWalletIs<T>(id: string | null, step: () => Promise<T>): Pro
   });
 }
 
+/**
+ * What lies beside the stored wallet: its second copy, and the notes that say what became of a
+ * wallet. It is handed in, and each step here calls it inside its turn of the lock.
+ */
+export interface Beside {
+  /**
+   * Before `next` is stored, where `before` is. It answers what goes into the same write. When it
+   * fails, nothing is stored.
+   */
+  beforeStoring(next: StoredWallet, before: StoredWallet): Promise<Record<string, unknown>>;
+  /** Once `next` was read back. It does not fail: the wallet is stored. */
+  afterStoring(next: StoredWallet, before: StoredWallet): Promise<void>;
+  /** Before anything of the wallet goes. When it fails, nothing is removed. */
+  beforeRemoval(stored: StoredWallet): Promise<void>;
+  /** Once the wallet is surely gone. It does not fail either. */
+  afterRemoval(stored: StoredWallet): Promise<void>;
+}
+
 interface Removal {
   /** The entries of the local storage that outlive the wallet. */
   keep: readonly string[];
@@ -294,13 +312,20 @@ export const DAMAGED = Symbol('a damaged wallet');
  * goes in one call: while the wallet is stored, that is too. What is left of
  * the session counts for no other wallet, so the wallet is gone also when that stays.
  */
-export function removeStoredWallet(which: string | null | typeof DAMAGED, removal: Removal) {
+export function removeStoredWallet(
+  which: string | null | typeof DAMAGED,
+  removal: Removal,
+  beside: Beside
+) {
   return inTurnWithin(CHANGE_LIMIT_MS, async begin => {
     const stored = await readStored();
     const isMeant = which === DAMAGED ? isDamaged(stored) : isNamed(stored, which);
     if (!isMeant) throw new StoredWalletError('changed');
     const names = await entriesOf(removal);
     const fresh = removal.fresh();
+    begin();
+    await beside.beforeRemoval(stored);
+    // It may have taken long, and nothing is removed once the time is over.
     begin();
     const hasBegunAnew = await chrome.storage.local.set(fresh).then(
       () => true,
@@ -318,6 +343,7 @@ export function removeStoredWallet(which: string | null | typeof DAMAGED, remova
       throw new StoredWalletError('unknown', { cause });
     }
     if (now.id !== null) throw new StoredWalletError('unknown');
+    await beside.afterRemoval(stored);
     await chrome.storage.session.remove(names.session).catch(removal.whenLeft);
   });
 }
@@ -408,7 +434,7 @@ let hasLostTrack = false;
 /** While this window stores or removes a wallet, its state is not the one that is stored. */
 let isChanging = false;
 /** The state redux-persist wanted to store meanwhile. */
-let heldBack: { root: unknown } | null = null;
+let heldBack: { root: unknown; beside: Beside } | null = null;
 function takeHeldBack() {
   const held = heldBack;
   heldBack = null;
@@ -528,16 +554,16 @@ export function lookAtStoredWallet(): Promise<{ root: unknown; id: string | null
  * in the same step. The state is never one without a wallet over one with a wallet: a wallet
  * goes only by its removal, and another one comes only by `replaceStoredWallet`.
  */
-export async function writeOwnState(root: unknown): Promise<void> {
+export async function writeOwnState(root: unknown, beside: Beside): Promise<void> {
   assertLoaded();
   if (isChanging) {
-    heldBack = { root };
+    heldBack = { root, beside };
     return;
   }
   await inTurn(async () => {
     const stored = await readStored();
     if (isChanging) {
-      heldBack = { root };
+      heldBack = { root, beside };
       return;
     }
     assertOwn(stored);
@@ -549,16 +575,19 @@ export async function writeOwnState(root: unknown): Promise<void> {
       return;
     }
     if (own !== null) throw new StoredWalletError('changed');
+    const next = { root, id };
+    const alongside = await beside.beforeStoring(next, stored);
     nameBefore = own;
     own = id;
     try {
-      await chrome.storage.local.set({ [ROOT_KEY]: root });
+      await chrome.storage.local.set({ ...alongside, [ROOT_KEY]: root });
     } catch (error) {
       own = null;
       throw error;
     } finally {
       nameBefore = undefined;
     }
+    await beside.afterStoring(next, stored);
   });
 }
 
@@ -578,26 +607,46 @@ async function changing<T>(change: () => Promise<T>): Promise<T> {
     const held = takeHeldBack();
     if (!isDone && held !== null && own !== undefined && old === null) {
       // Its caller is told of the change that failed, and this is the state as it was.
-      writeOwnState(held.root).catch(() => undefined);
+      writeOwnState(held.root, held.beside).catch(() => undefined);
     }
   }
 }
 
+interface NewOwn {
+  /** What is stored now. */
+  stored: StoredWallet;
+  /** As in `createStoredWallet`. */
+  beforeWrite(): void;
+  /** The other entries that are written in the same step. */
+  entries(): Record<string, unknown>;
+  beside: Beside;
+}
+
 /**
  * Stores the state with a new wallet, which is the window's own from the same step on, and
- * reads it back. What is `beside` it is written in that step too.
+ * reads it back.
  */
-async function storeNewOwn(root: unknown, beside: Record<string, unknown>, begin: () => void) {
+async function storeNewOwn(
+  root: unknown,
+  { stored, beforeWrite, entries, beside }: NewOwn,
+  begin: () => void
+) {
   const id = idIn(root);
   const before = own;
   // Without a name of its own nobody could tell it from the one before.
   if (!id || id === before) throw new StoredWalletError('unreadable');
   begin();
+  const next = { root, id };
+  const alongside = await beside.beforeStoring(next, stored);
+  // It may have taken long, and nothing is stored once the time is over.
+  begin();
+  beforeWrite();
+  const written = { ...entries(), ...alongside, [ROOT_KEY]: root };
   nameBefore = before;
   own = id;
   let failure: unknown = null;
   try {
-    await chrome.storage.local.set({ ...beside, [ROOT_KEY]: root });
+    await chrome.storage.local.set(written);
   } catch (error) {
     failure = error;
   }
@@ -609,7 +658,10 @@ async function storeNewOwn(root: unknown, beside: Record<string, unknown>, begin
   } finally {
     nameBefore = undefined;
   }
-  if (now.id === id) return;
+  if (now.id === id) {
+    await beside.afterStoring(next, stored);
+    return;
+  }
   if (own === id) own = before;
   throw new StoredWalletError(now.id === before ? 'silent' : 'unknown', { cause: failure });
 }
@@ -635,7 +687,8 @@ async function forgettingWhenUnknown<T>(step: () => Promise<T>) {
 export function createStoredWallet(
   root: unknown,
   beforeWrite: () => void,
-  fresh: Removal['fresh']
+  fresh: Removal['fresh'],
+  beside: Beside
 ): Promise<void> {
   return changing(() =>
     forgettingWhenUnknown(() =>
@@ -645,8 +698,7 @@ export function createStoredWallet(
         assertOwn(stored);
         // The window shows none and what is stored is its own: it could not read it.
         if (holdsWallet(stored.root)) throw new StoredWalletError('unreadable');
-        beforeWrite();
-        await storeNewOwn(root, fresh(), begin);
+        await storeNewOwn(root, { stored, beforeWrite, entries: fresh, beside }, begin);
       })
     )
   );
@@ -659,6 +711,7 @@ interface Replacement {
   other: Removal | null;
   /** As in `createStoredWallet`. */
   beforeWrite(): void;
+  beside: Beside;
 }
 
 /**
@@ -669,7 +722,7 @@ interface Replacement {
  */
 export function replaceStoredWallet(
   root: unknown,
-  { replacedId, other, beforeWrite }: Replacement
+  { replacedId, other, beforeWrite, beside }: Replacement
 ): Promise<void> {
   return changing(async () => {
     const left = await forgettingWhenUnknown(() =>
@@ -682,8 +735,11 @@ export function replaceStoredWallet(
         const entries = other === null ? null : await entriesOf({ ...other, keep });
         // `null` reads like no entry.
         const emptied = Object.fromEntries((entries?.local ?? []).map(name => [name, null]));
-        beforeWrite();
-        await storeNewOwn(root, { ...emptied, ...other?.fresh() }, begin);
+        await storeNewOwn(
+          root,
+          { stored, beforeWrite, entries: () => ({ ...emptied, ...other?.fresh() }), beside },
+          begin
+        );
         return entries;
       })
     );

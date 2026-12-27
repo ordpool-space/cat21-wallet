@@ -5,6 +5,7 @@
  * Proves: a wallet that takes the place of another one begins without spending limits
  */
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { withNothingBeside } from '@tests/unit/nothing-beside';
 import type { AgentPolicy } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -102,7 +103,7 @@ async function removeWallet() {
   await clearChromeStorage(walletIdOf(walletRoot('first')));
 }
 async function openWindow() {
-  const page = await import('@shared/storage/wallet-of-window');
+  const page = withNothingBeside(await import('@shared/storage/wallet-of-window'));
   await page.openStoredWallet();
   page.endStart('loaded');
   return page;
@@ -207,7 +208,7 @@ describe('a damaged wallet that is removed', () => {
   }
   async function removeDamaged() {
     const { clearChromeStorage } = await import('@shared/storage/goes-with-wallet');
-    const page = await import('@shared/storage/wallet-of-window');
+    const page = withNothingBeside(await import('@shared/storage/wallet-of-window'));
     await clearChromeStorage(page.DAMAGED);
   }
 

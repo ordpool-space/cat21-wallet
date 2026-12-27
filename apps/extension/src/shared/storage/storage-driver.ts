@@ -58,6 +58,7 @@ export const storage = new ExtensionStorage(chrome.storage.local, chrome.runtime
 */
 import { logger } from '@shared/logger';
 
+import { besideStoredWallet } from './beside-stored-wallet';
 import { removeLeftOver } from './goes-with-wallet';
 import { holdsWallet, openStoredWallet, writeOwnState } from './wallet-of-window';
 
@@ -86,7 +87,7 @@ export const storage = {
     try {
       // redux-persist puts the next slices into the same object while the write waits. The
       // slices themselves are never changed, so a copy of the outer object is enough.
-      await writeOwnState({ ...state });
+      await writeOwnState({ ...state }, besideStoredWallet);
       isLastWriteStored = true;
     } catch (error) {
       isLastWriteStored = false;

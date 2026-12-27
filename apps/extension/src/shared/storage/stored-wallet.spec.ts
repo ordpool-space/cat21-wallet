@@ -1,4 +1,5 @@
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { withNothingBeside } from '@tests/unit/nothing-beside';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { migrateToRenameKeysStoreModule } from './migrations/migrate-1-2';
@@ -38,7 +39,7 @@ afterEach(() => vi.unstubAllGlobals());
 /** Every window has a module of its own, over the one storage and the one lock manager. */
 async function openWindow() {
   vi.resetModules();
-  const opened = await import('./wallet-of-window');
+  const opened = withNothingBeside(await import('./wallet-of-window'));
   await opened.openStoredWallet();
   opened.endStart('loaded');
   return opened;

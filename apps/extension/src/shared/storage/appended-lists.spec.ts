@@ -5,6 +5,7 @@
  * Proves: a window touches the lists beside its own wallet only
  */
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { withNothingBeside } from '@tests/unit/nothing-beside';
 import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -24,7 +25,7 @@ function start(local: Record<string, unknown>) {
 }
 async function newWindow() {
   vi.resetModules();
-  const wallet = await import('./wallet-of-window');
+  const wallet = withNothingBeside(await import('./wallet-of-window'));
   const lists = await import('./appended-lists');
   return {
     ...wallet,

@@ -29,6 +29,7 @@ import { SecretKeyNotOpenedError } from '@shared/crypto/secret-key-not-opened';
 import { logger } from '@shared/logger';
 // HACK -- Cat21: see setWalletEncryptionPassword.
 import { removeAppendedLists } from '@shared/storage/appended-lists';
+import { besideStoredWallet } from '@shared/storage/beside-stored-wallet';
 import { goesWithWallet } from '@shared/storage/goes-with-wallet';
 import { storedPartOf } from '@shared/storage/redux-persist';
 import {
@@ -149,7 +150,7 @@ function setWalletEncryptionPassword(args: {
       if (!shown.isShown() || now !== secretKey) throw new StoredWalletError('changed');
     }
     if (restored === null) {
-      await createStoredWallet(root, beforeWrite, goesWithWallet.fresh);
+      await createStoredWallet(root, beforeWrite, goesWithWallet.fresh, besideStoredWallet);
     } else {
       // Nothing of the stored wallet ends for a page that is left already.
       beforeWrite();
@@ -158,6 +159,7 @@ function setWalletEncryptionPassword(args: {
         replacedId: restored.replacedId,
         other: isSameWallet ? null : goesWithWallet,
         beforeWrite,
+        beside: besideStoredWallet,
       });
     }
     // The wallet is stored. Whoever called reads a rejection as "not stored", so nothing

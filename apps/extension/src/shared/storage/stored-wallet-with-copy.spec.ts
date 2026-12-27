@@ -8,7 +8,10 @@
  * rest runs. "Each single write" is every call that writes, in either place, one after the other.
  * "A start" is a window that opens; the service worker's start does the same.
  */
-import { describe, it } from 'vitest';
+import { browserDatabase } from '@tests/unit/browser-database';
+import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { freshLimits } from '@tests/unit/fresh-limits';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * The steps of a removal, in their order. "The notes" is one write: the name on the list, "on
@@ -35,6 +38,100 @@ const refusedChanges = {
   'another wallet in place of the stored one':
     'Your wallet was not replaced, because its safety copy could not be updated. Close the browser completely, open it again and try once more.',
 };
+
+const ROOT = 'persist:root';
+function walletRoot(encryptedSecretKey: string, theme = 'light') {
+  const key = { type: 'software', id: 'e87a850b', encryptedSecretKey };
+  return {
+    settings: { theme },
+    softwareKeys: { ids: [key.id], entities: { [key.id]: key }, salt: 'a salt' },
+    wallets: { ids: [key.id], entities: { [key.id]: { fingerprint: key.id, type: 'software' } } },
+    _persist: { version: 3, rehydrated: true },
+  };
+}
+const A = walletRoot('A');
+const B = walletRoot('B');
+const ledger = {
+  wallets: { ids: ['deadbeef'], entities: { deadbeef: { type: 'ledger' } } },
+  _persist: { version: 3, rehydrated: true },
+};
+
+let browser: ReturnType<typeof browserStorage>;
+let database: ReturnType<typeof browserDatabase>;
+
+function start(local: Record<string, unknown> = {}) {
+  browser = browserStorage({ local });
+  database = browserDatabase();
+  vi.stubGlobal('chrome', { ...chrome, storage: browser.chromeStorage });
+  vi.stubGlobal('indexedDB', database.indexedDB);
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
+}
+/** One window, or the service worker, with what the wallet itself hands to each step. */
+async function newWindow() {
+  vi.resetModules();
+  const page = await import('./wallet-of-window');
+  const { storage } = await import('./storage-driver');
+  const { clearChromeStorage, goesWithWallet } = await import('./goes-with-wallet');
+  const { besideStoredWallet: beside } = await import('./beside-stored-wallet');
+  await storage.getItem();
+  page.endStart('loaded');
+  function whileShown() {
+    return undefined;
+  }
+  return {
+    store: (root: Record<string, unknown>) => storage.setItem('', root),
+    create: (root: unknown) =>
+      page.createStoredWallet(root, whileShown, goesWithWallet.fresh, beside),
+    replace: (root: unknown, isSame: boolean) =>
+      page.replaceStoredWallet(root, {
+        replacedId: page.ownWalletId() ?? '',
+        other: isSame ? null : goesWithWallet,
+        beforeWrite: whileShown,
+        beside,
+      }),
+    remove: () => page.removeOwnWallet(clearChromeStorage),
+  };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+// While no version of the wallet makes a copy: whatever the database does, nothing changes.
+describe('without a copy', () => {
+  const answers = {
+    answers: () => undefined,
+    'fails at every call': () => Promise.reject(new Error('IO error')),
+    'never answers': () => new Promise<void>(() => undefined),
+  };
+
+  it.each(Object.entries(answers))(
+    'every change is stored and none is written, when the database %s',
+    async (_says, answer) => {
+      start();
+      for (const step of ['open', 'get', 'put', 'store', 'delete'] as const)
+        database.before.set(step, answer);
+      const page = await newWindow();
+      // The whole storage each time, so a note would be seen.
+      await page.create(A);
+      expect(browser.local.all()).toEqual({ ...freshLimits, [ROOT]: A });
+      const dark = walletRoot('A', 'dark');
+      await page.store(dark);
+      expect(browser.local.all()).toEqual({ ...freshLimits, [ROOT]: dark });
+      const anew = walletRoot('A, stored anew');
+      await page.replace(anew, true);
+      expect(browser.local.all()).toEqual({ ...freshLimits, [ROOT]: anew });
+      await page.replace(B, false);
+      expect(browser.local.all()).toEqual({ ...freshLimits, [ROOT]: B });
+      await page.remove();
+      expect(browser.local.all()).toEqual(freshLimits);
+      await page.store(ledger);
+      expect(browser.local.all()).toEqual({ ...freshLimits, [ROOT]: ledger });
+      await newWindow();
+      expect(database.durabilities).toEqual([]);
+      database.before.clear();
+      expect(database.all()?.wallet).toBeUndefined();
+    }
+  );
+});
 
 describe('the note that a removal has begun', () => {
   it.todo('is not there before the person confirmed the removal, also after a cancelled one');
