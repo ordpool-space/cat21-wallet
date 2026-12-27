@@ -45,15 +45,28 @@ Someone who can read this browser's files could see them, but could not
 spend your bitcoin with them.
 
 Kept in memory only and gone when you close the browser: the key that
-unlocks your seed, open requests of sites and agents, answers a site has
-not picked up yet, that agent mode is off, when this could not be stored,
-a send form you have not finished,
-which payments of yours may have been sent, to whom and how much, and the
-last of them as a signed transaction, so that you can send it again, and the
-coins your transactions used, with the ids of those transactions and the
-account they belong to, so that no coin is spent twice. When you remove the
-wallet, the payments and the signed transaction go with it. The notes of used
-coins stay, so that they are there when you restore it right away.
+unlocks your seed, open requests of sites and agents, with the id of the
+transaction an agent's request sends, answers a site has not picked up
+yet, that agent mode is off, when this could not be stored, and a send
+form you have not finished. The same goes for these notes about your
+transactions:
+
+- the newest transactions the wallet sent or may have sent for you, as
+  signed transactions, so that you can raise their fee, or send the last
+  one again while nobody knows what became of it
+- for each transaction the wallet sends: its id and its coins, when it
+  was sent, from which account, to whom, how much, over which network
+  and server, which earlier ones it replaces or you knew of, and what
+  became of it. Once that is known, the recipients and the amounts are
+  deleted from this note. The signed transaction still contains them
+- the coins your transactions used, also the ones you only signed for in
+  a bid or for a site, with the ids and times of those transactions and
+  what became of them, the account, the network and the server, and what
+  the network last said about each coin, so that no coin is spent twice
+
+When you remove the wallet, the signed transactions and the notes of the
+transactions the wallet sent go with it. The notes of used coins stay,
+so that they are there when you restore it right away.
 
 ## Data CAT-21 wallet sends to remote services
 
