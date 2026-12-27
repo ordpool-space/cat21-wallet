@@ -331,6 +331,29 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
+      # Why a server of the stack refused or failed is only in its own log, and
+      # the teardown removes the containers. They hold nothing but this
+      # regtest stack's fixed login, which its compose file names in public.
+      - name: keep-stack-logs
+        if: failure()
+        run: |
+          mkdir -p stack-logs
+          missing=0
+          for service in bitcoind electrs cat21-ord ord-stock; do
+            docker logs --timestamps "${E2E_PREFIX}-consumer-${service}" > "stack-logs/${service}.log" 2>&1 || missing=1
+          done
+          ls -l stack-logs
+          exit "$missing"
+
+      - name: upload-stack-logs
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cat21-chain-e2e-stack-logs-${{ github.run_id }}-${{ matrix.shard }}
+          path: stack-logs
+          retention-days: 14
+          if-no-files-found: warn
+
       - name: tear-down-the-stack
         if: always()
         run: |

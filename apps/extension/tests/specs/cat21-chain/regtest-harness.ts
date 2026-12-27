@@ -437,11 +437,22 @@ export function fundAddressUnconfirmed(address: string, amountBtc: number): stri
 
 // ── electrs / cat21-ord polling (node-side fetch, not through the wallet) ───
 
+const refusalTextLimit = 500;
+
+/**
+ * What a server that refused a read answered, with the start of its text: electrs
+ * gives nearly every failure of its own status 400, so only the text names it.
+ */
+async function refusedRead(url: string, resp: Response): Promise<Error> {
+  const text = await resp.text();
+  return new Error(`GET ${url} -> HTTP ${resp.status}: ${text.slice(0, refusalTextLimit)}`);
+}
+
 async function fetchText(url: string): Promise<string> {
   // `Accept: application/json` is load-bearing for cat21-ord: without it ord
   // serves HTML. electrs ignores the header and returns JSON regardless.
   const resp = await fetch(url, { headers: { Accept: 'application/json' } });
-  if (!resp.ok) throw new Error(`GET ${url} -> HTTP ${resp.status}`);
+  if (!resp.ok) throw await refusedRead(url, resp);
   return await resp.text();
 }
 
@@ -489,7 +500,7 @@ export async function getEsploraTx(txid: string, timeoutMs = 30_000): Promise<Es
   for (;;) {
     const resp = await fetch(url, { headers: { Accept: 'application/json' } });
     if (resp.ok) return parseJson<EsploraTx>(await resp.text());
-    if (resp.status !== 404) throw new Error(`GET ${url} -> HTTP ${resp.status}`);
+    if (resp.status !== 404) throw await refusedRead(url, resp);
     if (Date.now() > deadline) {
       throw new Error(
         `electrs does not serve tx ${txid} after ${timeoutMs}ms (last GET ${url} -> 404)`
