@@ -600,6 +600,60 @@ export function whileOwnWallet<T>(step: () => Promise<T>): Promise<T> {
   });
 }
 
+/** What a start may do in its turn, before the window opens what is stored. */
+export interface StartTurn {
+  /** `isNewer`: the state is of a newer version of the wallet. */
+  read(): Promise<StoredWallet & { isDamaged: boolean; isNewer: boolean }>;
+  /** Before a write beside the wallet. It fails once the time is over. */
+  begin(): void;
+  /** Stores entries beside the wallet, which stays as it is. */
+  note(entries: Record<string, unknown>): Promise<void>;
+  /**
+   * Stores a wallet that was not removed, with `alongside`, and empties in the same write what
+   * another one left. The unlock goes before that; when it cannot, nothing is stored.
+   */
+  bringBack(
+    root: unknown,
+    alongside: Record<string, unknown>,
+    removal: Removal & { isKept(name: string): boolean }
+  ): Promise<void>;
+}
+
+/** The turn of a start. The window does not show a wallet yet, and the service worker has none. */
+export function startWithStored(step: (turn: StartTurn) => Promise<void>): Promise<void> {
+  return inTurnWithin(READ_LIMIT_MS, begin =>
+    step({
+      async read() {
+        const stored = await readStored();
+        const { root } = stored;
+        const version = isRecord(root) && isRecord(root._persist) ? root._persist.version : null;
+        const isNewer = typeof version === 'number' && version > STATE_VERSION;
+        return { ...stored, isDamaged: isDamaged(stored), isNewer };
+      },
+      begin,
+      async note(entries) {
+        begin();
+        await chrome.storage.local.set(entries);
+      },
+      async bringBack(root, alongside, removal) {
+        const names = await entriesOf(removal);
+        const left = names.local.filter(name => !removal.isKept(name));
+        begin();
+        await chrome.storage.session.remove(names.session);
+        // It may have taken long, and nothing is stored once the time is over.
+        begin();
+        await chrome.storage.local.set({
+          ...Object.fromEntries(left.map(name => [name, null])),
+          ...removal.fresh(),
+          ...alongside,
+          [ROOT_KEY]: root,
+        });
+        if (!isNamed(await readStored(), walletIdOf(root))) throw new StoredWalletError('unknown');
+      },
+    })
+  );
+}
+
 /** Opens the stored wallet in this window: the state, and the name of its wallet, in one read. */
 export async function openStoredWallet(): Promise<unknown> {
   if (!isFollowing) {

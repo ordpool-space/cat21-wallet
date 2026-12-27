@@ -4846,8 +4846,10 @@ describe('a window writes only the wallet it was opened with', () => {
     // persist:root: replaced, read here.
     'shared/storage/get-root-state.ts': 1,
     'shared/storage/migrations/migrate-0-1.ts': 1,
-    // persist:root: replaced. The limits begin anew.
-    [owner]: 11,
+    // cat21:wallet-notes: emptied, no wallet had a copy then.
+    'shared/storage/wallet-notes.ts': 1,
+    // persist:root: replaced. The limits begin anew. cat21:put-aside:*: emptied.
+    [owner]: 13,
   };
 
   it('one file has the lock of the stored wallet', () => {

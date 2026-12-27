@@ -1,13 +1,18 @@
 import { logger } from '@shared/logger';
 
+import { WALLET_NOTES_KEY, storedNotes } from './wallet-notes';
 import type { Beside } from './wallet-of-window';
 
 /**
  * What the wallet keeps beside the stored one, for every window and the service worker. No copy
- * is made and no note is written here, so nothing is ever refused for them.
+ * is made here, so nothing is ever refused for one.
  */
 export const besideStoredWallet: Beside = {
-  beforeStoring: () => Promise.resolve({}),
+  async beforeStoring() {
+    const notes = await storedNotes();
+    if (!notes?.isEmptyOnPurpose) return {};
+    return { [WALLET_NOTES_KEY]: { ...notes, isEmptyOnPurpose: false } };
+  },
   afterStoring: () => Promise.resolve(),
   notStored: () => Promise.resolve(),
   beforeRemoval: () => Promise.resolve(),

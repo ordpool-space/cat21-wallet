@@ -93,9 +93,9 @@ describe('what is in the copy', () => {
 });
 
 const calls = {
-  read: () => walletCopy.read(),
-  write: () => walletCopy.write(recordOf(walletA), onlyA),
-  empty: () => walletCopy.empty([A], onlyA),
+  read: (until?: AbortSignal) => walletCopy.read(until),
+  write: (until?: AbortSignal) => walletCopy.write(recordOf(walletA), onlyA, until),
+  empty: (until?: AbortSignal) => walletCopy.empty([A], onlyA, until),
 };
 
 describe('the database of the copy', () => {
@@ -116,6 +116,19 @@ describe('the database of the copy', () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(await outcome).toContain('gave no answer');
       expect(database.openConnections()).toBe(0);
+    });
+
+    it('ends before that with the deadline of its caller, and begins nothing after it', async () => {
+      start(recordOf(walletA));
+      database.before.set('open', never);
+      const caller = new AbortController();
+      const outcome = expect(call(caller.signal)).rejects.toThrow('the time of the caller');
+      caller.abort(new Error('the time of the caller'));
+      await outcome;
+      const opens = vi.fn(never);
+      database.before.set('open', opens);
+      await expect(call(caller.signal)).rejects.toThrow('the time of the caller');
+      expect(opens).not.toHaveBeenCalled();
     });
   });
 

@@ -68,7 +68,8 @@ interface MayTake {
 }
 
 /**
- * Every call ends in time. A write that does not is taken back, or, once the browser stores it,
+ * Every call ends in time, and before that once `until` aborts, which is for a caller with one
+ * deadline for several calls. A write that does not is taken back, or, once the browser stores it,
  * it lands before anybody can look again; so does a deletion. A write looks at what is there in
  * its own transaction, which has the strictest durability there is. A deletion has no transaction
  * and looks in one before it: nobody writes between the two, because the caller has the lock of
@@ -76,14 +77,14 @@ interface MayTake {
  */
 export interface WalletCopy {
   /** Fails when the database gives no answer. */
-  read(): Promise<ReadCopy>;
+  read(until?: AbortSignal): Promise<ReadCopy>;
   /** Answers once the record was read back. The list that is there stays part of it. */
-  write(record: CopyRecord, mayTake: MayTake): Promise<void>;
+  write(record: CopyRecord, mayTake: MayTake, until?: AbortSignal): Promise<void>;
   /**
    * Answers once it read back that no wallet is there. When the wallet cannot be taken out,
    * the whole database is deleted, with the list, which the local storage has.
    */
-  empty(gone: GoneWallets, mayTake: MayTake): Promise<void>;
+  empty(gone: GoneWallets, mayTake: MayTake, until?: AbortSignal): Promise<void>;
 }
 
 const DATABASE = 'cat21-wallet-copy';
@@ -194,8 +195,16 @@ function asError(cause: unknown) {
 }
 
 /** Runs all steps of one call, which end when `limit` aborts. */
-async function inTime<T>(steps: (limit: AbortSignal) => Promise<T>): Promise<T> {
+async function inTime<T>(
+  until: AbortSignal | undefined,
+  steps: (limit: AbortSignal) => Promise<T>
+): Promise<T> {
+  until?.throwIfAborted();
   const limit = new AbortController();
+  function endEarly() {
+    limit.abort(until?.reason);
+  }
+  until?.addEventListener('abort', endEarly);
   const timer = setTimeout(
     () => limit.abort(new Error(`The copy gave no answer in ${COPY_LIMIT_MS} ms`)),
     COPY_LIMIT_MS
@@ -203,6 +212,7 @@ async function inTime<T>(steps: (limit: AbortSignal) => Promise<T>): Promise<T> 
   try {
     return await steps(limit.signal);
   } finally {
+    until?.removeEventListener('abort', endEarly);
     clearTimeout(timer);
   }
 }
@@ -308,12 +318,12 @@ async function store(limit: AbortSignal, record: CopyRecord, mayTake: MayTake) {
 }
 
 export const walletCopy: WalletCopy = {
-  read: () => inTime(limit => inTransaction(limit)),
+  read: until => inTime(until, limit => inTransaction(limit)),
 
-  write: (record, mayTake) => inTime(limit => store(limit, record, mayTake)),
+  write: (record, mayTake, until) => inTime(until, limit => store(limit, record, mayTake)),
 
-  empty: (gone, mayTake) =>
-    inTime(async limit => {
+  empty: (gone, mayTake, until) =>
+    inTime(until, async limit => {
       try {
         await store(limit, { version: RECORD_VERSION, wallet: null, gone }, mayTake);
         return;

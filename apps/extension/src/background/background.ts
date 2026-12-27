@@ -27,6 +27,7 @@ import { logger } from '@shared/logger';
 import { CONTENT_SCRIPT_PORT, type LegacyMessageFromContentScript } from '@shared/message-types';
 // HACK -- Cat21: see readPersistedRoot.
 import { unlockedSession } from '@shared/storage/goes-with-wallet';
+import { noteInstallation, startStoredWallet } from '@shared/storage/start-stored-wallet';
 import { storedWalletId } from '@shared/storage/wallet-of-window';
 import { warnUsersAboutDevToolsDangers } from '@shared/utils/dev-tools-warning-log';
 
@@ -189,12 +190,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 chrome.runtime.onInstalled.addListener(async details => {
+  // HACK -- Cat21: that no wallet is stored is on purpose then, which an update cannot say.
+  if (details.reason === 'install') void noteInstallation();
   if (details.reason === 'install' && process.env.WALLET_ENVIRONMENT !== 'testing') {
     await chrome.tabs.create({
       url: chrome.runtime.getURL(`index.html`),
     });
   }
 });
+
+// HACK -- Cat21: also without a window, see `start-stored-wallet.ts`.
+void startStoredWallet();
 
 initContextMenuActions();
 warnUsersAboutDevToolsDangers();

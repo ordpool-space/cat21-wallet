@@ -14,6 +14,10 @@ vi.mock('./messaging/legacy/legacy-external-message-handler', () => ({
 }));
 vi.mock('./cat21/install-cat21-nmh-agent', () => ({ installCat21NmhAgent: () => undefined }));
 
+const start = vi.hoisted(() => ({ startStoredWallet: vi.fn(), noteInstallation: vi.fn() }));
+vi.mock('@shared/storage/start-stored-wallet', () => start);
+
+const installs: ((details: { reason: string }) => void)[] = [];
 const connects: ((port: object) => void)[] = [];
 /** The session as it stands when the service worker starts: a key, and no id of its unlock. */
 const session: Record<string, unknown> = { encryptionKey: 'key', walletUnlocked: true };
@@ -32,7 +36,9 @@ beforeAll(async () => {
       connectNative: () => undefined,
       getURL: (path: string) => `chrome-extension://ext/${path}`,
       onConnect: { addListener: (listener: (port: object) => void) => connects.push(listener) },
-      onInstalled: event,
+      onInstalled: {
+        addListener: (listener: (typeof installs)[number]) => installs.push(listener),
+      },
       onMessage: event,
     },
     storage: {
@@ -47,7 +53,7 @@ beforeAll(async () => {
       },
       onChanged: event,
     },
-    tabs: { onRemoved: event },
+    tabs: { create: () => Promise.resolve(), onRemoved: event },
     windows: { onRemoved: event },
   });
   await import('./background');
@@ -62,6 +68,17 @@ function connect(port: object) {
 
 test('a session whose unlock has no id is locked when the service worker starts', async () => {
   await vi.waitFor(() => expect(session).toEqual({}));
+});
+
+test('the stored wallet is compared once when the service worker starts', () => {
+  expect(start.startStoredWallet).toHaveBeenCalledTimes(1);
+});
+
+test('an installation is noted, an update is not', () => {
+  installs.forEach(listener => listener({ reason: 'update' }));
+  expect(start.noteInstallation).not.toHaveBeenCalled();
+  installs.forEach(listener => listener({ reason: 'install' }));
+  expect(start.noteInstallation).toHaveBeenCalledTimes(1);
 });
 
 test('a page that connects is named by the browser, with its document and origin', () => {

@@ -60,6 +60,7 @@ import { logger } from '@shared/logger';
 
 import { besideStoredWallet } from './beside-stored-wallet';
 import { removeLeftOver } from './goes-with-wallet';
+import { startStoredWallet } from './start-stored-wallet';
 import { holdsWallet, openStoredWallet, writeOwnState } from './wallet-of-window';
 
 let hasReadWallet = false;
@@ -78,6 +79,8 @@ export function wasLastStateStored() {
 /** What redux-persist reads and stores the state with. It says nothing of a refused write. */
 export const storage = {
   async getItem(_key?: string) {
+    // It asks for its turn first, so the wallet is opened after it, within one and the same time.
+    void startStoredWallet();
     const root = await openStoredWallet();
     hasReadWallet = holdsWallet(root);
     void removeLeftOver();

@@ -11,12 +11,14 @@ import { Provider } from 'react-redux';
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
+import { browserDatabase } from '@tests/unit/browser-database';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
 import { freshLimits } from '@tests/unit/fresh-limits';
 import { withNothingBeside } from '@tests/unit/nothing-beside';
 import { sendToRemovingWorker } from '@tests/unit/removing-worker';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { copiedWalletOf } from '@shared/storage/wallet-copy';
 import { walletIdOf } from '@shared/storage/wallet-of-window';
 
 const ROOT = 'persist:root';
@@ -264,6 +266,24 @@ describe('a state that is not read', () => {
     start('');
     const was = stored();
     await expectStopped(await openWindow(), was);
+  });
+});
+
+describe('a wallet that comes back from its copy', () => {
+  it('is in the store with its key, its name and its first account', async () => {
+    start(settingsOnly);
+    const copy = { version: 1, wallet: copiedWalletOf(today), gone: [] };
+    vi.stubGlobal('indexedDB', browserDatabase({ wallet: copy }).indexedDB);
+    const page = await openWindow();
+    // The copy is read in turns of its own.
+    await vi.waitFor(() => expect(page.wallet.stateAtStart()).toBe('loaded'));
+    await pass(0);
+    expectWallet(page);
+    const { active, wallets, chains } = page.store.getState();
+    expect(wallets.entities[FINGERPRINT]).toMatchObject({ type: 'software', name: 'Wallet 1' });
+    expect(active.account).toEqual({ fingerprint: FINGERPRINT, accountIndex: 0 });
+    expect(chains.stx[FINGERPRINT].highestAccountIndex).toBe(0);
+    expect(page.store.getState().inMemoryKeys.keys).toEqual({});
   });
 });
 
