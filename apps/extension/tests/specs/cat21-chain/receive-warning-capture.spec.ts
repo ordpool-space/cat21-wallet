@@ -109,8 +109,10 @@ test.describe('Receive-screen cats-only safety disclosure (UX round 3)', () => {
     );
 
     // Also the native-segwit receive, since a deposit can land on either type.
+    // It says as well that cats do not belong there.
     await page.goto(`chrome-extension://${extensionId}/action-popup.html#/receive/btc`);
     await page.getByText('This wallet only indexes cats').waitFor({ state: 'visible' });
+    await page.getByText(/^For bitcoin only\./u).waitFor({ state: 'visible' });
     await page.screenshot({ path: path.join(OUT_DIR, 'receive-cats-only-segwit-390.png') });
   });
 

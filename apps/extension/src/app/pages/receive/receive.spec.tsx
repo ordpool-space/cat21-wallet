@@ -91,4 +91,16 @@ it.each([
   expect(screen.getByTestId(SharedComponentsSelectors.AddressDisplayer).textContent).toBe(address);
 });
 
-it.todo('the page of the payment address says that it is for bitcoin only');
+it('the page of the payment address says first that it is for bitcoin only, and both pages what the wallet can’t see', () => {
+  show(<ReceiveBtcModal type="btc" />);
+  const bitcoinOnly = screen.getByText(/^For bitcoin only\./u);
+  expect(bitcoinOnly.textContent).toContain('Cats');
+  expect(
+    bitcoinOnly.compareDocumentPosition(screen.getByText('This wallet only indexes cats'))
+  ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(screen.getByText(/inscriptions, runes, rare sats or stamps/u)).toBeTruthy();
+  cleanup();
+  show(<ReceiveBtcModal type="btc-taproot" />);
+  expect(screen.queryByText(/For bitcoin only/u)).toBeNull();
+  expect(screen.getByText('This wallet only indexes cats')).toBeTruthy();
+});

@@ -2,6 +2,8 @@ import { Box } from 'leather-styles/jsx';
 
 import { Callout } from '@leather.io/ui';
 
+// HACK -- Cat21: the sentence for the payment address.
+import { sendAndReceiveTexts } from '@shared/send-and-receive-texts';
 import { analytics } from '@shared/utils/analytics';
 
 import { copyToClipboard } from '@app/common/utils/copy-to-clipboard';
@@ -32,6 +34,16 @@ const catsOnlyReceiveNote = (
   </Box>
 );
 
+/** The payment address: My cats sends and offers a cat from the Taproot address alone. */
+const paymentAddressReceiveNotes = (
+  <>
+    <Box px="space.05" pt="space.05">
+      <Callout variant="info">{sendAndReceiveTexts.paymentAddress}</Callout>
+    </Box>
+    {catsOnlyReceiveNote}
+  </>
+);
+
 interface ReceiveBtcModalProps {
   type?: 'btc' | 'btc-taproot';
 }
@@ -55,7 +67,7 @@ export function ReceiveBtcModal({ type = 'btc' }: ReceiveBtcModalProps) {
   return (
     <ReceiveTokensLayout
       address={address}
-      warning={catsOnlyReceiveNote}
+      warning={type === 'btc-taproot' ? catsOnlyReceiveNote : paymentAddressReceiveNotes}
       onCopyAddressToClipboard={async () => {
         analytics.track('copy_btc_address_to_clipboard', { type });
         await copyToClipboard(address);
