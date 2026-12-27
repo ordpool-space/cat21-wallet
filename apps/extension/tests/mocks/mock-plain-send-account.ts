@@ -54,7 +54,8 @@ export function catCoin(tag: string, address: string): PlainSendCoin {
   return { ...coinAt(address, tag, 546), hasCat: true };
 }
 
-function coinAt(address: string, tag: string, value: number): PlainSendCoin {
+/** A coin on `address`, common sats alone; see `paymentCoin`. */
+export function coinAt(address: string, tag: string, value: number): PlainSendCoin {
   return {
     txid: sentTransaction(tag.repeat(32), [outputOf({ address, value })]),
     vout: 0,
@@ -194,18 +195,23 @@ async function readAgainWhenUnrouted(popup: Page) {
 }
 
 /**
- * A site asks for a send of `amountSats` to `RECIPIENT`. The request's window
- * does not close itself: `close` ends it once its requests have their answers,
- * and gives what the site hears. An answer still under way when a test ends
+ * A site asks for a send of `amountSats`, to `RECIPIENT` on mainnet unless told
+ * otherwise. The request's window does not close itself: `close` ends it once its
+ * requests have their answers, and gives what the site hears. An answer still under way when a test ends
  * makes the test fail, so every test ends with one that has arrived.
  */
-export async function openSendRequest(context: BrowserContext, site: Page, amountSats: number) {
+export async function openSendRequest(
+  context: BrowserContext,
+  site: Page,
+  amountSats: number,
+  { recipient, network } = { recipient: RECIPIENT, network: 'mainnet' }
+) {
   await connectSite(context);
   await openTestSite(site);
   const popupOpened = context.waitForEvent('page');
   const request = JSON.stringify({
-    recipients: [{ address: RECIPIENT, amount: String(amountSats) }],
-    network: 'mainnet',
+    recipients: [{ address: recipient, amount: String(amountSats) }],
+    network,
   });
   const answer = site.evaluate(
     `window.LeatherProvider.request('sendTransfer', ${request}).catch(error => error)`
