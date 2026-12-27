@@ -118,6 +118,8 @@ for (const { name, picture, isStored, open, count } of pages) {
       await page.setViewportSize({ width: 390, height: 600 });
       await open(page);
       await showOrHide(page);
+      // The page of the stored one asks for the lock first, and scrolls to the words after it.
+      await expect(showButton(page)).toHaveText('Hide key');
       await words(page)
         .nth(3)
         .evaluate(element => element.scrollIntoView({ block: 'start' }));
