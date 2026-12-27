@@ -240,8 +240,10 @@ opens no window and is rejected with
 (`RpcErrorCode.UNAUTHENTICATED`). Leather asks for a connection for `open` only.
 
 - On code 16, call `getAddresses` and send the request again after its answer.
-- A connection is per scheme, host and port of the page, for every network. A
-  frame counts as the site it comes from. A frame in a sandbox without
+- A connection is per scheme, host and port of the page, for every network and
+  every account: a connected site may name another `account` in its request, and
+  the window then shows that account and the person decides.
+- A frame counts as the site it comes from. A frame in a sandbox without
   `allow-same-origin` cannot connect: these methods and `getAddresses` open no
   window for it and are rejected with code 16, `This page cannot be connected.`
 - The person can disconnect a site at any time; it counts from the next request on.
