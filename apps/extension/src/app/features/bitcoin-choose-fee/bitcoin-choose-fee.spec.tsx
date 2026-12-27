@@ -5,6 +5,7 @@ import * as RadixTooltip from '@radix-ui/react-tooltip';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { isBefore } from '@tests/unit/document-order';
+import { token } from 'leather-styles/tokens';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createBtcBalance, createMoney } from '@leather.io/utils';
@@ -182,6 +183,36 @@ describe('BitcoinChooseFee', () => {
     expect(screen.getByText('0.00012 BTC')).toBeTruthy();
     expect(screen.queryByText('0.00012345 BTC')).toBeNull();
     expect(screen.queryByTestId(SendCryptoAssetSelectors.BtcBalanceUnknown)).toBeNull();
+  });
+
+  // HACK -- Cat21: the fees end above the footer, also when it says why a coin is not checked.
+  it.each([
+    ['has its usual height', false],
+    ['says why a coin could not be checked', true],
+  ])('keeps the fees clear of a footer that %s', (_label, isUnchecked) => {
+    query.current = knownBalance;
+    coinQuery.current = knownCoins;
+    const kept = coin('9', paymentAddress, 9_000);
+    const cause = 'cat21-ord answered HTTP 503';
+    sendCoins.current = {
+      ...settledCoins,
+      keptOut: {
+        ...settledCoins.keptOut,
+        unknown: isUnchecked ? [{ coin: kept, reason: cause, pick: { bucket: 'failed' } }] : [],
+      },
+      unchecked: isUnchecked ? [{ coin: kept, cause }] : [],
+    };
+    onTestFinished(() => {
+      sendCoins.current = null;
+    });
+    const [fees, footer] = renderChooseFee().container.firstElementChild?.children ?? [];
+    expect(fees.contains(screen.getByTestId('fee-choice'))).toBe(true);
+    const reason = screen.queryByTestId('plain-send-available-unchecked-reason');
+    expect(footer.contains(reason)).toBe(isUnchecked);
+    expect(footer.className).toContain(isUnchecked ? 'pos_relative' : 'pos_absolute');
+    expect(fees.getAttribute('style')).toBe(
+      isUnchecked ? 'margin-bottom: 0px;' : `margin-bottom: ${token('sizes.footerHeight')};`
+    );
   });
 
   it('offers no fee while the coins are unread, even with a known balance', () => {

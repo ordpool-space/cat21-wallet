@@ -15,6 +15,7 @@ import { createBtcBalance, createMoney } from '@leather.io/utils';
 import { readAgainInterval } from '@app/common/hooks/use-read-again-while-held';
 import { classifyOutpointAt } from '@app/features/plain-send-coins/classify-coin';
 import {
+  assetDetails,
   coin,
   ordAnswers,
   palindromeSat,
@@ -425,6 +426,17 @@ describe('BtcSendForm', () => {
     ['says that the coins could not be read', { coinsUnknown: { state: 'unknown' } }, true],
     ['says that coins are in use', { held: 'sent' }, true],
     ['says that coins can’t be checked', { contentCheck: 'not-checkable' }, true],
+    [
+      'names what a coin that is kept out carries',
+      {
+        keptOut: {
+          assets: [{ coin: coin('9', paymentAddress, 9_000), assets: assetDetails.inscription }],
+          unknown: [],
+          scanning: [],
+        },
+      },
+      true,
+    ],
     [
       'names a coin that is kept out',
       {

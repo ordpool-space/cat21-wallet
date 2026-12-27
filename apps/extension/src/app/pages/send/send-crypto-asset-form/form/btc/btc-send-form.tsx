@@ -168,7 +168,7 @@ function BtcSendFormWithBalance({ balance: knownBalance, typedRef }: BtcSendForm
                     dataTestId={SendCryptoAssetSelectors.SendForm}
                     // HACK -- Cat21: a notice makes the footer taller, and no field is behind it.
                     isFooterInFlow={
-                      Boolean(sendCoins.coinsUnknown) || isCoinsNoticeShown(sendCoins)
+                      Boolean(sendCoins.coinsUnknown) || isCoinsNoticeShown(sendCoins, false)
                     }
                     /* HACK -- Cat21: the kept-out line sits above the CTA, so it
                        is seen before the click; the CTA is held while the coins

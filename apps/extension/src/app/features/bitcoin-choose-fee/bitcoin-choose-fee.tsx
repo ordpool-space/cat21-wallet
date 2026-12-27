@@ -30,6 +30,7 @@ import {
   PlainSendCoinsNotice,
   PlainSendHeld,
 } from '@app/features/plain-send-coins/plain-send-coins-notice';
+import { isCoinsNoticeShown } from '@app/features/plain-send-coins/plain-send-coins.model';
 import { heldForShortfall } from '@app/features/plain-send-coins/plain-send-fees';
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
@@ -111,6 +112,7 @@ export function BitcoinChooseFee({
   const isNotCovered = showError || (isSendingMax && !hasAmount);
   // HACK -- Cat21: whether the coins in use are what the send lacks, at the chosen rate.
   const held = heldForShortfall(sendCoins, chosenRate ?? highFeeRate, { recipients, isSendingMax });
+  const isUseSaid = isNotCovered && !isAmountUnknown && held !== null;
   const isPrivate = useIsPrivateMode();
 
   if (isLoading) {
@@ -139,6 +141,8 @@ export function BitcoinChooseFee({
   return (
     <Card
       border="unset"
+      // HACK -- Cat21: a coin that is not checked makes the footer taller, and no fee is behind it.
+      isFooterInFlow={isCoinsNoticeShown(sendCoins, isUseSaid)}
       footer={
         <Box mt="space.05" width="100%">
           {/* HACK -- Cat21: the spendable coins' total, or "Unknown" while a coin is unchecked. Upstream:
@@ -160,10 +164,7 @@ export function BitcoinChooseFee({
           <ChooseFeeAmount amount={shownAmount} showError={showError} />
         )}
         {/* HACK -- Cat21: why coins do not count toward this send. */}
-        <PlainSendCoinsNotice
-          coins={sendCoins}
-          isUseSaid={isNotCovered && !isAmountUnknown && held !== null}
-        />
+        <PlainSendCoinsNotice coins={sendCoins} isUseSaid={isUseSaid} />
         {/* HACK -- Cat21: also when nothing is left to send at the chosen rate. Upstream:
         {showError ? (
           <InsufficientBalanceError pb={hasAmount ? '0px' : '16px'} />

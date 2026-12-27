@@ -29,6 +29,7 @@ import { useCurrentNetworkState } from '@app/store/networks/networks.hooks';
 import { notEnoughText } from './not-enough-text';
 import {
   heldCoinsLine,
+  isCoinsNoticeShown,
   keptOutView,
   plainSendAvailableSats,
   plainSendCta,
@@ -129,7 +130,7 @@ export function PlainSendCoinsNotice({ coins, isUseSaid }: PlainSendCoinsNoticeP
   const linkFor = useCoinLinkFor(coins.keptOut.assets.map(coin => coin.assets));
   const heldLine = isUseSaid ? null : heldCoinsLine(coins);
   const view = keptOutView(coins, linkFor);
-  if (view == null && heldLine == null) return null;
+  if (!isCoinsNoticeShown(coins, isUseSaid)) return null;
   return (
     <Flex
       direction="column"

@@ -222,9 +222,13 @@ export function keptOutView(coins: PlainSendCoins, linkFor: CoinLinkFor): KeptOu
   return { coins: views, unknownCount, notCheckable };
 }
 
-/** Whether the line before the CTA says something. */
-export function isCoinsNoticeShown(coins: CoinsAndUse): boolean {
-  return heldCoinsLine(coins) !== null || keptOutView(coins, () => null) !== null;
+/**
+ * Whether the line before the CTA says something. The line itself asks here, and so does a
+ * screen whose footer gets taller with it. `isUseSaid`: the screen says itself that coins are in use.
+ */
+export function isCoinsNoticeShown(coins: CoinsAndUse, isUseSaid: boolean): boolean {
+  const isUseShown = !isUseSaid && heldCoinsLine(coins) !== null;
+  return isUseShown || keptOutView(coins, () => null) !== null;
 }
 
 /** Everything the kept-out line says, as one text for `useSeen`. A link is not part of it. */
