@@ -12,7 +12,7 @@
  * wallet, or the same one, goes. When it cannot be kept, nothing takes its place.
  */
 import type { GoneWallets, WalletNotes } from './wallet-notes';
-import { hasOtherPiece } from './wallet-pieces';
+import { otherPieces } from './wallet-pieces';
 
 type StoredPlace =
   /** The local storage gave no answer in time, so the notes are not known either. */
@@ -41,8 +41,8 @@ type CopyPlace =
   | { is: 'silent' }
   | { is: 'newer' }
   /**
-   * The record or its list cannot be read. `id` names the wallet that still can. Without one,
-   * `pieces` are what can be recognised of a wallet all the same.
+   * The record or its list cannot be read, or more is in it. `id` names the wallet that can be read
+   * all the same, and `pieces` are what can be recognised in it beside that one.
    */
   | { is: 'unreadable'; id: string | null; pieces: readonly unknown[] }
   | { is: 'none'; gone: GoneWallets }
@@ -117,8 +117,8 @@ function heldIn(
     case 'wallet':
       return isNamed(copy.id) ? 'named' : 'another';
     case 'unreadable':
-      if (copy.id === null ? hasOtherPiece(copy.pieces, own) : !isNamed(copy.id))
-        return 'unreadable-with-another';
+      if (copy.id !== null && !isNamed(copy.id)) return 'unreadable-with-another';
+      if (otherPieces(copy.pieces, own).length > 0) return 'unreadable-with-another';
       return 'unreadable';
     default:
       return 'out-of-reach';

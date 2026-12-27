@@ -47,18 +47,19 @@ function noCopy(...gone: string[]): Copy {
   return { is: 'none', gone };
 }
 function unreadable(id: string | null = null): Copy {
-  return { is: 'unreadable', id, pieces: id === null ? [] : piecesOf(id) };
+  return { is: 'unreadable', id, pieces: [] };
 }
-/** No wallet can be named in it, and these can be recognised. */
-function piecesIn(...pieces: string[]): Copy {
-  return { is: 'unreadable', id: null, pieces };
+/** These can be recognised in it, beside the wallet it names or without one. */
+function piecesIn(id: string | null, ...pieces: string[]): Copy {
+  return { is: 'unreadable', id, pieces };
 }
 const [saltOfA, keyOfA] = piecesOf('A');
 /** One alone is enough, also beside one of the wallet that goes. */
 const piecesOfC = [
-  piecesIn('the salt of C'),
-  piecesIn('the key of C'),
-  piecesIn(saltOfA, 'the key of C'),
+  piecesIn(null, 'the salt of C'),
+  piecesIn(null, 'the key of C'),
+  piecesIn(null, saltOfA, 'the key of C'),
+  piecesIn('A', 'the key of C'),
 ];
 /** These are never touched. */
 const outOfReach: Copy[] = [{ is: 'silent' }, { is: 'newer' }];
@@ -105,7 +106,7 @@ const cases: Case[] = [
       ...beside(stored('A', { begun: 'A' }), [
         unreadable(),
         unreadable('A'),
-        piecesIn(saltOfA, keyOfA),
+        piecesIn(null, saltOfA, keyOfA),
       ]),
       ...beside(stored('A', { begun: 'A', gone: ['B'] }), [unreadable('B')]),
     ],
@@ -339,7 +340,7 @@ const emptyingCases: EmptyingCase[] = [
   },
   {
     says: 'takes an unreadable one, for a removal only, when no other wallet can be read in it',
-    copies: [unreadable(), unreadable('A'), unreadable('B'), piecesIn(saltOfA, keyOfA)],
+    copies: [unreadable(), unreadable('A'), unreadable('B'), piecesIn(null, saltOfA, keyOfA)],
     answer: 'take-unreadable',
   },
   {

@@ -213,30 +213,58 @@ describe('the database of the copy', () => {
   });
 
   it.each([
-    ['a text', 'something'],
-    ['nothing', null],
-    ['a wallet without a key', { ...recordOf(walletA), wallet: { salt: 'a salt', keys: [] } }],
+    ['a text', 'something', []],
+    ['nothing', null, []],
+    [
+      'a wallet without a key',
+      { ...recordOf(walletA), wallet: { salt: 'a salt', keys: [] } },
+      ['a salt'],
+    ],
     [
       'a key that is no text',
       { ...recordOf(null), wallet: { keys: [{ ...walletA.keys[0], encryptedSecretKey: 7 }] } },
+      [walletA.keys[0]?.id, 7],
     ],
     [
       'one of two keys that is none',
       { ...recordOf(null), wallet: { keys: [...walletA.keys, null] } },
+      Object.values(walletA.keys[0] ?? {}),
     ],
-    ['a salt that is no text', { ...recordOf(null), wallet: { ...walletA, salt: 7 } }],
-    ['no wallet at all', { version: 1, gone: [] }],
-  ])('is unreadable with all of its content when the record is %s', async (_says, content) => {
-    start(content);
-    expect(await walletCopy.read()).toEqual({ is: 'unreadable', content, id: null });
-  });
+    [
+      'a salt that is no text',
+      { ...recordOf(null), wallet: { ...walletA, salt: 7 } },
+      [7, ...Object.values(walletA.keys[0] ?? {})],
+    ],
+    ['no wallet at all', { version: 1, gone: [] }, []],
+  ])(
+    'is unreadable with all of its content when the record is %s',
+    async (_says, content, pieces) => {
+      start(content);
+      const found = await walletCopy.read();
+      expect(found).toEqual({ is: 'unreadable', content, id: null, pieces: expect.any(Array) });
+      expect(found.is === 'unreadable' && new Set(found.pieces)).toEqual(new Set(pieces));
+    }
+  );
 
   it.each([
     ['is none', damagedList],
     ['holds something else than names', { ...recordOf(walletA), gone: [A, 7] }],
   ])('is unreadable when its list %s, and names the wallet in it', async (_says, content) => {
     start(content);
-    expect(await walletCopy.read()).toEqual({ is: 'unreadable', content, id: A });
+    expect(await walletCopy.read()).toEqual({ is: 'unreadable', content, id: A, pieces: [] });
+  });
+
+  it('is unreadable when a piece of another wallet is beside a wallet or a list that can be read', async () => {
+    const rest = { encryptedSecretKey: 'of another one' };
+    for (const [record, id] of [
+      [recordOf(walletA), A],
+      [recordOf(null), null],
+    ] as const) {
+      start({ ...record, rest });
+      const content = { ...record, rest };
+      const pieces = ['of another one'];
+      expect(await walletCopy.read()).toEqual({ is: 'unreadable', content, id, pieces });
+    }
   });
 
   it('is of a newer version when its number is higher, whatever else is in it', async () => {
@@ -249,7 +277,7 @@ describe('the database of the copy', () => {
     async version => {
       const content = { ...recordOf(walletA), version };
       start(content);
-      expect(await walletCopy.read()).toEqual({ is: 'unreadable', content, id: A });
+      expect(await walletCopy.read()).toEqual({ is: 'unreadable', content, id: A, pieces: [] });
     }
   );
 

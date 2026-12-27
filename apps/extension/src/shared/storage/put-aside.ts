@@ -1,7 +1,7 @@
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 
-import { hasOtherPiece, ownPiecesIn, piecesIn } from './wallet-pieces';
+import { otherPieces, piecesIn, walletPartsOf } from './wallet-pieces';
 
 /** Each content that was put aside has an entry of its own in the local storage. */
 const PUT_ASIDE_PREFIX = 'cat21:put-aside:';
@@ -14,14 +14,33 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** The keys in a state or in a record of the copy, with the salt beside them. */
+function keysIn(content: unknown): { salt: unknown; keys: { id: unknown; key: unknown }[] } {
+  if (!isRecord(content)) return { salt: undefined, keys: [] };
+  const { softwareKeys, wallet } = content;
+  if (isRecord(softwareKeys) && isRecord(softwareKeys.entities)) {
+    const keys = Object.entries(softwareKeys.entities).map(([id, key]) => ({ id, key }));
+    return { salt: softwareKeys.salt, keys };
+  }
+  if (!isRecord(wallet) || !Array.isArray(wallet.keys)) return { salt: undefined, keys: [] };
+  const keys = wallet.keys.map((key: unknown) => ({ id: isRecord(key) ? key.id : null, key }));
+  return { salt: wallet.salt, keys };
+}
+
 /** The fingerprints of the wallets in a state or in a record of the copy, `null` for a key without one. */
 function fingerprintsIn(content: unknown): (string | null)[] {
-  if (!isRecord(content)) return [];
-  const { softwareKeys, wallet } = content;
-  if (isRecord(softwareKeys) && isRecord(softwareKeys.entities))
-    return Object.keys(softwareKeys.entities);
-  const keys = isRecord(wallet) && Array.isArray(wallet.keys) ? wallet.keys : [];
-  return keys.map((key: unknown) => (isRecord(key) && typeof key.id === 'string' ? key.id : null));
+  return keysIn(content).keys.map(({ id }) => (typeof id === 'string' ? id : null));
+}
+
+/** Whether something is in it that may be of another wallet than the one its keys are of. */
+function hasPieceBesideKeys(content: unknown, root: unknown) {
+  const isState = isRecord(content) && '_persist' in content && 'softwareKeys' in content;
+  const { salt, keys } = keysIn(content);
+  const named = keys.length === 0 ? [] : [salt];
+  // With an older password they are other ones than those that are stored.
+  for (const { key } of keys) if (isRecord(key)) named.push(key.encryptedSecretKey);
+  const own = [...named, ...piecesIn(walletPartsOf(root))];
+  return otherPieces(piecesIn(isState ? walletPartsOf(content) : content), own).length > 0;
 }
 
 /**
@@ -43,8 +62,7 @@ export function goesWithNewPassword(entries: Record<string, unknown>, root: unkn
   return Object.keys(entries).filter(name => {
     const entry = entries[name];
     if (!isPutAside(name) || !isRecord(entry) || !Array.isArray(entry.fingerprints)) return false;
-    if (entry.fingerprints.length === 0)
-      return !hasOtherPiece(piecesIn(entry.content), ownPiecesIn(root));
-    return entry.fingerprints.every(fingerprint => own.includes(fingerprint));
+    const isOwn = entry.fingerprints.every(fingerprint => own.includes(fingerprint));
+    return isOwn && !hasPieceBesideKeys(entry.content, root);
   });
 }

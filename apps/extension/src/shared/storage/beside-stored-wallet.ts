@@ -9,7 +9,7 @@ import { hasSecondCopy } from './second-copy-switch';
 import { isSaidToHaveNoWallet } from './start-outcome';
 import { WALLET_NOTES_KEY, type WalletNotes, namesIn, noNotes, withGone } from './wallet-notes';
 import { type Beside, StoredWalletError, ledgerId } from './wallet-of-window';
-import { ownPiecesIn } from './wallet-pieces';
+import { piecesIn, walletPartsOf } from './wallet-pieces';
 
 type Stored = Parameters<Beside['beforeRemoval']>[0];
 type Turn = Parameters<Beside['beforeRemoval']>[1];
@@ -25,7 +25,7 @@ function removedId({ id, notes }: Stored) {
 
 /** What the copy may hold of the wallet in `root`, which the notes name `id`. */
 function ownOf({ root }: Pick<Stored, 'root'>, id: string | null) {
-  return { id: id ?? '', pieces: ownPiecesIn(root) };
+  return { id: id ?? '', pieces: piecesIn(walletPartsOf(root)) };
 }
 
 function whenNotDone(cause: unknown) {

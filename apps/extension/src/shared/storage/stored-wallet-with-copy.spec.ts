@@ -179,8 +179,21 @@ const withPiecesOfB: [string, unknown][] = [
     { version: 1, wallet: { salt: 'a salt', keys: [{ encryptedSecretKey: 'B' }] }, gone: [] },
   ],
   ['an encrypted key that is no text', keysOnly({ id: 'e87a850b', encryptedSecretKey: 7 })],
-  ['a fingerprint alone', keysOnly({ id: 'deadbeef' })],
+  ['a fingerprint alone', keysOnly({ id: 'cafebabe' })],
   ['an encrypted key somewhere else', { rest: [{ encryptedSecretKey: 'B' }] }],
+  ['a list of fingerprints', { wallet: { ids: ['e87a850b', 'cafebabe'] } }],
+  ['a fingerprint by that name', { wallet: { fingerprint: 'cafebabe' } }],
+  ['its wallet as text', { version: 1, wallet: '{"salt":"another salt","keys":[]}', gone: [] }],
+  ['text that is cut off', { version: 1, wallet: '{"salt":"another sa', gone: [] }],
+  ['text in text', JSON.stringify(JSON.stringify({ encryptedSecretKey: 'B' }))],
+  ['more in it than is looked at', { rest: new Array(10_001).fill('any') }],
+  ['a text longer than is looked at', { rest: 'x'.repeat(1_000_001) }],
+  // The stored wallet is whole in these, and something of another one is beside it.
+  ['the stored wallet, and another key', { ...copyOf(A), rest: { encryptedSecretKey: 'B' } }],
+  [
+    'the stored wallet, another key and no list',
+    { ...copyOf(A), gone: 1, rest: [{ salt: 'of B' }] },
+  ],
 ];
 /** Damaged as well, and all that can be recognised in it is of A. */
 const withPiecesOfA = {
@@ -188,6 +201,10 @@ const withPiecesOfA = {
   wallet: { salt: 'a salt', keys: [{ id: 'e87a850b', encryptedSecretKey: 'A' }, null] },
   gone: [],
 };
+/** The same as text, and in a content that has itself in it. */
+const asTextOfA = { version: 1, wallet: JSON.stringify(copiedWalletOf(A)), gone: [] };
+const turningOfA: Record<string, unknown> = { ...withPiecesOfA };
+turningOfA.again = turningOfA;
 const unreadableNotes = [
   'no notes',
   { ...nothingNoted, begun: 1 },
@@ -455,7 +472,7 @@ describe('a removal', () => {
     expect(database.all()).toEqual({ wallet: copyOf(null, [idOf(A)]) });
   });
   it('deletes an unreadable copy when nothing in it may be another wallet', async () => {
-    for (const copy of [unreadableCopy, withPiecesOfA]) {
+    for (const copy of [unreadableCopy, withPiecesOfA, asTextOfA, turningOfA]) {
       start({ [ROOT]: A }, copy);
       await (await worker()).remove(A);
       expect(both()).toEqual({
@@ -2154,6 +2171,7 @@ describe('what was put aside', () => {
   it.each([
     ['stays', 'a salt of another wallet', { wallet: { salt: 'another salt', keys: [] } }],
     ['stays', 'a key of another wallet', { rest: { encryptedSecretKey: 'B' } }],
+    ['stays', 'the wallet of another one as text', { wallet: '{"salt":"another salt"}' }],
     ['goes', 'the salt of that wallet', { wallet: { salt: 'a salt', keys: [] } }],
   ])(
     '%s with a new password when no key can be read in it, but %s',
@@ -2167,6 +2185,17 @@ describe('what was put aside', () => {
       expect(asides()).toEqual([does === 'goes' ? null : entry]);
     }
   );
+  it.each([
+    ['stays', 'and another key is beside it', { ...copyOf(A2), rest: { encryptedSecretKey: 'B' } }],
+    ['goes', 'under an old password', { ...copyOf(A2), gone: 'no list' }],
+    ['goes', 'in a state with the id of something else', { ...A2, networks: { ids: ['mine'] } }],
+    ['stays', 'in a state with another wallet', { ...A2, wallets: { ids: ['cafebabe'] } }],
+  ])('%s with a new password when the same wallet is in it, %s', async (does, _what, content) => {
+    const entry = { fingerprints: ['e87a850b'], content };
+    start({ 'cat21:put-aside:1': entry, [ROOT]: A }, copyOf(A));
+    await (await newWindow()).replace(walletRoot('anew'), true);
+    expect(asides()).toEqual([does === 'goes' ? null : entry]);
+  });
   it('stays with a new password when a key in it has no name', async () => {
     const [own] = copiedWalletOf(A)?.keys ?? [];
     const wallet = { salt: 'a salt', keys: [own, { encryptedSecretKey: 'of nobody knows whom' }] };
