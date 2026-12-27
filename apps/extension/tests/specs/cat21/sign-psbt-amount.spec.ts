@@ -12,6 +12,7 @@ import {
 } from '@tests/mocks/mock-plain-send-account';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 
+import { connectSite } from '../../fixtures/connected-site';
 import { test } from '../../fixtures/fixtures';
 
 /**
@@ -29,6 +30,7 @@ test('the first amount of a signPsbt request stands above the bar with the butto
   await mockPlainSendAccount(context, [coin]);
   await page.goto(`chrome-extension://${extensionId}/index.html`);
   await onboardingPage.signInWithTestAccount(extensionId);
+  await connectSite(context);
   await page.goto('localhost:3000', { waitUntil: 'networkidle' });
 
   const tx = new btc.Transaction();

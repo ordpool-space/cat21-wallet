@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { connectSite } from '../fixtures/connected-site';
 import { test } from '../fixtures/fixtures';
 
 /**
@@ -75,6 +76,7 @@ test.describe('Pictures of the approval windows from Leather', () => {
   });
 
   test('sign-message prompt', async ({ page, context }) => {
+    await connectSite(context);
     await page.goto('localhost:3000');
     const rpc = fireRpc(page, 'signMessage', {
       message: 'Verify you own this address',
@@ -89,6 +91,7 @@ test.describe('Pictures of the approval windows from Leather', () => {
   });
 
   test('generic sign-PSBT confirmation (stock Leather)', async ({ page, context }) => {
+    await connectSite(context);
     await page.goto('localhost:3000');
     const rpc = fireRpc(page, 'signPsbt', { hex: UNSIGNED_PSBT_HEX });
     const popup = await interceptPopup(context);

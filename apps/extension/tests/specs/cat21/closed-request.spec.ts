@@ -21,6 +21,7 @@ import {
   waitForOpenRequests,
 } from '../../fixtures/close-once-answered';
 import { confirmSignature, readToEnd, tickEveryAsset } from '../../fixtures/confirm-signature';
+import { connectSite } from '../../fixtures/connected-site';
 import { test } from '../../fixtures/fixtures';
 import { startLoopbackBitcoinApi } from '../../fixtures/loopback-bitcoin-api';
 import { requestReady } from '../../fixtures/request-ready';
@@ -48,6 +49,7 @@ async function requestBroadcast(context: BrowserContext, script: Uint8Array, net
   await context.route(siteUrl, route =>
     route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Site</title>' })
   );
+  await connectSite(context, siteUrl);
   const site = await context.newPage();
   await site.goto(siteUrl);
   // The content script adds the provider after the page has loaded.

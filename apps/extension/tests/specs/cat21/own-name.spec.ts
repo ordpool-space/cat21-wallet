@@ -7,6 +7,7 @@ import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { RouteUrls } from '@shared/route-urls';
 
 import { closeOnceAnswered, followRequests } from '../../fixtures/close-once-answered';
+import { connectSite } from '../../fixtures/connected-site';
 import { test } from '../../fixtures/fixtures';
 
 /**
@@ -66,6 +67,7 @@ async function openRequest(context: BrowserContext, method: string, params: obje
   await context.route(siteUrl, route =>
     route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Site</title>' })
   );
+  await connectSite(context, siteUrl);
   const site = await context.newPage();
   await site.goto(siteUrl);
   await site.waitForFunction(`'Cat21Provider' in window`);

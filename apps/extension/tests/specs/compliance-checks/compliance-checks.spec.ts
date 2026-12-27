@@ -6,6 +6,7 @@ import { delay } from '@leather.io/utils';
 // HACK -- Cat21: the account's coins, which a request needs to show its amount.
 import { mockPlainSendAccount, paymentCoin } from '@tests/mocks/mock-plain-send-account';
 
+import { connectSite } from '../../fixtures/connected-site';
 import { test } from '../../fixtures/fixtures';
 
 function mockChainalysisEntityRegistrationRequest(context: BrowserContext) {
@@ -34,6 +35,7 @@ test.describe('Compliance checks', () => {
     await mockPlainSendAccount(context, [paymentCoin('a1', 100_000)]);
     await globalPage.setupAndUseApiCalls(extensionId);
     await onboardingPage.signInWithTestAccount(extensionId);
+    await connectSite(context);
     await page.goto('localhost:3000', { waitUntil: 'networkidle' });
   });
 

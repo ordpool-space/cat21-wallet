@@ -19,6 +19,7 @@ import {
   unlessClosed,
   waitForOpenRequests,
 } from '../../fixtures/close-once-answered';
+import { connectSite } from '../../fixtures/connected-site';
 import { test } from '../../fixtures/fixtures';
 
 /**
@@ -84,6 +85,7 @@ function raiseAccounts(page: Page, fingerprint: string, index: number) {
 }
 
 async function openSite(context: BrowserContext) {
+  await connectSite(context, siteUrl);
   await context.route(siteUrl, route =>
     route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Site</title>' })
   );
@@ -209,6 +211,8 @@ test.describe('a wallet that ends in another window', () => {
       await expect
         .poll(async () => (await readStored(context)).accounts)
         .toContain('"highestAccountIndex":5');
+      // The connection went with the wallet before.
+      await connectSite(context, siteUrl);
       const next = await site.signMessage('for the wallet now');
       await next.sign.click();
       expect(await next.answer).toHaveProperty('result.signature');
