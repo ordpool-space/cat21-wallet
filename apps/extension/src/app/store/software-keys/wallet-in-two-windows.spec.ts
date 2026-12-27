@@ -15,6 +15,7 @@ import type { AgentPolicy } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import z from 'zod';
 
+import { CONNECTED_SITES_KEY } from '@shared/connected-sites';
 import { AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY } from '@shared/storage/agent-limits-keys';
 
 vi.mock('@shared/crypto/generate-encryption-key', () => ({
@@ -453,16 +454,24 @@ describe('a wallet restored in place of the stored one', { timeout: 60_000 }, ()
     addressMonitorStore: [{ accountIndex: 0, address: 'bc1first' }],
     REACT_QUERY_OFFLINE_CACHE: '{"json":"an answer about the first"}',
     cat21LeatherNoticeHidden: true,
+    [CONNECTED_SITES_KEY]: [
+      {
+        origin: 'https://cats.example',
+        fingerprint: FIRST_FINGERPRINT,
+        accountIndex: 0,
+        lastConnected: '2026-01-01T00:00:00.000Z',
+      },
+    ],
   };
-  async function heldOf(page: Page) {
+  async function heldOf() {
     const { takeList, ANALYTICS_QUEUE_KEY } = await import('@shared/storage/appended-lists');
     const { getLogsFromBrowserStorage } = await import('@shared/logger-storage');
     const { readUnlock } = await import('@shared/storage/goes-with-wallet');
-    const { appPermissions } = page.store.getState();
+    const { readConnectedSites } = await import('@shared/connected-sites');
     const local = browser.local.all();
     return {
       limits: await limitsNow(),
-      sites: appPermissions.ids,
+      sites: await readConnectedSites(),
       logsOfFirst: (await getLogsFromBrowserStorage()).filter(line => String(line) === 'a line'),
       queue: (await takeList(ANALYTICS_QUEUE_KEY)) ?? null,
       addresses: local.addressMonitorStore ?? null,
@@ -515,14 +524,14 @@ describe('a wallet restored in place of the stored one', { timeout: 60_000 }, ()
       browser.session.before.delete('remove');
     }
     const next = await openWindow();
-    expect(await heldOf(next)).toEqual(nothing);
+    expect(await heldOf()).toEqual(nothing);
     expect(JSON.stringify(browser.local.all()[ROOT])).not.toContain(FIRST_FINGERPRINT);
     expect(browser.local.all()['cat21:spend-ledger']).toEqual({ sats: 9 });
     browser.session.before.clear();
     browser.local.before.clear();
     // An older window that still writes its unlock.
     await browser.session.put(session);
-    expect(await heldOf(next)).toEqual(nothing);
+    expect(await heldOf()).toEqual(nothing);
     await expect(next.unlock('first password')).rejects.toThrow();
     await next.unlock('new password');
     expect(next.keysInMemory()).toHaveLength(1);

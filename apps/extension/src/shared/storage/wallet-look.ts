@@ -22,8 +22,6 @@ export function fingerprintOf(accountId: string): string {
  * `root` is the state as it is stored. `unknown` when it cannot tell: it cannot be
  * understood, it is of an older layout, or a wallet in it waits for the unlock that finds
  * its fingerprint out.
- *
- * @knipignore -- used in this file; exported for its spec.
  */
 export function lookForWallet(root: unknown, fingerprint: string): WalletLook {
   if (!holdsWallet(root)) return 'gone';

@@ -1206,7 +1206,6 @@ describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
       // The limits have an entry of their own (`agent-limits-keys.ts`).
       'agentPolicy',
       'analytics',
-      'appPermissions',
       'chains',
       'keychains',
       'manageTokens',
@@ -5092,7 +5091,24 @@ describe('a window writes only the wallet it was opened with', () => {
   it('every request of a site runs in the step that tells an unreadable state', () => {
     const code = liveCode(read(join(SRC, 'background/messaging/rpc-message-handler.ts')));
     expect(code.match(/\bhandler\(request, port\)/gu)).toHaveLength(1);
-    expect(code).toContain('answerUnreadableState(request, port, () => handler(request, port))');
+    expect(code.replaceAll(/\s+/gu, ' ')).toContain(
+      'answerUnreadableState(request, port, () => answerUnconnected(request, port, () => handler(request, port)) )'
+    );
+  });
+
+  it('a site is stored only from the window that opens after its origin was looked at', () => {
+    expect(filesWith(/\bInternalMethods\.ConnectSite\b/u)).toEqual([
+      'app/common/ask-worker.ts',
+      'background/messaging/internal-methods/message-handler.ts',
+      'shared/messages.ts',
+    ]);
+    expect(filesWith(/\baskToConnectSite\(/u)).toEqual([
+      'app/common/ask-worker.ts',
+      'app/pages/rpc-get-addresses/use-get-addresses.ts',
+    ]);
+    expect(filesWith(/\bpath: RouteUrls\.RpcGetAddresses\b/u)).toEqual([
+      'background/messaging/rpc-methods/get-addresses.ts',
+    ]);
   });
 
   it('the two sentences without an outcome are said only where a call begins', () => {
@@ -5105,15 +5121,15 @@ describe('a window writes only the wallet it was opened with', () => {
       'background/cat21/stored-root.ts',
     ]);
     expect(filesWith(/new StateUnreadableError\(/u)).toEqual(['background/cat21/stored-root.ts']);
-    // The site's: the permission read before a window opens.
+    // The site's: the connection read before a window opens.
     expect(filesWith(/\bgetRootState\(/u)).toEqual([
-      'background/messaging/rpc-methods/open.ts',
-      'shared/permissions/permission.helpers.ts',
+      'background/messaging/connected-sites.ts',
       'shared/storage/get-root-state.ts',
     ]);
-    expect(filesWith(/\bgetPermissionsByOrigin\(/u)).toEqual([
+    expect(filesWith(/\bconnectionOf\(/u)).toEqual([
+      'background/messaging/answer-unconnected.ts',
+      'background/messaging/connected-sites.ts',
       'background/messaging/rpc-request-utils.ts',
-      'shared/permissions/permission.helpers.ts',
     ]);
   });
 

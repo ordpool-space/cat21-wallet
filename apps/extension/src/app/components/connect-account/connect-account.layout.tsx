@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import { motion, useAnimationControls } from 'framer-motion';
 import { Box, Flex, VStack, styled } from 'leather-styles/jsx';
@@ -6,6 +6,8 @@ import { Box, Flex, VStack, styled } from 'leather-styles/jsx';
 import { Approver, Button, CheckmarkIcon, Flag } from '@leather.io/ui';
 import { delay } from '@leather.io/utils';
 
+// HACK -- Cat21: see `isNotSaved`.
+import { logger } from '@shared/logger';
 import { closeWindow } from '@shared/utils';
 
 import { useOnMount } from '@app/common/hooks/use-on-mount';
@@ -19,7 +21,9 @@ interface ConnectAccountLayoutProps {
   banner?: ReactNode;
   requester: string;
   switchAccount: ReactNode;
-  onBeforeAnimation?(): void;
+  /* HACK -- Cat21: saves the connection. When it fails, the window stays and says so. Upstream:
+  onBeforeAnimation?(): void; */
+  onBeforeAnimation?(): void | Promise<void>;
   onUserApprovesGetAddresses(): void | Promise<void>;
   onClickRequestedByLink(): void;
   /* HACK -- Cat21: why this account cannot be connected, said beside the button that is off then. */
@@ -43,6 +47,9 @@ export function ConnectAccountLayout({
   const originLogoAnimation = useAnimationControls();
   const contentDisappears = useAnimationControls();
   const checkmarkEnters = useAnimationControls();
+  // HACK -- Cat21: see `onBeforeAnimation`.
+  const [isApproved, setIsApproved] = useState(false);
+  const [isNotSaved, setIsNotSaved] = useState(false);
 
   useOnMount(() => {
     // Force background, only visible when resized
@@ -53,7 +60,17 @@ export function ConnectAccountLayout({
   });
 
   async function userApprovesGetAddresses() {
-    onBeforeAnimation?.();
+    // HACK -- Cat21: see `onBeforeAnimation`.
+    setIsApproved(true);
+    setIsNotSaved(false);
+    try {
+      await onBeforeAnimation?.();
+    } catch (error) {
+      logger.error('A connection was not saved', { error: String(error) });
+      setIsNotSaved(true);
+      setIsApproved(false);
+      return;
+    }
     const yPos = window.innerHeight / 2 - 100;
     const xPos = Math.min(window.innerWidth / 2, 320) - 84;
     await contentDisappears.start({
@@ -164,16 +181,25 @@ export function ConnectAccountLayout({
                 onApprove={userApprovesGetAddresses}
                 // HACK -- Cat21: see `notConnectable`.
                 disabled={notConnectable !== null}
+                aria-busy={isApproved}
                 data-testid="get-addresses-approve-button"
               >
                 Confirm
               </ApproveButton>,
             ]}
           >
-            {/* HACK -- Cat21: why "Confirm" is off. Upstream has no children here. */}
+            {/* HACK -- Cat21: why "Confirm" is off, or did nothing. Upstream has no children
+                here. */}
             {notConnectable === null ? null : (
               <Box pb="space.03">
                 <ErrorLabel data-testid="not-connectable">{notConnectable}</ErrorLabel>
+              </Box>
+            )}
+            {isNotSaved && (
+              <Box pb="space.03">
+                <ErrorLabel data-testid="not-saved">
+                  The connection could not be saved. Try again.
+                </ErrorLabel>
               </Box>
             )}
           </Approver.Actions>

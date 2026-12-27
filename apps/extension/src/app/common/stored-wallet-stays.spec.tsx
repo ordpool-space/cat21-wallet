@@ -38,6 +38,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, 
 import z from 'zod';
 
 import type { AccountLimits } from '@shared/cat21/agent-limits';
+import { CONNECTED_SITES_KEY } from '@shared/connected-sites';
 import { RouteUrls } from '@shared/route-urls';
 
 const logged = vi.hoisted<string[]>(() => []);
@@ -1234,7 +1235,7 @@ describe('a lock or a removal in another tab', { timeout: 60_000 }, () => {
 });
 
 describe('a wallet that was removed in another tab', { timeout: 60_000 }, () => {
-  const connectedSite = 'cats.example';
+  const connectedSite = 'https://cats.example';
   const secretsSchema = z.object({
     softwareKeys: z.object({
       ids: z.array(z.string()),
@@ -1257,14 +1258,10 @@ describe('a wallet that was removed in another tab', { timeout: 60_000 }, () => 
   }
   async function makeWalletWithSite() {
     const { mine } = await twoTabsAndAWallet();
-    act(
-      () =>
-        void mine.store.dispatch({
-          type: 'appPermissions/updatePermission',
-          payload: { origin: connectedSite, requestedAccounts: '2026-01-01T00:00:00.000Z' },
-        })
-    );
-    await ended();
+    const [fingerprint] = mine.store.getState().softwareKeys.ids;
+    const lastConnected = '2026-01-01T00:00:00.000Z';
+    const site = { origin: connectedSite, fingerprint, accountIndex: 0, lastConnected };
+    await browser.local.put({ [CONNECTED_SITES_KEY]: [site] });
     const parts = ownParts();
     expect(partsStored(parts)).toEqual(parts);
     return { maker: mine, parts };
@@ -1284,7 +1281,7 @@ describe('a wallet that was removed in another tab', { timeout: 60_000 }, () => 
     if (!isHeld) await ended();
     expect(store.getState().settings.isNotificationsEnabled).toBe(!isOn);
     expect(store.getState().softwareKeys.ids).toHaveLength(1);
-    expect(store.getState().appPermissions.ids).toEqual([connectedSite]);
+    expect(store.getState().wallets.ids).toHaveLength(1);
     expect(writes.slice(before)).toEqual([isHeld ? 'open' : 'refused']);
   }
   /** Each leaves a tab that shows the removed wallet, and what was that wallet's. */

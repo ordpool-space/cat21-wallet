@@ -611,6 +611,27 @@ the same bid is open.
 service worker or the window. A bid holds the coins that pay for it for about
 11 minutes.
 
+## 11. Only a connected site can ask for a signature
+
+The service worker checks each request of a site before a window opens
+(`answer-unconnected.ts`, pinned by `connected-sites.spec.ts` with a row for every method).
+`signPsbt`, `signMessage`, `sendTransfer` and `open` need a connection; any other site hears
+code 16, "This site is not connected. Call getAddresses first."
+
+- A site is the origin the browser names for the sender, never one the request names. Another
+  port, another scheme or a frame of another origin is another site. A page whose origin is not
+  http or https, such as a frame in a sandbox, cannot be connected and gets no window either.
+- The list holds origin, account and time (`shared/connected-sites.ts`). Only the service
+  worker writes it, for the wallet's own pages and while the wallet they show is stored.
+- The site gets its addresses only after the entry is stored.
+- A list that cannot be read or has another shape connects no site.
+- The list goes with the wallet, in the same step, and an entry counts only while the wallet
+  with its fingerprint is stored.
+
+Limits: a window that closes between storing and answering leaves the site connected although
+it hears a rejection; a request window that is open when its site is disconnected can still be
+approved.
+
 ## Audit metadata
 
 - Performed: 2026-06-14.

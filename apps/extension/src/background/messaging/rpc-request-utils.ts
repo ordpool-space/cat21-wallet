@@ -23,18 +23,17 @@ import {
   type OriginatingFrame,
   sendMessageToOriginatingFrame,
 } from '@shared/messaging/send-message-to-originating-frame';
-import { getPermissionsByOrigin } from '@shared/permissions/permission.helpers';
 import { RouteUrls } from '@shared/route-urls';
 import {
   RpcErrorMessage,
   getRpcParamErrorsFormatted,
   validateRpcParams,
 } from '@shared/rpc/methods/validation.utils';
-import { getHostnameFromUrl } from '@shared/utils/urls';
 
 import { popup } from '@background/popup';
 
 import { followWindowOfRequest, openHere } from './answer-closed-request';
+import { connectionOf } from './connected-sites';
 import { trackRpcRequestError } from './rpc-helpers';
 
 /* HACK -- Cat21: answers only the requesting document (documentId; upstream 2fd3af365 addresses
@@ -66,15 +65,11 @@ export function getOriginatingFrameFromPort(port: chrome.runtime.Port): Originat
   return frame;
 }
 
+/* HACK -- Cat21: the origin the browser names comes first. That of a frame in a sandbox is
+ * "null", while its address is one of the site around it. Upstream asks for the address first. */
 export function getOriginFromPort(port: chrome.runtime.Port) {
-  if (port.sender?.url) return new URL(port.sender.url).origin;
-  return port.sender?.origin;
-}
-
-export function getHostnameFromPort(port: chrome.runtime.Port) {
-  const origin = getOriginFromPort(port);
-  if (!origin) throw new Error('No URL found in port sender');
-  return getHostnameFromUrl(origin);
+  if (port.sender?.origin) return port.sender.origin;
+  return port.sender?.url ? new URL(port.sender.url).origin : undefined;
 }
 
 //
@@ -269,16 +264,15 @@ export async function createConnectingAppSearchParamsWithLastKnownAccount(
     port,
     otherParams
   );
-  if (origin) {
-    const appPermissions = await getPermissionsByOrigin(getHostnameFromPort(port));
-    if (appPermissions) {
-      // HACK -- Cat21: an account the request names stays; the last connected
-      // one only fills in (upstream 0acc820215). Upstream:
-      // urlParams.set('accountIndex', appPermissions.accountIndex.toString());
-      if (!urlParams.has('accountIndex'))
-        urlParams.set('accountIndex', appPermissions.accountIndex.toString());
-      urlParams.set('fingerprint', appPermissions.fingerprint);
-    }
+  // HACK -- Cat21: from the list of connected sites. Upstream: getPermissionsByOrigin(hostname)
+  const connection = await connectionOf(origin);
+  if (connection) {
+    // HACK -- Cat21: an account the request names stays; the last connected
+    // one only fills in (upstream 0acc820215). Upstream:
+    // urlParams.set('accountIndex', appPermissions.accountIndex.toString());
+    if (!urlParams.has('accountIndex'))
+      urlParams.set('accountIndex', connection.accountIndex.toString());
+    urlParams.set('fingerprint', connection.fingerprint);
   }
   return { urlParams, origin, documentId, tabId };
 }

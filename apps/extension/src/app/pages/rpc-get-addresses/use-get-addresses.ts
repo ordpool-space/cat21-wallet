@@ -25,6 +25,8 @@ import { logger } from '@shared/logger';
 import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { analytics } from '@shared/utils/analytics';
 
+// HACK -- Cat21: see `saveConnection`.
+import { askToConnectSite } from '@app/common/ask-worker';
 import { focusTabAndWindow } from '@app/common/focus-tab';
 import { useRpcRequestParams } from '@app/common/hooks/use-rpc-request-params';
 import { initialSearchParams } from '@app/common/initial-search-params';
@@ -38,11 +40,13 @@ import {
   useCurrentTaprootAccount,
 } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
 */
+// HACK -- Cat21: see `saveConnection`.
+import { useCurrentAccountId } from '@app/store/accounts/account';
 import { useCurrentAccountNativeSegwitPayer } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 import { useCurrentAccountTaprootPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
+
 // HACK -- Cat21: no Stacks address (see below).
 // import { useCurrentStacksAccount } from '@app/store/accounts/blockchain/stacks/stacks-account.hooks';
-import { useAppPermissions } from '@app/store/app-permissions/app-permissions.slice';
 
 /* HACK -- Cat21: no account descriptor (see useGetDescriptors below).
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
@@ -89,7 +93,7 @@ function useGetDescriptors() {
 const noBitcoinAddress = 'This account has no bitcoin address.';
 
 export function useGetAddresses() {
-  const permissions = useAppPermissions();
+  const account = useCurrentAccountId();
   const { documentId, tabId, origin, request } = useGetAddressesParams();
   const createNativeSegwitPayer = useCurrentAccountNativeSegwitPayer();
   const createTaprootPayer = useCurrentAccountTaprootPayer();
@@ -121,6 +125,13 @@ export function useGetAddresses() {
         })
       );
     },
+    /* HACK -- Cat21: the site gets its addresses only after this. Upstream notes the site in
+       the state of the window as it sends them. */
+    async saveConnection() {
+      if (!origin) throw new Error('The request names no site');
+      const { fingerprint, accountIndex } = account;
+      await askToConnectSite({ origin, fingerprint, accountIndex });
+    },
     onUserApproveGetAddresses() {
       if (!tabId || !origin) {
         logger.error('Cannot give app accounts: missing tabId, origin');
@@ -128,8 +139,6 @@ export function useGetAddresses() {
       }
 
       analytics.track('user_approved_get_addresses', { origin });
-
-      permissions.hasRequestedAccounts(origin);
 
       const keysToIncludeInResponse = [];
 

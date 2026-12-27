@@ -1,7 +1,7 @@
 /**
  * @test-kind integration
  * Real:   the handlers of a site's requests, the step the dispatcher runs them in, the read of
- *         the permissions
+ *         the connection of the site
  * Faked:  chrome.storage and chrome.tabs, the window that would open, the analytics
  * Proves: a site is answered when the stored state cannot be read, and no window opens; the one
  *         request that reads none opens its window
@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RpcErrorCode, type RpcRequests } from '@leather.io/rpc';
 
+import { answerUnconnected } from './answer-unconnected';
 import { answerUnreadableState } from './answer-unreadable-state';
 import { getAddressesHandler } from './rpc-methods/get-addresses';
 import { openHandler } from './rpc-methods/open';
@@ -33,7 +34,7 @@ vi.mock('./rpc-helpers', () => ({
 }));
 
 const id = 'req-1';
-/** The ones that read the permissions of the site first. */
+/** The ones that read the connection of the site first. */
 const requests: RpcRequests[] = [
   { jsonrpc: '2.0', id, method: 'open', params: { mode: 'popup' } },
   {
@@ -77,7 +78,7 @@ function askFrom(request: RpcRequests) {
     supportedMethodsHandler,
   ]);
   return answerUnreadableState(request, port as any, () =>
-    handlers.get(request.method)?.(request, port)
+    answerUnconnected(request, port as any, () => handlers.get(request.method)?.(request, port))
   );
 }
 
@@ -104,8 +105,8 @@ describe.each(requests.map(request => [request.method, request] as const))(
       ['cannot be read', () => Promise.reject(new Error('IO error'))],
       ['is no state', () => Promise.resolve({ 'persist:root': 'corrupt' })],
       [
-        'has permissions of another shape',
-        () => Promise.resolve({ 'persist:root': { appPermissions: 'corrupt' } }),
+        'has wallets of another shape',
+        () => Promise.resolve({ 'persist:root': { wallets: 'corrupt' } }),
       ],
     ])('is answered when the stored state %s', async (_name, get) => {
       store(get);
@@ -140,10 +141,13 @@ it('getAddresses asks for no stored state: its window opens, and shows what is w
   expect(get).not.toHaveBeenCalled();
 });
 
-it('without a stored state "open" hears that there is no wallet', async () => {
+it('without a stored state "open" hears that its site is not connected', async () => {
   store(() => Promise.resolve({}));
   await askFrom(requests[0]);
   expect(mocks.answer.mock.calls[0][1]).toMatchObject({
-    error: { message: 'Internal error, wallet not initialized' },
+    error: {
+      code: RpcErrorCode.UNAUTHENTICATED,
+      message: 'This site is not connected. Call getAddresses first.',
+    },
   });
 });
