@@ -5,7 +5,6 @@ import { Flex } from 'leather-styles/jsx';
 import { RouteUrls } from '@shared/route-urls';
 
 import { ActionButton } from './action-button';
-import { FundButtons } from './fund-buttons';
 import { TransferButtons } from './transfer-buttons';
 
 export function AccountActions() {
@@ -13,7 +12,6 @@ export function AccountActions() {
 
   return (
     <Flex gap={['space.01', 'space.04']} overflowX="scroll">
-      <FundButtons />
       <TransferButtons />
 
       {/* HACK -- Cat21: Mint entry on the home action row. Lands on

@@ -77,11 +77,10 @@ test.describe('Tokens tab', () => {
       await onboardingPage.signInWithTestAccount(extensionId);
     });
 
-    test('that available balance shows zero state (buy button)', async ({ page }) => {
-      const btcBuyButton = page.getByTestId(CoreAssetSelectors.BtcAssetBuyButton);
-      const stxBuyButton = page.getByTestId(CoreAssetSelectors.StxAssetBuyButton);
-      await expect(btcBuyButton).toBeVisible();
-      await expect(stxBuyButton).toBeVisible();
+    // HACK -- Cat21: the wallet sells no bitcoin and opens no provider that does.
+    test('that available balance shows no buy button', async ({ homePage, page }) => {
+      await expect(homePage.assetList).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Buy' })).toHaveCount(0);
     });
 
     test('that asset list is displayed', async ({ homePage }) => {
@@ -98,13 +97,16 @@ test.describe('Tokens tab', () => {
       await expect(usdcxAsset).toBeVisible();
     });
 
-    test('that zero balance btc/stx assets display a buy button', async ({ homePage }) => {
-      await expect(
-        homePage.assetList.getByTestId(CoreAssetSelectors.BtcAssetBuyButton)
-      ).toBeVisible();
-      await expect(
-        homePage.assetList.getByTestId(CoreAssetSelectors.StxAssetBuyButton)
-      ).toBeVisible();
+    test('that zero balance btc/stx assets display their balance and no buy button', async ({
+      homePage,
+    }) => {
+      await expect(homePage.assetList.getByTestId(CoreAssetSelectors.BtcAsset)).toContainText(
+        '$0.00'
+      );
+      await expect(homePage.assetList.getByTestId(CoreAssetSelectors.StxAsset)).toContainText(
+        '$0.00'
+      );
+      await expect(homePage.assetList.getByRole('button', { name: 'Buy' })).toHaveCount(0);
     });
 
     test('that clicking BTC deposit item navigates to token details', async ({
