@@ -144,7 +144,8 @@ export function OpenSends() {
         <Callout variant="warning">
           {turnedDown === newest.txid && (
             <styled.p mb="space.02">
-              The network did not take it this time. An earlier try may still have been sent.
+              The network did not take the transaction this time. It may still have been sent
+              earlier.
             </styled.p>
           )}
           <UnclearText line={newest} />

@@ -243,7 +243,7 @@ describe('the line on Home', () => {
 
 describe('"Send again"', () => {
   const turnedDown =
-    'The network did not take it this time. An earlier try may still have been sent.';
+    'The network did not take the transaction this time. It may still have been sent earlier.';
 
   it('sends this transaction once for two presses, and says that it was sent', async () => {
     const { text } = await opened([unclear({ canSendAgain: true })]);
