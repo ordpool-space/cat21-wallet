@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type RouteUrls, RouteUrls as Routes } from '@shared/route-urls';
 
@@ -268,7 +268,11 @@ describe('attachNativeHostToPopupRelay', () => {
       await new Promise(r => setTimeout(r, 0));
     }
 
-    expect(runAutonomous).toHaveBeenCalledWith({ type: 'cat21_mint', payload: autoMint });
+    expect(runAutonomous).toHaveBeenCalledWith({
+      type: 'cat21_mint',
+      payload: autoMint,
+      arrivedAt: expect.any(Number),
+    });
     expect(port.postMessage).toHaveBeenCalledWith({
       type: 'cat21_mint:result',
       id: 'auto-1',
@@ -740,6 +744,7 @@ describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_bi
     expect(runAutonomous).toHaveBeenCalledWith({
       type: 'cat21_accept_bid',
       payload: { ...acceptIntent, mode: 'autonomous' },
+      arrivedAt: expect.any(Number),
     });
     expect(port.postMessage).toHaveBeenCalledWith({
       type: 'cat21_accept_bid:result',
@@ -772,7 +777,11 @@ describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_bi
     await drain(port);
 
     expect(resolveAcceptBid).not.toHaveBeenCalled();
-    expect(runAutonomous).toHaveBeenCalledWith({ type: 'cat21_accept_bid', payload });
+    expect(runAutonomous).toHaveBeenCalledWith({
+      type: 'cat21_accept_bid',
+      payload,
+      arrivedAt: expect.any(Number),
+    });
     expect(port.postMessage).toHaveBeenCalledWith({
       type: 'cat21_accept_bid:result',
       id: 'bid-3',
@@ -978,6 +987,7 @@ describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_bi
       expect(runAutonomous).toHaveBeenCalledWith({
         type: 'cat21_mint',
         payload: { ...mintIntent, mode: 'autonomous' },
+        arrivedAt: expect.any(Number),
       });
     } finally {
       vi.useRealTimers();
@@ -986,6 +996,79 @@ describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_bi
 });
 
 describe('the time a call arrived', () => {
-  it.todo('is handed to a call that waited in the queue');
-  it.todo('is the one before the bid was read, for an accept in a window and without one');
+  const ARRIVED = 1_700_000_000_000;
+  const sent = { ok: true, value: { kind: 'broadcast', txid: 'aa', channel: 'mempool' } } as const;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: ARRIVED });
+    return () => vi.useRealTimers();
+  });
+
+  it('is handed to a call that waited in the queue', async () => {
+    const port = makeFakePort();
+    const first = Promise.withResolvers<typeof sent>();
+    const runAutonomous = vi.fn((request: { type: string; arrivedAt: number }) =>
+      request.type === 'cat21_mint' ? first.promise : Promise.resolve(sent)
+    );
+    attachNativeHostToPopupRelay({
+      hello: NO_HELLO,
+      port,
+      storage: makeFakeStorage(),
+      onMessage: makeFakeOnMessage().onMessage,
+      readOnlyProbes: throwingProbes(),
+      verifyResultBusSender: acceptOwnSpecExt,
+      runAutonomous,
+      resolveAcceptBid: noAcceptBid,
+      triggerPopupOpen: () => Promise.reject(new Error('no window in autonomous mode')),
+    });
+    const payload = { ...mintIntent, mode: 'autonomous' };
+    port.fire({ type: 'cat21_mint', id: 'first', payload });
+    await vi.advanceTimersByTimeAsync(1_000);
+    port.fire({ type: 'cat21_transfer', id: 'second', payload });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(runAutonomous).toHaveBeenCalledTimes(1);
+    first.resolve(sent);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runAutonomous.mock.calls.map(([{ type, arrivedAt }]) => [type, arrivedAt])).toEqual([
+      ['cat21_mint', ARRIVED],
+      ['cat21_transfer', ARRIVED + 1_000],
+    ]);
+  });
+
+  it.each(['autonomous', 'manual'] as const)(
+    'is the one before the bid was read, for an accept (%s)',
+    async mode => {
+      const port = makeFakePort();
+      const storage = makeFakeStorage();
+      const intent = {
+        bidPsbt: 'cHNidP8-bid',
+        expectedCatId: 'aa'.repeat(32),
+        expectedCatIds: ['aa'.repeat(32)],
+        expectedInscriptionIds: [],
+        expectedPriceSats: 40_000,
+        expectedSellerUtxo: { txid: 'cc'.repeat(32), vout: 1 },
+        mode,
+      };
+      const runAutonomous = vi.fn((_request: { arrivedAt: number }) => Promise.resolve(sent));
+      attachNativeHostToPopupRelay({
+        hello: NO_HELLO,
+        port,
+        storage,
+        onMessage: makeFakeOnMessage().onMessage,
+        readOnlyProbes: throwingProbes(),
+        verifyResultBusSender: acceptOwnSpecExt,
+        runAutonomous,
+        resolveAcceptBid: () =>
+          new Promise(resolve => setTimeout(() => resolve({ ok: true, intent }), 20_000)),
+        triggerPopupOpen: () => Promise.resolve(),
+      });
+      port.fire({ type: 'cat21_accept_bid', id: 'bid', payload: { mode } });
+      await vi.advanceTimersByTimeAsync(20_000);
+      const arrivals =
+        mode === 'manual'
+          ? Object.values(storage.state)
+          : runAutonomous.mock.calls.map(([{ arrivedAt }]) => ({ stashedAt: arrivedAt }));
+      expect(arrivals).toEqual([expect.objectContaining({ stashedAt: ARRIVED })]);
+    }
+  );
 });

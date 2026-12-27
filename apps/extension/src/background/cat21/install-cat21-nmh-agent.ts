@@ -118,7 +118,11 @@ interface InstallCat21NmhAgentArgs {
    */
   verifyResultBusSender(sender: { id?: string; tab?: unknown; url?: string } | undefined): boolean;
   /** Runs an autonomous request in the background (`runAutonomousCat21Call`); opens no window. */
-  runAutonomous(request: { type: string; payload: Cat21Intent }): Promise<Cat21RpcResult>;
+  runAutonomous(request: {
+    type: string;
+    payload: Cat21Intent;
+    arrivedAt: number;
+  }): Promise<Cat21RpcResult>;
   /** Resolves a `cat21_accept_bid` to the accept intent of the matching bid (`resolveAcceptBid`). */
   resolveAcceptBid(
     payload: unknown

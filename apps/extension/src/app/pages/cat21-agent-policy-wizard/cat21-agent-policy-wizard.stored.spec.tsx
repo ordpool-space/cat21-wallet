@@ -104,6 +104,7 @@ async function agentCall(): Promise<unknown> {
     throw new Error('not reached');
   }
   const wires: AgentCallWires = {
+    arrivedAt: Date.now(),
     isUnlocked: () => Promise.resolve(true),
     readUnlockId: () => Promise.resolve('unlock'),
     readWalletId: () => Promise.resolve('wallet'),

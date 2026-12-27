@@ -24,7 +24,7 @@ import {
   type CatUtxoContent,
   parseCatId,
 } from 'ordpool-sdk/core';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WalletDefaultNetworkConfigurationIds, defaultNetworksKeyedById } from '@leather.io/models';
 
@@ -32,6 +32,7 @@ import { createBidAttempt } from '@shared/cat21/bid-refusals';
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
 import { agentLockedDetail } from '@shared/cat21/damaged-spend-record';
 import { BID_IS_KEPT, bidRequestOf, createKeptBids } from '@shared/cat21/kept-bids';
+import { ASK_IS_OPEN } from '@shared/cat21/outcome-unknown';
 import type { SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
@@ -243,6 +244,7 @@ async function harness(
     keepSent: () => Promise.resolve(),
   });
   const wires: AgentCallWires = {
+    arrivedAt: Date.now(),
     isUnlocked: () => keyAccess.isUnlocked(),
     readUnlockId: () => Promise.resolve(unlock.id),
     readWalletId: () => Promise.resolve(storedWallet.id),
@@ -3372,9 +3374,178 @@ describe('a stored state that cannot be read any more once the agent signed', ()
 });
 
 describe('the end of a call without a window', () => {
-  it.todo('over at the start: nothing is read, signed or booked, and the agent hears so');
-  it.todo('over while it is signed: nothing leaves, and the agent hears so');
-  it.todo('it left before the end: the agent hears of what was sent');
-  it.todo('a bid or an ask that may be out is never said to be unsent');
-  it.todo('a bid that ran out of time is posted by the next call, signed and booked once');
+  const ARRIVED = Date.parse('2026-12-12T12:00:00Z');
+  const { accept } = bidToAccept();
+  const calls = {
+    mint: {
+      type: 'cat21_mint',
+      payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' as const },
+    },
+    bid: {
+      type: 'cat21_place_bid',
+      payload: {
+        catId: CAT_ID,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
+        catNumber: 7,
+        bidSats: 30_000,
+        sellerPaymentAddress: BIP84_SECOND_ADDRESS,
+        feeRate: 2,
+        mode: 'autonomous' as const,
+      },
+    },
+    ask: {
+      type: 'cat21_create_ask',
+      payload: {
+        catId: CAT_ID,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
+        priceSats: 50_000,
+        paymentAddress: BIP84_FIRST_ADDRESS,
+        mode: 'autonomous' as const,
+      },
+    },
+    accept,
+  };
+  const names = ['mint', 'bid', 'ask', 'accept'] as const;
+  type Name = (typeof names)[number];
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: ARRIVED, toFake: ['Date'] });
+    return () => vi.useRealTimers();
+  });
+
+  function ranOut(name: Name) {
+    const left = name === 'bid' || name === 'ask' ? 'published' : 'sent';
+    return `The time for this request ran out, so nothing was ${left} for it. You may call again.`;
+  }
+  function over(detail: string) {
+    return { ok: false, value: { reason: 'broadcast-failed', detail } };
+  }
+  /** An account the call `name` can run on; it arrives now. */
+  async function accountFor(name: Name) {
+    const all = await harness(
+      name === 'bid' ? { cat: { ...CAT, address: BIP84_SECOND_ADDRESS } } : {}
+    );
+    const left = {
+      mint: all.broadcast,
+      accept: all.broadcast,
+      bid: all.postBid,
+      ask: all.publishAsk,
+    };
+    /** Lets `ms` pass once the coins of what was signed are looked at the last time. */
+    function passAtLastLook(ms: number) {
+      const { signerFor } = all.wires;
+      all.wires.signerFor = (...args) => {
+        const signer = signerFor(...args);
+        return {
+          ...signer,
+          confirmPolicy() {
+            vi.setSystemTime(ARRIVED + ms);
+            return signer.confirmPolicy();
+          },
+        };
+      };
+    }
+    return { ...all, left: left[name], passAtLastLook };
+  }
+
+  it.each(names)('%s, over at the start: nothing is read, signed or booked', async name => {
+    const { wires, left, ledger } = await accountFor(name);
+    vi.setSystemTime(ARRIVED + 50_000);
+    expect(await runAutonomousCat21Call(calls[name], wires)).toEqual(over(ranOut(name)));
+    expect(wires.readRoot).not.toHaveBeenCalled();
+    expect(left).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+
+  it.each(names)(
+    '%s, over while it is signed: nothing leaves, and the agent hears so',
+    async name => {
+      const { wires, left, passAtLastLook } = await accountFor(name);
+      passAtLastLook(50_000);
+      expect(await runAutonomousCat21Call(calls[name], wires)).toEqual(over(ranOut(name)));
+      expect(left).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(names)(
+    '%s, about to leave right before it: it leaves, and the agent hears so',
+    async name => {
+      const { wires, left, passAtLastLook, broadcast, postBid, publishAsk } =
+        await accountFor(name);
+      passAtLastLook(49_999);
+      function pass() {
+        vi.setSystemTime(ARRIVED + 55_000);
+        return Promise.resolve();
+      }
+      broadcast.mockImplementationOnce(async rawHex => {
+        await pass();
+        return { txid: btc.Transaction.fromRaw(hex.decode(rawHex)).id };
+      });
+      postBid.mockImplementationOnce(pass);
+      publishAsk.mockImplementationOnce(pass);
+      expect(await runAutonomousCat21Call(calls[name], wires)).toMatchObject({ ok: true });
+      expect(left).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it('a mint nobody knows the outcome of is never said to be unsent', async () => {
+    const { wires, broadcast } = await accountFor('mint');
+    broadcast.mockImplementationOnce(() => {
+      vi.setSystemTime(ARRIVED + 55_000);
+      return Promise.reject(new BroadcastOutcomeUnknownError('broadcast HTTP 502: bad gateway'));
+    });
+    const result = await runAutonomousCat21Call(calls.mint, wires);
+    expect(result).toMatchObject({ ok: false, value: { reason: 'result-unknown' } });
+    expect(JSON.stringify(result)).not.toContain('ran out');
+  });
+
+  it('a bid that may be posted is never said to be unpublished', async () => {
+    const { wires, postBid } = await accountFor('bid');
+    wires.bidPoster =
+      ({ beforePosting, assertMayPostAgain, tries }) =>
+      async bid => {
+        await beforePosting(bid);
+        await postBid(bid);
+        // The orderbook gave no answer, and the time ends before the next try.
+        tries.open += 1;
+        vi.setSystemTime(ARRIVED + 55_000);
+        await assertMayPostAgain();
+      };
+    const result = await runAutonomousCat21Call(calls.bid, wires);
+    expect(result).toMatchObject({ ok: false });
+    expect(postBid).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(result)).not.toContain('ran out');
+  });
+
+  it('an ask that may be published is never said to be unpublished', async () => {
+    const { wires } = await accountFor('ask');
+    wires.askPublisher =
+      ({ assertMayPost }) =>
+      async () => {
+        vi.setSystemTime(ARRIVED + 55_000);
+        await assertMayPost().catch((cause: unknown) => {
+          throw new Error(ASK_IS_OPEN, { cause });
+        });
+      };
+    const result = await runAutonomousCat21Call(calls.ask, wires);
+    expect(JSON.stringify(result)).toContain(ASK_IS_OPEN);
+    expect(JSON.stringify(result)).not.toContain('ran out');
+  });
+
+  it('a bid that ran out of time is posted by the next call, signed and booked once', async () => {
+    const { wires, postBid, ledger, passAtLastLook } = await accountFor('bid');
+    const { signerFor } = wires;
+    passAtLastLook(50_000);
+    expect(await runAutonomousCat21Call(calls.bid, wires)).toEqual(over(ranOut('bid')));
+    const booked = await ledger.spentToday(ACCOUNT_ID);
+    const sign = vi.fn();
+    wires.signerFor = (...args) => ({ ...signerFor(...args), signBidInputs: sign });
+    const again = { ...wires, arrivedAt: Date.now() };
+    expect(await runAutonomousCat21Call(calls.bid, again)).toMatchObject({ ok: true });
+    expect(sign).not.toHaveBeenCalled();
+    expect(postBid).toHaveBeenCalledTimes(1);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(booked);
+  });
 });

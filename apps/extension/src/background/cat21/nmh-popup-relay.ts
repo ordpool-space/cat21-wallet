@@ -24,7 +24,8 @@
  *           promise
  *           A window closed after its request may have sent something
  *           is answered with `result-unknown` and the txid, one closed
- *           before that with the refusal of "Cancel"
+ *           before that with the refusal of "Cancel". A request nothing
+ *           left for within `AGENT_REQUEST_MS` ends, and the agent hears so
  *        e. clears the storage entry
  *
  * Why every step is dependency-injected: the production callbacks
@@ -39,9 +40,15 @@
  * posting an error reply over the NMH port (the listener wire-up in
  * `attachNativeHostToPopupRelay` does that translation).
  */
+import {
+  isAgentRequestOver,
+  msToEndOfAgentRequest,
+  requestOverText,
+} from '@shared/cat21/agent-request-end';
 import { type RouteUrls } from '@shared/route-urls';
 
 import {
+  type Cat21ActionKind,
   type SessionStorageLike,
   cat21ActionForRoute,
   clearCat21Request,
@@ -72,6 +79,8 @@ interface RelayableNmhRequest {
    * an orderbook-form `cat21_accept_bid` answers under its own type. Absent, it is `type`.
    */
   replyType?: string;
+  /** When the call arrived; now for one that is relayed as it arrives. */
+  arrivedAt?: number;
 }
 
 /**
@@ -128,6 +137,31 @@ async function answerOfClosedPopup(
   };
 }
 
+/** The answer to a request that is over, and that surely nothing left for. */
+function requestOver(...told: Parameters<typeof requestOverText>): Cat21RpcResult {
+  return {
+    ok: false,
+    value: { reason: 'broadcast-failed', detail: requestOverText(...told) },
+  };
+}
+
+/**
+ * The answer once the time of the request is up. It ends here, so no window sends for it after
+ * that. One that may have left before is answered by its window.
+ */
+async function answerAtTheEnd(
+  storage: SessionStorageLike,
+  requestId: string,
+  action: Cat21ActionKind | null,
+  onUnsent: () => void
+): Promise<Cat21RpcResult> {
+  const end = await endUnsentCat21Request(storage, requestId).catch(() => null);
+  if (end?.state === 'out') return new Promise(() => undefined);
+  if (end === null || end.state === 'gone') return outcomeUnknownResult(null, action);
+  onUnsent();
+  return requestOver('a person', action);
+}
+
 /**
  * One cat21_* roundtrip. Caller-side error handling: any throw
  * bubbles up so the NMH listener can ship an error reply back over
@@ -139,24 +173,53 @@ export async function relayNmhMessageThroughPopup(
   port: NmhPortPostMessage,
   deps: RelayNmhMessageDeps
 ): Promise<void> {
-  const { requestId, urlParams } = await stashCat21Request({
-    intent: msg.payload,
-    transport: 'mcp-nmh',
-    storage: deps.storage,
-  });
-  try {
-    const route = routeForCat21IntentType(msg.type);
-    const opened = await deps.triggerPopupOpen(route, urlParams);
-    const result = await Promise.race([
-      deps.waitForPopupResult(requestId),
-      answerOfClosedPopup(deps.waitForPopupClose(opened), deps.storage, requestId, route),
-    ]);
+  const { arrivedAt = Date.now() } = msg;
+  const route = routeForCat21IntentType(msg.type);
+  const action = cat21ActionForRoute(route);
+  function answer(result: Cat21RpcResult) {
     port.postMessage({
       type: `${msg.replyType ?? msg.type}:result`,
       id: msg.id,
       payload: result,
     });
+  }
+  // What was read for it took too long, so nobody is asked any more.
+  if (isAgentRequestOver(arrivedAt)) {
+    answer(requestOver('nobody', action));
+    return;
+  }
+  const { requestId, urlParams } = await stashCat21Request({
+    intent: msg.payload,
+    transport: 'mcp-nmh',
+    storage: deps.storage,
+    now: () => arrivedAt,
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let isOver = false;
+  /** The window that still shows the request; null when none opened. */
+  let closed: Promise<void> | null = null;
+  try {
+    const opened = await deps.triggerPopupOpen(route, urlParams);
+    const closing = deps.waitForPopupClose(opened);
+    if (opened) closed = closing;
+    const timeUp = new Promise<void>(resolve => {
+      timer = setTimeout(resolve, msToEndOfAgentRequest(arrivedAt));
+    });
+    answer(
+      await Promise.race([
+        deps.waitForPopupResult(requestId),
+        answerOfClosedPopup(closing, deps.storage, requestId, route),
+        timeUp.then(() =>
+          answerAtTheEnd(deps.storage, requestId, action, () => {
+            isOver = true;
+          })
+        ),
+      ])
+    );
   } finally {
+    clearTimeout(timer);
+    // The window reads there that surely nothing was sent, also when it is loaded again.
+    if (isOver) await closed;
     await clearCat21Request(deps.storage, requestId);
   }
 }

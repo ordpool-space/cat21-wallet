@@ -59,6 +59,11 @@ interface NmhMutatingRequest {
   replyType?: string;
 }
 
+/** When a call arrived: before it waits for another one, and before a bid is read for it. */
+interface Arrived {
+  arrivedAt: number;
+}
+
 /**
  * `cat21_accept_bid` in its orderbook form: names a cat and an amount, no
  * `bidPsbt`. The relay resolves it to the accept intent of the matching bid
@@ -185,7 +190,11 @@ interface AttachArgs {
    * Runs one autonomous request in the background and answers with its
    * result; production wires `runAutonomousCat21Call`. It opens no window.
    */
-  runAutonomous(request: { type: string; payload: Cat21Intent }): Promise<Cat21RpcResult>;
+  runAutonomous(request: {
+    type: string;
+    payload: Cat21Intent;
+    arrivedAt: number;
+  }): Promise<Cat21RpcResult>;
   /**
    * Resolves an orderbook-form `cat21_accept_bid` call to the pasted-form intent of
    * the matching bid, or the refusal to answer with; production wires
@@ -265,11 +274,15 @@ class RelayTimeoutError extends Error {
  * posted `result-unknown`), so the agent gets one answer per request.
  */
 async function runInBackground(
-  msg: NmhMutatingRequest,
+  msg: NmhMutatingRequest & Arrived,
   args: AttachArgs,
   answered: () => boolean
 ): Promise<void> {
-  const result = await args.runAutonomous({ type: msg.type, payload: msg.payload });
+  const result = await args.runAutonomous({
+    type: msg.type,
+    payload: msg.payload,
+    arrivedAt: msg.arrivedAt,
+  });
   if (answered()) return;
   args.port.postMessage({
     type: `${msg.replyType ?? msg.type}:result`,
@@ -279,7 +292,7 @@ async function runInBackground(
 }
 
 async function relayOneMutatingRequest(
-  msg: NmhMutatingRequest,
+  msg: NmhMutatingRequest & Arrived,
   args: AttachArgs,
   bounded: boolean
 ): Promise<void> {
@@ -371,7 +384,7 @@ async function resolveWithinBound(
  * becomes a typed denial, as in `relayOneMutatingRequest`.
  */
 async function relayAcceptBid(
-  msg: NmhAcceptBidRequest,
+  msg: NmhAcceptBidRequest & Arrived,
   args: AttachArgs,
   bounded: boolean
 ): Promise<void> {
@@ -399,7 +412,13 @@ async function relayAcceptBid(
     return;
   }
   await relayOneMutatingRequest(
-    { type: 'cat21_accept_bid', id: msg.id, payload: resolution.intent, replyType: msg.type },
+    {
+      type: 'cat21_accept_bid',
+      id: msg.id,
+      payload: resolution.intent,
+      replyType: msg.type,
+      arrivedAt: msg.arrivedAt,
+    },
     args,
     bounded
   );
@@ -445,15 +464,16 @@ export function attachNativeHostToPopupRelay(args: AttachArgs): void {
       })();
       return;
     }
+    const arrivedAt = Date.now();
     if (isNmhAcceptBidRequest(msg)) {
       const bounded = requestedMode(msg.payload) === 'autonomous';
       if (bounded) {
         autonomousQueue = autonomousQueue
-          .then(() => relayAcceptBid(msg, args, true))
+          .then(() => relayAcceptBid({ ...msg, arrivedAt }, args, true))
           .catch(() => undefined);
         return;
       }
-      void relayAcceptBid(msg, args, false);
+      void relayAcceptBid({ ...msg, arrivedAt }, args, false);
       return;
     }
     if (!isNmhMutatingRequest(msg)) {
@@ -467,10 +487,10 @@ export function attachNativeHostToPopupRelay(args: AttachArgs): void {
       // `.catch` is defence in depth so no unforeseen rejection can poison the
       // chain and silently drop every later autonomous request.
       autonomousQueue = autonomousQueue
-        .then(() => relayOneMutatingRequest(msg, args, true))
+        .then(() => relayOneMutatingRequest({ ...msg, arrivedAt }, args, true))
         .catch(() => undefined);
       return;
     }
-    void relayOneMutatingRequest(msg, args, false);
+    void relayOneMutatingRequest({ ...msg, arrivedAt }, args, false);
   });
 }

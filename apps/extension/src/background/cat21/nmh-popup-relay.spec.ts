@@ -1,9 +1,14 @@
-import { describe, expect, it, vi } from 'vitest';
+import { lockManager } from '@tests/unit/request-window';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RouteUrls } from '@shared/route-urls';
 
 import { relayNmhMessageThroughPopup } from './nmh-popup-relay';
-import { type SessionStorageLike } from './popup-bridge';
+import {
+  type SessionStorageLike,
+  cat21RequestStorageKey,
+  claimCat21Outgoing,
+} from './popup-bridge';
 import type { Cat21MintIntent, Cat21RpcResult } from './types';
 
 /**
@@ -280,10 +285,160 @@ describe('relayNmhMessageThroughPopup', () => {
 });
 
 describe("the end of an agent's request", () => {
-  it.todo('the person did not answer: nothing is sent, and the agent hears so once');
-  it.todo('something may have left: the agent waits for the window');
-  it.todo('nothing tells whether something left: the agent hears that, and never that nothing was sent');
-  it.todo('it counts from the arrival, not from the window');
-  it.todo('over before a window opens: none opens, and the agent hears so');
-  it.todo('the mark stays until the window is closed, and goes at once without a window');
+  const ARRIVED = 1_700_000_000_000;
+  const NOT_ANSWERED =
+    'The person did not answer in time, so nothing was sent for this request. Ask them before you call again.';
+  const NOT_ANSWERED_BID =
+    'The person did not answer in time, so nothing was published for this request. Ask them before you call again.';
+  const TXID = 'ab'.repeat(32);
+
+  beforeEach(() => {
+    vi.stubGlobal('navigator', { locks: lockManager() });
+    vi.useFakeTimers({ now: ARRIVED });
+    return () => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    };
+  });
+
+  function answerOf(reason: string, detail: string) {
+    return {
+      type: 'cat21_mint:result',
+      id: 'nmh-1',
+      payload: { ok: false, value: { reason, detail } },
+    };
+  }
+
+  /** A mint of an agent whose window is open, until something of it is settled. */
+  async function waiting({
+    arrivedAt = ARRIVED,
+    storage = makeFakeStorage(),
+    opened = { id: 5 },
+    type = 'cat21_mint',
+  }: {
+    arrivedAt?: number;
+    storage?: ReturnType<typeof makeFakeStorage>;
+    opened?: unknown;
+    type?: 'cat21_mint' | 'cat21_place_bid';
+  } = {}) {
+    const port = { postMessage: vi.fn() };
+    const closed = Promise.withResolvers<void>();
+    const told = Promise.withResolvers<Cat21RpcResult>();
+    let requestId = '';
+    const triggerPopupOpen = vi.fn((_route: RouteUrls, params: URLSearchParams) => {
+      requestId = params.get('cat21RequestId') ?? '';
+      return Promise.resolve(opened);
+    });
+    const relayed = relayNmhMessageThroughPopup(
+      { id: 'nmh-1', type, payload: mintIntent, arrivedAt },
+      port,
+      {
+        storage,
+        triggerPopupOpen,
+        waitForPopupClose: () => closed.promise,
+        waitForPopupResult: () => told.promise,
+      }
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    return { port, storage, closed, told, relayed, requestId, triggerPopupOpen };
+  }
+
+  it('the person did not answer: nothing is sent, and the agent hears so once', async () => {
+    const { port, storage, requestId, told, closed, relayed } = await waiting();
+    await vi.advanceTimersByTimeAsync(49_999);
+    expect(port.postMessage).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2);
+    expect(await claimCat21Outgoing(storage, requestId, TXID)).toBe('ended');
+    told.resolve(mintResult);
+    closed.resolve();
+    await relayed;
+    expect(port.postMessage.mock.calls).toEqual([[answerOf('broadcast-failed', NOT_ANSWERED)]]);
+  });
+
+  it('of a bid: that nothing was published', async () => {
+    const { port } = await waiting({ type: 'cat21_place_bid' });
+    await vi.advanceTimersByTimeAsync(50_001);
+    expect(port.postMessage).toHaveBeenCalledWith({
+      type: 'cat21_place_bid:result',
+      id: 'nmh-1',
+      payload: { ok: false, value: { reason: 'broadcast-failed', detail: NOT_ANSWERED_BID } },
+    });
+  });
+
+  it('something may have left right before it: the agent waits for the window', async () => {
+    const { port, storage, requestId, told, relayed } = await waiting();
+    await vi.advanceTimersByTimeAsync(49_999);
+    expect(await claimCat21Outgoing(storage, requestId, TXID)).toBe('claimed');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(port.postMessage).not.toHaveBeenCalled();
+    told.resolve(mintResult);
+    await relayed;
+    expect(port.postMessage.mock.calls).toEqual([
+      [{ type: 'cat21_mint:result', id: 'nmh-1', payload: mintResult }],
+    ]);
+    expect(storage.state).toEqual({});
+  });
+
+  it.each(['the request is gone', 'the storage fails'])(
+    '%s: the agent hears that the outcome is unknown, never that nothing was sent',
+    async way => {
+      const storage = makeFakeStorage();
+      const { port, relayed } = await waiting({ storage });
+      if (way === 'the request is gone') await storage.remove(Object.keys(storage.state));
+      else storage.get = () => Promise.reject(new Error('The storage failed'));
+      await vi.advanceTimersByTimeAsync(50_001);
+      await relayed;
+      expect(port.postMessage.mock.calls).toEqual([
+        [
+          answerOf(
+            'result-unknown',
+            'The transaction may have been sent. Check your activity before you try again.'
+          ),
+        ],
+      ]);
+    }
+  );
+
+  it('it counts from the arrival, not from the window', async () => {
+    const { port } = await waiting({ arrivedAt: ARRIVED - 30_000 });
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(port.postMessage).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2);
+    expect(port.postMessage).toHaveBeenCalledWith(answerOf('broadcast-failed', NOT_ANSWERED));
+  });
+
+  it('over before a window opens: none opens, and the agent hears so', async () => {
+    const { port, storage, triggerPopupOpen, relayed } = await waiting({
+      arrivedAt: ARRIVED - 50_000,
+    });
+    expect(triggerPopupOpen).not.toHaveBeenCalled();
+    expect(storage.state).toEqual({});
+    expect(port.postMessage.mock.calls).toEqual([
+      [
+        answerOf(
+          'broadcast-failed',
+          'The time for this request ran out, so nothing was sent for it. You may call again.'
+        ),
+      ],
+    ]);
+    await relayed;
+  });
+
+  it('the mark stays until the window is closed', async () => {
+    const { port, storage, requestId, closed, relayed } = await waiting();
+    await vi.advanceTimersByTimeAsync(500_000);
+    expect(port.postMessage).toHaveBeenCalledTimes(1);
+    expect(storage.state).toEqual({ [cat21RequestStorageKey(requestId)]: { isUnsent: true } });
+    closed.resolve();
+    await relayed;
+    expect(storage.state).toEqual({});
+  });
+
+  it('the mark goes at once when no window opened', async () => {
+    const { port, storage, relayed } = await waiting({ opened: null });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(port.postMessage).toHaveBeenCalledTimes(1);
+    expect(storage.state).toEqual({});
+    await relayed;
+  });
 });

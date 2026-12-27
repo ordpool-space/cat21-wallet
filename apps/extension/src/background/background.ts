@@ -401,9 +401,13 @@ function isSenderLike(value: unknown): value is { id?: string; url?: string } {
  */
 const CAT21_ORD_READ_TIMEOUT_MS = 10_000;
 
-function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
+function runAutonomous({
+  arrivedAt,
+  ...request
+}: Parameters<typeof runAutonomousCat21Call>[0] & { arrivedAt: number }) {
   const checksSignal = agentCheckSignals.forCall();
   return runAutonomousCat21Call(request, {
+    arrivedAt,
     isUnlocked: () => keyAccess.isUnlocked(),
     readUnlockId: () => keyAccess.readUnlockId(),
     readWalletId: storedWalletId,

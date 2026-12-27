@@ -223,8 +223,9 @@ to manual.
 
 Mutating calls have a per-call ceiling of 60 s (manual mode may show
 a confirmation dialog the user has to click). Override with
-`CAT21_MCP_TIMEOUT_MS` if you're driving the wallet from automation
-that needs a longer window.
+`CAT21_MCP_TIMEOUT_MS` to wait longer for an answer. The wallet still
+ends a request 50 s after its call arrived: what has not left by then
+is not sent.
 
 ## Connection lifecycle
 

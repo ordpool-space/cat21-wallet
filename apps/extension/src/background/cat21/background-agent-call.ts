@@ -21,6 +21,9 @@
  *      resolver with the caps, the build, then the background signer, which
  *      books the spend in the ledger before it signs, and the broadcast.
  *
+ * A call whose time is up (`AGENT_REQUEST_MS` after it arrived) begins nothing, and what it
+ * signed by then does not leave.
+ *
  * Everything the call reads lives in this call only: no account, key or
  * snapshot is kept between calls.
  */
@@ -35,6 +38,7 @@ import {
 import type { BitcoinNetworkModes } from '@leather.io/models';
 
 import type { AccountLimits } from '@shared/cat21/agent-limits';
+import { isAgentRequestOver, requestOverText } from '@shared/cat21/agent-request-end';
 import { staysKept } from '@shared/cat21/bid-refusals';
 import { bidToNote } from '@shared/cat21/bid-to-note';
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
@@ -46,6 +50,7 @@ import {
   canBeNotedLater,
   type createKeptBids,
 } from '@shared/cat21/kept-bids';
+import { ASK_IS_OPEN } from '@shared/cat21/outcome-unknown';
 import type { NoteOptions, SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { LEFT_TO_THE_PERSON, refusalOf, spentCoinText } from '@shared/cat21/spent-coin-refusals';
@@ -94,6 +99,8 @@ export interface AgentKeptBid extends KeptBid<Cat21PostBidArgs> {
 }
 
 export interface AgentCallWires {
+  /** When the call arrived, before it waited for another one. */
+  arrivedAt: number;
   /** Whether `chrome.storage.session` holds the session key; its value is not read. */
   isUnlocked(): Promise<boolean>;
   /** The id of the unlock the wallet is in; null while it is locked. */
@@ -340,6 +347,11 @@ function handOver<T>(
   });
 }
 
+/** A call whose time is up, and that surely nothing left for. */
+function timeRanOut(action: DeclaredCat21Intent['kind']): Cat21RpcResult {
+  return denied('broadcast-failed', requestOverText('nobody', action));
+}
+
 /** Whether no coin could pay: the SDK's own refusal, raised before anything is signed. */
 function isFundingRefused(result: Cat21RpcResult): boolean {
   return !result.ok && result.value.detail?.startsWith('funding-pick-failed: ') === true;
@@ -360,6 +372,7 @@ export async function runAutonomousCat21Call(
   if (declared.intent.mode !== 'autonomous') {
     return denied('intent-shape-invalid', 'not-autonomous: the background runs autonomous calls');
   }
+  if (isAgentRequestOver(wires.arrivedAt)) return timeRanOut(kind);
   let signedIn: Pick<SendOrder, 'unlockId' | 'walletId'>;
   let root: unknown;
   let keptBids: ReturnType<AgentCallWires['keptBids']['forCall']>;
@@ -473,6 +486,9 @@ export async function runAutonomousCat21Call(
   const keptSpend = keptBid
     ? await wires.spentBeside(expected.accountId, keptBid.bookingId).catch(() => null)
     : null;
+  /** The tries to post the bid of this call, also those of an earlier one. */
+  let bidTries: BidTries = { open: 0 };
+  let isTimeUp = false;
   const { networkConfiguration } = stored;
   // What is signed leaves only while the wallet is as the call began, in the same unlock and
   // on the same account and network, and the policy still holds: any difference and no answer
@@ -510,6 +526,12 @@ export async function runAutonomousCat21Call(
     } catch (cause) {
       if (cause instanceof SendRefusedError) throw cause;
       throw new SendRefusedError(isWalletRead ? 'limits-changed' : 'storage-failed', { cause });
+    }
+    // Asked last, since the reads take their time. The agent reads `timeRanOut` for it below;
+    // the reason keeps a signed bid for the next call, which posts it without a second booking.
+    if (isAgentRequestOver(wires.arrivedAt)) {
+      isTimeUp = true;
+      throw new SendRefusedError('limits-changed');
     }
   }
   const bidSession = {
@@ -591,6 +613,7 @@ export async function runAutonomousCat21Call(
     postBid: async bid => {
       // It is signed and booked, so whatever fails from here on, the next try posts it.
       const kept = keptBid?.bid === bid ? keptBid : { bid, tries: { open: 0 }, bookingId };
+      bidTries = kept.tries;
       keptBids.set(bidRequest, kept);
       try {
         await wires.bidPoster({ ...bidSession, tries: kept.tries })(bid);
@@ -611,6 +634,10 @@ export async function runAutonomousCat21Call(
   const service = new Cat21RpcService(deps);
   const result = await runDeclared(service, declared);
   if (sentMeanwhile.length > 0) return heldUp(sentMeanwhile, true);
+  if (isTimeUp && !result.ok) {
+    const mayBeOut = bidTries.open > 0 || result.value.detail?.includes(ASK_IS_OPEN) === true;
+    return mayBeOut ? result : timeRanOut(kind);
+  }
   const worst = worstOf([...heldOutcomes]);
   if (result.ok || !isFundingRefused(result)) return result;
   if (worst === null && !hasFreedCoins) return result;
