@@ -118,8 +118,6 @@ const leftoversTheGuardRefuses = [
   'packages/models/src/network/network.model.ts https://api.hiro.so',
   'packages/models/src/network/network.model.ts https://api.testnet.hiro.so',
   'packages/models/src/network/network.model.ts https://api.nakamoto.testnet.hiro.so',
-  'packages/models/src/network/network.model.ts https://api.hiro.so/extended/v1',
-  'packages/models/src/network/network.model.ts https://api.testnet.hiro.so/extended',
   'packages/models/src/network/network.model.ts https://api.bnsv2.com',
   'packages/models/src/network/network.model.ts https://sbtc-emily.com',
   'packages/models/src/network/network.model.ts https://beta.sbtc-emily.com',
