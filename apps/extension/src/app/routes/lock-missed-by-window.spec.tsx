@@ -624,6 +624,27 @@ describe('the page with the Secret Key', { timeout: 60_000 }, () => {
     }
   );
 
+  // Removed, then another wallet is stored; the wallet of this window is not the one that is locked.
+  it.each(Object.entries(otherWallets).filter(([name]) => !name.includes('nothing told')))(
+    'takes the words of a wallet that %s elsewhere at the next lock, and gives them for its password',
+    async (_, change) => {
+      await showWords();
+      await act(async () => void (await change()));
+      await act(() => storageWays['was replaced']());
+      await act(lockElsewhere);
+      await waitFor(() => expect(wordsOnPage()).toBe(''));
+
+      fireEvent.click(await screen.findByRole('button', { name: 'View Secret Key' }));
+      answerAtOnce();
+      fireEvent.change(await screen.findByLabelText('Enter your password'), {
+        target: { value: password },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      fireEvent.click(await screen.findByTestId(SettingsSelectors.ShowSecretKeyBtn));
+      expect(wordsOnPage()).toBe(words);
+    }
+  );
+
   it('gives the words of a wallet that was replaced elsewhere without a lock', async () => {
     await showWords();
     await act(() => storageWays['was replaced']());

@@ -67,7 +67,10 @@ vi.mock('@app/common/hooks/use-copy-to-clipboard', () => ({
   useClipboard: (value: string) => ({ onCopy: () => copied(value) }),
 }));
 vi.mock('@app/features/toasts/use-toast', () => ({ useToast: () => ({ success: vi.fn() }) }));
-vi.mock('@app/common/after-other-window', () => ({ forgetKeys: vi.fn() }));
+vi.mock('@app/common/after-other-window', () => ({
+  forgetKeys: vi.fn(),
+  subscribeToLock: () => () => undefined,
+}));
 vi.mock('./secret-key-of-window', () => ({ SecretKeyOfWindow: () => null }));
 
 const title = 'The transaction may have been sent';

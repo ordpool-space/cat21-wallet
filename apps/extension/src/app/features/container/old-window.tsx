@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 
 import { Stack, styled } from 'leather-styles/jsx';
 
@@ -7,7 +7,7 @@ import { Button, ClosedOverlays } from '@leather.io/ui';
 import { oldWindow, subscribeToOldWindow } from '@shared/storage/wallet-of-window';
 import { closeWindowAsAsked } from '@shared/utils';
 
-import { forgetKeys } from '@app/common/after-other-window';
+import { forgetKeys, subscribeToLock } from '@app/common/after-other-window';
 import { nothingSignedText } from '@app/common/nothing-signed';
 import {
   isBeingTyped,
@@ -155,8 +155,18 @@ export function OldWindow({ children }: { children: ReactNode }) {
   const sends = useSendsOfWindow();
   const hasUnclearSend = sends.some(({ outcome }) => outcome === 'unclear');
   const [isLeaving, setIsLeaving] = useState(false);
+  // It takes the words off the screen, not the person, so the way back to them stays.
+  const [wasLockedSince, setWasLockedSince] = useState(false);
+  useEffect(
+    () =>
+      subscribeToLock(() => {
+        if (oldWindow() !== null) setWasLockedSince(true);
+      }),
+    []
+  );
+  const hasLeft = old === 'removed' && phrase === null && !wasLockedSince;
   // For good, so that the way to the Secret Key does not come back.
-  if (!isLeaving && old === 'removed' && phrase === null && hasUnclearSend) setIsLeaving(true);
+  if (!isLeaving && hasLeft && hasUnclearSend) setIsLeaving(true);
 
   // Before the notice is drawn.
   useLayoutEffect(() => {

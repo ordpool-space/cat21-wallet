@@ -9,7 +9,7 @@
  */
 import '@tests/unit/jsdom-bytes';
 
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Provider } from 'react-redux';
 
 import { sha512 } from '@noble/hashes/sha512';
@@ -523,6 +523,36 @@ describe('after another window removed the wallet', { timeout: 60_000 }, () => {
     });
     expect(mocks.close).toHaveBeenCalledTimes(3);
     expect(screen.queryByRole('button', { name: 'View Secret Key' })).toBeNull();
+  });
+
+  it('a window that showed its words at a lock, and was unlocked since, has no way to them', async () => {
+    await (await openWindow()).make(FIRST, 'first password');
+    const window = await openWindow();
+    await window.unlock('first password');
+    const { usePhraseOnScreen } = await import('@app/common/phrase-on-screen');
+    function Words() {
+      const [isShown, setIsShown] = useState(true);
+      usePhraseOnScreen('stored', isShown);
+      return <button onClick={() => setIsShown(false)}>Leave the words</button>;
+    }
+    window.showPage(<Words />);
+    const { forgetKeys } = await import('@app/common/after-other-window');
+    act(forgetKeys);
+    fireEvent.click(screen.getByRole('button', { name: 'Leave the words' }));
+    await act(() => window.unlock('first password'));
+    expect(window.keysInMemory()).toBe(1);
+
+    const { sendNoted } = await import('@app/common/sends-of-window');
+    const answer = Promise.withResolvers<string>();
+    const sending = sendNoted({ rawTx: RAW_TX, replacedTxid: null }, () => answer.promise);
+    await act(removed);
+    expect(window.keysInMemory()).toBe(0);
+    expect(screen.getByRole('button', { name: 'Close' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'View Secret Key' })).toBeNull();
+    await act(async () => {
+      answer.resolve('sent');
+      await sending;
+    });
   });
 
   it('a window of another wallet stays', async () => {

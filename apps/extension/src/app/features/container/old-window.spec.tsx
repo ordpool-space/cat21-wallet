@@ -44,7 +44,10 @@ vi.mock('@app/store/ledger/ledger.selectors', () => ({
   useHasLedgerKeys: () => mocks.holds === 'ledger',
 }));
 vi.mock('@app/store/unlock-id', () => ({ hasSignedHere: () => mocks.hasSigned }));
-vi.mock('@app/common/after-other-window', () => ({ forgetKeys: vi.fn() }));
+vi.mock('@app/common/after-other-window', () => ({
+  forgetKeys: vi.fn(),
+  subscribeToLock: () => () => undefined,
+}));
 vi.mock('./secret-key-of-window', () => ({
   SecretKeyOfWindow: () => <input aria-label="asked" />,
 }));
