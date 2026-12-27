@@ -9,14 +9,12 @@ import { whenPageMode } from '@app/common/utils';
 import { ActivityList } from '@app/features/activity-list/activity-list';
 import { ActivityListLegacy } from '@app/features/activity-list/activity-list-legacy';
 import { AgentLimitsNotice } from '@app/features/agent-limits-notice/agent-limits-notice';
-import { Collectibles } from '@app/features/collectibles/collectibles';
 import { useFlags } from '@app/features/feature-flags';
 import { FeedbackButton } from '@app/features/feedback-button/feedback-button';
+import { Cat21List } from '@app/pages/cat21-list/cat21-list';
 import { NotFoundContent } from '@app/pages/not-found/not-found';
-import { useAccountCollectibles } from '@app/query/collectibles/account-collectibles.query';
 import { homePageModalRoutes } from '@app/routes/app-routes';
 import { ModalBackgroundWrapper } from '@app/routes/components/modal-background-wrapper';
-import { useAccountAddresses } from '@app/services/accounts/use-account-addresses';
 import { useCurrentAccountId } from '@app/store/accounts/account';
 import { accountIdToSliceKey } from '@app/store/agent-policy/agent-policy.hooks';
 
@@ -41,8 +39,10 @@ interface HomeProps {
 export function Home({ isBackground }: HomeProps) {
   const { activityRevamp } = useFlags();
   const accountId = useCurrentAccountId();
+  /* HACK -- Cat21: the tab reads its cats once it is open. Upstream:
   const account = useAccountAddresses(accountId);
   useAccountCollectibles(account);
+  */
 
   const shouldAnimate = !isBackground && !animationState.hasPlayed;
   if (shouldAnimate) {
@@ -79,7 +79,12 @@ export function Home({ isBackground }: HomeProps) {
             path={RouteUrls.Activity}
             element={activityRevamp ? <ActivityList /> : <ActivityListLegacy />}
           />
-          <Route path={RouteUrls.Collectibles} element={<Collectibles />} />
+          {/* HACK -- Cat21: the cats of the account, as the page "My cats" lists them. Upstream:
+          <Route path={RouteUrls.Collectibles} element={<Collectibles />} /> */}
+          <Route
+            path={RouteUrls.Collectibles}
+            element={<Cat21List emptyText="No cats in this account yet." />}
+          />
           {homePageModalRoutes}
           <Route path="*" element={<HomeNotFound />} />
         </ModalBackgroundWrapper>

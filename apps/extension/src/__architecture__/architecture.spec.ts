@@ -1912,7 +1912,7 @@ describe('iter 13f: My cats list page + per-cat action wire', () => {
   // navigation calls leaves Transfer/Sell reachable only by direct
   // URL, and the natural per-cat entry point disappears.
 
-  const LIST = 'apps/extension/src/app/pages/cat21-list/cat21-list-page.tsx';
+  const LIST = 'apps/extension/src/app/pages/cat21-list/cat21-list.tsx';
 
   it('RouteUrls registers Cat21List', () => {
     const src = read(join(EXTENSION_ROOT, 'src/shared/route-urls.ts'));
@@ -1922,6 +1922,21 @@ describe('iter 13f: My cats list page + per-cat action wire', () => {
   it('app-routes.tsx mounts the Cat21List page under AccountGate', () => {
     const src = read(join(EXTENSION_ROOT, 'src/app/routes/app-routes.tsx'));
     expect(src).toMatch(/path=\{RouteUrls\.Cat21List\}[\s\S]{0,200}Cat21ListPage/);
+  });
+
+  it('the page and the home tab show the one list of cats', () => {
+    expect(read(join(EXTENSION_ROOT, 'src/app/pages/cat21-list/cat21-list-page.tsx'))).toMatch(
+      /My cats[\s\S]*<Cat21List emptyText="No cats in this account yet\. Mint your first one from the home screen\." \/>/
+    );
+    const home = liveCode(read(join(EXTENSION_ROOT, 'src/app/pages/home/home.tsx')));
+    // The home screen does not send anybody to the home screen.
+    expect(home).toMatch(
+      /path=\{RouteUrls\.Collectibles\}\s*element=\{<Cat21List emptyText="No cats in this account yet\." \/>\}/
+    );
+    expect(home).not.toContain('useAccountCollectibles');
+    expect(read(join(EXTENSION_ROOT, 'src/app/pages/home/components/home-tabs.tsx'))).toMatch(
+      /label: 'My cats',\s*value: RouteUrls\.Collectibles,/
+    );
   });
 
   it('account-actions surfaces the My cats button', () => {
@@ -3028,9 +3043,7 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
         join(EXTENSION_ROOT, 'src/app/features/collectibles/components/collectibles-learn.tsx')
       )
     ).toBe(false);
-    expect(code('src/app/features/collectibles/components/collectibles.layout.tsx')).not.toContain(
-      'Learn'
-    );
+    expect(code('src/app/pages/cat21-list/cat21-list.tsx')).not.toContain('Learn');
   });
 
   // Goes with the Stacks removal. The list only shrinks.

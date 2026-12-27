@@ -25,7 +25,8 @@ function getHomeTabs(showCollectibles: boolean) {
     ...(showCollectibles
       ? [
           {
-            label: 'Collectibles',
+            // HACK -- Cat21: the name of the page and its button. Upstream: 'Collectibles'
+            label: 'My cats',
             value: RouteUrls.Collectibles,
             testId: 'tab-collectibles',
           },

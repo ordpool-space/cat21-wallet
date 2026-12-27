@@ -38,7 +38,7 @@ See `CLAUDE.md` for the upstream Leather developer guide; the workflow conventio
 
 | Component | Path | What it does |
 |---|---|---|
-| Cat asset display | `packages/services/src/collectibles/cat21-asset.service.ts` | Pulls cats held by the active account from cat21-ord, surfaces them in the collectibles UI |
+| My cats | `apps/extension/src/app/pages/cat21-list/cat21-list.tsx` | Lists the cats at both addresses of the active account from cat21-ord, on the page "My cats" and in the tab of the home screen |
 | cat21-ord client | `packages/services/src/infrastructure/api/cat21-ord/` | Zod-validated HTTP client for /cat, /address, /output, /status |
 | Cat-bearing UTXO protection | `packages/services/src/utxos/utxos.service.ts` | Per-output cat21-ord probe routes cat-holding UTXOs into the `protected` bucket so the BTC send flow cannot pick them |
 | nLockTime preservation through RBF | `apps/extension/src/app/features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts` | When the user replaces a tx via increase-fee, the original locktime is copied verbatim; hard assert refuses to sign if it diverges |
