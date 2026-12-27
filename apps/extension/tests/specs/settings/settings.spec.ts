@@ -62,11 +62,11 @@ test.describe('Settings menu', () => {
     await page.getByTestId(SettingsSelectors.UnlockWalletBtn).click();
     await page.getByTestId(SettingsSelectors.CopyKeyToClipboardBtn).click();
 
-    const copySuccessMessage = await page
-      .getByTestId(SettingsSelectors.CopyKeyToClipboardBtn)
-      .innerText();
-
-    test.expect(copySuccessMessage).toContain('Copied!');
+    // HACK -- Cat21: the page asks for the lock before it copies, so the text comes after a
+    // moment. Upstream reads it at once.
+    await test
+      .expect(page.getByTestId(SettingsSelectors.CopyKeyToClipboardBtn))
+      .toContainText('Copied!');
   });
 
   // HACK -- Cat21: the wallet is for mainnet (ADR-7), so the menu offers no other
