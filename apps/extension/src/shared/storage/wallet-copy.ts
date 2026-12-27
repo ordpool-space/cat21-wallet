@@ -60,15 +60,19 @@ type ReadCopy =
 /** What a call may take out. It fails, and changes nothing, when anything else is there. */
 interface MayTake {
   wallets: readonly string[];
-  /** Once it is put aside, or for a removal a person confirmed. */
+  /**
+   * Once it is put aside, or for a removal a person confirmed. A wallet that can still be read in
+   * it has to be named all the same.
+   */
   isUnreadableToo: boolean;
 }
 
 /**
  * Every call ends in time. A write that does not is taken back, or, once the browser stores it,
- * it lands before anybody can look again; so does a deletion. Each looks at what is there in its
- * own transaction, which has the strictest durability there is. A record of a newer version is
- * never written over and never deleted.
+ * it lands before anybody can look again; so does a deletion. A write looks at what is there in
+ * its own transaction, which has the strictest durability there is. A deletion has no transaction
+ * and looks in one before it: nobody writes between the two, because the caller has the lock of
+ * the stored wallet. A record of a newer version is never written over and never deleted.
  */
 export interface WalletCopy {
   /** Fails when the database gives no answer. */
@@ -171,12 +175,14 @@ function assertMayTake(there: ReadCopy, { wallets, isUnreadableToo }: MayTake) {
       return;
     case 'record': {
       const { wallet } = there.record;
-      const id = wallet && idOfCopied(wallet);
-      if (id !== null && !wallets.includes(id)) throw new OtherCopyError();
+      if (wallet === null) return;
+      const id = idOfCopied(wallet);
+      if (id === null || !wallets.includes(id)) throw new OtherCopyError();
       return;
     }
     case 'unreadable':
       if (!isUnreadableToo) throw new OtherCopyError();
+      if (there.id !== null && !wallets.includes(there.id)) throw new OtherCopyError();
       return;
     default:
       throw new OtherCopyError();

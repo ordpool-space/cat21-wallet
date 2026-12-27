@@ -69,6 +69,7 @@ describe('a removal', () => {
   it.todo('goes on beside a copy of another wallet that no list names, which stays');
   it.todo('of a Ledger goes on beside such a copy, and that wallet comes back at the next start');
   it.todo('leaves the list in the local storage');
+  it.todo('has "on purpose" noted once it is finished, also by a start');
   it.todo(
     'that is broken off while the window stays open is not told as a wallet that is still there'
   );
@@ -135,7 +136,25 @@ describe('a wallet that is gone', () => {
   it.todo('restored with its words comes back from that copy when the stored one is lost');
 });
 
+describe('a start that stops writes nothing in either place', () => {
+  it.todo('the storage is silent');
+  it.todo('what is stored cannot be read');
+  it.todo('the stored wallet is damaged, and the copy holds none that may come back');
+  it.todo('the stored wallet is damaged, and nobody knows the copy');
+  it.todo('two wallets, and no note says which one is left');
+  it.todo('the stored wallet is gone, and the one after it is nowhere');
+  it.todo('the stored wallet is gone, and nobody knows the copy');
+  it.todo('none is stored, nothing says why, and nobody knows the copy');
+});
+
+// These two hold up in the browser only when it runs the calls in order, so they run there.
+describe('in real Chromium, with a window and the service worker, before any copy is made', () => {
+  it.todo('a deletion that comes late takes no record that was written after it');
+  it.todo('a write that comes late is what the next read finds');
+});
+
 describe('the lists', () => {
+  it.todo('are never shorter after a start, a removal or a change, and hold every name either had');
   it.todo('are the same in both places after a start and before the copy is emptied');
   it.todo('are still in the local storage when the whole database of the copy was deleted');
   it.todo('are still there after a removal and after another wallet took the place');

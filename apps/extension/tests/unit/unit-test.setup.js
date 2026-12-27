@@ -1,4 +1,5 @@
 import { JSDOM } from 'jsdom';
+/* HACK -- Cat21: for the database below. */
 import { beforeEach } from 'vitest';
 
 import { browserDatabase } from './browser-database';
@@ -72,7 +73,7 @@ if (!globalThis.navigator.locks) {
   });
 }
 
-// Node and jsdom have no IndexedDB. Every test begins without a database, as after an install.
+// HACK -- Cat21: Node and jsdom have no IndexedDB. Every test begins without a database, as after an install.
 globalThis.indexedDB = browserDatabase().indexedDB;
 beforeEach(() => {
   globalThis.indexedDB = browserDatabase().indexedDB;

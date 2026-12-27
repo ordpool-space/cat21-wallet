@@ -23,7 +23,7 @@ const A = idOfCopied(walletA) ?? '';
 const B = idOfCopied(walletB) ?? '';
 const nothing = { wallets: [], isUnreadableToo: false };
 const onlyA = { wallets: [A], isUnreadableToo: false };
-const anyUnreadable = { wallets: [], isUnreadableToo: true };
+const unreadableToo = { wallets: [A], isUnreadableToo: true };
 
 function recordOf(wallet: CopyRecord['wallet'], ...gone: string[]): CopyRecord {
   return { version: 1, wallet, gone };
@@ -245,6 +245,11 @@ describe('the database of the copy', () => {
     ['holds one beside a full disk', recordOf(walletB), onlyA],
     ['is unreadable, unless the caller says so', damagedList, onlyA],
     [
+      'is unreadable with a wallet nobody named',
+      damagedList,
+      { wallets: [B], isUnreadableToo: true },
+    ],
+    [
       'is of a newer version, whatever the caller says',
       newer,
       { wallets: [A], isUnreadableToo: true },
@@ -268,10 +273,16 @@ describe('the database of the copy', () => {
 
   it('is written and emptied when it is unreadable and the caller says so', async () => {
     start(damagedList);
-    await walletCopy.write(recordOf(walletB, A), anyUnreadable);
+    await walletCopy.write(recordOf(walletB, A), unreadableToo);
     expect(database.all()).toEqual({ wallet: recordOf(walletB, A) });
     start(damagedList);
-    await walletCopy.empty([A], anyUnreadable);
+    await walletCopy.empty([A], unreadableToo);
+    expect(database.all()).toEqual({ wallet: recordOf(null, A) });
+  });
+
+  it('is emptied without a name when it is unreadable and no wallet can be read in it', async () => {
+    start('something');
+    await walletCopy.empty([A], { wallets: [], isUnreadableToo: true });
     expect(database.all()).toEqual({ wallet: recordOf(null, A) });
   });
 
