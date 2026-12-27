@@ -50,8 +50,8 @@ describe('preciseFeesUrl', () => {
   });
 
   it('asks a regtest network’s own bitcoin API, the only one that knows its mempool', () => {
-    expect(preciseFeesUrl('regtest', 'http://localhost:3010/api/proxy')).toBe(
-      'http://localhost:3010/api/proxy/v1/fees/precise'
+    expect(preciseFeesUrl('regtest', 'http://localhost:3011')).toBe(
+      'http://localhost:3011/v1/fees/precise'
     );
   });
 });
