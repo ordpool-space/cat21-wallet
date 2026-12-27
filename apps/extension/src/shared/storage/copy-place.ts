@@ -22,12 +22,12 @@ export async function readCopy(until: AbortSignal): Promise<FoundCopy> {
         return { place: { is: 'none', gone: [] }, wallet: null, content: null };
       case 'newer':
         return { place: found, wallet: null, content: null };
-      case 'unreadable':
-        return {
-          place: { is: 'unreadable', id: found.id, pieces: found.pieces },
-          wallet: null,
-          content: found.content,
-        };
+      case 'unreadable': {
+        const { id, pieces, record, content } = found;
+        const wallet = record?.wallet ?? null;
+        const place = { is: found.is, id, pieces, listed: record?.gone ?? [] };
+        return { place: { ...place, canComeBack: wallet !== null }, wallet, content };
+      }
       default: {
         const { wallet, gone } = found.record;
         const content = found.record;

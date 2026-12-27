@@ -1,7 +1,7 @@
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 
-import { otherPieces, piecesIn, walletPartsOf } from './wallet-pieces';
+import { otherPieces, piecesIn, piecesInState, walletPartsOf } from './wallet-pieces';
 
 /** Each content that was put aside has an entry of its own in the local storage. */
 const PUT_ASIDE_PREFIX = 'cat21:put-aside:';
@@ -40,7 +40,7 @@ function hasPieceBesideKeys(content: unknown, root: unknown) {
   // With an older password they are other ones than those that are stored.
   for (const { key } of keys) if (isRecord(key)) named.push(key.encryptedSecretKey);
   const own = [...named, ...piecesIn(walletPartsOf(root))];
-  return otherPieces(piecesIn(isState ? walletPartsOf(content) : content), own).length > 0;
+  return otherPieces(isState ? piecesInState(content) : piecesIn(content), own).length > 0;
 }
 
 /**

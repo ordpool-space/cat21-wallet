@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { compareAtStart, compareBeforeEmptying } from './compare-stored-wallet';
+import { compareAtStart, compareBeforeEmptying, listOf } from './compare-stored-wallet';
 import type { WalletNotes } from './wallet-notes';
 
 type Places = Parameters<typeof compareAtStart>[0];
@@ -47,11 +47,25 @@ function noCopy(...gone: string[]): Copy {
   return { is: 'none', gone };
 }
 function unreadable(id: string | null = null): Copy {
-  return { is: 'unreadable', id, pieces: [] };
+  return { is: 'unreadable', id, pieces: [], listed: [], canComeBack: false };
 }
 /** These can be recognised in it, beside the wallet it names or without one. */
 function piecesIn(id: string | null, ...pieces: string[]): Copy {
-  return { is: 'unreadable', id, pieces };
+  return { is: 'unreadable', id, pieces, listed: [], canComeBack: false };
+}
+/** Its wallet and its list can be read, and the key of C is beside them. */
+function besideC(id: string | null, ...listed: string[]): Copy {
+  return {
+    is: 'unreadable',
+    id,
+    pieces: ['the key of C'],
+    listed,
+    canComeBack: id !== null,
+  };
+}
+/** The same once it could not be put aside. */
+function notKept(id: string, ...listed: string[]): Copy {
+  return { is: 'unreadable', id, pieces: ['the key of C'], listed, canComeBack: false };
 }
 const [saltOfA, keyOfA] = piecesOf('A');
 /** One alone is enough, also beside one of the wallet that goes. */
@@ -114,19 +128,26 @@ const cases: Case[] = [
   },
   {
     says: 'a removal had begun: finishes it, and leaves a copy out of reach or of another wallet',
-    places: beside(stored('A', { begun: 'A' }), [...outOfReach, ...piecesOfC, unreadable('B')]),
+    places: beside(stored('A', { begun: 'A' }), [
+      ...outOfReach,
+      ...piecesOfC,
+      unreadable('B'),
+      besideC('A'),
+      besideC('B', 'B'),
+      notKept('B'),
+    ]),
     answer: { do: 'finish-removal', copy: 'stays', then: 'no-wallet' },
   },
   {
     says: 'a removal had begun: finishes it, and another wallet in the copy comes back',
-    places: beside(stored('A', { begun: 'A' }), [copyOf('B'), copyOf('B', 'A')]),
+    places: beside(stored('A', { begun: 'A' }), [copyOf('B'), copyOf('B', 'A'), besideC('B')]),
     answer: { do: 'finish-removal', copy: 'stays', then: 'bring-back' },
   },
   {
     says: 'the stored wallet is gone: the one in the copy that no note names comes back',
     places: [
-      ...beside(stored('A', { gone: ['A'] }), [copyOf('B')]),
-      ...beside(stored('A'), [copyOf('B', 'A')]),
+      ...beside(stored('A', { gone: ['A'] }), [copyOf('B'), besideC('B')]),
+      ...beside(stored('A'), [copyOf('B', 'A'), besideC('B', 'A')]),
     ],
     answer: { do: 'bring-back', putAside: false },
   },
@@ -144,7 +165,9 @@ const cases: Case[] = [
     says: 'the stored wallet is gone, and nobody knows the copy: stops, for a reason of its own',
     places: [
       ...beside(stored('A', { gone: ['A'] }), notKnown),
-      ...beside(newer('A', { gone: ['A'] }), notKnown),
+      ...beside(newer('A', { gone: ['A'] }), [...notKnown, besideC('B')]),
+      // The list of the copy counts, also when what is beside it could not be put aside.
+      ...beside(stored('A'), [besideC(null, 'A'), besideC('A', 'A'), notKept('B', 'A')]),
     ],
     answer: { do: 'stop', because: 'gone-copy-not-known' },
   },
@@ -163,7 +186,14 @@ const cases: Case[] = [
   },
   {
     says: 'the copy is unreadable: opens, puts it aside, and makes a new one',
-    places: beside(stored('A'), [...piecesOfC, unreadable(), unreadable('A'), unreadable('B')]),
+    places: beside(stored('A'), [
+      ...piecesOfC,
+      unreadable(),
+      unreadable('A'),
+      unreadable('B'),
+      besideC('A', 'B'),
+      besideC('B'),
+    ]),
     answer: { do: 'open', copy: 'made', putAside: true },
   },
   {
@@ -217,14 +247,14 @@ const cases: Case[] = [
   },
   {
     says: 'none is stored, and a removal had begun: finishes it, and another wallet comes back',
-    places: beside(noneStored({ begun: 'A' }), [copyOf('B'), copyOf('B', 'A')]),
+    places: beside(noneStored({ begun: 'A' }), [copyOf('B'), copyOf('B', 'A'), besideC('B')]),
     answer: { do: 'finish-removal', copy: 'stays', then: 'bring-back' },
   },
   {
     says: 'none is stored: the one in the copy that no note names comes back, also "on purpose"',
     places: [
-      ...beside(noneStored(), [copyOf('A'), copyOf('A', 'B')]),
-      ...beside(noneStored({ gone: ['B'], isEmptyOnPurpose: true }), [copyOf('A')]),
+      ...beside(noneStored(), [copyOf('A'), copyOf('A', 'B'), besideC('A', 'B')]),
+      ...beside(noneStored({ gone: ['B'], isEmptyOnPurpose: true }), [copyOf('A'), besideC('A')]),
     ],
     answer: { do: 'bring-back', putAside: false },
   },
@@ -258,17 +288,20 @@ const cases: Case[] = [
       ...outOfReach,
       ...piecesOfC,
       unreadable('B'),
+      besideC(null),
+      besideC('A'),
+      notKept('B'),
     ]),
     answer: { do: 'no-wallet', copy: 'stays' },
   },
   {
     says: 'none is stored, nothing says why, and nobody knows the copy: stops',
-    places: beside(noneStored({ gone: ['A'] }), notKnown),
+    places: beside(noneStored({ gone: ['A'] }), [...notKnown, besideC('A'), notKept('B')]),
     answer: { do: 'stop', because: 'copy-not-known' },
   },
   {
     says: 'the stored one is damaged: the one in the copy comes back, the damaged one is kept',
-    places: beside(damaged({ gone: ['B'] }), [copyOf('A'), copyOf('A', 'B')]),
+    places: beside(damaged({ gone: ['B'] }), [copyOf('A'), copyOf('A', 'B'), besideC('A')]),
     answer: { do: 'bring-back', putAside: true },
   },
   {
@@ -282,7 +315,7 @@ const cases: Case[] = [
   },
   {
     says: 'the stored one is damaged, and nobody knows the copy: stops',
-    places: beside(damaged(), notKnown),
+    places: beside(damaged(), [...notKnown, besideC(null), besideC('A', 'A'), notKept('B')]),
     answer: { do: 'stop', because: 'damaged-copy-not-known' },
   },
   {
@@ -345,7 +378,7 @@ const emptyingCases: EmptyingCase[] = [
   },
   {
     says: 'leaves one that is out of reach, or unreadable with what may be another wallet in it',
-    copies: [...outOfReach, ...piecesOfC, unreadable('C')],
+    copies: [...outOfReach, ...piecesOfC, unreadable('C'), besideC('A'), besideC('C')],
     answer: 'leave',
   },
   { says: 'has nothing to take', copies: [noCopy(), noCopy('A')], answer: 'nothing-there' },
@@ -377,6 +410,8 @@ const everyStored: Stored[] = [
 const everyPlaceOfACopy: Copy[] = [
   ...notKnown,
   ...lists.flatMap(gone => [noCopy(...gone), copyOf('A', ...gone), copyOf('B', ...gone)]),
+  ...lists.flatMap(gone => [null, 'A', 'B'].map(id => besideC(id, ...gone))),
+  ...lists.flatMap(gone => ['A', 'B'].map(id => notKept(id, ...gone))),
 ];
 
 /** What lies in both places, and what was put aside. */
@@ -391,15 +426,17 @@ function carryOut(stage: Stage, verdict: Verdict): Stage {
   const isFinished = verdict.do === 'finish-removal';
   const isBack = verdict.do === 'bring-back' || (isFinished && verdict.then === 'bring-back');
   const { begun } = place.notes;
-  const gone = union(
-    place.notes.gone,
-    'gone' in copy ? copy.gone : [],
-    isFinished && begun !== null ? [begun] : []
-  );
+  const gone = union(place.notes.gone, listOf(copy), isFinished && begun !== null ? [begun] : []);
   const isAside = 'putAside' in verdict && verdict.putAside;
   const kept = isAside ? [...aside, isBack ? place : copy] : aside;
 
   if (isBack) {
+    if (copy.is === 'unreadable') {
+      if (!copy.canComeBack || copy.id === null) throw new Error('Nothing to bring back');
+      const { id } = copy;
+      const all = [...kept, copy];
+      return { stored: stored(id, { gone }), copy: copyOf(id, ...gone), aside: all };
+    }
     if (copy.is !== 'wallet') throw new Error('Nothing to bring back');
     return { stored: stored(copy.id, { gone }), copy: copyOf(copy.id, ...gone), aside: kept };
   }
@@ -434,7 +471,7 @@ function notesOf(place: Stored) {
   return 'notes' in place ? place.notes : noNotes;
 }
 function goneIn({ stored: place, copy }: Places) {
-  return union(notesOf(place).gone, 'gone' in copy ? copy.gone : []);
+  return union(notesOf(place).gone, listOf(copy));
 }
 function idsIn(...places: (Stored | Copy)[]) {
   return places.flatMap(place => ('id' in place && place.id !== null ? [place.id] : []));
@@ -540,8 +577,21 @@ describe('what the stored wallet and its copy say together', () => {
 
     it('still holds what may be of another wallet, also after a removal', () => {
       const broken = brokenBy({
-        isAbout: ({ before: { copy } }) => piecesOfC.includes(copy),
+        isAbout: ({ before: { copy } }) => copy.is === 'unreadable' && copy.pieces.length > 0,
         isKept: ({ before: { copy }, after }) => [after.copy, ...after.aside].includes(copy),
+      });
+      expect(broken).toEqual([]);
+    });
+
+    it('has the wallet a copy holds beside something else, once none that may open is stored', () => {
+      const broken = brokenBy({
+        isAbout: ({ before }) => {
+          const { stored: place, copy } = before;
+          if (copy.is !== 'unreadable' || !copy.canComeBack) return false;
+          if (idsIn(copy).some(id => isNamed(id, before))) return false;
+          return place.is === 'none' || place.is === 'damaged';
+        },
+        isKept: ({ before, after }) => idsIn(after.stored).join() === idsIn(before.copy).join(),
       });
       expect(broken).toEqual([]);
     });

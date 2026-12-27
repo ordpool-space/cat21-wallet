@@ -46,9 +46,16 @@ type ReadCopy =
   /**
    * Of the layout of today, and it or only its list cannot be read, or something of a wallet is in
    * it where nothing should be. `content` is all of it, to put aside, `id` names the wallet that can
-   * still be read in it, and `pieces` are what can be recognised beside that wallet.
+   * still be read in it, and `pieces` are what can be recognised beside that wallet. `record` is the
+   * wallet and the list when both can be read and only such pieces are beside them.
    */
-  | { is: 'unreadable'; content: unknown; id: string | null; pieces: readonly unknown[] };
+  | {
+      is: 'unreadable';
+      content: unknown;
+      id: string | null;
+      pieces: readonly unknown[];
+      record: CopyRecord | null;
+    };
 
 /** What a call may take out. It fails, and changes nothing, when anything else is there. */
 interface MayTake {
@@ -128,17 +135,20 @@ function readWallet(value: unknown): CopiedWallet | undefined {
 
 function readRecord(content: unknown): ReadCopy {
   if (content === undefined) return { is: 'none' };
-  if (!isRecord(content)) return { is: 'unreadable', content, id: null, pieces: piecesIn(content) };
+  if (!isRecord(content))
+    return { is: 'unreadable', content, id: null, pieces: piecesIn(content), record: null };
   const { version, gone } = content;
   if (typeof version === 'number' && version > RECORD_VERSION) return { is: 'newer' };
   const wallet = content.wallet === null ? null : readWallet(content.wallet);
   const isListed = Array.isArray(gone) && gone.every(isFilledText);
   const own = wallet ? [wallet.salt, ...wallet.keys.flatMap(key => Object.values(key))] : [];
   const pieces = otherPieces(piecesIn(content), own);
-  if (version !== RECORD_VERSION || wallet === undefined || !isListed || pieces.length > 0) {
-    return { is: 'unreadable', content, id: wallet ? idOfCopied(wallet) : null, pieces };
+  const isRead = version === RECORD_VERSION && wallet !== undefined && isListed;
+  const record: CopyRecord | null = isRead ? { version, wallet, gone } : null;
+  if (record === null || pieces.length > 0) {
+    return { is: 'unreadable', content, id: wallet ? idOfCopied(wallet) : null, pieces, record };
   }
-  return { is: 'record', record: { version, wallet, gone } };
+  return { is: 'record', record };
 }
 
 /**

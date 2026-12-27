@@ -4,8 +4,19 @@
  * also when it is no text. Text that is JSON is looked into, and other text counts as a whole when
  * one of the names is in it. Pure.
  */
-const pieceNames = ['salt', 'encryptedSecretKey', 'id', 'ids', 'fingerprint'];
-const pieceNameInText = /salt|encryptedSecretKey|fingerprint|\bids?\b/u;
+interface PieceNames {
+  names: readonly string[];
+  inText: RegExp;
+}
+const allNames: PieceNames = {
+  names: ['salt', 'encryptedSecretKey', 'id', 'ids', 'fingerprint'],
+  inText: /salt|encryptedSecretKey|fingerprint|\bids?\b/u,
+};
+/** Nothing else in a stored state has these names, so they are of a wallet wherever they stand. */
+const keyNames: PieceNames = {
+  names: ['salt', 'encryptedSecretKey'],
+  inText: /salt|encryptedSecretKey/u,
+};
 
 /** What the wallet stores is far below both. Whatever is above may hold another wallet. */
 const MOST_VALUES = 10_000;
@@ -23,7 +34,7 @@ function parsed(text: string): unknown {
  * All of them, in one go: the caller has the lock of the stored wallet, and no time limit can end
  * this. So it looks at each object once, and gives up beyond a number of values.
  */
-export function piecesIn(content: unknown): readonly unknown[] {
+function named({ names, inText }: PieceNames, content: unknown): readonly unknown[] {
   const pieces: unknown[] = [];
   const seen = new Set<unknown>();
   const left: { value: unknown; isPiece: boolean }[] = [{ value: content, isPiece: false }];
@@ -43,15 +54,20 @@ export function piecesIn(content: unknown): readonly unknown[] {
     }
     if (isPiece) pieces.push(value);
     if (typeof value === 'string' && !isPiece) {
-      const inText = value.length > LONGEST_TEXT ? undefined : parsed(value);
-      if (inText !== undefined) left.push({ value: inText, isPiece: false });
-      else if (value.length > LONGEST_TEXT || pieceNameInText.test(value)) pieces.push(value);
+      const isTooLong = value.length > LONGEST_TEXT;
+      const inside = isTooLong ? undefined : parsed(value);
+      if (inside !== undefined) left.push({ value: inside, isPiece: false });
+      else if (isTooLong || inText.test(value)) pieces.push(value);
     }
     if (typeof value !== 'object' || seen.has(value)) continue;
     seen.add(value);
     for (const [name, one] of Object.entries(value))
-      left.push({ value: one, isPiece: pieceNames.includes(name) });
+      left.push({ value: one, isPiece: names.includes(name) });
   }
+}
+
+export function piecesIn(content: unknown) {
+  return named(allNames, content);
 }
 
 /**
@@ -64,6 +80,14 @@ export function walletPartsOf(root: unknown): readonly unknown[] {
     'softwareKeys' in root ? root.softwareKeys : null,
     'wallets' in root ? root.wallets : null,
   ];
+}
+
+/**
+ * All of them in a stored state: a salt and an encrypted key in any part of it, as an older layout
+ * has them elsewhere, and a fingerprint in the parts that say which wallet it is.
+ */
+export function piecesInState(root: unknown) {
+  return [...named(keyNames, root), ...piecesIn(walletPartsOf(root))];
 }
 
 /** Those that are none of the `own` ones, so they may be of another wallet. */

@@ -8,7 +8,8 @@
  * none. `openStoredWallet` says next whether what is stored can be read at all.
  *
  * Beside a wallet that opens it makes the copy of that wallet. What else the copy holds is put
- * aside before, unless a list names it; when it cannot be put aside, it stays there.
+ * aside before, unless a list names it; when it cannot be put aside, it stays there. A copy with
+ * something of another wallet beside its own one is put aside too before that one comes back.
  *
  * Nothing of it happens before the switch (`second-copy-switch.ts`).
  */
@@ -17,7 +18,7 @@ import { isDeepEqual } from 'remeda';
 import { logger } from '@shared/logger';
 
 import { besideAtStart } from './beside-stored-wallet';
-import { compareAtStart } from './compare-stored-wallet';
+import { compareAtStart, listOf } from './compare-stored-wallet';
 import { type FoundCopy, emptyCopy, makeCopy, readCopy } from './copy-place';
 import { goesWithRemoval, goesWithWallet, unlockedSession } from './goes-with-wallet';
 import { asideOf, isPutAside } from './put-aside';
@@ -148,6 +149,17 @@ async function matchCopy(
 }
 
 /**
+ * What follows from the two places. A copy with something of another wallet beside its own one is
+ * put aside before that one comes back. When that fails, it cannot come back at this start.
+ */
+async function verdictOf(turn: StartTurn, stored: Places['stored'], copy: FoundCopy) {
+  const verdict = compareAtStart({ stored, copy: copy.place });
+  if (verdict.do !== 'bring-back' || copy.place.is !== 'unreadable') return verdict;
+  if (await isKeptAside(turn, copy.content)) return verdict;
+  return compareAtStart({ stored, copy: { ...copy.place, canComeBack: false } });
+}
+
+/**
  * `tell` hears what the window has to say, first as soon as the two are compared, and hears it anew
  * when a later step changes that.
  */
@@ -159,7 +171,7 @@ async function compareAndAct(
   // Together, so a copy that does not answer takes no time from the storage.
   const [found, copy] = await Promise.all([turn.read(), readCopy(until)]);
   const stored = storedPlace(found);
-  const verdict = compareAtStart({ stored, copy: copy.place });
+  const verdict = await verdictOf(turn, stored, copy);
   tell({});
   const walletId = found.id ?? null;
   if (verdict.do === 'stop') tell({ stop: verdict.because, walletId });
@@ -167,12 +179,15 @@ async function compareAndAct(
   // A wallet that is gone does not open, also when the one after it cannot take its place.
   if (verdict.do === 'bring-back' && stored.is === 'wallet') tell({ stop: 'gone', walletId });
 
-  const listed = 'gone' in copy.place ? copy.place.gone : [];
+  const listed = listOf(copy.place);
   const isRemoved = verdict.do === 'finish-removal';
   const notes = withGone(stored.notes, listed, isRemoved ? null : found.id);
   if (isRemoved) await turn.remove(goesWithRemoval, besideAtStart({ copy, until }));
   if (verdict.do === 'bring-back' || (isRemoved && verdict.then === 'bring-back')) {
     if (copy.wallet === null) return;
+    const isUnreadable = copy.place.is === 'unreadable';
+    // Only now: what was put aside before goes with the wallet that was removed.
+    if (isRemoved && isUnreadable && !(await isKeptAside(turn, copy.content))) return;
     const root = stateOf(copy.wallet);
     await turn.bringBack(
       root,
@@ -185,6 +200,9 @@ async function compareAndAct(
       { ...goesWithWallet, isKept: isPutAside }
     );
     tell({ walletId: walletIdOf(root), hasComeBack: true });
+    if (!isUnreadable) return;
+    turn.begin();
+    await makeCopy(root, { copy: copy.place, gone: notes.gone, until });
     return;
   }
   if (isRemoved) return;

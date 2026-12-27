@@ -241,7 +241,14 @@ describe('the database of the copy', () => {
     async (_says, content, pieces) => {
       start(content);
       const found = await walletCopy.read();
-      expect(found).toEqual({ is: 'unreadable', content, id: null, pieces: expect.any(Array) });
+      const pieceList = expect.any(Array);
+      expect(found).toEqual({
+        is: 'unreadable',
+        content,
+        id: null,
+        pieces: pieceList,
+        record: null,
+      });
       expect(found.is === 'unreadable' && new Set(found.pieces)).toEqual(new Set(pieces));
     }
   );
@@ -251,10 +258,16 @@ describe('the database of the copy', () => {
     ['holds something else than names', { ...recordOf(walletA), gone: [A, 7] }],
   ])('is unreadable when its list %s, and names the wallet in it', async (_says, content) => {
     start(content);
-    expect(await walletCopy.read()).toEqual({ is: 'unreadable', content, id: A, pieces: [] });
+    expect(await walletCopy.read()).toEqual({
+      is: 'unreadable',
+      content,
+      id: A,
+      pieces: [],
+      record: null,
+    });
   });
 
-  it('is unreadable when a piece of another wallet is beside a wallet or a list that can be read', async () => {
+  it('is unreadable when a piece of another wallet is beside a wallet or a list that can be read, and has both', async () => {
     const rest = { encryptedSecretKey: 'of another one' };
     for (const [record, id] of [
       [recordOf(walletA), A],
@@ -263,7 +276,7 @@ describe('the database of the copy', () => {
       start({ ...record, rest });
       const content = { ...record, rest };
       const pieces = ['of another one'];
-      expect(await walletCopy.read()).toEqual({ is: 'unreadable', content, id, pieces });
+      expect(await walletCopy.read()).toEqual({ is: 'unreadable', content, id, pieces, record });
     }
   });
 
@@ -277,7 +290,13 @@ describe('the database of the copy', () => {
     async version => {
       const content = { ...recordOf(walletA), version };
       start(content);
-      expect(await walletCopy.read()).toEqual({ is: 'unreadable', content, id: A, pieces: [] });
+      expect(await walletCopy.read()).toEqual({
+        is: 'unreadable',
+        content,
+        id: A,
+        pieces: [],
+        record: null,
+      });
     }
   );
 

@@ -2,7 +2,7 @@ import { isDeepEqual } from 'remeda';
 
 import { logger } from '@shared/logger';
 
-import { compareBeforeEmptying } from './compare-stored-wallet';
+import { compareBeforeEmptying, listOf } from './compare-stored-wallet';
 import { type FoundCopy, emptyCopy, makeCopy, readCopy } from './copy-place';
 import { goesWithNewPassword } from './put-aside';
 import { hasSecondCopy } from './second-copy-switch';
@@ -57,7 +57,7 @@ async function beforeRemovalBesideUnreadable(stored: Stored, turn: Turn) {
   const { place } = await readCopy(turn.limit);
   const held = compareBeforeEmptying(place, ownOf(stored, own), known);
   // The list of the copy stays there too, so it is in both places.
-  const notes = withGone(known, 'gone' in place ? place.gone : [], null);
+  const notes = withGone(known, listOf(place), null);
   const isEmpty =
     held === 'nothing-there' ||
     (held !== 'leave' && (await emptyCopy(place, notes.gone, turn.limit)));
@@ -93,7 +93,7 @@ function besideWith(atStart?: AtStart): Beside {
       const isInTheWay = isReplaced && place.is !== 'silent' && place.is !== 'newer';
       if (isUnknown && (!mayStay || isInTheWay)) throw new CopyInTheWayError();
 
-      const listed = 'gone' in place ? place.gone : [];
+      const listed = listOf(place);
       let isLeft = isUnknown;
       if (held === 'take') {
         const even = withGone(notes, listed, id ?? notes.begun);
@@ -169,7 +169,7 @@ function besideWith(atStart?: AtStart): Beside {
         throw new StoredWalletError('changed');
       let isEmpty = held === 'nothing-there';
       if (held === 'take' || held === 'take-unreadable') {
-        const listed = 'gone' in place ? place.gone : [];
+        const listed = listOf(place);
         const isEven = listed.every(name => notes.gone.includes(name));
         notes = { ...notes, gone: withGone(notes, listed, own).gone };
         const isNoted =

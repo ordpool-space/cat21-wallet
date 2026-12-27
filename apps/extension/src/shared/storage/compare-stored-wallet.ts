@@ -42,9 +42,17 @@ type CopyPlace =
   | { is: 'newer' }
   /**
    * The record or its list cannot be read, or more is in it. `id` names the wallet that can be read
-   * all the same, and `pieces` are what can be recognised in it beside that one.
+   * all the same, and `pieces` are what can be recognised in it beside that one. `listed` are the
+   * names of its list, when only pieces are more than there should be. `canComeBack`: its wallet can
+   * be read then too, and be stored again once all of the copy is put aside.
    */
-  | { is: 'unreadable'; id: string | null; pieces: readonly unknown[] }
+  | {
+      is: 'unreadable';
+      id: string | null;
+      pieces: readonly unknown[];
+      listed: GoneWallets;
+      canComeBack: boolean;
+    }
   | { is: 'none'; gone: GoneWallets }
   | { is: 'wallet'; id: string; gone: GoneWallets };
 
@@ -82,7 +90,9 @@ type StartVerdict =
   | { do: 'open-as-it-is' }
   /**
    * The wallet of the copy is stored again. One write stores it, the lists, limits that begin
-   * anew with agent mode off, and, with `putAside`, the damaged state under another name.
+   * anew with agent mode off, and, with `putAside`, the damaged state under another name. An
+   * unreadable copy is put aside before that, whole. When it cannot be, its wallet cannot come back
+   * now, and the two are compared once more without `canComeBack`.
    */
   | { do: 'bring-back'; putAside: boolean }
   /**
@@ -125,8 +135,14 @@ function heldIn(
   }
 }
 
+/** The names on the list of the copy, as far as it can be read. */
+export function listOf(copy: CopyPlace): GoneWallets {
+  if ('gone' in copy) return copy.gone;
+  return copy.is === 'unreadable' ? copy.listed : [];
+}
+
 function goneIn(notes: WalletNotes, copy: CopyPlace) {
-  return new Set([...notes.gone, ...('gone' in copy ? copy.gone : [])]);
+  return new Set([...notes.gone, ...listOf(copy)]);
 }
 
 /** For a wallet, or a Ledger, that is stored and that no list names. */
@@ -161,28 +177,33 @@ export function compareAtStart({ stored, copy }: Places): StartVerdict {
   const { begun, isEmptyOnPurpose } = stored.notes;
   const gone = goneIn(stored.notes, copy);
   const own = stored.is === 'wallet' ? stored.pieces : [];
-  const held = heldIn(copy, id => gone.has(id) || id === begun, own);
+  function isNamed(id: string) {
+    return gone.has(id) || id === begun;
+  }
+  const held = heldIn(copy, isNamed, own);
+  const isReadBesidePieces = copy.is === 'unreadable' && copy.canComeBack;
+  const isAnother =
+    held === 'another' || (isReadBesidePieces && copy.id !== null && !isNamed(copy.id));
   const isCopyKnown = 'gone' in copy;
   const left = held === 'named' || held === 'unreadable' ? 'emptied' : 'stays';
 
   if (stored.is === 'damaged') {
-    if (held === 'another') return { do: 'bring-back', putAside: true };
+    if (isAnother) return { do: 'bring-back', putAside: true };
     return { do: 'stop', because: isCopyKnown ? 'damaged' : 'damaged-copy-not-known' };
   }
   const isBegun = stored.is === 'none' || (stored.is === 'wallet' && stored.id === begun);
   if (begun !== null && isBegun) {
-    if (held === 'another') return { do: 'finish-removal', copy: 'stays', then: 'bring-back' };
+    if (isAnother) return { do: 'finish-removal', copy: 'stays', then: 'bring-back' };
     return { do: 'finish-removal', copy: left, then: 'no-wallet' };
   }
   if (stored.is === 'none') {
-    if (held === 'another') return { do: 'bring-back', putAside: false };
+    if (isAnother) return { do: 'bring-back', putAside: false };
     if (!isCopyKnown && !isEmptyOnPurpose) return { do: 'stop', because: 'copy-not-known' };
     return { do: 'no-wallet', copy: left };
   }
   if (stored.is === 'wallet' && gone.has(stored.id)) {
-    if (!isCopyKnown) return { do: 'stop', because: 'gone-copy-not-known' };
-    if (held !== 'another' || stored.isNewer) return { do: 'stop', because: 'gone' };
-    return { do: 'bring-back', putAside: false };
+    if (isAnother && !stored.isNewer) return { do: 'bring-back', putAside: false };
+    return { do: 'stop', because: isCopyKnown ? 'gone' : 'gone-copy-not-known' };
   }
   if (stored.isNewer) return { do: 'open-as-it-is' };
   return openBeside(stored, copy, gone);
