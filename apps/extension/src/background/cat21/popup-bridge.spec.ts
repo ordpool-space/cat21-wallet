@@ -13,6 +13,7 @@ import {
   cat21RequestStorageKey,
   claimCat21Outgoing,
   clearCat21Request,
+  endOverdueCat21Request,
   endUnsentCat21Request,
   fetchCat21Request,
   routeForCat21IntentType,
@@ -324,9 +325,69 @@ describe('what a request sends', () => {
 });
 
 describe("the end of an agent's request", () => {
-  it.todo('is 50 seconds after its call arrived: no window gets it any more, and it claims nothing');
-  it.todo('is none for a request of a person, and none for one that names no time');
-  it.todo('is none once something may have left');
-  it.todo('marks it as unsent for a window that finds it over, and says so again after that');
-  it.todo('is not told of one that is gone, may have left, or still runs');
+  const ARRIVED = 1_700_000_000_000;
+  const TXID = 'ab'.repeat(32);
+  const ID = 'to-end';
+  const KEY = cat21RequestStorageKey(ID);
+
+  beforeEach(() => {
+    vi.stubGlobal('navigator', { locks: lockManager() });
+    vi.useFakeTimers({ now: ARRIVED, toFake: ['Date'] });
+    return () => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    };
+  });
+
+  async function stashed(transport: 'mcp-nmh' | 'popup' = 'mcp-nmh') {
+    const storage = makeFakeStorage();
+    await stashCat21Request({ intent: mintIntent, transport, storage, generateId: () => ID });
+    return storage;
+  }
+
+  it('is 50 seconds after its call arrived: no window gets it any more, and it claims nothing', async () => {
+    const storage = await stashed();
+    vi.setSystemTime(ARRIVED + 49_999);
+    expect(await fetchCat21Request(storage, ID)).toMatchObject({ stashedAt: ARRIVED });
+    vi.setSystemTime(ARRIVED + 50_000);
+    expect(await fetchCat21Request(storage, ID)).toBeNull();
+    expect(await claimCat21Outgoing(storage, ID, TXID)).toBe('ended');
+    expect(storage.state[KEY]).not.toHaveProperty('outgoingTxid');
+  });
+
+  it('is none for a request of a person, and none for one that names no time', async () => {
+    const ofAPerson = await stashed('popup');
+    const untimed = makeFakeStorage();
+    untimed.state[KEY] = { intent: mintIntent, transport: 'mcp-nmh', walletId: null };
+    vi.setSystemTime(ARRIVED + 500_000);
+    for (const storage of [ofAPerson, untimed]) {
+      expect(await endOverdueCat21Request(storage, ID)).toBe(false);
+      expect(await fetchCat21Request(storage, ID)).toMatchObject({ intent: mintIntent });
+      expect(await claimCat21Outgoing(storage, ID, TXID)).toBe('claimed');
+    }
+  });
+
+  it.each([TXID, null])('is none once something may have left (%s)', async txid => {
+    const storage = await stashed();
+    expect(await claimCat21Outgoing(storage, ID, txid)).toBe('claimed');
+    vi.setSystemTime(ARRIVED + 500_000);
+    expect(await endOverdueCat21Request(storage, ID)).toBe(false);
+    expect(await fetchCat21Request(storage, ID)).toMatchObject({ outgoingTxid: txid });
+  });
+
+  it('marks it as unsent for a window that finds it over, and says so again after that', async () => {
+    const storage = await stashed();
+    vi.setSystemTime(ARRIVED + 50_000);
+    expect(await endOverdueCat21Request(storage, ID)).toBe(true);
+    expect(storage.state).toEqual({ [KEY]: { isUnsent: true } });
+    expect(await endOverdueCat21Request(storage, ID)).toBe(true);
+  });
+
+  it('is not told of one that is gone or still runs', async () => {
+    const storage = await stashed();
+    vi.setSystemTime(ARRIVED + 49_999);
+    expect(await endOverdueCat21Request(storage, ID)).toBe(false);
+    expect(storage.state[KEY]).toMatchObject({ intent: mintIntent });
+    expect(await endOverdueCat21Request(makeFakeStorage(), ID)).toBe(false);
+  });
 });

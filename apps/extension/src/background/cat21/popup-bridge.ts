@@ -36,6 +36,8 @@
  *        leave before it does, once per request over all windows.
  *      - `endUnsentCat21Request(requestId)` ends a request that sent
  *        nothing, before its refusal is posted.
+ *      - `endOverdueCat21Request(requestId)` ends one whose time is up
+ *        and tells whether surely nothing left for it.
  *      - `agentAnswerOf(result)` words the window's result for the agent.
  *      - `clearCat21Request(requestId)` is the cleanup the popup
  *        runs after posting the result back (or on tab close).
@@ -53,6 +55,7 @@
  * Testability: every external API (`chrome.storage.session`,
  * `crypto.randomUUID`) is read via a thin shim so specs can stub.
  */
+import { isAgentRequestOver } from '@shared/cat21/agent-request-end';
 import { BID_IS_KEPT, BID_MAY_BE_POSTED } from '@shared/cat21/kept-bids';
 import { ASK_IS_OPEN, outcomeUnknownText } from '@shared/cat21/outcome-unknown';
 import { RouteUrls } from '@shared/route-urls';
@@ -77,7 +80,10 @@ interface Cat21StashedRequest {
   transport: Cat21Transport;
   /** The stored wallet the request came for; no other one answers it. */
   walletId: string | null;
-  /** ms-since-epoch when the stash was written; cleanup uses this. */
+  /**
+   * ms-since-epoch when the call arrived, before anything was read for it. The end of an
+   * agent's request counts from it (`AGENT_REQUEST_MS`).
+   */
   stashedAt: number;
   /**
    * The transaction the confirmed request sends, or the one a bid becomes once
@@ -132,7 +138,7 @@ interface StashCat21RequestArgs {
   storage: SessionStorageLike;
   /** Optional injected id (specs); production calls `crypto.randomUUID`. */
   generateId?(): string;
-  /** Optional injected clock (specs); defaults to `Date.now`. */
+  /** When the call arrived; `Date.now` for one that is stored as it arrives. */
   now?(): number;
 }
 
@@ -197,7 +203,8 @@ export function inTime<T>(answer: Promise<T>): Promise<T> {
  * param. Returns `null` when the key is missing, most often because
  * the wallet was restarted between popup-open and popup-load, and when
  * another wallet is stored than the one the request came for; the
- * route surfaces that as "request expired" rather than a crash.
+ * route surfaces that as "request expired" rather than a crash. An
+ * agent's request whose time is up is over for every window as well.
  */
 export async function fetchCat21Request(
   storage: SessionStorageLike,
@@ -206,7 +213,13 @@ export async function fetchCat21Request(
   const found = await readStored(storage, requestId);
   if (!found || 'isUnsent' in found || found.walletId !== (await inTime(storedWalletId())))
     return null;
-  return found;
+  // Asked last, since the reads take their time.
+  return isTimeUp(found) ? null : found;
+}
+
+/** Whether it is an agent's request whose time is up and that nothing left for so far. */
+function isTimeUp({ transport, outgoingTxid, stashedAt }: Cat21StashedRequest): boolean {
+  return transport === 'mcp-nmh' && outgoingTxid === undefined && isAgentRequestOver(stashedAt);
 }
 
 /** What is stored for a request, whichever wallet it is of. */
@@ -292,12 +305,34 @@ export function endUnsentCat21Request(
     if (!found) return { state: 'gone' };
     if ('isUnsent' in found) return { state: 'unsent' };
     if (found.outgoingTxid !== undefined) return { state: 'out', txid: found.outgoingTxid };
-    const unsent: UnsentRequest = { isUnsent: true };
-    // A full storage still removes, and that ends the request as well.
-    await storage
-      .set({ [cat21RequestStorageKey(requestId)]: unsent })
-      .catch(() => clearCat21Request(storage, requestId));
+    await markUnsent(storage, requestId);
     return { state: 'ended' };
+  });
+}
+
+async function markUnsent(storage: SessionStorageLike, requestId: string): Promise<void> {
+  const unsent: UnsentRequest = { isUnsent: true };
+  // A full storage still removes, and that ends the request as well.
+  await storage
+    .set({ [cat21RequestStorageKey(requestId)]: unsent })
+    .catch(() => clearCat21Request(storage, requestId));
+}
+
+/**
+ * Ends an agent's request whose time is up, and tells whether the request is over and surely
+ * nothing left for it. False says nothing: it still runs, may have left, or is gone.
+ */
+export function endOverdueCat21Request(
+  storage: SessionStorageLike,
+  requestId: string
+): Promise<boolean> {
+  return withCat21Request(requestId, async () => {
+    const found = await readStored(storage, requestId);
+    if (!found) return false;
+    if ('isUnsent' in found) return true;
+    if (!isTimeUp(found)) return false;
+    await markUnsent(storage, requestId);
+    return true;
   });
 }
 
