@@ -105,9 +105,6 @@ vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
 vi.mock('@app/query/bitcoin/transaction/use-check-taproot-utxos', () => ({
   useCheckTaprootUtxos: () => ({ checkIfInputsIncludeTaproot: mocks.holdsTaproot }),
 }));
-vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
-  useCurrentUtxos: () => ({ refetchUtxos: vi.fn() }),
-}));
 vi.mock('@app/features/fee-editor/fee-editor.context', () => ({
   useFeeEditorContext: () => ({
     availableBalance: createMoney(100_000, 'BTC'),

@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { spendOf } from '@shared/cat21/spent-outpoints';
 
-import { useBitcoinBroadcastTransaction } from './use-bitcoin-broadcast-transaction';
+import {
+  useBitcoinBroadcastTransaction,
+  useBroadcastWithoutCoinRead,
+} from './use-bitcoin-broadcast-transaction';
 
 const broadcastTransaction = vi.fn<(tx: string) => Promise<Response>>();
 const NETWORK = { id: 'mainnet', named: false };
@@ -30,8 +33,13 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+// It reads the coins of the account as soon as it is in a component.
+const checkTaproot = vi.hoisted(() => vi.fn());
 vi.mock('./use-check-taproot-utxos', () => ({
-  useCheckTaprootUtxos: () => ({ checkIfInputsIncludeTaproot: () => Promise.resolve(false) }),
+  useCheckTaprootUtxos: () => {
+    checkTaproot();
+    return { checkIfInputsIncludeTaproot: () => Promise.resolve(false) };
+  },
 }));
 
 const RAW_TX = `0200000001${'11'.repeat(32)}0500000000ffffffff01${'00'.repeat(8)}00${'00'.repeat(4)}`;
@@ -178,4 +186,13 @@ describe('useBitcoinBroadcastTransaction', () => {
   });
 });
 
-it.todo('the sending without the taproot check reads no coin of the account');
+it('the sending without the taproot check reads no coin of the account', async () => {
+  checkTaproot.mockReset();
+  broadcastTransaction.mockReset();
+  broadcastTransaction.mockResolvedValue(new Response(TXID, { status: 200 }));
+  const onSuccess = vi.fn();
+  const { result } = renderHook(() => useBroadcastWithoutCoinRead());
+  await act(() => result.current.broadcastTx({ tx: RAW_TX, delayTime: 0, onSuccess }));
+  expect(onSuccess).toHaveBeenCalledWith(TXID);
+  expect(checkTaproot).not.toHaveBeenCalled();
+});

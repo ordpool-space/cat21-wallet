@@ -3615,7 +3615,10 @@ describe('the coins of this wallet’s transactions have one keeper, the service
     // The cat actions sign and send in Cat21RpcService; its spec holds the same rule.
     const windows = code.filter(
       ({ file, text }) =>
-        file.startsWith('app/') && /\buse(BitcoinBroadcast|Send)Transaction\(\);/u.test(text)
+        file.startsWith('app/') &&
+        /\buse(?:BitcoinBroadcastTransaction|BroadcastWithoutCoinRead|SendTransaction)\(\);/u.test(
+          text
+        )
     );
     expect(windows.map(({ file }) => file).sort()).toEqual(
       [...Object.keys(between), 'app/pages/cat21-confirm/use-cat21-rpc-deps.ts'].sort()
@@ -4673,7 +4676,11 @@ describe('a site request reaches the signer only through the signing gate', () =
     const app = join(EXTENSION_ROOT, 'src/app');
     const senders = findFiles([app], ['.ts', '.tsx'])
       .filter(
-        file => !file.includes('.spec.') && /= useBitcoinBroadcastTransaction\(\)/u.test(read(file))
+        file =>
+          !file.includes('.spec.') &&
+          /= use(?:BitcoinBroadcastTransaction|BroadcastWithoutCoinRead)\(\)/u.test(
+            liveCode(read(file))
+          )
       )
       .map(file => relative(app, file))
       .sort();

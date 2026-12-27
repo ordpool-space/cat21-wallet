@@ -18,13 +18,30 @@ interface BroadcastCallbackArgs {
   onError?(error: Error): void;
   onFinally?(): void;
 }
+
+type CheckInputs = ReturnType<typeof useCheckTaprootUtxos>['checkIfInputsIncludeTaproot'];
+
 export function useBitcoinBroadcastTransaction() {
+  const { checkIfInputsIncludeTaproot } = useCheckTaprootUtxos();
+  return useBroadcast(checkIfInputsIncludeTaproot);
+}
+
+/**
+ * HACK -- Cat21: sends without a look at the taproot coins, which would read every coin of
+ * the account, by its addresses. It is for a request that has named what its inputs carry.
+ */
+export function useBroadcastWithoutCoinRead() {
+  return useBroadcast(null);
+}
+
+/* HACK -- Cat21: the check comes from the two hooks above. Upstream is one hook, which has it
+   from `useCheckTaprootUtxos` itself. */
+function useBroadcast(checkIfInputsIncludeTaproot: CheckInputs | null) {
   /* HACK -- Cat21: the service worker sends. Upstream:
   const client = useBitcoinClient();
   */
   const sendTransaction = useSendTransaction();
   const [isBroadcasting, setIsBroadcasting] = useState(false);
-  const { checkIfInputsIncludeTaproot } = useCheckTaprootUtxos();
 
   const broadcastTx = useCallback(
     async ({
@@ -38,7 +55,7 @@ export function useBitcoinBroadcastTransaction() {
       replacedTxid,
     }: BroadcastCallbackArgs) => {
       try {
-        if (!skipTaprootWarning) {
+        if (!skipTaprootWarning && checkIfInputsIncludeTaproot) {
           const inputs = decodeBitcoinTx(tx).inputs;
           const shouldHalt = await checkIfInputsIncludeTaproot(inputs);
           if (shouldHalt) return;
