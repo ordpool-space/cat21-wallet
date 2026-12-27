@@ -257,9 +257,9 @@ const networkDevnet: NetworkConfiguration = {
 // wallet and ordpool-sdk use `regtest`; dapps built against upstream
 // Leather's RPC contract can still pass `network: 'devnet'`. Both slots stay
 // in `defaultNetworksKeyedById`. Its `bitcoinUrl` is the Esplora API the
-// wallet's bitcoin client speaks: the local regtest stack's electrs, which
-// ordpool-sdk's e2e/docker-compose.regtest.yml publishes on host port 3010
-// (`E2E_ELECTRS_HOST_PORT`, default 3010).
+// wallet's bitcoin client speaks: the local regtest stack's rbitcoin, which
+// ordpool-sdk's e2e/docker-compose.regtest.yml publishes on host port 3011
+// (`E2E_RBITCOIN_HOST_PORT`, 3011 in slot 0).
 const networkRegtest: NetworkConfiguration = {
   id: WalletDefaultNetworkConfigurationIds.regtest,
   name: 'Regtest',
@@ -273,7 +273,7 @@ const networkRegtest: NetworkConfiguration = {
       blockchain: 'bitcoin',
       bitcoinNetwork: 'regtest',
       mode: 'regtest',
-      bitcoinUrl: 'http://localhost:3010',
+      bitcoinUrl: 'http://localhost:3011',
     },
   },
 };

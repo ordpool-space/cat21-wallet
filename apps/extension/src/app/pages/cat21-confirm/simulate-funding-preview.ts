@@ -17,7 +17,7 @@ import {
   assetConsentFactsOf,
   expertRequiredCause,
   previewMint,
-  readBidCatUtxo,
+  readBidAcceptContent,
   simulateCreateBid,
   simulateTransfer,
 } from 'ordpool-sdk/core';
@@ -28,6 +28,10 @@ import type {
   FundingPreviewState,
   MintLanding,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
+import {
+  countsEverything,
+  unreadCoinSentence,
+} from '@app/features/cat21-confirmation/counted-assets';
 import { accountOwnAddresses } from '@background/cat21/account-own-addresses';
 import {
   type Cat21RpcDeps,
@@ -181,20 +185,17 @@ export function previewedCatKey(intent: Cat21Intent | undefined, deps: Cat21RpcD
  * names the bid carries are checked at execute, after the SDK gate has
  * checked their shape; the preview never reads them, so an agent's malformed
  * names reach the gate and its typed reason. The read is the SDK's
- * (`readBidCatUtxo` without names), so a failed read is refused as unknown
+ * (`readBidAcceptContent`), so a failed read is refused as unknown
  * content (`CatUtxoRefusedError`) like any refused coin.
  */
 async function coinNames(
   deps: Cat21RpcDeps,
   cat: { txid: string; vout: number }
 ): Promise<NamedCoinContent> {
-  const content = await readBidCatUtxo(
-    {
-      expectedSellerUtxo: { txid: cat.txid, vout: cat.vout },
-      expectedCatIds: null,
-      expectedInscriptionIds: null,
-    },
-    deps.catUtxoContent
+  const content = await readBidAcceptContent(
+    deps.catUtxoContent,
+    `${cat.txid}:${cat.vout}`,
+    'create-bid'
   );
   return namesOnCoin(content.assets);
 }
@@ -345,6 +346,7 @@ async function simulateFundingPreviewOrThrow(
       ordinalsPublicKey: hex.decode(ctx.ordinalsPublicKey),
       ordinalsAddress: ctx.ordinalsAddress,
       catUtxo: { txid: cat.txid, vout: cat.vout, value: cat.value },
+      expectedCatId: transfer.catId,
       recipientAddress: transfer.recipient,
       feeRatePerVbyte: transfer.feeRate,
     };
@@ -441,7 +443,7 @@ const MINT_PREVIEW_ATTEMPTS = 2;
 /** A refusal no confirmation lifts: its sentence, no box, the coins kept for another pick. */
 function hardLanding(sim: MintSimulationResult, refusal: InscribeInputError): FundingPreviewState {
   return mintPreviewState(sim, {
-    info: sim.landingInfo,
+    info: sim.landingInfoDetails,
     requests: [],
     message: null,
     refusal: refusal.userMessage,
@@ -449,10 +451,26 @@ function hardLanding(sim: MintSimulationResult, refusal: InscribeInputError): Fu
   });
 }
 
-/** The landing of a priced run: its information lines, its requests and the sentence asking for them. */
+/**
+ * The landing of a priced run: its information lines, its requests and the
+ * sentence asking for them. A request that counts assets it cannot list all of
+ * is none: nobody could say what leaves, so the coin reads as one that was not
+ * read and another one has to pay.
+ */
 function landingOf(sim: MintSimulationResult, message: string | null): MintLanding {
+  const uncounted = sim.assetConsentRequests.find(
+    request => !countsEverything(request.statementDetails)
+  );
+  if (uncounted) {
+    return {
+      info: sim.landingInfoDetails,
+      requests: [],
+      message: null,
+      refusal: unreadCoinSentence(uncounted.outpoint),
+    };
+  }
   return {
-    info: sim.landingInfo,
+    info: sim.landingInfoDetails,
     requests: sim.assetConsentRequests,
     message: sim.assetConsentRequests.length > 0 ? message : null,
     refusal: null,

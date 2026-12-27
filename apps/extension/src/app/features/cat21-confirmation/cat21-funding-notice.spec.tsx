@@ -18,7 +18,12 @@ function renderNotice(model: FundingNoticeModel, onTryAgain: (() => void) | null
         limitReason="Address bc1p0xlx…zk5jj0 isn’t on this account’s allowlist."
         limitTitle={address}
         onTryAgain={onTryAgain}
-        context={{ feeRate: 5, linkFor: () => null, topology: 'separate-payment-address' }}
+        context={{
+          feeRate: 5,
+          linkFor: () => null,
+          topology: 'separate-payment-address',
+          fiat: null,
+        }}
         onChooseCoin={vi.fn()}
       />
     </QueryClientProvider>

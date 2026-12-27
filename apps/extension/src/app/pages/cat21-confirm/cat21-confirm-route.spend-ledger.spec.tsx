@@ -248,7 +248,10 @@ vi.mock('@app/store/accounts/blockchain/bitcoin/taproot-account.hooks', () => ({
   }),
 }));
 vi.mock('@app/store/networks/networks.selectors', () => ({
-  useCurrentNetwork: () => ({ id: mocks.networkId, chain: { bitcoin: { mode: 'mainnet' } } }),
+  useCurrentNetwork: () => ({
+    id: mocks.networkId,
+    chain: { bitcoin: { mode: 'mainnet', bitcoinUrl: 'https://api.ordpool.space/api' } },
+  }),
   useCurrentNetworkId: () => mocks.networkId,
 }));
 vi.mock('@app/store/networks/networks.hooks', () => ({
@@ -1205,7 +1208,7 @@ describe('a tick before the coins are read again', () => {
         [`${CAT_ID}:0`]: answersFor(546, ORDINALS, onCatCoin, [`${CAT_ID}i0`], runesOnCatCoin),
       });
       // Where each lies: on the first sat of its coin, beside a cat on another sat.
-      const records = new Map([
+      const records = new Map<string, object>([
         [
           `/inscription/${INSCRIPTION}`,
           {
@@ -1216,6 +1219,8 @@ describe('a tick before the coins are read again', () => {
         ],
         [`/inscription/${SECOND}`, { id: SECOND, number: 8, satpoint: `${CAT_ID}:0:200` }],
         [`/inscription/${CAT_ID}i0`, { id: `${CAT_ID}i0`, number: 21, satpoint: `${CAT_ID}:0:0` }],
+        // The cat's coin is unspent (`GET /tx/<txid>/outspend/<vout>` of the bitcoin API).
+        [`/api/tx/${CAT_ID}/outspend/0`, { spent: false }],
       ]);
       const record = records.get(new URL(input).pathname);
       if (!record) return outputs(input);
@@ -1791,7 +1796,7 @@ describe('a tick before the coins are read again', () => {
       if (how === 'by itself') act(() => void vi.advanceTimersByTime(readAgainInterval));
       else fireEvent.click(screen.getByTestId('cat21-confirmation-try-again'));
       await until(() => !approve().hasAttribute('disabled'));
-      expect(approve().textContent).toMatch(/^List for 21\s000\ssat$/u);
+      expect(approve().textContent).toMatch(/^List for 21\s000\ssats$/u);
       expect(hold.shown).toMatch(/totalSats\W+21000\b/u);
       expect(shown('cat21-confirmation-held')).toBe(false);
       await expectCancelWorks();
@@ -3475,14 +3480,18 @@ describe('an action an agent asks for and a person confirms', () => {
       [`${SECOND_COIN.txid}:0`]: answersFor(SECOND_COIN.value, PAYMENT, [], []),
       [`${CAT_ID}:0`]: answersFor(546, ORDINALS, [], [`${CAT_ID}i0`]),
     });
-    const cat = { id: `${CAT_ID}i0`, number: 21, satpoint: `${CAT_ID}:0:0` };
-    vi.stubGlobal('fetch', (input: string) =>
-      new URL(input).pathname === `/inscription/${cat.id}`
-        ? Promise.resolve(
-            new Response(JSON.stringify(cat), { headers: { 'content-type': 'application/json' } })
-          )
-        : outputs(input)
-    );
+    const records = new Map<string, object>([
+      [`/inscription/${CAT_ID}i0`, { id: `${CAT_ID}i0`, number: 21, satpoint: `${CAT_ID}:0:0` }],
+      // The cat's coin is unspent (`GET /tx/<txid>/outspend/<vout>` of the bitcoin API).
+      [`/api/tx/${CAT_ID}/outspend/0`, { spent: false }],
+    ]);
+    vi.stubGlobal('fetch', (input: string) => {
+      const record = records.get(new URL(input).pathname);
+      if (!record) return outputs(input);
+      return Promise.resolve(
+        new Response(JSON.stringify(record), { headers: { 'content-type': 'application/json' } })
+      );
+    });
     mocks.fetchCat21 = key =>
       Promise.resolve({
         id: key,

@@ -90,6 +90,15 @@ describe('humanizeCat21Error', () => {
     );
   });
 
+  const MANY_ASSETS =
+    'The only coins that can pay for this carry many assets, so none was spent. Send plain Bitcoin to your wallet, then try again.';
+
+  it('maps a coin with too many assets to read by name to its own step', () => {
+    expect(
+      blocked('Select a funding UTXO (the only covering coins carry a large number of assets)')
+    ).toBe(MANY_ASSETS);
+  });
+
   it('follows the structured funding cause even when the SDK message wording changes', () => {
     // The SDK documents branching on `cause`, not on message text. A reworded
     // message must not fall through to the generic "Add funds".
@@ -102,6 +111,9 @@ describe('humanizeCat21Error', () => {
     );
     expect(humanizeCat21Error('intent-invariant-violated', reworded, 'named-assets')).toBe(
       'The only coins that can pay for this carry assets, so none was spent. Send plain Bitcoin to your wallet, then try again.'
+    );
+    expect(humanizeCat21Error('intent-invariant-violated', reworded, 'many-assets')).toBe(
+      MANY_ASSETS
     );
   });
 
@@ -257,7 +269,7 @@ describe('humanizeCat21Error', () => {
         'sendrawtransaction RPC error: {"code":-25,"message":"bad-txns-inputs-missingorspent"}'
       )
     ).toBe(
-      'A coin this transaction spends is already spent or no longer available. Nothing was sent. Refresh your wallet and try again.'
+      'A coin this transaction spends is already spent or no longer available. Check your wallet activity before you try again: if you sent this before, it may already be on its way.'
     );
     expect(humanizeCat21Error('broadcast-failed', 'sign-failed: User rejected the request')).toBe(
       'The signature was declined in the wallet. Nothing was sent.'
@@ -280,6 +292,16 @@ describe('humanizeCat21Error', () => {
       'Something went wrong. Check your wallet activity before you try again.'
     );
   });
+
+  it.each(['mempool', 'mandatory'])(
+    'asks to sign again, and names no other wallet, when the node refuses a signature: %s',
+    kind => {
+      const detail = `broadcast HTTP 400: sendrawtransaction RPC error: {"code":-26,"message":"${kind}-script-verify-flag-failed (Invalid Schnorr signature)"}`;
+      expect(humanizeCat21Error('broadcast-failed', detail)).toBe(
+        'The network did not accept a signature or script in this transaction, so nothing was sent. Sign it again.'
+      );
+    }
+  );
 
   it('an ask not confirmed or a bid the orderbook did not take is not a network refusal', () => {
     expect(humanizeCat21Error('broadcast-failed', 'ask-cancelled: closed')).toBe(
@@ -523,6 +545,7 @@ describe('a click refused for a confirmation', () => {
       outpoint: `${'ab'.repeat(32)}:0`,
       reason: 'funding-sat-unconfirmed',
       items: [],
+      moreRareSats: null,
       unchecked: {
         destinations: [{ kind: 'fee', vout: null, script: null, address: null }],
         known: [],

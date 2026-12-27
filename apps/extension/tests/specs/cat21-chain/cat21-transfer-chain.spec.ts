@@ -15,7 +15,7 @@ import {
   newRegtestAddress,
   readReceiveAddress,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitForCatAtOutput,
   waitOutputIndexed,
 } from './regtest-harness';
@@ -29,7 +29,7 @@ import {
  * button. The wallet builds the transfer PSBT via ordpool-sdk, signs the cat
  * input + funding inputs with its keychain, and broadcasts. We prove:
  *
- *   1. CHAIN TRUTH   — electrs reports the transfer tx with locktime == 21 and
+ *   1. CHAIN TRUTH: rbitcoin reports the transfer tx with locktime == 21 and
  *                      the cat output (0) paying the recipient the user typed.
  *   2. INDEXER TRUTH — cat21-ord re-homes the SAME cat id onto the transfer's
  *                      output 0, now owned by the recipient (ordinal theory:
@@ -62,7 +62,7 @@ test.describe('CAT-21 transfer (regtest chain truth)', () => {
     // Mint a cat OWNED by the wallet: a real nLockTime=21 tx to its taproot addr.
     const catMintTxid = mintCatViaRawTx(ordinalsAddress);
 
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const fundingTx = await getEsploraTx(fundingTxid);
     const fundingVout = fundingTx.vout.findIndex(o => o.scriptpubkey_address === fundingAddress);
     expect(fundingVout).toBeGreaterThanOrEqual(0);
@@ -86,7 +86,7 @@ test.describe('CAT-21 transfer (regtest chain truth)', () => {
     // Approve → build + sign + broadcast (retry over the async UTXO fetch).
     const transferTxid = await approveUntilBroadcast(page, capture);
 
-    // 1. CHAIN TRUTH: electrs confirms marker + cat output pays the recipient.
+    // 1. CHAIN TRUTH: rbitcoin confirms marker + cat output pays the recipient.
     const transferTx = await getEsploraTx(transferTxid);
     expect(transferTx.locktime).toBe(21);
     expect(transferTx.vout[0]?.scriptpubkey_address).toBe(recipient);
@@ -94,7 +94,7 @@ test.describe('CAT-21 transfer (regtest chain truth)', () => {
     // 2. INDEXER TRUTH: the SAME cat now lives on the transfer's output 0,
     //    owned by the recipient.
     mine(1);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const output = await waitForCatAtOutput(transferTxid, 0);
     expect(output.cats).toContain(cat21OrdKeyOf(catId));
     expect(output.address).toBe(recipient);

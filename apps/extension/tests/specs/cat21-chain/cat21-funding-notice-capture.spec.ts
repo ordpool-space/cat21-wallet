@@ -18,7 +18,7 @@ import {
   readReceiveAddress,
   stashCat21Request,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitOutpointClassifiedClean,
   waitOutpointClassifiedDirty,
   waitOutputIndexed,
@@ -49,7 +49,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
  *      to the call), so it draws on no other spec's coins.
  *   3. INSUFFICIENT: no covering coin, add-funds notice, Approve held.
  *
- * Fresh mnemonic per test. Prereq: regtest stack with full ord (:8081),
+ * Fresh mnemonic per test. Prereq: regtest stack with full ord,
  * `--with-ord-stock`.
  */
 
@@ -120,7 +120,7 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
       'Mint for'
     );
     // The new cat's sats in their own cell, their fiat value in the next.
-    await expect(page.getByTestId('cat21-cost-part-cat')).toHaveText(/^546[ \u00A0]sat$/u);
+    await expect(page.getByTestId('cat21-cost-part-cat')).toHaveText(/^546[ \u00A0]sats$/u);
     await expect(page.getByTestId('cat21-cost-part-cat-fiat')).toHaveText(/^\$\d+\.\d{2}$/u);
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-kosten-details-390.png') });
   });
@@ -150,7 +150,7 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     });
     expect(dirty.assetId.length).toBeGreaterThan(0);
     mine(3);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     await waitOutputIndexed(dirty.txid, dirty.vout);
     await waitOutpointClassifiedDirty(dirty.outpoint);
 
@@ -205,7 +205,7 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     });
     expect(dirty.assetId).toMatch(/^[0-9a-f]{64}i\d+$/);
     mine(3);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     await waitOutputIndexed(dirty.txid, dirty.vout);
     await waitOutpointClassifiedDirty(dirty.outpoint);
     // The rare sat the coin opens on, if any, as the index reports it.
@@ -265,7 +265,7 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
 
     // A fresh, UNFUNDED wallet: nothing covers the mint.
     const recipient = await readReceiveAddress(page, extensionId, 'btc-taproot');
-    await waitElectrsSynced();
+    await waitEsploraSynced();
 
     await openMintDialog(page, extensionId, recipient);
 
@@ -302,7 +302,7 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     });
     const outpoint = `${coin.txid}:${coin.vout}`;
     mine(3);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     await waitOutputIndexed(coin.txid, coin.vout);
     await waitOutpointClassifiedDirty(outpoint);
 
@@ -353,7 +353,7 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     });
     const outpoint = `${coin.txid}:${coin.vout}`;
     mine(3);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     await waitOutputIndexed(coin.txid, coin.vout);
     await waitOutpointClassifiedDirty(outpoint);
 

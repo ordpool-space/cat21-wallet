@@ -45,10 +45,10 @@ const OWNER = { accountId: '73c5da0a:0', network: NetworkIds.mainnet };
 const ALICE = `0014${'a1'.repeat(20)}`;
 const BOB = `0014${'b0'.repeat(20)}`;
 
-/** A legacy transaction that spends output 5 of `parent` and pays 1,000 sats to `script`. */
+/** A signed legacy transaction that spends output 5 of `parent` and pays 1,000 sats to `script`. */
 function rawTx(script: string, parent: string) {
   const output = `e803000000000000${bytesToHex(new Uint8Array([script.length / 2]))}${script}`;
-  return `0200000001${parent.repeat(32)}0500000000ffffffff01${output}${'00'.repeat(4)}`;
+  return `0200000001${parent.repeat(32)}050000000151ffffffff01${output}${'00'.repeat(4)}`;
 }
 const TO_ALICE = rawTx(ALICE, '11');
 const TO_BOB = rawTx(BOB, '22');

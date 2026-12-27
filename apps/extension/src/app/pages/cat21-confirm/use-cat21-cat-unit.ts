@@ -12,6 +12,20 @@ import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 import { catUnitOutpoint } from './cat-unit-outpoint';
 import type { DeclaredCat21Intent } from './declared-cat21-intent';
 
+/** What the SDK calls the action a cat's coin is read for. */
+function coinReadAction(kind: DeclaredCat21Intent['kind'] | undefined) {
+  switch (kind) {
+    case 'accept_bid':
+      return 'accept';
+    case 'create_ask':
+      return 'ask';
+    case 'place_bid':
+      return 'create-bid';
+    default:
+      return 'transfer';
+  }
+}
+
 /**
  * What sits on the cat UTXO the dialog's action moves, read before Approve
  * (`readCatUnit`): the assets that move with the cat, or the SDK's refusal.
@@ -41,6 +55,8 @@ export function useCat21CatUnit(
       declared?.kind === 'place_bid' ||
       declared?.kind === 'create_ask');
   const outpoint = waitsForCat ? null : catUnitOutpoint(declared, deps);
+  // Two cats can sit on one coin, so the coin alone does not say which one moves.
+  const transferOf = declared?.kind === 'transfer' ? declared.intent.catId : null;
   const query = useQuery({
     queryKey: [
       'cat21-cat-unit',
@@ -49,6 +65,7 @@ export function useCat21CatUnit(
       tradeNames,
       confirmable,
       declared?.kind,
+      transferOf,
     ],
     enabled: outpoint != null,
     // Read fresh for every dialog: a coin's content can change between two
@@ -57,13 +74,18 @@ export function useCat21CatUnit(
     refetchOnWindowFocus: false,
     queryFn: () => {
       if (outpoint == null) return Promise.resolve<CatUnitState>({ status: 'not-applicable' });
-      if (confirmable && declared?.kind === 'transfer') {
-        return readConfirmableCatUnit(deps.catUtxoContent, outpoint, null);
+      if (confirmable && transferOf !== null) {
+        return readConfirmableCatUnit(deps.catUtxoContent, outpoint, { transferOf });
       }
       if (confirmable && declared?.kind === 'accept_bid' && tradeNames?.source === 'request') {
-        return readConfirmableCatUnit(deps.catUtxoContent, outpoint, tradeNames.names);
+        return readConfirmableCatUnit(deps.catUtxoContent, outpoint, { names: tradeNames.names });
       }
-      return readCatUnit(deps.catUtxoContent, outpoint, tradeNames ?? undefined);
+      return readCatUnit(
+        deps.catUtxoContent,
+        outpoint,
+        coinReadAction(declared?.kind),
+        tradeNames ?? undefined
+      );
     },
   });
 

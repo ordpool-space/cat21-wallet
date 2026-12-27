@@ -18,7 +18,7 @@ import {
   readReceiveAddress,
   stashCat21Request,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitOutpointClassifiedDirty,
   waitOutputIndexed,
 } from './regtest-harness';
@@ -76,7 +76,7 @@ async function freshWalletWithDirtyCoinOnly(
   });
   expect(dirty.assetId.length).toBeGreaterThan(0);
   mine(3);
-  await waitElectrsSynced();
+  await waitEsploraSynced();
   await waitOutputIndexed(dirty.txid, dirty.vout);
   // The funding scan must see the rare sat before the popup reads it.
   await waitOutpointClassifiedDirty(dirty.outpoint);
@@ -199,7 +199,7 @@ test.describe('CAT-21 dirty-coin funding for transfer and buy (regtest)', () => 
       onboardingPage.signInExistingUser(m)
     );
     const catMintTxid = mintCatViaRawTx(wallet.ordinalsAddress);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     await enableAgentMode(page, extensionId);
     const catCoinActivity = recordCatCoinActivity(context, `${catMintTxid}:0`);
@@ -235,7 +235,7 @@ test.describe('CAT-21 dirty-coin funding for transfer and buy (regtest)', () => 
       onboardingPage.signInExistingUser(m)
     );
     const catMintTxid = mintCatViaRawTx(newRegtestAddress('bech32m'));
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     const catNumber = await getCatNumber(catId);
     await enableAgentMode(page, extensionId);
@@ -276,7 +276,7 @@ test.describe('CAT-21 dirty-coin funding for transfer and buy (regtest)', () => 
       onboardingPage.signInExistingUser(m)
     );
     const catMintTxid = mintCatViaRawTx(wallet.ordinalsAddress);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
 
     const requestId = 'e2e-dirty-coin-manual-transfer';
@@ -308,7 +308,7 @@ test.describe('CAT-21 dirty-coin funding for transfer and buy (regtest)', () => 
       onboardingPage.signInExistingUser(m)
     );
     const catMintTxid = mintCatViaRawTx(newRegtestAddress('bech32m'));
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     const catNumber = await getCatNumber(catId);
 

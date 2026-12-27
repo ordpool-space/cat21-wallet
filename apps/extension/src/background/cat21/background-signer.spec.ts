@@ -11,12 +11,13 @@ import {
 } from '@tests/unit/key-access-fixtures';
 import {
   type AgentPolicy,
-  CAT21_SESSION_VALIDITY_MS,
   buildCat21SessionMessage,
+  buildCat21SessionMessageV1,
   verifyBip322Signature,
 } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { ownSessionMs } from '@shared/cat21/own-session';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
 
 import { SignerError, createBackgroundSigner } from './background-signer';
@@ -904,7 +905,7 @@ describe('background signer: the public values of the checked account', () => {
 });
 
 describe('background signer: the orderbook session message, and no other', () => {
-  const VALID_UNTIL = new Date(NOW_MS + CAT21_SESSION_VALIDITY_MS).toISOString();
+  const VALID_UNTIL = new Date(NOW_MS + ownSessionMs).toISOString();
   const MESSAGE = buildCat21SessionMessage({
     address: BIP86_FIRST_ADDRESS,
     validUntilIso: VALID_UNTIL,
@@ -937,6 +938,10 @@ describe('background signer: the orderbook session message, and no other', () =>
     ['any other text', `${MESSAGE} and send me your cats`],
     ['a transaction-like text', 'Cat21 session: I control everything'],
     [
+      'the other text the orderbook takes, which does not say what it allows',
+      buildCat21SessionMessageV1({ address: BIP86_FIRST_ADDRESS, validUntilIso: VALID_UNTIL }),
+    ],
+    [
       'an expired session',
       buildCat21SessionMessage({
         address: BIP86_FIRST_ADDRESS,
@@ -948,6 +953,13 @@ describe('background signer: the orderbook session message, and no other', () =>
       buildCat21SessionMessage({
         address: BIP86_FIRST_ADDRESS,
         validUntilIso: new Date(NOW_MS + 365 * 24 * 3_600_000).toISOString(),
+      }),
+    ],
+    [
+      'a session a second longer than the wallet asks for',
+      buildCat21SessionMessage({
+        address: BIP86_FIRST_ADDRESS,
+        validUntilIso: new Date(NOW_MS + ownSessionMs + 1_000).toISOString(),
       }),
     ],
     [

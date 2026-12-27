@@ -83,7 +83,7 @@ describe('toBidNetwork', () => {
  * reading lets it through.
  */
 describe('broadcastThroughWorker', () => {
-  const RAW_TX = `0200000001${'11'.repeat(32)}0500000000ffffffff01${'00'.repeat(8)}00${'00'.repeat(4)}`;
+  const RAW_TX = `0200000001${'11'.repeat(32)}050000000151ffffffff01${'00'.repeat(8)}00${'00'.repeat(4)}`;
 
   /** The port over the service worker's sending, with `post` in place of the bitcoin API. */
   function broadcastWith(post: (rawTx: string, bitcoinUrl: string) => Promise<Response>) {
@@ -103,7 +103,7 @@ describe('broadcastThroughWorker', () => {
   }
 
   it('returns the txid of an accepted broadcast, sent through the bitcoin API', async () => {
-    const post = vi.fn(() => Promise.resolve(new Response('b'.repeat(64))));
+    const post = vi.fn(() => Promise.resolve(new Response(spendOf(RAW_TX).txid)));
     await expect(broadcastWith(post)(RAW_TX)).resolves.toEqual({
       txid: spendOf(RAW_TX).txid,
       channel: 'mempool',

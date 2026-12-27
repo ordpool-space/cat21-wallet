@@ -13,7 +13,7 @@ import {
   feeSatsAtRate,
   formatRunePile,
 } from 'ordpool-sdk/core';
-import { ORD_STOCK_URL, seedDirtyCoin, seedRuneCoin } from 'ordpool-sdk/e2e';
+import { ordStockUrl, seedDirtyCoin, seedRuneCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
 import {
@@ -34,7 +34,7 @@ import {
   readReceiveAddress,
   stashCat21Request,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitOutpointClassifiedDirty,
   waitOutputIndexed,
 } from './regtest-harness';
@@ -51,7 +51,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
  *   2. The picker NAMES what a coin carries (here a rare sat) and marks the
  *      recommended coin, before anything is chosen.
  *
- * Fresh mnemonic per test. Prereq: regtest stack with full ord (:8081),
+ * Fresh mnemonic per test. Prereq: regtest stack with full ord,
  * `--with-ord-stock`.
  */
 
@@ -125,7 +125,7 @@ async function longRuneNameOverflow(line: Locator, card: Locator): Promise<strin
   }, cardBox.x + cardBox.width);
 }
 
-/** The number in "1 311 sat" or "153 vB" (spaces and no-break spaces between groups). */
+/** The number in "1 311 sats" or "153 vB" (spaces and no-break spaces between groups). */
 function satsOf(text: string): number {
   const digits = text.replace(/[^\d]/gu, '');
   if (digits === '') throw new Error(`no number in "${text}"`);
@@ -259,7 +259,7 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     const tip = page.getByTestId('cat21-cost-tip');
     // Closed Details: the line still says that a tip goes, how much, and where.
     await expect(tip).toHaveText(
-      `, incl. 500 sat tip to ${tipAddress.slice(0, 8)}…${tipAddress.slice(-8)}`,
+      `, incl. 500 sats tip to ${tipAddress.slice(0, 8)}…${tipAddress.slice(-8)}`,
       { timeout: 30_000 }
     );
     await expect(tip).toHaveAttribute('title', tipAddress);
@@ -365,7 +365,7 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     // to open at once, and it lists the coin whatever the coin carries.
     const secondTxid = fundAddress(fundingAddress, 0.001);
     mine(1);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const secondTx = await getEsploraTx(secondTxid);
     const secondVout = secondTx.vout.findIndex(o => o.scriptpubkey_address === fundingAddress);
     expect(secondVout).toBeGreaterThanOrEqual(0);
@@ -448,7 +448,7 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
       valueSats: 10_000,
     });
     mine(3);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     await waitOutputIndexed(dirty.txid, dirty.vout);
     await waitOutpointClassifiedDirty(dirty.outpoint);
 
@@ -465,10 +465,13 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
       'Recommended'
     );
     await expect(cleanRow.getByTestId('cat21-funding-picker-content')).toHaveText('Plain bitcoin');
-    // The fee and the shortened outpoint on lines of their own, so two cards
-    // can be told apart.
+    // The fee, in sats and dollars, and the shortened outpoint on lines of
+    // their own, so two cards can be told apart. The fee is the size of the
+    // transaction at the rate of the request.
+    const vsize = satsOf((await page.getByTestId('cat21-cost-vsize').textContent()) ?? '');
+    const fee = feeSatsAtRate(vsize, MINT_FEE_RATE);
     await expect(cleanRow.getByTestId('cat21-funding-picker-fee')).toHaveText(
-      /^Fee[ \u00A0]\d[\d \u00A0]*[ \u00A0]sat$/u
+      `Fee ${fee} sats ($${usdAtFixturePrice(fee).toFixed(2)})`
     );
     const outpointLine = cleanRow.getByTestId('cat21-funding-picker-outpoint');
     await expect(outpointLine).toHaveText(shortOutpoint(clean));
@@ -512,7 +515,7 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     });
     const runeOutpoint = `${rune.txid}:${rune.vout}`;
     mine(3);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     await waitOutputIndexed(rune.txid, rune.vout);
     await waitOutpointClassifiedDirty(runeOutpoint);
 
@@ -522,7 +525,7 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     const output: {
       runes?: Record<string, { amount: number; divisibility: number; symbol: string }>;
     } = await (
-      await fetch(`${ORD_STOCK_URL}/output/${runeOutpoint}`, {
+      await fetch(`${ordStockUrl()}/output/${runeOutpoint}`, {
         headers: { Accept: 'application/json' },
       })
     ).json();

@@ -6,6 +6,7 @@ import {
   coinAssetLines,
   rareSatGroupInSentence,
 } from 'ordpool-sdk/core';
+import { uniqueBy } from 'remeda';
 
 import type { SignedInputContent } from '@app/features/plain-send-coins/plain-send-coins.types';
 
@@ -140,19 +141,26 @@ function unnumberedCats(count: number): string {
     : `${count} cats whose numbers are not known`;
 }
 
-/** Each named asset with its place. The lines of the rare sats stand in the order of `rareSats`. */
+/**
+ * Each named asset with its place, those behind a counted line one by one. The lines of
+ * the rare sats stand in the order of `rareSats`: one for each entry, behind a count one for
+ * each sat. A coin with more rare sats than the scan lists is not read in full.
+ */
 function placedAssets(assets: UtxoAssetDetail): NamedAsset[] {
-  const lines = coinAssetLines(assets);
+  const shown = coinAssetLines(assets);
+  const lines = shown.flatMap(line => line.items ?? [line]);
   const rareSats = rareSatsOf(assets);
+  const isCounted = shown.some(({ items, parts }) => items && parts?.kind === 'rare-sat');
+  const rareSatLines = isCounted ? uniqueBy(rareSats, ({ sat }) => sat) : rareSats;
   const numbered = assets.cats.filter(({ number }) => number !== null).length;
   const unnumbered = unnumberedCatIds(assets).length;
   const firstRareSat = lines.findIndex(({ parts }) => parts?.kind === 'rare-sat');
   const firstCat = lines.findIndex(({ parts }) => parts?.kind === 'cat');
   const named = lines.map(({ parts, text, title }, index): NamedAsset => {
     const kind = parts?.kind;
-    const rareSat = kind === 'rare-sat' ? rareSats[index - firstRareSat] : undefined;
-    // The line of the cats without a number stands behind those of the numbered ones.
-    const isUnnumbered = kind === 'cat' && index === firstCat + numbered;
+    const rareSat = kind === 'rare-sat' ? rareSatLines[index - firstRareSat] : undefined;
+    // The cats without a number stand behind the numbered ones, and one phrase names them all.
+    const isUnnumbered = kind === 'cat' && index >= firstCat + numbered;
     function inSentence() {
       if (rareSat) return rareSatGroupInSentence(rareSats.filter(({ sat }) => sat === rareSat.sat));
       return isUnnumbered ? unnumberedCats(unnumbered) : text;
@@ -165,7 +173,7 @@ function placedAssets(assets: UtxoAssetDetail): NamedAsset[] {
       asset: placeOf(kind, rareSat?.offset),
     };
   });
-  const isComplete = named.length > 0 && !assets.incomplete;
+  const isComplete = named.length > 0 && !assets.incomplete && !assets.moreRareSats;
   return isComplete ? named : [...named, unknownContent];
 }
 

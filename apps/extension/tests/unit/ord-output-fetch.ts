@@ -12,6 +12,8 @@ export interface OrdOutputAnswer {
   /** The output's address; the scan refuses one that is not on its network. */
   address?: string;
   indexed: boolean;
+  /** Spent in a block or in the mempool; left out, the answer says `false`. */
+  spent?: boolean;
   /** `null` from an ord without an inscription index. */
   inscriptions: string[] | null;
   /** `null` from an ord without a rune index; `{}` for "no runes". */
@@ -23,6 +25,8 @@ export interface OrdOutputAnswer {
 export interface Cat21OrdOutputAnswer {
   address?: string;
   indexed: boolean;
+  /** Spent in a block or in the mempool; left out, the answer says `false`. */
+  spent?: boolean;
   cats: string[];
   /** cat21-ord indexes no runes. */
   runes: null;
@@ -55,8 +59,9 @@ export function ordOutputFetch(answers: Record<string, OutputAnswers>) {
   return (input: string | URL | Request): Promise<Response> => {
     const url = urlOf(input);
     for (const [outpoint, answer] of Object.entries(answers)) {
-      if (url === `${ordBase}/output/${outpoint}`) return json(answer.ord);
-      if (url === `${cat21OrdBase}/output/${outpoint}`) return json(answer.cat21Ord);
+      if (url === `${ordBase}/output/${outpoint}`) return json({ spent: false, ...answer.ord });
+      if (url === `${cat21OrdBase}/output/${outpoint}`)
+        return json({ spent: false, ...answer.cat21Ord });
     }
     return Promise.resolve(new Response('not found', { status: 404 }));
   };

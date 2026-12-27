@@ -12,7 +12,7 @@ import {
   readReceiveAddress,
   stashCat21Request,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitOutputIndexed,
 } from './regtest-harness';
 
@@ -74,7 +74,7 @@ test.describe('CAT-21 dirty-coin funding safety (Path 3 autonomous, regtest)', (
     // address, at the smallest covering value — the coin best-fit would pick.
     const dirtyCatTxid = mintCatViaRawTx(fundingAddress, DIRTY_CAT_SATS / 100_000_000);
 
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     // Confirm the dirty coin is genuinely a cat (so classify will flag it) and is
     // the smallest covering candidate.
     const dirtyCatId = await getCatIdAtOutput(dirtyCatTxid, 0);

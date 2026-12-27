@@ -5,10 +5,15 @@ import { Flex, styled } from 'leather-styles/jsx';
 import { openInNewTab } from '@app/common/utils/open-in-new-tab';
 
 import type { CatUnitItem, CatUnitView } from './cat21-cat-unit.model';
+import { Cat21CountedList } from './cat21-counted-list';
+import { shownAssetText } from './shown-asset-text';
 
-/** One asset: a link where it has a page, plain text where it has none. */
+/** One asset: a link where it has a page, plain text where it has none; a count opens its list. */
 function CatUnitItemLine({ item }: { item: CatUnitItem }) {
   const href = item.href;
+  if (item.lines) {
+    return <Cat21CountedList label={item.label} lines={item.lines} testId="cat21-cat-unit-count" />;
+  }
   if (href) {
     return (
       <styled.button
@@ -67,7 +72,7 @@ export function Cat21CatUnitNotice({ view, consent, onTryAgain }: Cat21CatUnitNo
         data-testid="cat21-cat-unit-confirm"
       >
         <styled.p textStyle="body.02" overflowWrap="anywhere">
-          {view.message}
+          {shownAssetText(view.message)}
         </styled.p>
         {view.items.length > 0 ? (
           <Flex direction="column" gap="space.01">
@@ -107,7 +112,7 @@ export function Cat21CatUnitNotice({ view, consent, onTryAgain }: Cat21CatUnitNo
       >
         <styled.span textStyle="label.01">{view.title}</styled.span>
         <styled.p textStyle="body.02" overflowWrap="anywhere">
-          {view.message}
+          {shownAssetText(view.message)}
         </styled.p>
         {view.items.length > 0 ? (
           <Flex direction="column" gap="space.01" data-testid="cat21-cat-unit-refused-items">

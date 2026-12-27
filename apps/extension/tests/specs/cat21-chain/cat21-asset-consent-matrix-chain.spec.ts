@@ -27,7 +27,7 @@ import {
   stashCat21Request,
   switchToRegtestNetwork,
   twoCatsOnTwoSats,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitForCatAtOutput,
   waitOrdStockIndexed,
 } from './regtest-harness';
@@ -111,7 +111,7 @@ function offsetOf(satpoint: string | null): number {
  */
 async function extrasCoin(ordinalsAddress: string) {
   const { firstMintTxid, secondMintTxid, mergeTxid } = twoCatsOnTwoSats(ordinalsAddress);
-  await waitElectrsSynced();
+  await waitEsploraSynced();
   const catId = firstMintTxid;
   const extraCatId = secondMintTxid;
   await expect
@@ -191,7 +191,7 @@ async function sendFromMyCats(
  */
 async function expectCoinMovedWhole(transferTxid: string, coin: ExtrasCoin, owner: string) {
   mine(1);
-  await waitElectrsSynced();
+  await waitEsploraSynced();
   await expect
     .poll(async () => (await waitForCatAtOutput(transferTxid, 0)).cats.slice().sort(), {
       message: `cat21-ord never listed the moved cats on ${transferTxid}:0`,
@@ -244,7 +244,7 @@ function sendable(coin: SeededCatCoin) {
  */
 function leavingItemsOf(coin: SeededCatCoin, before: StockOrdOutput): string[] {
   const runes = Object.entries(before.runes ?? {}).map(
-    ([name, pile]) => `${name} ${formatRunePile(pile)}`
+    ([name, pile]) => `Rune ${name} ${formatRunePile(pile)}`
   );
   return [...coin.inscriptions.map(i => `Inscription ${i.id}`), ...runes];
 }
@@ -269,7 +269,7 @@ async function expectSeededCoinMovedWhole(
   owner: string
 ) {
   mine(1);
-  await waitElectrsSynced();
+  await waitEsploraSynced();
   await waitOrdStockIndexed(transferTxid, 0);
   const cat = await waitForCat21OrdSatpoint(coin.cat.id, `${transferTxid}:0:0`);
   expect(cat.address).toBe(owner);

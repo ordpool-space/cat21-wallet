@@ -31,6 +31,10 @@ describe('what a failed broadcast says about its coins', () => {
     ['Fee exceeds maximum configured by user (e.g. -maxtxfee, maxfeerate)', -25],
     ['bad-txns-nonstandard-inputs', -26],
     ['dust', -26],
+    ['non-final', -26],
+    ['non-BIP68-final', -26],
+    ['mempool-script-verify-flag-failed (Signature must be zero)', -26],
+    ['mandatory-script-verify-flag-failed (Signature must be zero)', -26],
   ])('the node turned the transaction itself down: %s', async (message, code) => {
     expect(outcomeOfFailure(await failureOf(400, nodeSays(code, message)))).toBe('refused');
   });

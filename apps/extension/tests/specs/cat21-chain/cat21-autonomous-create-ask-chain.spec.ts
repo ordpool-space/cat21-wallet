@@ -11,7 +11,7 @@ import {
   readReceiveAddress,
   stashCat21Request,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitForBackendAsk,
 } from './regtest-harness';
 
@@ -65,7 +65,7 @@ test.describe('CAT-21 autonomous create bid (Path 3 / NMH, regtest)', () => {
 
     // Mint a cat OWNED by the wallet (raw nLockTime=21 to its taproot address).
     const catMintTxid = mintCatViaRawTx(ordinalsAddress);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     // A cat's id is its mint txid.
     expect(catId).toBe(catMintTxid);

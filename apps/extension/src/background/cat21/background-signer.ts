@@ -47,15 +47,12 @@
  */
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
-import {
-  type AgentPolicy,
-  CAT21_SESSION_VALIDITY_MS,
-  buildCat21SessionMessage,
-} from 'ordpool-sdk/core';
+import { type AgentPolicy, readCat21SessionMessage } from 'ordpool-sdk/core';
 
 import { getBtcSignerLibNetworkConfigByMode } from '@leather.io/bitcoin';
 
 import type { OpensAt } from '@shared/cat21/damaged-spend-record';
+import { ownSessionMs } from '@shared/cat21/own-session';
 import { spendOf } from '@shared/cat21/spent-outpoints';
 
 import { finalizeRemainingInputs } from '@app/pages/cat21-confirm/finalize-remaining-inputs';
@@ -158,25 +155,16 @@ interface BackgroundSignerDeps {
 
 /**
  * The validity of an orderbook session message, when the message is exactly the
- * SDK's session message for `ordinalsAddress` with a canonical ISO timestamp
- * after now and at most `CAT21_SESSION_VALIDITY_MS` ahead (the window the
- * popup's session cache asks for); otherwise null.
+ * SDK's session message (`readCat21SessionMessage`, which the orderbook asks
+ * too) for `ordinalsAddress`, ending after now and at most `ownSessionMs`
+ * ahead (the window the session cache asks for, shorter than what the
+ * orderbook accepts); otherwise null.
  */
 function sessionValidUntil(message: string, ordinalsAddress: string, nowMs: number): string | null {
-  const prefix = buildCat21SessionMessage({ address: ordinalsAddress, validUntilIso: '' });
-  if (!message.startsWith(prefix)) return null;
-  const validUntilIso = message.slice(prefix.length);
-  const validUntilMs = Date.parse(validUntilIso);
-  if (Number.isNaN(validUntilMs) || new Date(validUntilMs).toISOString() !== validUntilIso) {
-    return null;
-  }
-  if (validUntilMs <= nowMs || validUntilMs - nowMs > CAT21_SESSION_VALIDITY_MS) return null;
-  // The whole message, rebuilt by the SDK from the two values: while the
-  // timestamp ends the message this equals the prefix check; a format with
-  // anything after the timestamp fails here instead of being signed.
-  return message === buildCat21SessionMessage({ address: ordinalsAddress, validUntilIso })
-    ? validUntilIso
-    : null;
+  const read = readCat21SessionMessage(message, nowMs);
+  if (!read.ok || read.address !== ordinalsAddress) return null;
+  if (Date.parse(read.validUntilIso) - nowMs > ownSessionMs) return null;
+  return read.validUntilIso;
 }
 
 export type { AccountPublic, ExpectedAccount } from './key-access';

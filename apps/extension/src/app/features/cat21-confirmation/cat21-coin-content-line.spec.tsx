@@ -39,6 +39,7 @@ const empty: UtxoAssetDetail = {
   runeBalances: null,
   rareSats: [],
   incomplete: false,
+  moreRareSats: false,
 };
 
 const ASSETS: UtxoAssetDetail = {
@@ -55,6 +56,7 @@ const MAINNET: FundingViewContext = {
   feeRate: 5,
   linkFor: (kind, ref) => defaultCoinLink(kind, ref),
   topology: 'separate-payment-address',
+  fiat: null,
 };
 
 const CLEAN: FundingCandidate = { txid: '1'.repeat(64), vout: 0, value: 40_000, bucket: 'clean' };
@@ -106,7 +108,7 @@ describe('coin content lines on a picker card', () => {
     const lines = screen.getAllByTestId('cat21-funding-picker-asset');
     expect(lines.map(line => line.textContent)).toEqual([
       `Inscription ${short(INSCRIPTION_ID)}`,
-      'Rune UNCOMMON•GOODS, amount unknown',
+      'Rune UNCOMMON•GOODS (amount unknown)',
       'Cat #7',
       // A cat without a number is never named by an id.
       'A cat, number unknown',

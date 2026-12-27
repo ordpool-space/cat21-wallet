@@ -3,6 +3,9 @@ import type { CoinCardContentLine } from 'ordpool-sdk/core';
 
 import { openInNewTab } from '@app/common/utils/open-in-new-tab';
 
+import { Cat21CountedList } from './cat21-counted-list';
+import { shownAssetText } from './shown-asset-text';
+
 interface Cat21CoinContentLineProps {
   line: CoinCardContentLine;
   /** A named asset, in the normal colour; "Plain bitcoin" and what is unknown about a coin are muted. */
@@ -20,7 +23,7 @@ interface Cat21CoinContentLineProps {
  */
 function lineContent(line: CoinCardContentLine, testId: string) {
   const short = line.parts?.short;
-  if (line.parts == null || short == null) return line.text;
+  if (line.parts == null || short == null) return shownAssetText(line.text);
   return (
     <>
       {line.parts.label}{' '}
@@ -36,9 +39,12 @@ function lineContent(line: CoinCardContentLine, testId: string) {
  * a coin card and in the notice box alike: linked where the SDK gives a link,
  * the full value in `title` where the text shortens it. A line may break
  * anywhere (FORM-CONCEPT, coin cards): a rune name joined by "•" has no break
- * point and would otherwise run out of a 390 px card.
+ * point and would otherwise run out of a 390 px card. A line that counts
+ * (`collapsed`) opens its list (`Cat21CountedList`).
  */
 export function Cat21CoinContentLine({ line, asset, testId }: Cat21CoinContentLineProps) {
+  const title = line.title === null ? undefined : shownAssetText(line.title);
+  if (line.items) return <Cat21CountedList label={line.text} lines={line.items} testId={testId} />;
   if (line.href) {
     const href = line.href;
     return (
@@ -50,7 +56,7 @@ export function Cat21CoinContentLine({ line, asset, testId }: Cat21CoinContentLi
         cursor="pointer"
         textAlign="left"
         overflowWrap="anywhere"
-        title={line.title ?? undefined}
+        title={title}
         data-testid={testId}
       >
         {lineContent(line, testId)}
@@ -62,7 +68,7 @@ export function Cat21CoinContentLine({ line, asset, testId }: Cat21CoinContentLi
       textStyle="body.02"
       color={asset ? undefined : 'ink.text-subdued'}
       overflowWrap="anywhere"
-      title={line.title ?? undefined}
+      title={title}
       data-testid={testId}
     >
       {lineContent(line, testId)}

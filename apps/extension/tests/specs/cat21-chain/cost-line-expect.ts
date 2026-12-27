@@ -10,11 +10,11 @@ import { getWebTextVariants } from '@leather.io/tokens';
 const FIXTURE_USD_PER_BTC = 59_273;
 
 /**
- * "1 234 sat ($0.73)" → [1234, 0.73]; the fiat half must be there. The
+ * "1 234 sats ($0.73)" → [1234, 0.73]; the fiat half must be there. The
  * class `[ \u00A0]` accepts the space and the no-break space alike.
  */
 function parseAmount(text: string): [number, number] {
-  const match = /^([\d \u00A0]+)[ \u00A0]sat \(\$([\d,]+\.\d{2})\)$/u.exec(text.trim());
+  const match = /^([\d \u00A0]+)[ \u00A0]sats?[ \u00A0]\(\$([\d,]+\.\d{2})\)$/u.exec(text.trim());
   if (match == null) throw new Error(`not an amount with fiat: ${text}`);
   return [Number(match[1].replace(/[ \u00A0]/gu, '')), Number(match[2].replace(/,/gu, ''))];
 }
@@ -36,7 +36,7 @@ interface CostPartExpect {
  */
 async function expectLedgerCells(page: Page, testId: string): Promise<number> {
   const satCell = page.getByTestId(testId);
-  await expect(satCell).toHaveText(/^[\d \u00A0]+[ \u00A0]sat$/u);
+  await expect(satCell).toHaveText(/^[\d \u00A0]+[ \u00A0]sats?$/u);
   const sats = Number(((await satCell.textContent()) ?? '').replace(/[^\d]/gu, ''));
   const fiatCell = page.getByTestId(`${testId}-fiat`);
   await expect(fiatCell).toHaveText(/^\$[\d,]+\.\d{2}$/u);
@@ -430,10 +430,10 @@ export async function expectCostLine(
   // The fiat half appears once the price has loaded; wait for it, not only
   // for the line.
   const youPay = page.getByTestId('cat21-cost-you-pay');
-  // A tipped mint adds ", incl. 500 sat tip to …" after the amount.
+  // A tipped mint adds ", incl. 500 sats tip to …" after the amount.
   await expect(youPay).toHaveText(
     new RegExp(
-      `^${COST_LINE_LABELS.pay}[ \u00A0][\\d \u00A0]+[ \u00A0]sat \\(\\$[\\d,]+\\.\\d{2}\\)(?:, incl\\. .+)?$`,
+      `^${COST_LINE_LABELS.pay}[ \u00A0][\\d \u00A0]+[ \u00A0]sats?[ \u00A0]\\(\\$[\\d,]+\\.\\d{2}\\)(?:, incl\\. .+)?$`,
       'u'
     ),
     {
@@ -447,7 +447,7 @@ export async function expectCostLine(
   );
   expect(totalUsd).toBe(usdAtFixturePrice(totalSats));
   await expect(page.getByTestId('cat21-confirmation-approve')).toHaveText(
-    `${approveAction} ${totalSats.toLocaleString('en-US').replace(/,/gu, ' ')} sat`
+    `${approveAction} ${totalSats.toLocaleString('en-US').replace(/,/gu, ' ')} sats`
   );
   await expect(page.getByTestId('cat21-cost-vsize')).toHaveText(/^[1-9][\d \u00A0]*[ \u00A0]vB$/u);
 
@@ -684,7 +684,7 @@ export async function expectProceedsLine(
   const youReceive = page.getByTestId('cat21-proceeds-you-receive');
   await expect(youReceive).toHaveText(
     new RegExp(
-      `^${COST_LINE_LABELS.receive}[ \u00A0][\\d \u00A0]+[ \u00A0]sat \\(\\$[\\d,]+\\.\\d{2}\\)$`,
+      `^${COST_LINE_LABELS.receive}[ \u00A0][\\d \u00A0]+[ \u00A0]sats?[ \u00A0]\\(\\$[\\d,]+\\.\\d{2}\\)$`,
       'u'
     ),
     {
@@ -697,7 +697,7 @@ export async function expectProceedsLine(
   expect(sats).toBe(youReceiveSats);
   expect(usd).toBe(usdAtFixturePrice(sats));
   await expect(page.getByTestId('cat21-confirmation-approve')).toHaveText(
-    `${approveAction} ${youReceiveSats.toLocaleString('en-US').replace(/,/gu, ' ')} sat`
+    `${approveAction} ${youReceiveSats.toLocaleString('en-US').replace(/,/gu, ' ')} sats`
   );
   await expect(page.getByTestId('cat21-cost-vsize')).toHaveCount(0);
 }

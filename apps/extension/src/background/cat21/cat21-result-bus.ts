@@ -33,6 +33,7 @@
  * Both halves are dependency-injected on their Chrome surfaces so
  * specs drive the round-trip with in-memory fakes.
  */
+import { answerForAgent } from './answer-for-agent';
 import type { Cat21RpcResult } from './types';
 
 /**
@@ -113,6 +114,8 @@ export function isOwnExtensionPageSender(
  * perspective. If sendMessage rejects (eg. background unresponsive),
  * caller decides what to do; typically the popup just navigates
  * back; the NMH-side caller times out separately.
+ *
+ * HACK -- Cat21: the result goes out with the sentences an agent reads (`answerForAgent`).
  */
 export async function postCat21Result(
   sendMessage: RuntimeSendMessageLike,
@@ -122,7 +125,7 @@ export async function postCat21Result(
   await sendMessage({
     source: CAT21_RESULT_BUS_SOURCE,
     requestId,
-    result,
+    result: answerForAgent(result),
   });
 }
 

@@ -1,7 +1,7 @@
-import { type OutputAnswers, ordOutputFetch } from '@tests/unit/ord-output-fetch';
+import { type OutputAnswers, mainnetIndexes, ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { classifyOutpointAt } from './classify-coin';
+import { classifyOutpointAt, classifyReplacedInputAt } from './classify-coin';
 import { contentIndexEndpoints } from './content-index-endpoints';
 import { ordAnswers, palindromeSat } from './plain-send-coins.fixtures';
 
@@ -80,5 +80,58 @@ describe('classifyOutpointAt', () => {
       cat21Ord: { indexed: false, cats: [], runes: null, sat_ranges: [] },
     };
     await expect(scanWith(unindexed, 'mainnet', 'off')).rejects.toThrow(/has not indexed/);
+  });
+});
+
+describe('classifyReplacedInputAt', () => {
+  const pendingTxid = 'a1'.repeat(32);
+  const otherTxid = 'b2'.repeat(32);
+  const esploraApiUrl = 'https://bitcoin.example/api';
+  const waiting = { confirmed: false };
+
+  /** The ords' answers for the coin, and the bitcoin API's word on who spends it. */
+  function answerWith(outspend: object) {
+    const ords = ordOutputFetch({ [outpoint]: ordAnswers.twoRareSats });
+    const [txid, vout] = outpoint.split(':');
+    vi.stubGlobal('fetch', (input: string) =>
+      input === `${esploraApiUrl}/tx/${txid}/outspend/${vout}`
+        ? Promise.resolve(Response.json(outspend))
+        : ords(input)
+    );
+  }
+  function readInput() {
+    return classifyReplacedInputAt(outpoint, mainnetIndexes, { esploraApiUrl, pendingTxid });
+  }
+
+  it.each([
+    [
+      'another transaction that waits',
+      { spent: true, txid: otherTxid, vin: 0, status: waiting },
+      { spentBy: otherTxid, height: null },
+    ],
+    [
+      'another transaction in a block',
+      { spent: true, txid: otherTxid, vin: 0, status: { confirmed: true, block_height: 850_001 } },
+      { spentBy: otherTxid, height: 850_001 },
+    ],
+    [
+      'the pending transaction, in a block',
+      {
+        spent: true,
+        txid: pendingTxid,
+        vin: 0,
+        status: { confirmed: true, block_height: 850_002 },
+      },
+      { spentBy: pendingTxid, height: 850_002 },
+    ],
+    ['nobody', { spent: false }, { spentBy: null, height: null }],
+  ])('answers who spends the coin: %s', async (_name, outspend, spender) => {
+    answerWith(outspend);
+    expect(await readInput()).toEqual(spender);
+  });
+
+  it('answers what is on the coin while the pending transaction spends it', async () => {
+    answerWith({ spent: true, txid: pendingTxid, vin: 0, status: waiting });
+    expect(await readInput()).toMatchObject({ verdict: 'has-assets' });
   });
 });

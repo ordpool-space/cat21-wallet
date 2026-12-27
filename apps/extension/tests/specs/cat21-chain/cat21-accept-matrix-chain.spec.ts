@@ -35,7 +35,7 @@ import {
   readReceiveAddress,
   stashCat21Request,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitForUtxoAt,
   waitOrdStockIndexed,
   waitOutputIndexed,
@@ -96,7 +96,7 @@ async function buyerBid(
   const buyerAddress = buyer.address;
   if (!buyerAddress) throw new Error('no buyer address');
   await fundCleanCoin(buyerAddress, 0.01);
-  await waitElectrsSynced();
+  await waitEsploraSynced();
   const funding = await waitForUtxoAt(buyerAddress, 1_000_000);
   const bid = buildCat21BidPsbt({
     walletType: KnownOrdinalWalletType.cat21wallet,
@@ -151,7 +151,7 @@ async function openAccept(
 /** The statement items for what leaves beside the cat, from stock ord's answer before the move. */
 function runeItems(before: StockOrdOutput): string[] {
   return Object.entries(before.runes ?? {}).map(
-    ([name, pile]) => `${name} ${formatRunePile(pile)}`
+    ([name, pile]) => `Rune ${name} ${formatRunePile(pile)}`
   );
 }
 
@@ -242,7 +242,7 @@ test.describe('the asset-safety matrix, rows 3 and 4: the wallet accepts a bid a
     const settleTxid = await approveUntilBroadcast(popup, broadcasts);
 
     mine(1);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     await waitOrdStockIndexed(settleTxid, 0);
     // The buyer holds the cat on output 0's first sat, and the rune as it was.
     const cat = await waitForCat21OrdSatpoint(coin.cat.id, `${settleTxid}:0:0`);
@@ -344,8 +344,7 @@ test.describe('the asset-safety matrix, rows 3 and 4: the wallet accepts a bid a
     await expectUnspent(ordinalsAddress, plain);
   });
 
-  // pins SDK gap spent-outpoint; flips with the outpoint-spent pin
-  test('row 4c: the bid points at a cat coin the seller has already sent away: today the SDK offers a box (SDK gap spent-outpoint), Approve held until the tick, nothing broadcast beyond that send', async ({
+  test('row 4c: the bid points at a cat coin the seller has already sent away: the SDK’s sentence, no box, Approve held, nothing broadcast beyond that send', async ({
     context,
     page,
     extensionId,
@@ -376,9 +375,9 @@ test.describe('the asset-safety matrix, rows 3 and 4: the wallet accepts a bid a
     );
     const transferTxid = await approveUntilBroadcast(send, broadcasts);
     mine(1);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     await waitOrdStockIndexed(transferTxid, 0);
-    // The setup happened: the transfer is mined, electrs names it as the
+    // The setup happened: the transfer is mined, rbitcoin names it as the
     // spender of the old outpoint, and stock ord answers that outpoint as
     // spent (so the dialog reads it, rather than meeting a failed read).
     const transfer = await getEsploraTx(transferTxid);
@@ -405,21 +404,12 @@ test.describe('the asset-safety matrix, rows 3 and 4: the wallet accepts a bid a
       seller: { txid: coin.txid, vout: coin.vout },
     });
 
-    // The text: the coin's confirm notice with the SDK's sentence, word for word.
-    await expect(popup.getByTestId('cat21-cat-unit-confirm')).toContainText(
-      'The content of this coin is not known yet, so it cannot be moved safely. Try again once the indexes have caught up.'
+    await expectRefusedAccept(
+      popup,
+      'The coin this bid asks for has already been spent, so the bid cannot be accepted.'
     );
-    await expect(popup.getByTestId('cat21-cat-unit-refused')).toHaveCount(0);
-    // The gate: one unticked box on the spent coin, Approve held until the tick.
-    const box = popup.getByTestId('cat21-asset-consent-checkbox');
-    await expect(box).toHaveCount(1);
-    await expect(box).not.toBeChecked();
-    await expect(popup.getByTestId('cat21-confirmation-approve')).toBeDisabled();
-    // The tick is what holds it: ticked, Approve is live. It is not clicked.
-    await box.check();
-    await expect(popup.getByTestId('cat21-confirmation-approve')).toBeEnabled();
-    // Nothing is clicked: the send is the only transaction, and the seller's
-    // coins are as they were.
+    await expect(popup.getByTestId('cat21-cat-unit-confirm')).toHaveCount(0);
+    // The send is the only transaction, and the seller's coins are as they were.
     expect(broadcasts.txids).toEqual([transferTxid]);
     expect(await sellerUtxos(paymentAddress, ordinalsAddress)).toEqual(utxosBefore);
   });

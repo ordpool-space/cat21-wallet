@@ -124,10 +124,10 @@ export function txidNamed(name: string): string {
   return txid;
 }
 
-/** What electrs answers for a transaction it does not hold (`src/rest.rs`). */
+/** What rbitcoin answers for a transaction it does not hold (`rbitcoin-esplora/src/server.rs`). */
 export const esploraNotFound = {
   status: 404,
-  contentType: 'text/plain',
+  contentType: 'text/plain; charset=utf-8',
   body: 'Transaction not found',
 };
 

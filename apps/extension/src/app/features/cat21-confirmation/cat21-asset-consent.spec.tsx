@@ -1,13 +1,18 @@
 // @vitest-environment jsdom
+import { sha256 } from '@noble/hashes/sha256';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ConsentDialog } from '@tests/unit/cat21-consent-dialog';
 import { isBefore } from '@tests/unit/document-order';
 import {
+  type AssetConsentItem,
   type AssetConsentRequest,
   type AssetDestination,
   type CatUtxoContent,
+  type NamedAsset,
   Network,
   assetConsentRequest,
+  consentGiven,
   normalizeInscriptionId,
   parseCatId,
 } from 'ordpool-sdk/core';
@@ -64,6 +69,7 @@ const cat = {
 };
 const onlyTheCat: CatUtxoContent = {
   indexed: true,
+  spent: false,
   assets: [cat],
   runeNames: [],
   runeBalances: null,
@@ -99,6 +105,24 @@ function output(kind: 'recipient' | 'buyer', vout: number): AssetDestination {
   return { kind, vout, script: `0014${'11'.repeat(20)}`, address: RECIPIENT };
 }
 
+/** The two assets the requests name, as the SDK names an asset on a coin. */
+const INSCRIPTION: NamedAsset = {
+  kind: 'inscription',
+  id: INSCRIPTION_ID,
+  name: `Inscription ${INSCRIPTION_ID}`,
+  link: { kind: 'inscription', ref: INSCRIPTION_ID },
+};
+const RUNE: NamedAsset = {
+  kind: 'rune',
+  id: 'UNCOMMON•GOODS',
+  name: 'Rune UNCOMMON•GOODS 1',
+  link: { kind: 'rune', ref: 'UNCOMMON•GOODS' },
+};
+
+function consentItem(asset: NamedAsset, destination: AssetDestination): AssetConsentItem {
+  return { kind: asset.kind, id: asset.id, text: asset.name, link: asset.link, destination };
+}
+
 function transferRequest(vout = 0): AssetConsentRequest {
   return assetConsentRequest({
     network: Network.Mainnet,
@@ -106,7 +130,8 @@ function transferRequest(vout = 0): AssetConsentRequest {
     role: 'cat-utxo',
     outpoint: OUTPOINT,
     reason: 'additional-inscriptions',
-    items: [{ text: `Inscription ${INSCRIPTION_ID}`, destination: output('recipient', vout) }],
+    items: [consentItem(INSCRIPTION, output('recipient', vout))],
+    moreRareSats: null,
     unchecked: null,
     reinscription: null,
   });
@@ -149,7 +174,9 @@ function statements() {
 }
 
 async function renderTransfer(request: AssetConsentRequest, onApprove = vi.fn()) {
-  const state = await readConfirmableCatUnit(portOf(inscriptionElsewhere), OUTPOINT, null);
+  const state = await readConfirmableCatUnit(portOf(inscriptionElsewhere), OUTPOINT, {
+    transferOf: CAT_ID,
+  });
   const view = render(
     <ConsentDialog
       intent={transferIntent}
@@ -216,7 +243,9 @@ describe('the asset consent checkbox (transfer confirm and accept bid)', () => {
   });
 
   it('holds the CTA while the request is not known yet, with no box', async () => {
-    const state = await readConfirmableCatUnit(portOf(inscriptionElsewhere), OUTPOINT, null);
+    const state = await readConfirmableCatUnit(portOf(inscriptionElsewhere), OUTPOINT, {
+      transferOf: CAT_ID,
+    });
     render(
       <ConsentDialog intent={transferIntent} state={state} outlook={UNKNOWN} onApprove={vi.fn()} />
     );
@@ -225,9 +254,98 @@ describe('the asset consent checkbox (transfer confirm and accept bid)', () => {
   });
 });
 
+describe('a request that counts', () => {
+  const HUNDREDS = 300;
+
+  function inscription(position: number): NamedAsset {
+    const id = `${position.toString(16).padStart(64, '0')}i0`;
+    return { kind: 'inscription', id, name: `Inscription ${id}`, link: null };
+  }
+  const input = {
+    network: Network.Mainnet,
+    action: 'transfer' as const,
+    role: 'cat-utxo' as const,
+    outpoint: OUTPOINT,
+    reason: 'additional-inscriptions',
+    items: Array.from({ length: HUNDREDS }, (_, position) =>
+      consentItem(inscription(position + 1), output('recipient', 0))
+    ),
+    moreRareSats: null,
+    unchecked: null,
+    reinscription: null,
+  };
+
+  it('stands under the list of everything it counts, in the order an agent gets it', async () => {
+    const request = assetConsentRequest(input);
+    await renderTransfer(request);
+    const [{ counts }] = request.statementDetails;
+    const [label] = screen.getAllByTestId('cat21-asset-consent-count-label');
+    expect(label.textContent).toBe(counts[0].label);
+    expect(statements()).toEqual(request.statements);
+    expect(request.statements[0]).toContain(counts[0].label);
+    expect(
+      screen.getAllByTestId('cat21-asset-consent-count-row').map(row => row.textContent)
+    ).toEqual(input.items.map(({ text }) => text));
+    expect(isBefore(label, box())).toBe(true);
+    expect(box()).toHaveProperty('checked', false);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    fireEvent.click(box());
+    expect(approve().hasAttribute('disabled')).toBe(false);
+  });
+
+  it('without the whole list there is no box: the coin reads as one that was not read, and stays', async () => {
+    const request = assetConsentRequest({
+      ...input,
+      items: [],
+      moreRareSats: {
+        items: [{ kind: 'rare-sat', id: '5000000000', name: 'Rare sat 5000000000', link: null }],
+        destinations: [output('recipient', 0)],
+      },
+    });
+    expect(request.statementDetails[0].counts[0].complete).toBe(false);
+    await renderTransfer(request);
+    expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+    expect(screen.getByTestId('cat21-asset-consent-unread').textContent).toBe(
+      'This coin could not be read, so it cannot be moved safely. Try again.'
+    );
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('is confirmed only by its own token: the one of the first form of tokens gives nothing', () => {
+    const request = transferRequest();
+    // The same request, bound the way tokens of version 1 bound it.
+    const [item] = request.items;
+    const { kind, vout, script } = item.destination;
+    const earlier = bytesToHex(
+      sha256(
+        utf8ToBytes(
+          JSON.stringify([
+            'ordpool-sdk/asset-consent/1',
+            request.network,
+            request.action,
+            request.role,
+            request.outpoint,
+            request.reason,
+            [[item.text, [kind, vout, script]]],
+            null,
+            null,
+          ])
+        )
+      )
+    );
+    expect(consentGiven(request, [{ token: request.token }])).toBe(true);
+    expect(consentGiven(request, [{ token: earlier }])).toBe(false);
+    expect(
+      consentHoldsApprove({ status: 'not-applicable' }, known(request), [{ token: earlier }])
+    ).toBe(true);
+  });
+});
+
 describe('either source of a request holds the CTA', () => {
   it('the coin’s read needs a confirmation and no request is known: CTA held, no box', async () => {
-    const state = await readConfirmableCatUnit(portOf(inscriptionElsewhere), OUTPOINT, null);
+    const state = await readConfirmableCatUnit(portOf(inscriptionElsewhere), OUTPOINT, {
+      transferOf: CAT_ID,
+    });
     render(
       <ConsentDialog intent={transferIntent} state={state} outlook={UNKNOWN} onApprove={vi.fn()} />
     );
@@ -238,7 +356,9 @@ describe('either source of a request holds the CTA', () => {
   it('the coin’s read says it moves, yet the preview has a request: box shown, CTA held until ticked', async () => {
     // The two reads can differ (another answer between them); the request
     // still has to be confirmed before anything is signed.
-    const state = await readConfirmableCatUnit(portOf(onlyTheCat), OUTPOINT, null);
+    const state = await readConfirmableCatUnit(portOf(onlyTheCat), OUTPOINT, {
+      transferOf: CAT_ID,
+    });
     expect(state).toMatchObject({ status: 'movable' });
     const request = transferRequest();
     render(
@@ -259,7 +379,9 @@ describe('either source of a request holds the CTA', () => {
 
 describe('transfer confirm', () => {
   it('a cat coin with nothing beyond the cat’s sat needs no confirmation', async () => {
-    const state = await readConfirmableCatUnit(portOf(onlyTheCat), OUTPOINT, null);
+    const state = await readConfirmableCatUnit(portOf(onlyTheCat), OUTPOINT, {
+      transferOf: CAT_ID,
+    });
     render(
       <ConsentDialog intent={transferIntent} state={state} outlook={UNKNOWN} onApprove={vi.fn()} />
     );
@@ -268,7 +390,7 @@ describe('transfer confirm', () => {
   });
 
   it('a coin with no cat stays refused: no box, CTA held', async () => {
-    const state = await readConfirmableCatUnit(portOf(noCat), OUTPOINT, null);
+    const state = await readConfirmableCatUnit(portOf(noCat), OUTPOINT, { transferOf: CAT_ID });
     expect(state).toMatchObject({ status: 'refused', rule: 'transfer' });
     render(
       <ConsentDialog intent={transferIntent} state={state} outlook={UNKNOWN} onApprove={vi.fn()} />
@@ -287,7 +409,8 @@ describe('accept bid confirm (the seller)', () => {
       role: 'seller-utxo',
       outpoint: OUTPOINT,
       reason,
-      items: unchecked ? [] : [{ text: 'UNCOMMON•GOODS 1', destination: output('buyer', 0) }],
+      items: unchecked ? [] : [consentItem(RUNE, output('buyer', 0))],
+      moreRareSats: null,
       unchecked: unchecked ? { destinations: [output('buyer', 0)], known: [] } : null,
       reinscription: null,
     });
@@ -299,7 +422,7 @@ describe('accept bid confirm (the seller)', () => {
   ])(
     'a coin with %s shows the request; the accept label stays, enabled once ticked',
     async (_label, content, request) => {
-      const state = await readConfirmableCatUnit(portOf(content), OUTPOINT, acceptNames);
+      const state = await readConfirmableCatUnit(portOf(content), OUTPOINT, { names: acceptNames });
       expect(state).toMatchObject({ status: 'needs-consent', rule: 'bid' });
       render(
         <ConsentDialog
@@ -328,7 +451,7 @@ describe('accept bid confirm (the seller)', () => {
     ['a named item missing', onlyTheCat, { ...acceptNames, inscriptionIds: [INSCRIPTION_ID] }],
     ['nothing on the coin', noCat, acceptNames],
   ])('%s stays “Can’t accept this coin”, with no box', async (_label, content, names) => {
-    const state = await readConfirmableCatUnit(portOf(content), OUTPOINT, names);
+    const state = await readConfirmableCatUnit(portOf(content), OUTPOINT, { names });
     expect(state).toMatchObject({ status: 'refused', rule: 'bid' });
     render(
       <ConsentDialog intent={acceptIntent} state={state} outlook={UNKNOWN} onApprove={vi.fn()} />
@@ -374,7 +497,9 @@ describe('the transfer preview releases Approve only for the dialog’s current 
 
   /** The route's outlook for a transfer to `recipient` with the preview `preview`. */
   async function outlookFor(recipient: string, preview: FundingPreviewState) {
-    const state = await readConfirmableCatUnit(portOf(inscriptionElsewhere), OUTPOINT, null);
+    const state = await readConfirmableCatUnit(portOf(inscriptionElsewhere), OUTPOINT, {
+      transferOf: CAT_ID,
+    });
     const declared = {
       kind: 'transfer',
       intent: { ...transferIntent, recipient },
@@ -463,7 +588,9 @@ describe('the transfer preview releases Approve only for the dialog’s current 
   });
 
   it('a preview for another cat coin or another fee rate counts no more', async () => {
-    const state = await readConfirmableCatUnit(portOf(inscriptionElsewhere), OUTPOINT, null);
+    const state = await readConfirmableCatUnit(portOf(inscriptionElsewhere), OUTPOINT, {
+      transferOf: CAT_ID,
+    });
     const declared = { kind: 'transfer', intent: transferIntent } satisfies DeclaredCat21Intent;
     const current = currentTransferConsentKey(declared, state);
     for (const key of [
@@ -478,7 +605,7 @@ describe('the transfer preview releases Approve only for the dialog’s current 
 
 describe('agents and the buyer', () => {
   it('the strict read (an agent’s request, a placed bid) refuses runes with no request', async () => {
-    const state: CatUnitState = await readCatUnit(portOf(withRunes), OUTPOINT, {
+    const state: CatUnitState = await readCatUnit(portOf(withRunes), OUTPOINT, 'accept', {
       source: 'request',
       names: acceptNames,
     });

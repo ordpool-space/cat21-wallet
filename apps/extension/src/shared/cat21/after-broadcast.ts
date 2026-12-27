@@ -19,6 +19,8 @@ const MEANING_OF_REASON: Record<TxFailureCode, BroadcastOutcome | 'outbid'> = {
   'unconfirmed-chain-too-long': 'refused',
   'fee-above-node-maximum': 'refused',
   'not-standard': 'refused',
+  'not-accepted-yet': 'refused',
+  'signature-or-script-refused': 'refused',
   'already-sent': 'sent',
   'replacement-fee-too-low': 'outbid',
   'inputs-missing-or-spent': 'unclear',
@@ -32,6 +34,25 @@ const MEANING_OF_REASON: Record<TxFailureCode, BroadcastOutcome | 'outbid'> = {
   'bid-unreadable': 'unclear',
   'preview-stale': 'unclear',
   'cat-utxo-refused': 'unclear',
+  // Said before anything is signed or sent, or about a wallet other than this
+  // one: none of them is a node's answer.
+  'mint-coin-spent': 'unclear',
+  'transfer-coin-spent': 'unclear',
+  'accept-coin-spent': 'unclear',
+  'wallet-left': 'unclear',
+  'wallet-left-unpublished': 'unclear',
+  'wallet-not-connected': 'unclear',
+  'wallet-changed-transaction': 'unclear',
+  'wallet-changed-transaction-unpublished': 'unclear',
+  'wallet-signed-partly': 'unclear',
+  'wallet-signed-partly-unpublished': 'unclear',
+  'signed-psbt-unreadable': 'unclear',
+  'signed-psbt-unsigned': 'unclear',
+  'signed-psbt-different': 'unclear',
+  'signed-psbt-invalid': 'unclear',
+  'coin-details-differ': 'unclear',
+  'bid-value-differs': 'unclear',
+  'outpoint-spent': 'unclear',
 };
 
 /** The node's refusal as ordpool-sdk's `broadcastVia` words it: electrs answers each with 400. */

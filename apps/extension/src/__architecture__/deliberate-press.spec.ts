@@ -168,6 +168,7 @@ const notApproving: Record<string, Record<string, string[]>> = {
     'components/rpc-transaction-request/transaction-header.tsx': ['onPressRequestedByLink'],
     'features/cat21-confirmation/cat21-cat-unit-notice.tsx': ['() => openInNewTab(href)'],
     'features/cat21-confirmation/cat21-coin-content-line.tsx': ['() => openInNewTab(href)'],
+    'features/cat21-confirmation/cat21-counted-list.tsx': ['() => openInNewTab(href)'],
     'features/dialogs/edit-nonce-dialog/edit-nonce-dialog.tsx': ['() => openInNewTab(url)'],
     'features/psbt-signer/components/psbt-inputs-and-outputs/components/psbt-input-output-item.layout.tsx':
       ["() => handleOpenTxLink({ txid: txIdHoverLabel ?? '', })"],

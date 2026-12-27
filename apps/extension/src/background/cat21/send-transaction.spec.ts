@@ -36,13 +36,18 @@ const COIN = `${'11'.repeat(32)}:5`;
 /** A coin of somebody else, which no list of this wallet has. */
 const FOREIGN = `${'22'.repeat(32)}:5`;
 
-/** A legacy transaction that spends output 5 of each txid and pays `sats` to an empty script. */
+/** A signed legacy transaction that spends output 5 of each txid and pays `sats` to an empty script. */
 function rawTxPaying(sats: number, txids = ['11'.repeat(32)]): string {
   const value = new Uint8Array(8);
   new DataView(value.buffer).setUint32(0, sats, true);
-  const inputs = txids.map(txid => `${txid}0500000000ffffffff`).join('');
+  const inputs = txids.map(txid => `${txid}050000000151ffffffff`).join('');
   return `020000000${txids.length}${inputs}01${hex.encode(value)}00${'00'.repeat(4)}`;
 }
+/** How a server says that it took `rawTx`: with its txid. */
+function taken(rawTx: string): Response {
+  return new Response(spendOf(rawTx).txid);
+}
+
 const TX_A = rawTxPaying(1);
 const TX_B = rawTxPaying(2);
 
@@ -74,8 +79,8 @@ function browserSession() {
     Promise.reject<CoinSpend>(new Error('the network is not asked here'))
   );
   const condition = vi.fn((_order: SendOrder) => Promise.resolve());
-  const post = vi.fn((_url: string, _rawTx: string, _signal: AbortSignal) =>
-    Promise.resolve(new Response('ab'.repeat(32)))
+  const post = vi.fn((_url: string, rawTx: string, _signal: AbortSignal) =>
+    Promise.resolve(taken(rawTx))
   );
   const keepSent = vi.fn((_attempt: SpendAttempt, _rawTx: string) => Promise.resolve());
   function startWorker() {
@@ -152,7 +157,7 @@ describe('one place sends every transaction', () => {
     const seen: unknown[] = [];
     post.mockImplementationOnce(async () => {
       seen.push(await heldNow());
-      return new Response('ab'.repeat(32));
+      return taken(TX_A);
     });
     await send(order(TX_A));
     expect(seen).toEqual([{ [COIN]: 'unclear' }]);
@@ -360,9 +365,9 @@ describe('between the note of the coins and the sending', () => {
           return Promise.resolve();
         },
       ],
-      post() {
+      post(_url, rawTx) {
         steps.push('sent');
-        return Promise.resolve(new Response('ab'.repeat(32)));
+        return Promise.resolve(taken(rawTx));
       },
       keepSent() {
         steps.push('kept');
@@ -628,7 +633,7 @@ describe('the same transaction', () => {
     const second = { assertMaySend: vi.fn(), alsoStore: { second: 2 }, onJoined: vi.fn() };
     const both = [send(order(TX_A), first), send(order(TX_A), second)];
     await vi.waitFor(() => expect(post).toHaveBeenCalled());
-    answer.resolve(new Response('ab'.repeat(32)));
+    answer.resolve(taken(TX_A));
     expect(await Promise.all(both)).toEqual([spendOf(TX_A).txid, spendOf(TX_A).txid]);
     expect(first.onJoined).not.toHaveBeenCalled();
     expect(second.onJoined).toHaveBeenCalledTimes(1);
@@ -687,6 +692,7 @@ describe('what became of it', () => {
   });
 
   it.each([
+    ['the server names another transaction', () => Promise.resolve(taken(TX_B))],
     ['the server had a fault', () => Promise.resolve(new Response('oops', { status: 502 }))],
     ['another text of a busy server', () => Promise.resolve(new Response('busy', { status: 503 }))],
     ['it refuses us', () => Promise.resolve(new Response('forbidden', { status: 403 }))],
@@ -816,7 +822,7 @@ describe('the last look, once the coins are noted', () => {
     });
     post.mockImplementation((_url, rawTx) => {
       steps.push(rawTx === TX_A ? 'request' : 'the other request');
-      return Promise.resolve(new Response('ab'.repeat(32)));
+      return Promise.resolve(taken(rawTx));
     });
     const second = send(order(TX_A), {
       lastLook: () => {
@@ -872,7 +878,7 @@ describe('the last look, once the coins are noted', () => {
     post.mockImplementation(async () => {
       notes.push(structuredClone(items.get('cat21:spent-coins')));
       expect(await heldNow()).toEqual({ [COIN]: 'unclear' });
-      return new Response('ab'.repeat(32));
+      return taken(TX_A);
     });
     answer.reject(refusal);
     const [ofAgent, ofPerson] = await Promise.allSettled([agent, person]);
@@ -930,7 +936,7 @@ describe('the last look, once the coins are noted', () => {
     const hasJoined = Promise.withResolvers<void>();
     const later = send(order(TX_A), { onJoined: hasJoined.resolve });
     await hasJoined.promise;
-    request.resolve(new Response('ab'.repeat(32)));
+    request.resolve(taken(TX_A));
     const { txid } = spendOf(TX_A);
     expect(await Promise.all([person, later])).toEqual([txid, txid]);
     expect(post).toHaveBeenCalledTimes(1);

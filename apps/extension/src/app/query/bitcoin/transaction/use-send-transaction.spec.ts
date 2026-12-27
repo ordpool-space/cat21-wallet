@@ -371,7 +371,9 @@ describe('a storage that takes no write', () => {
     const tx = transaction();
     tx.updateOutput(0, { amount });
     const onError = vi.fn();
-    await window.broadcastTx({ tx: window.sign(tx).rawTx, delayTime: 0, onError });
+    const signed = window.sign(tx);
+    answer = Promise.resolve(new Response(signed.txid));
+    await window.broadcastTx({ tx: signed.rawTx, delayTime: 0, onError });
     return onError.mock.calls.flat().map((error: unknown) => error);
   }
   beforeEach(() => {
@@ -516,8 +518,8 @@ describe('a coin of somebody else, noted for a transaction nobody knows of', () 
     answer = Promise.resolve(new Response('oops', { status: 502 }));
     await expect(window.send(first.rawTx)).rejects.toBeInstanceOf(BroadcastOutcomeUnknownError);
 
-    answer = Promise.resolve(new Response('ab'.repeat(32)));
     const second = window.sign(transaction([other, foreign]));
+    answer = Promise.resolve(new Response(second.txid));
     vi.setSystemTime(Date.now() + RELEASE_MS);
     await expect(window.send(second.rawTx)).rejects.toMatchObject({ reason: 'coin-free-soon' });
     expect(posted).toHaveLength(1);
@@ -590,7 +592,7 @@ describe('the network a window sends on', () => {
     const window = await openWindow();
     const { rawTx, txid } = window.sign();
     expect(await window.send(rawTx)).toBe(txid);
-    expect(posted).toEqual(['http://localhost:3010']);
+    expect(posted).toEqual(['http://localhost:3011']);
   });
 
   it('is no other than the one that is set when no site named it', async () => {

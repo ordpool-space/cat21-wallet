@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { useSignalWhileShown } from '@app/common/hooks/use-signal-while-shown';
-import { classifyOutpointAt } from '@app/features/plain-send-coins/classify-coin';
+import { classifyReplacedInputAt } from '@app/features/plain-send-coins/classify-coin';
 import { contentIndexEndpoints } from '@app/features/plain-send-coins/content-index-endpoints';
 import { readCoinsOnNetwork } from '@app/features/psbt-signer/coin-on-network';
 import { useSigningNetwork } from '@app/features/psbt-signer/hooks/use-signing-network';
@@ -64,7 +64,13 @@ export function useBumpCheck(
         return { address, script: payment.script, publicKey, keyOrigin };
       },
       classify:
-        endpoints && (outpoint => classifyOutpointAt(outpoint, endpoints, { signal: signalNow() })),
+        endpoints &&
+        (outpoint =>
+          classifyReplacedInputAt(outpoint, endpoints, {
+            esploraApiUrl: bitcoinUrl,
+            pendingTxid: txid,
+            signal: signalNow(),
+          })),
       isConfirmed: txid => readIsConfirmed(bitcoinUrl, txid),
     });
   }

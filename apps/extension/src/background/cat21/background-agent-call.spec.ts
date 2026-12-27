@@ -22,11 +22,22 @@ import {
   type AgentPolicy,
   BroadcastOutcomeUnknownError,
   type CatUtxoContent,
+  type CatUtxoUnknownCause,
+  FundingNotReadyError,
+  OrdHttpStatusError,
+  createBid,
+  executeMint,
+  executeTransfer,
   parseCatId,
 } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { WalletDefaultNetworkConfigurationIds, defaultNetworksKeyedById } from '@leather.io/models';
+import {
+  BITCOIN_API_BASE_URL_MAINNET,
+  BITCOIN_API_BASE_URL_TESTNET3,
+  WalletDefaultNetworkConfigurationIds,
+  defaultNetworksKeyedById,
+} from '@leather.io/models';
 
 import { createBidAttempt } from '@shared/cat21/bid-refusals';
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
@@ -66,6 +77,17 @@ import { NewLedgerNotStoredError, RecordDamagedError, createSpendLedger } from '
 import { RELEASE_MS, SECOND_LOOK_MS, createSpentCoins } from './spent-coins';
 import type { Cat21Intent } from './types';
 import { createWalletChangeMark } from './wallet-change-mark';
+
+// The SDK as it is; one action can be made to end with an error of the SDK.
+vi.mock('ordpool-sdk/core', async importOriginal => {
+  const actual = await importOriginal<typeof import('ordpool-sdk/core')>();
+  return {
+    ...actual,
+    executeMint: vi.fn(actual.executeMint),
+    executeTransfer: vi.fn(actual.executeTransfer),
+    createBid: vi.fn(actual.createBid),
+  };
+});
 
 // The decryption key access runs, observed: the same function, a spy around it.
 vi.mock('@stacks/encryption', async importOriginal => {
@@ -124,6 +146,7 @@ const CAT: Cat21OrdCat = {
 function onlyTheCat(outpoint: string): CatUtxoContent {
   return {
     indexed: true,
+    spent: false,
     assets: [{ kind: 'cat', catId: CAT_ID, number: 7, satpoint: `${outpoint}:0`, sat: 5_000 }],
     runeNames: [],
     runeBalances: null,
@@ -1010,6 +1033,80 @@ it('an agent hears that the outcome is unknown when the notes cannot be read, an
   expect(await ledger.spentToday(ACCOUNT_ID)).toBeGreaterThan(0);
 });
 
+describe('a call while the coins are still being checked', () => {
+  const sentence = 'Still checking what the funding coins hold. Try again in a moment.';
+  it.each([
+    {
+      name: 'a mint',
+      type: 'cat21_mint',
+      action: executeMint,
+      cat: CAT,
+      payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2 },
+    },
+    {
+      name: 'a transfer',
+      type: 'cat21_transfer',
+      action: executeTransfer,
+      cat: CAT,
+      payload: { catId: CAT_ID, recipient: BIP84_SECOND_ADDRESS, feeRate: 2 },
+    },
+    {
+      name: 'a bid',
+      type: 'cat21_place_bid',
+      action: createBid,
+      cat: { ...CAT, address: BIP84_SECOND_ADDRESS },
+      payload: {
+        catId: CAT_ID,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
+        catNumber: 7,
+        bidSats: 30_000,
+        sellerPaymentAddress: BIP84_SECOND_ADDRESS,
+        feeRate: 2,
+      },
+    },
+  ])(
+    '$name books, signs and holds nothing, and the same call goes through after it',
+    async ({ type, action, cat, payload }) => {
+      const { wires, ledger, broadcast, postBid, session } = await harness({ cat });
+      const signed = vi.fn();
+      const { signerFor } = wires;
+      wires.signerFor = (...args) => {
+        const signer = signerFor(...args);
+        return {
+          ...signer,
+          signSilently: (...asked) => {
+            signed();
+            return signer.signSilently(...asked);
+          },
+          signBidInputs: (...asked) => {
+            signed();
+            return signer.signBidInputs(...asked);
+          },
+        };
+      };
+      const call = { type, payload: { ...payload, mode: 'autonomous' as const } };
+      vi.mocked(action).mockRejectedValueOnce(
+        new FundingNotReadyError('funding-scanning', sentence)
+      );
+      expect(await runAutonomousCat21Call(call, wires)).toEqual({
+        ok: false,
+        value: { reason: 'intent-invariant-violated', detail: `funding-scanning: ${sentence}` },
+      });
+      expect(signed).not.toHaveBeenCalled();
+      expect(broadcast).not.toHaveBeenCalled();
+      expect(postBid).not.toHaveBeenCalled();
+      expect(session).toEqual(new Map());
+      expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+
+      expect(await runAutonomousCat21Call(call, wires)).toMatchObject({ ok: true });
+      expect(signed).toHaveBeenCalledTimes(1);
+      expect(session.size).toBeGreaterThan(0);
+      expect(await ledger.spentToday(ACCOUNT_ID)).toBeGreaterThan(0);
+    }
+  );
+});
+
 describe('a bid books before the buyer signs', () => {
   it("books the bid, the seller's cat coin and the fee: own inputs minus change", async () => {
     const sellerCat: Cat21OrdCat = { ...CAT, address: BIP84_SECOND_ADDRESS };
@@ -1147,7 +1244,10 @@ describe('a bid, which the seller finishes and sends', () => {
 
 describe('a bid whose post failed', () => {
   const SECOND = { txid: 'ac'.repeat(32), vout: 0, value: 200_000 };
-  function bidOf(bidSats: number, over: { feeRate?: number; sellerPaymentAddress?: string } = {}) {
+  function bidOf(
+    bidSats: number,
+    over: { feeRate?: number; sellerPaymentAddress?: string; expectedCatIds?: string[] } = {}
+  ) {
     return {
       type: 'cat21_place_bid',
       payload: {
@@ -1272,6 +1372,43 @@ describe('a bid whose post failed', () => {
     expect([inputOf(first, 0), inputOf(second, 0)]).toEqual([`${CAT_TXID}:0`, `${CAT_TXID}:0`]);
   });
 
+  it('is signed anew when a cat on the coin has another number, and only one of the two can go through', async () => {
+    const all = await buyer();
+    const { wires, postBid } = all;
+    const secondCat = parseCatId('cc'.repeat(32));
+    let number = 8;
+    const ports = wires.contentPorts;
+    wires.contentPorts = (...args) => ({
+      ...ports(...args),
+      catUtxoContent: {
+        inspectCatUtxo(outpoint: string) {
+          const content = onlyTheCat(outpoint);
+          const cat = { kind: 'cat' as const, catId: secondCat, number, sat: 5_000 };
+          const assets = [...content.assets, { ...cat, satpoint: `${outpoint}:0` }];
+          return Promise.resolve({ ...content, assets });
+        },
+      },
+    });
+    const bid = bidOf(30_000, { expectedCatIds: [CAT_ID, secondCat] });
+    postBid.mockRejectedValueOnce(new Error('network-error'));
+    expect(await runAutonomousCat21Call(bid, wires)).toMatchObject({ ok: false });
+    number = 9;
+    expect(await runAutonomousCat21Call(bid, wires)).toMatchObject({ ok: true });
+    expect(postBid.mock.calls.map(([{ cats }]) => cats)).toEqual([
+      [7, 8],
+      [7, 9],
+    ]);
+    const both = posted(postBid);
+    expect(new Set(both).size).toBe(2);
+    for (const psbt of both) {
+      expect(inputOf(psbt, 0)).toBe(`${CAT_TXID}:0`);
+      // The buyer signs the whole transaction, the coin of the cat with it.
+      const [signature] =
+        btc.Transaction.fromPSBT(Buffer.from(psbt, 'base64')).getInput(1).finalScriptWitness ?? [];
+      expect(signature.at(-1)).toBe(btc.SigHash.ALL);
+    }
+  });
+
   it('holds the only coin: a higher bid says why and when to try again', async () => {
     const { wires, postBid, ledger, booked } = await failedOnce(POLICY, [FUNDING]);
     expect(await runAutonomousCat21Call(bidOf(31_000), wires)).toMatchObject({
@@ -1391,6 +1528,25 @@ describe('a bid whose post failed', () => {
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(booked);
     const { held } = await wires.touchedAmong([FUNDING, SECOND].map(outpointOf));
     expect([...held.keys()]).toEqual([outpointOf(FUNDING)]);
+  });
+
+  it('refused for its network fee: the same request is refused again, a higher rate is a new bid', async () => {
+    const code = 'psbt-fee-below-minimum';
+    const { bid, postBid, ledger, wires } = await refusedWith(code, code);
+    const refusal =
+      'bid-post-failed: psbt-fee-below-minimum. The orderbook did not take the bid, so it is not posted. Its network fee is lower than nodes accept. The same request is refused again; one with a higher fee rate makes a new bid.';
+    expect(await bid()).toBe(refusal);
+    const booked = await ledger.spentToday(ACCOUNT_ID);
+    expect(await bid()).toBe(refusal);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(booked);
+    expect(await runAutonomousCat21Call(bidOf(30_000, { feeRate: 3 }), wires)).toMatchObject({
+      ok: true,
+      value: { kind: 'bid', bidSats: 30_000 },
+    });
+    const [first, second, third] = posted(postBid);
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBeGreaterThan(2 * booked);
   });
 
   it('remembers a try that ended open when a later one is refused', async () => {
@@ -2074,14 +2230,20 @@ describe('an ask over MCP is published by the wallet', () => {
     const contentPorts = vi.fn(ports);
     wires.contentPorts = contentPorts;
     await runAutonomousCat21Call(askCall, wires);
-    expect(contentPorts).toHaveBeenCalledWith('mainnet');
+    expect(contentPorts).toHaveBeenCalledWith({
+      mode: 'mainnet',
+      bitcoinUrl: BITCOIN_API_BASE_URL_MAINNET,
+    });
 
     // On a test network the account's network goes through too, never a fixed one.
     const onTestnet = await harness({ root: await storedRoot({ networkId: 'testnet' }) });
     const testnetPorts = vi.fn(onTestnet.wires.contentPorts);
     onTestnet.wires.contentPorts = testnetPorts;
     await runAutonomousCat21Call(askCall, onTestnet.wires);
-    expect(testnetPorts).toHaveBeenCalledWith('testnet');
+    expect(testnetPorts).toHaveBeenCalledWith({
+      mode: 'testnet',
+      bitcoinUrl: BITCOIN_API_BASE_URL_TESTNET3,
+    });
   });
 
   it('signs the orderbook session with the wallet signer: only the fixed session message', async () => {
@@ -2780,8 +2942,8 @@ describe('the limits are read once more right before what the agent signed leave
   it('a request that is on its way ends as it does without a change', async () => {
     const all = await account();
     const { broadcast, switchAgentModeOff } = all;
-    const txid = 'cd'.repeat(32);
-    broadcast.mockImplementationOnce(() => {
+    broadcast.mockImplementationOnce(rawHex => {
+      const { id: txid } = btc.Transaction.fromRaw(hex.decode(rawHex));
       switchAgentModeOff();
       return Promise.resolve({ txid, channel: 'mempool' });
     });
@@ -3547,5 +3709,53 @@ describe('the end of a call without a window', () => {
     expect(sign).not.toHaveBeenCalled();
     expect(postBid).toHaveBeenCalledTimes(1);
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(booked);
+  });
+});
+
+describe('an autonomous call for a cat whose coin the indexes do not tell about', () => {
+  const sentence = `The contents of a coin could not be read just now, so nothing was signed. Try the same request again later. If the coin still cannot be read then, stop: only the person who owns the wallet can decide. What they would have to confirm: I know that the contents of this coin could not be checked, so the cat may not be on it, and whatever is on it goes to the recipient (${BIP84_SECOND_ADDRESS}).`;
+  it.each<[string, CatUtxoUnknownCause, () => Promise<CatUtxoContent>]>([
+    [
+      'no answer',
+      { kind: 'read-failed', detail: 'no answer' },
+      () => Promise.reject(new Error('no answer')),
+    ],
+    [
+      'an error status',
+      { kind: 'http-status', status: 503, detail: 'returned 503' },
+      () => Promise.reject(new OrdHttpStatusError('returned 503', 503, 'http://ord.test')),
+    ],
+    [
+      'a coin that is not indexed',
+      { kind: 'not-indexed' },
+      () => Promise.resolve({ ...onlyTheCat(`${CAT_TXID}:0`), indexed: false, assets: [] }),
+    ],
+  ])('%s: is told what an agent can do, and the cause', async (_label, cause, inspectCatUtxo) => {
+    const { wires, broadcast } = await harness();
+    wires.contentPorts = () => ({
+      classifyOutpoint: () => Promise.resolve('clean' as const),
+      catUtxoContent: { inspectCatUtxo },
+    });
+    const transfer = {
+      type: 'cat21_transfer',
+      payload: {
+        catId: CAT_ID,
+        recipient: BIP84_SECOND_ADDRESS,
+        feeRate: 2,
+        mode: 'autonomous' as const,
+      },
+    };
+    const result = await runAutonomousCat21Call(transfer, wires);
+    expect(result).toMatchObject({
+      ok: false,
+      value: {
+        reason: 'cat-utxo-refused',
+        detail: sentence,
+        catUtxoRefused: { reason: 'content-unknown', message: sentence, unknownCause: cause },
+        consentFacts: { code: 'content-unknown', userMessage: sentence },
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain('confirm below');
+    expect(broadcast).not.toHaveBeenCalled();
   });
 });

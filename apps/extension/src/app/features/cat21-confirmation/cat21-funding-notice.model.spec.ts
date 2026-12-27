@@ -59,6 +59,7 @@ const empty: UtxoAssetDetail = {
   runeBalances: null,
   rareSats: [],
   incomplete: false,
+  moreRareSats: false,
 };
 
 /**
@@ -69,6 +70,7 @@ const MAINNET: FundingViewContext = {
   feeRate: 5,
   linkFor: (kind, ref) => defaultCoinLink(kind, ref),
   topology: 'separate-payment-address',
+  fiat: null,
 };
 
 /** The mainnet context once a rune's etching txid has resolved, as the route's `linkFor` does. */
@@ -248,7 +250,7 @@ describe('describeFundingNotice', () => {
   it('expert-required, cause unnamed-assets: the opened list says how to go on, in the SDK words', () => {
     const picker = describeFundingPicker(blockedWithCoin('unnamed-assets', UNNAMED_COIN), MAINNET);
     expect(picker?.listLine).toBe(
-      'No plain coin covers this. Pick one of the coins below to pay with it anyway, or send plain bitcoin to your payment address.'
+      'Pick one of the coins below to pay with it, or send plain bitcoin to your payment address.'
     );
   });
 
@@ -309,6 +311,7 @@ describe('describeFundingNotice', () => {
       // The scan lists every rare sat, the rarest (`rareSat`) among them.
       rareSats: [{ sat: '1', offset: 0, block: 5, kind: 'epic' }],
       incomplete: false,
+      moreRareSats: false,
     };
     const blocked = describeFundingNotice(expertRequired('named-assets', assets));
     const notice = describeFundingNotice(assetNotice(assets));
@@ -318,9 +321,27 @@ describe('describeFundingNotice', () => {
     const oneAddress = { ...MAINNET, topology: 'one-address-for-everything' as const };
     const blockedText = fundingNoticeText(blocked, oneAddress);
     expect(blockedText?.assetLines).toEqual(fundingNoticeText(notice, MAINNET)?.assetLines);
-    expect(blockedText?.heading).toBe('This payment uses a coin that carries assets');
+    expect(blockedText?.heading).toBe('Choose a coin for this payment');
     // The layout line says why nothing is spent on its own.
     expect(blockedText?.layoutLine).toBe('Your wallet keeps bitcoin and assets at one address.');
+  });
+
+  it('expert-required, cause many-assets: held on either kind of account, each kind as one count with every asset behind it', () => {
+    const inscriptionIds = Array.from(
+      { length: 300 },
+      (_, position) => `${(position + 1).toString(16).padStart(64, '0')}i0`
+    );
+    const blocked = describeFundingNotice(
+      expertRequired('many-assets', { ...empty, inscriptionIds })
+    );
+    if (blocked.kind !== 'assets-blocked')
+      throw new Error(`expected a notice, got ${blocked.kind}`);
+    expect(isApproveBlocked(blocked)).toBe(true);
+    for (const topology of ['separate-payment-address', 'one-address-for-everything'] as const) {
+      const text = fundingNoticeText(blocked, { ...MAINNET, topology });
+      expect(text?.assetLines.map(line => line.text)).toEqual(['300\u00A0inscriptions']);
+      expect(text?.assetLines[0].items?.map(line => line.parts?.id)).toEqual(inscriptionIds);
+    }
   });
 
   it('expert-required, cause null: CTA HELD', () => {
@@ -393,7 +414,7 @@ describe('describeFundingNotice', () => {
     const lines = fundingNoticeText(model, MAINNET)?.assetLines ?? [];
     expect(lines.map(line => line.parts)).toEqual([
       { kind: 'inscription', label: 'Inscription', id: INSCRIPTION_ID, short: 'abababab…abababi0' },
-      { kind: 'rune', label: 'Rune UNCOMMON•GOODS, amount unknown', id: null, short: null },
+      { kind: 'rune', label: 'Rune UNCOMMON•GOODS (amount unknown)', id: null, short: null },
     ]);
   });
 
@@ -443,12 +464,12 @@ describe('describeFundingNotice', () => {
     if (model.kind !== 'assets') throw new Error('expected assets');
     expect(fundingNoticeText(model, MAINNET)?.assetLines).toEqual([
       {
-        text: 'Rune UNCOMMON•GOODS, amount unknown',
-        title: 'Rune UNCOMMON•GOODS, amount unknown',
+        text: 'Rune UNCOMMON•GOODS (amount unknown)',
+        title: 'Rune UNCOMMON•GOODS (amount unknown)',
         href: null,
         parts: {
           kind: 'rune',
-          label: 'Rune UNCOMMON•GOODS, amount unknown',
+          label: 'Rune UNCOMMON•GOODS (amount unknown)',
           id: null,
           short: null,
         },
@@ -525,7 +546,7 @@ describe('describeFundingNotice', () => {
     if (model.kind !== 'assets') throw new Error('expected assets');
     expect(fundingNoticeText(model, MAINNET)?.assetLines.map(line => line.text)).toEqual([
       'Inscription abababab…abababi0',
-      'Rune UNCOMMON•GOODS, amount unknown',
+      'Rune UNCOMMON•GOODS (amount unknown)',
       'A cat, number unknown',
       'Epic sat from block\u00A05',
     ]);
@@ -830,9 +851,9 @@ describe('describeFundingPicker', () => {
       {
         card: {
           outpoint: `${CLEAN.txid}:0`,
-          amountLabel: '40\u00A0000\u00A0sat',
+          amountLabel: '40\u00A0000\u00A0sats',
           badge: 'Recommended',
-          feeLine: 'Fee\u00A01\u00A0234\u00A0sat',
+          feeLine: 'Fee\u00A01\u00A0234\u00A0sats',
           outpointLine: '11111111…11111111:0',
           outpointTitle: `${CLEAN.txid}:0`,
           contentLines: [{ text: 'Plain bitcoin', title: null, href: null }],
@@ -848,9 +869,9 @@ describe('describeFundingPicker', () => {
       {
         card: {
           outpoint: `${NAMED_COIN.txid}:2`,
-          amountLabel: '70\u00A0000\u00A0sat',
+          amountLabel: '70\u00A0000\u00A0sats',
           badge: null,
-          feeLine: 'Fee\u00A01\u00A0300\u00A0sat',
+          feeLine: 'Fee\u00A01\u00A0300\u00A0sats',
           outpointLine: '33333333…33333333:2',
           outpointTitle: `${NAMED_COIN.txid}:2`,
           contentLines: [
@@ -889,11 +910,11 @@ describe('describeFundingPicker', () => {
       MAINNET
     );
     expect(model?.rows[0].card.feeLine).toBe(
-      'Fee\u00A01\u00A0454\u00A0sat, including\u00A0210\u00A0sat of change too small to send back'
+      'Fee\u00A01\u00A0454\u00A0sats, including\u00A0210\u00A0sats of change too small to send back'
     );
   });
 
-  it('a coin that cannot pay is not pickable, with the SDK reason naming the rate or the builder reason', () => {
+  it('a coin that cannot pay is not pickable, with the SDK’s sentence, never the text of an error', () => {
     const model = describeFundingPicker(
       ready({
         candidates: [CLEAN, TOO_SMALL],
@@ -920,7 +941,7 @@ describe('describeFundingPicker', () => {
       MAINNET
     );
     expect(refused?.rows[0].card.disabledReason).toBe(
-      'Can’t be picked: output below the dust floor'
+      'Can’t be picked: the transaction cannot be built with this coin.'
     );
   });
 
@@ -1117,6 +1138,20 @@ describe('errorBesideNotice', () => {
     ).toBeNull();
   });
 
+  it('drops the error for a coin that has gone beside the "can\'t fund" notice, and keeps it once a coin pays', () => {
+    const coinChanged = {
+      message: 'The funding coin changed since you reviewed it.',
+      code: refusalCode({
+        reason: 'funding-selection-changed',
+        detail: 'The selected funding UTXO aaaa…aaaa:0 is no longer available.',
+      }),
+    };
+    expect(errorBesideNotice(coinChanged.message, coinChanged.code, insufficient, null)).toBeNull();
+    expect(errorBesideNotice(coinChanged.message, coinChanged.code, assets, null)).toBe(
+      coinChanged.message
+    );
+  });
+
   it('drops the error for the limit the box names, whatever the amounts in it', () => {
     const boxLimit = refusalCode({
       reason: 'policy-denied',
@@ -1260,12 +1295,14 @@ describe('the landing check in the coin list and the notice', () => {
     code: 'funding-sat-unconfirmed',
     userMessage:
       'The coin paying for this mint carries Inscription abababab…abababi0 on the sat the new cat goes onto. Confirm it below to use this coin.',
+    userMessageCounts: [],
     kind: 'confirm',
   };
   const HARD: LandingRefusal = {
     code: 'funding-sat-unconfirmed',
     userMessage:
       'The coin paying for this mint carries Cat #9 on the sat the new cat goes onto, so it is not used.',
+    userMessageCounts: [],
     kind: 'hard',
   };
   function coin(n: number, extra: Partial<FundingCandidate> = {}): FundingCandidate {
@@ -1314,15 +1351,26 @@ describe('the landing check in the coin list and the notice', () => {
     expect(rowOf(state, NOT_READ).landingRefusal).toBeNull();
   });
 
+  it('a recommended coin the landing check refuses outright shows no badge, usable or not', () => {
+    for (const recommendedUsable of [true, false]) {
+      const state = listed({
+        candidates: [HARD_COIN],
+        recommended: HARD_COIN,
+        recommendedUsable,
+      });
+      expect(rowOf(state, HARD_COIN).card.badge).toBeNull();
+    }
+  });
+
   it('recommendedUsable false: the recommended coin shows no badge', () => {
-    const usable = listed({ candidates: [HARD_COIN], recommended: HARD_COIN });
-    expect(rowOf(usable, HARD_COIN).card.badge).toBe('Best fit');
+    const usable = listed({ candidates: [CONFIRM_COIN], recommended: CONFIRM_COIN });
+    expect(rowOf(usable, CONFIRM_COIN).card.badge).toBe('Best fit');
     const refused = listed({
-      candidates: [HARD_COIN],
-      recommended: HARD_COIN,
+      candidates: [CONFIRM_COIN],
+      recommended: CONFIRM_COIN,
       recommendedUsable: false,
     });
-    expect(rowOf(refused, HARD_COIN).card.badge).toBeNull();
+    expect(rowOf(refused, CONFIRM_COIN).card.badge).toBeNull();
   });
 
   const OTHER_INSCRIPTION = `${'ef'.repeat(32)}i0`;

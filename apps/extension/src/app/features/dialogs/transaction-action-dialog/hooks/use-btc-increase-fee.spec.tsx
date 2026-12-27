@@ -82,7 +82,7 @@ vi.mock('@app/store/networks/networks.selectors', () => ({
   }),
 }));
 vi.mock('@app/features/plain-send-coins/classify-coin', () => ({
-  classifyOutpointAt: collaborators.classify,
+  classifyReplacedInputAt: collaborators.classify,
 }));
 vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin-keychain', () => ({
   useBitcoinScureLibNetworkConfig: () => btc.NETWORK,
@@ -280,6 +280,51 @@ describe('useBtcIncreaseFee', () => {
     expect(collaborators.broadcast).not.toHaveBeenCalled();
   });
 
+  it("asks who spends each input of this transaction at the network's own bitcoin API", async () => {
+    const { result } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+    expect(
+      collaborators.classify.mock.calls.map(([outpoint, , options]) => [outpoint, options])
+    ).toEqual([
+      [
+        `${ORIGINAL_INPUT.txid}:${ORIGINAL_INPUT.vout}`,
+        expect.objectContaining({
+          esploraApiUrl: 'https://esplora.test/api',
+          pendingTxid: original.txid,
+        }),
+      ],
+    ]);
+  });
+
+  it.each([
+    [
+      'confirmed',
+      { spentBy: original.txid, height: 850_000 },
+      'The fee cannot be raised any more, because this transaction has confirmed.',
+    ],
+    [
+      'replaced',
+      { spentBy: 'e'.repeat(64), height: null },
+      'The fee cannot be raised any more, because another transaction has replaced this one.',
+    ],
+    [
+      'gone from the server',
+      { spentBy: null, height: null },
+      'The fee cannot be raised right now, because the server does not know this transaction.',
+    ],
+  ])(
+    'a transaction %s while the dialog was open signs nothing and says so',
+    async (_, answer, message) => {
+      const { result } = renderBump(original);
+      await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+      collaborators.classify.mockResolvedValue(answer);
+      await result.current.onSubmit({ feeRate: '10' }, () => '10');
+      expect(collaborators.toastError).toHaveBeenCalledWith(message);
+      expect(collaborators.sign).not.toHaveBeenCalled();
+      expect(collaborators.broadcast).not.toHaveBeenCalled();
+    }
+  );
+
   it('checks again on Submit: a transaction that spends from it since signs nothing', async () => {
     const { result } = renderBump(original);
     await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
@@ -450,7 +495,7 @@ describe('useBtcIncreaseFee', () => {
     answerEveryRead(original);
     const read = Promise.withResolvers<typeof coinSet>();
     collaborators.readFreshUtxos.mockReturnValue(read.promise);
-    // A check whose caller has gone is rejected, as `classifyOutpointAt` does.
+    // A check whose caller has gone is rejected, as `classifyReplacedInputAt` does.
     function classifyForCaller(
       _outpoint: string,
       _indexes: unknown,

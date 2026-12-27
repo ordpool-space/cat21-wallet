@@ -4,7 +4,7 @@ import type { AssetConsent } from 'ordpool-sdk/core';
 
 import { Callout } from '@leather.io/ui';
 
-import { Cat21AssetConsent } from '@app/features/cat21-confirmation/cat21-asset-consent';
+import { ConsentBox } from '@app/features/cat21-confirmation/consent-box';
 
 import { coinOnNetworkCopy } from '../coin-on-network';
 import { useAmountText } from '../hooks/use-amount-text';
@@ -62,7 +62,7 @@ export function PsbtUnknownFee({ fee, given, onChange, isOff }: PsbtUnknownFeePr
               </styled.span>
             )}
             {token === null ? null : (
-              <Cat21AssetConsent
+              <ConsentBox
                 request={{ token, statements: [unknownFeeCopy.consent] }}
                 consents={given}
                 onChange={onChange}

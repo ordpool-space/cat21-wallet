@@ -266,7 +266,10 @@ function SignedInputLine({ content, linkFor, onRetry }: SignedInputLineProps) {
     // A partial scan: the SDK's box words for a coin whose contents could not
     // be checked, its heading over what it did find (`fundingNoticeView`).
     const partial = content.assets.incomplete
-      ? fundingNoticeView({ bucket: 'assets', assets: content.assets }, { linkFor })
+      ? fundingNoticeView(
+          { bucket: 'assets', assets: content.assets },
+          { status: 'asset-notice', linkFor }
+        )
       : null;
     const lines = partial ? partial.assetLines : coinAssetLines(content.assets, { linkFor });
     return (
