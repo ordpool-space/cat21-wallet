@@ -71,3 +71,5 @@ it.each([
   act(() => void vi.advanceTimersByTime(1_000));
   expect(confirm().disabled).toBe(false);
 });
+
+it.todo('names the network of the request when it is not mainnet');
