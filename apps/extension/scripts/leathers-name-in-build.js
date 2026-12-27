@@ -40,9 +40,8 @@ const exceptions = [
     { contentScript: 1 },
   ],
   ['LeatherProvider', provider, { pages: 1, background: 1, inpage: 1 }],
-  [/^(?:The provider object is deprecated\. )?Use `?LeatherProvider\b/u, provider, { inpage: 4 }],
+  ['The provider object is deprecated. Use `LeatherProvider` instead', provider, { inpage: 1 }],
   ['Unable to set LeatherProvider', provider, { inpage: 1 }],
-  [/^WARNING: Legacy request to CAT-21 wallet detected/u, provider, { inpage: 1 }],
   ['https://leather.io/install-extension', sdk, { pages: 1, background: 1 }],
   [/^https:\/\/leather\.io\/?$/u, sdk, { pages: 3, background: 3 }],
   [/^Alby does not support per-input signing yet/u, sdk, { pages: 4, background: 4 }],
@@ -85,11 +84,7 @@ const exceptions = [
     'the client in a request',
     { pages: 4, background: 2 },
   ],
-  [
-    /^(?:prefix|walletProvider|a name of an enum): leather$/iu,
-    internal,
-    { pages: 10, background: 6 },
-  ],
+  [/^(?:prefix|a name of an enum): leather$/iu, internal, { pages: 9, background: 6 }],
   ['Leather API (', internal, { pages: 1, background: 1 }],
   [
     /^Leather(?:ApiError|Lettermark|LogomarkIcon|LettermarkIcon)$/u,
