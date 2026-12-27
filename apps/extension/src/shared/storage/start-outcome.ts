@@ -13,6 +13,11 @@ export interface StartOutcome {
   isCopyUnread: boolean;
   /** The wallet was brought back from its copy, and nobody closed that notice yet. */
   hasComeBack: boolean;
+  /**
+   * The storage failed or gave no answer before the two were compared, so nobody knows whether
+   * the wallet may open. No window opens it, and nobody signs with it, before a comparison.
+   */
+  isNotCompared: boolean;
 }
 
 export const nothingToSay: StartOutcome = {
@@ -20,6 +25,7 @@ export const nothingToSay: StartOutcome = {
   walletId: null,
   isCopyUnread: false,
   hasComeBack: false,
+  isNotCompared: false,
 };
 
 let outcome = nothingToSay;

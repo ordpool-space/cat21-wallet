@@ -13,6 +13,7 @@ import { browserStorage, lockManager } from '@tests/unit/browser-storage';
 import { freshLimits } from '@tests/unit/fresh-limits';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { nothingToSay } from './start-outcome';
 import { copiedWalletOf } from './wallet-copy';
 import { walletIdOf } from './wallet-of-window';
 
@@ -1339,7 +1340,7 @@ describe('a wallet that comes back from its copy', () => {
   });
   it('is said by every start until the person closed the notice, and not after that', async () => {
     start({}, copyOf(A));
-    const cameBack = { stop: null, walletId: idOf(A), isCopyUnread: false, hasComeBack: true };
+    const cameBack = { ...nothingToSay, walletId: idOf(A), hasComeBack: true };
     expect(await workerStarts()).toEqual(cameBack);
     expect(await workerStarts()).toEqual(cameBack);
     vi.resetModules();
@@ -1917,8 +1918,64 @@ describe('the service worker beside a stored wallet it stopped for', () => {
   });
 });
 
+describe('a start whose storage fails before the wallet was compared', () => {
+  /** The key as whoever signs reads it, after a start of the service worker that knows nothing. */
+  async function signingAfterNoAnswer() {
+    const { unlockedSessionAfter } = await worker();
+    const { startStoredWallet } = await import('./start-stored-wallet');
+    browser.local.before.set('get', failing);
+    const starting = startStoredWallet();
+    expect(await starting).toMatchObject({ stop: null, isNotCompared: true });
+    browser.local.before.clear();
+    const session = unlockedSessionAfter(starting);
+    return () => session.get('encryptionKey');
+  }
+  const goneA = { ...nothingNoted, gone: [idOf(A)] };
+
+  it.each<[string, Record<string, unknown>, unknown]>([
+    ['is one of two', {}, copyOf(B)],
+    ['is gone', { [NOTES]: goneA }, copyOf(null)],
+    ['is gone, and nobody knows the copy', { [NOTES]: goneA }, { version: 2 }],
+    ['is gone, and another one takes its place', { [NOTES]: goneA }, copyOf(B)],
+  ])(
+    'compares before the first key: nobody signs with a wallet that %s',
+    async (_is, notes, copy) => {
+      start({ [ROOT]: A, ...notes }, copy);
+      await browser.session.put(unlockOf(A));
+      expect(await (await signingAfterNoAnswer())()).toEqual({});
+    }
+  );
+  it('compares once for all who ask, and signs for a wallet that opens', async () => {
+    start({ [ROOT]: A }, copyOf(null));
+    await browser.session.put(unlockOf(A));
+    const keyNow = await signingAfterNoAnswer();
+    const key = { encryptionKey: 'of the unlock' };
+    expect(await Promise.all([keyNow(), keyNow()])).toEqual([key, key]);
+    expect(await keyNow()).toEqual(key);
+    // The comparison made the copy, once.
+    expect(database.all()).toEqual({ wallet: copyOf(A) });
+    expect(database.durabilities).toEqual(['strict']);
+  });
+  it('signs for nobody while the storage goes on failing, and compares again when asked', async () => {
+    start({ [ROOT]: A }, copyOf(A));
+    await browser.session.put(unlockOf(A));
+    const keyNow = await signingAfterNoAnswer();
+    browser.local.before.set('get', failing);
+    expect(await keyNow()).toEqual({});
+    browser.local.before.clear();
+    expect(await keyNow()).toEqual({ encryptionKey: 'of the unlock' });
+  });
+  it('opens no window, also when the storage answers right after it', async () => {
+    start({ [ROOT]: A }, copyOf(B));
+    const answers = [failing];
+    browser.local.before.set('get', () => answers.pop()?.());
+    expect(await opened()).toBe('StoredWalletError: unreadable');
+    expect(answers).toEqual([]);
+  });
+});
+
 describe('a start that opens the wallet', () => {
-  const opens = { stop: null, walletId: idOf(A), isCopyUnread: false, hasComeBack: false };
+  const opens = { ...nothingToSay, walletId: idOf(A) };
   it.each<[string, unknown, boolean, (() => void)?]>([
     ['holds the same wallet', copyOf(A), false],
     ['holds none', copyOf(null), false],
@@ -2089,7 +2146,6 @@ describe('the time and the turn', () => {
     start({ [ROOT]: A }, copyOf(A));
     await browser.session.put(unlockOf(A));
     const { unlockedSession, unlockedSessionAfter } = await worker();
-    const { nothingToSay } = await import('./start-outcome');
     const compared = Promise.withResolvers<typeof nothingToSay>();
     const answered = vi.fn();
     const answer = unlockedSessionAfter(compared.promise).get('encryptionKey').then(answered);

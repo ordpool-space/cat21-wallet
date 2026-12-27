@@ -144,7 +144,10 @@ async function matchCopy(
   return false;
 }
 
-/** `tell` hears what the window has to say, and hears it anew when a later step changes that. */
+/**
+ * `tell` hears what the window has to say, first as soon as the two are compared, and hears it anew
+ * when a later step changes that.
+ */
 async function compareAndAct(
   turn: StartTurn,
   until: AbortSignal,
@@ -154,6 +157,7 @@ async function compareAndAct(
   const [found, copy] = await Promise.all([turn.read(), readCopy(until)]);
   const stored = storedPlace(found);
   const verdict = compareAtStart({ stored, copy: copy.place });
+  tell({});
   const walletId = found.id ?? null;
   if (verdict.do === 'stop') tell({ stop: verdict.because, walletId });
   if (verdict.do === 'stop' || verdict.do === 'open-as-it-is' || !('notes' in stored)) return;
@@ -215,7 +219,7 @@ function kindOf(error: unknown) {
 /** Never fails, see above. */
 export async function startStoredWallet(): Promise<StartOutcome> {
   if (!hasSecondCopy) return nothingToSay;
-  let outcome = nothingToSay;
+  let outcome: StartOutcome = { ...nothingToSay, isNotCompared: true };
   const limit = new AbortController();
   const timer = setTimeout(() => limit.abort(new StoredWalletError('silent')), BESIDE_LIMIT_MS);
   try {
@@ -261,12 +265,23 @@ export async function noteInstallation(): Promise<void> {
 
 /**
  * The session for whoever signs in the service worker: nobody does before `start` has ended, and
- * nobody with the wallet it stopped for. Another one that is stored later is not that one.
+ * nobody with the wallet it stopped for. Another one that is stored later is not that one. When
+ * the storage failed before the wallet was compared, it is compared now, and until that is done
+ * nobody signs. All who ask at the same time wait for one comparison.
  */
 export function unlockedSessionAfter(start: Promise<StartOutcome>): typeof unlockedSession {
+  let latest = start;
+  async function compared() {
+    const asked = latest;
+    const outcome = await asked;
+    if (!outcome.isNotCompared) return outcome;
+    if (latest === asked) latest = startStoredWallet();
+    return latest;
+  }
   return {
     async get(key) {
-      const { stop, walletId } = await start;
+      const { stop, walletId, isNotCompared } = await compared();
+      if (isNotCompared) return {};
       // When nobody can say which wallet is stored, it counts as that one.
       if (stop !== null && (await storedWalletId().catch(() => walletId)) === walletId) return {};
       return unlockedSession.get(key);

@@ -91,10 +91,10 @@ export const storage = {
       return outcome;
     });
     const root = await openStoredWallet();
-    const { stop } = await starts;
+    const { stop, isNotCompared } = await starts;
     // The page in front of all others asks (`stored-state.tsx`), and nothing is read before that.
     if (stop === 'copy-not-known') await whenGoingOnWithoutWallet();
-    else if (stop !== null) throw new StoredWalletError('unreadable');
+    else if (stop !== null || isNotCompared) throw new StoredWalletError('unreadable');
     hasReadWallet = holdsWallet(root);
     void removeLeftOver();
     return root;
