@@ -18,7 +18,6 @@ import {
   LegacyMessageToContentScript,
   MESSAGE_SOURCE,
 } from '@shared/message-types';
-import { RouteUrls } from '@shared/route-urls';
 
 // HACK -- Cat21: the notice on pages that talk to real Leather.
 import { installLeatherNotice } from './leather-notice';
@@ -56,8 +55,6 @@ chrome.runtime.onMessage.addListener((message: LegacyMessageToContentScript) => 
 interface ForwardDomEventToBackgroundArgs {
   payload: string;
   method: LegacyMessageFromContentScript['method'];
-  urlParam: string;
-  path: RouteUrls;
 }
 function forwardDomEventToBackground({ payload, method }: ForwardDomEventToBackgroundArgs) {
   sendMessageToBackground({
@@ -76,9 +73,7 @@ document.addEventListener(DomEventName.authenticationRequest, ((
   event: AuthenticationRequestEvent
 ) => {
   forwardDomEventToBackground({
-    path: RouteUrls.Onboarding,
     payload: event.detail.authenticationRequest,
-    urlParam: 'authRequest',
     method: ExternalMethods.authenticationRequest,
   });
 }) as EventListener);
@@ -86,9 +81,7 @@ document.addEventListener(DomEventName.authenticationRequest, ((
 // Listen for a CustomEvent (transaction request) coming from the web app
 document.addEventListener(DomEventName.transactionRequest, ((event: TransactionRequestEvent) => {
   forwardDomEventToBackground({
-    path: RouteUrls.TransactionRequest,
     payload: event.detail.transactionRequest,
-    urlParam: 'request',
     method: ExternalMethods.transactionRequest,
   });
 }) as EventListener);
@@ -96,9 +89,7 @@ document.addEventListener(DomEventName.transactionRequest, ((event: TransactionR
 // Listen for a CustomEvent (signature request) coming from the web app
 document.addEventListener(DomEventName.signatureRequest, ((event: SignatureRequestEvent) => {
   forwardDomEventToBackground({
-    path: RouteUrls.SignatureRequest,
     payload: event.detail.signatureRequest,
-    urlParam: 'request',
     method: ExternalMethods.signatureRequest,
   });
 }) as EventListener);
@@ -108,9 +99,7 @@ document.addEventListener(DomEventName.structuredDataSignatureRequest, ((
   event: SignatureRequestEvent
 ) => {
   forwardDomEventToBackground({
-    path: RouteUrls.SignatureRequest,
     payload: event.detail.signatureRequest,
-    urlParam: 'request',
     method: ExternalMethods.structuredDataSignatureRequest,
   });
 }) as EventListener);
@@ -118,9 +107,7 @@ document.addEventListener(DomEventName.structuredDataSignatureRequest, ((
 // Listen for a CustomEvent (psbt request) coming from the web app
 document.addEventListener(DomEventName.psbtRequest, ((event: PsbtRequestEvent) => {
   forwardDomEventToBackground({
-    path: RouteUrls.PsbtRequest,
     payload: event.detail.psbtRequest,
-    urlParam: 'request',
     method: ExternalMethods.psbtRequest,
   });
 }) as EventListener);

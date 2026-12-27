@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 /**
  * @test-kind integration
- * Real:   the hooks that sign a Stacks transaction and message and that answer a Stacks sign-in, the check of
- *         the stored wallet and its unlock
+ * Real:   the hooks that sign a Stacks transaction and message, the check of the stored wallet and its unlock
  * Faked:  chrome.storage, the lock manager, the account, the makers of the signatures, the way back to the site
  * Proves: a site gets no Stacks signature of a wallet that is locked or was locked meanwhile
  */
@@ -37,12 +36,6 @@ vi.mock('@shared/utils', async importOriginal => ({
 }));
 vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => undefined } }));
 vi.mock('@shared/crypto/sign-message', () => ({ signMessage: () => sign('a signature') }));
-vi.mock('@stacks/wallet-sdk', () => ({
-  makeAuthResponse: () => Promise.resolve(sign('an answer')),
-}));
-vi.mock('@shared/actions/finalize-auth-response', () => ({
-  finalizeAuthResponse: ({ authResponse }: { authResponse: unknown }) => mocks.toSite(authResponse),
-}));
 vi.mock('react-redux', async importOriginal => ({
   ...(await importOriginal<object>()),
   useSelector: () => ({ fingerprint: 'aabbccdd', accountIndex: 0 }),
@@ -62,20 +55,8 @@ vi.mock('@app/common/use-wallet-type', () => ({
     whenWallet: ({ software }: { software: unknown }) => software,
   }),
 }));
-vi.mock('@app/common/hooks/auth/use-auth-request-params', () => ({
-  useAuthRequestParams: () => ({ origin: 'https://site.example', tabId: 7, documentId: 'd' }),
-}));
-vi.mock('@app/common/hooks/auth/use-onboarding-state', () => ({
-  useOnboardingState: () => ({
-    authRequest: 'a request',
-    decodedAuthRequest: { public_keys: ['02'], scopes: [] },
-  }),
-}));
 vi.mock('@app/common/hooks/use-key-actions', () => ({
   useKeyActions: () => ({ switchAccount: () => undefined }),
-}));
-vi.mock('@app/common/authentication/use-legacy-auth-bitcoin-addresses', () => ({
-  useGetLegacyAuthBitcoinAddresses: () => () => ({}),
 }));
 vi.mock('@app/features/toasts/use-toast', () => ({ useToast: () => ({ error: mocks.error }) }));
 vi.mock('@app/features/ledger/hooks/use-ledger-navigate', () => ({
@@ -149,13 +130,6 @@ const requests: Record<string, () => Promise<void>> = {
     await act(async () => {
       await result.current.signMessage({ messageType: 'utf8', message: 'I am here' });
     });
-  },
-  async 'a sign-in'() {
-    const { useFinishAuthRequest } = await import(
-      '@app/common/authentication/use-finish-auth-request'
-    );
-    const { result } = renderHook(() => useFinishAuthRequest());
-    await result.current(0);
   },
 };
 

@@ -109,11 +109,6 @@ export enum RouteUrls {
   SentBtcTxSummary = '/sent/btc/:txId',
   SentStxTxSummary = '/sent/:symbol/:txid',
 
-  // Legacy request routes
-  PsbtRequest = '/psbt',
-  SignatureRequest = '/signature',
-  TransactionRequest = '/transaction',
-
   // Request routes bitcoin
   RpcGetAddresses = '/get-addresses',
   RpcSignPsbt = '/sign-psbt',
@@ -123,9 +118,6 @@ export enum RouteUrls {
   RpcSendTransferSummary = '/send-transfer/summary',
   RpcSignBip322Message = '/sign-bip322-message',
   RpcStacksSignature = '/sign-stacks-message',
-
-  // Popup routes
-  ChooseAccount = '/choose-account',
 
   // Shared legacy and rpc request routes
   RequestError = '/request-error',

@@ -17,7 +17,6 @@ import { HomeHeader } from '@app/features/container/headers/home.header';
  * import { CancelStacksTransactionSheet } from '@app/features/dialogs/transaction-action-dialog/cancel-stacks-transaction-sheet';
  * import { IncreaseStacksTransactionFeeSheet } from '@app/features/dialogs/transaction-action-dialog/increase-stacks-fee-sheet';
  * import { ledgerBitcoinTxSigningRoutes } from '@app/features/ledger/flows/bitcoin-tx-signing/ledger-bitcoin-sign-tx-container';
- * import { ledgerJwtSigningRoutes } from '@app/features/ledger/flows/jwt-signing/ledger-sign-jwt.routes';
  * import { requestBitcoinKeysRoutes } from '@app/features/ledger/flows/request-bitcoin-keys/ledger-request-bitcoin-keys';
  * import { requestStacksKeysRoutes } from '@app/features/ledger/flows/request-stacks-keys/ledger-request-stacks-keys';
  * import { ledgerStacksTxSigningRoutes } from '@app/features/ledger/flows/stacks-tx-signing/ledger-sign-stacks-tx-container';
@@ -37,7 +36,6 @@ import { Cat21MintPage } from '@app/pages/cat21-mint/cat21-mint-page';
 import { Cat21TransferPage } from '@app/pages/cat21-transfer/cat21-transfer-page';
 import { FundPage } from '@app/pages/fund/fund';
 import { Home } from '@app/pages/home/home';
-import { LegacyAccountAuth } from '@app/pages/legacy-account-auth/legacy-account-auth';
 import { ManageTokensPage } from '@app/pages/manage-tokens/manage-tokens';
 /* HACK -- Cat21: Network management imports hidden per ADR-7. CAT-21 wallet is
  * mainnet-only; users do not add or switch networks. Originals:
@@ -67,7 +65,6 @@ import { AccountGate } from '@app/routes/account-gate';
 import { ReceiveModalWrapper } from '@app/routes/components/receive-modal-wrapper';
 import { NeedsContent } from '@app/routes/needs-content';
 import { receiveRoutes } from '@app/routes/receive-routes';
-import { legacyRequestRoutes } from '@app/routes/request-routes';
 import { rpcRequestRoutes } from '@app/routes/rpc-routes';
 
 import { OnboardingGate } from './onboarding-gate';
@@ -428,18 +425,6 @@ function useAppRoutes() {
           />
 
           {/* Popup Routes */}
-          {/* ChooseAccount is a popup as shown only in popup when decodedAuthRequest in set-password  */}
-          <Route
-            path={RouteUrls.ChooseAccount}
-            element={
-              <AccountGate>
-                <LegacyAccountAuth />
-              </AccountGate>
-            }
-          >
-            {/* HACK -- Cat21: ledgerJwtSigningRoutes hidden per ADR-7. */}
-          </Route>
-          {legacyRequestRoutes}
           {rpcRequestRoutes}
         </Route>
 

@@ -5,7 +5,6 @@ import {
 } from '@stacks/stacks-blockchain-api-types';
 import {
   AddressHashMode,
-  AuthType,
   ClarityType,
   type ContractCallPayload,
   type IntCV,
@@ -106,10 +105,6 @@ export function calculateTokenTransferAmount(
   amount: number | string | BigNumber
 ) {
   return new BigNumber(amount).shiftedBy(-decimals);
-}
-
-export function isTxSponsored(tx: StacksTransactionWire) {
-  return tx.auth.authType === AuthType.Sponsored;
 }
 
 function getAddressFromPublicKeyHash(

@@ -165,6 +165,17 @@ describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', (
     ]);
   });
 
+  it('no page opens for a request of an old Stacks site or for psbtRequest', () => {
+    const files = ['src/app/routes/app-routes.tsx', 'src/shared/route-urls.ts'].map(file =>
+      liveCode(read(join(EXTENSION_ROOT, file)))
+    );
+    for (const source of files) {
+      expect(source).not.toMatch(
+        /(?:'\/(?:choose-account|transaction|signature|psbt)\b|\b(?:ChooseAccount|TransactionRequest|SignatureRequest|PsbtRequest)\b)/u
+      );
+    }
+  });
+
   // The wallet has no swap: no swap route, and openSwap is neither registered
   // nor advertised to websites.
   it('the app routes render no swap route and the route table has none', () => {
@@ -1576,7 +1587,7 @@ describe('iter 12: Path 3 NMH bridge plumbing (popup-mediated MCP autonomous)', 
 
   it('cat21-result-bus envelopes carry a `source: cat21-result-bus` tag', () => {
     // Without the source tag, any other chrome.runtime.sendMessage
-    // traffic (Leather's finalize-psbt, etc.) with a matching
+    // traffic (Leather's own answers, etc.) with a matching
     // requestId could resolve the wrong promise. Pin the tag.
     const src = read(join(REPO_ROOT, RESULT_BUS));
     expect(src).toMatch(/CAT21_RESULT_BUS_SOURCE\s*=\s*'cat21-result-bus'/);
@@ -3671,7 +3682,6 @@ describe('the coins of this wallet’s transactions have one keeper, the service
       );
     expect(naming.sort()).toEqual([
       ['app/pages/cat21-confirm/use-cat21-rpc-deps.ts', 'false'],
-      ['app/pages/psbt-request/use-psbt-request.tsx', 'true'],
       ['app/pages/rpc-sign-psbt/use-rpc-sign-psbt.tsx', 'true'],
       ['app/pages/rpc-sign-psbt/use-rpc-sign-psbt.tsx', 'true'],
       ['background/cat21/background-agent-call.ts', 'false'],
@@ -5337,7 +5347,6 @@ describe('a window writes only the wallet it was opened with', () => {
     expect(filesWith(/await assertSignedForOwnWallet\(signedFor, unlock\)/u)).toEqual([
       'app/common/assert-signing-own-wallet.ts',
       'app/common/cat21-orderbook/use-cat21-session-signer.ts',
-      'app/pages/psbt-request/use-psbt-request.tsx',
       'app/pages/rpc-sign-bip322-message/use-sign-bip322-message.ts',
       'app/pages/rpc-sign-psbt/descriptor-psbt.hooks.ts',
       'app/pages/rpc-sign-psbt/use-rpc-sign-psbt.tsx',
@@ -5345,7 +5354,6 @@ describe('a window writes only the wallet it was opened with', () => {
     ]);
     // Each file that signs with a key of a window goes through the check before and after.
     expect(filesWith(/\bsignWhileUnlocked\(signedFor, /u)).toEqual([
-      'app/common/authentication/use-finish-auth-request.ts',
       'app/features/stacks-message-signer/use-sign-stacks-message.ts',
       'app/store/transactions/transaction.hooks.ts',
     ]);
@@ -5361,9 +5369,7 @@ describe('a window writes only the wallet it was opened with', () => {
       'app/features/stacks-message-signer/stacks-message-signing.utils.ts',
       'app/features/stacks-message-signer/use-sign-stacks-message.ts',
     ]);
-    expect(filesWith(/\bmakeAuthResponse\b/u)).toEqual([
-      'app/common/authentication/use-finish-auth-request.ts',
-    ]);
+    expect(filesWith(/\bmakeAuthResponse\b/u)).toEqual([]);
     expect(filesWith(/\b(?:stxPrivateKey|dataPrivateKey|appsKey)\b/u)).toEqual([
       'app/features/stacks-message-signer/stacks-message-signing.utils.ts',
       'app/store/accounts/blockchain/stacks/stacks-account.models.ts',

@@ -37,7 +37,6 @@ vi.mock('react-router', async importOriginal => ({
 }));
 vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => undefined } }));
 vi.mock('@app/common/reload-window', () => ({ reloadWindow: mocks.reload }));
-vi.mock('@app/common/hooks/auth/use-onboarding-state', () => ({ useOnboardingState: () => ({}) }));
 vi.mock('@app/common/hooks/use-key-actions', () => ({
   useKeyActions: () => ({ signOut: mocks.signOut, generateWalletKey: mocks.generateWalletKey }),
 }));

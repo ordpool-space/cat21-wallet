@@ -29,20 +29,11 @@ const PHRASE =
 const OTHER_PHRASE =
   'gravity machine north sort system female filter attitude volume fold club stay';
 
-interface SignIn {
-  request?: object;
-  accounts: object[];
-}
-const mocks = vi.hoisted(() => {
-  const site: SignIn = { accounts: [] };
-  return {
-    setPassword: vi.fn<(password: string) => Promise<void>>(),
-    navigate: vi.fn<(to: string, options?: object) => void>(),
-    secretKey: { current: '' },
-    finishSignIn: vi.fn<(accountIndex: number) => Promise<void>>(),
-    site,
-  };
-});
+const mocks = vi.hoisted(() => ({
+  setPassword: vi.fn<(password: string) => Promise<void>>(),
+  navigate: vi.fn<(to: string, options?: object) => void>(),
+  secretKey: { current: '' },
+}));
 vi.mock('react-router', async importOriginal => ({
   ...(await importOriginal<object>()),
   useNavigate: () => mocks.navigate,
@@ -51,16 +42,7 @@ vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => undefined 
 vi.mock('@app/common/hooks/use-key-actions', () => ({
   useKeyActions: () => ({ setPassword: mocks.setPassword }),
 }));
-vi.mock('@app/common/authentication/use-finish-auth-request', () => ({
-  useFinishAuthRequest: () => mocks.finishSignIn,
-}));
-vi.mock('@app/common/hooks/auth/use-onboarding-state', () => ({
-  useOnboardingState: () => ({ decodedAuthRequest: mocks.site.request }),
-}));
 vi.mock('@app/common/theme-provider', () => ({ useThemeSwitcher: () => ({ theme: 'light' }) }));
-vi.mock('@app/store/accounts/blockchain/stacks/stacks-account.hooks', () => ({
-  useStacksAccounts: () => mocks.site.accounts,
-}));
 vi.mock('@app/store/in-memory-key/in-memory-key.selectors', () => ({
   useActiveWalletSecretKey: () => mocks.secretKey.current || null,
 }));
@@ -68,9 +50,6 @@ vi.mock('@app/store/in-memory-key/in-memory-key.selectors', () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.secretKey.current = PHRASE;
-  mocks.finishSignIn.mockResolvedValue();
-  mocks.site.request = undefined;
-  mocks.site.accounts = [];
   keepBackedUp(PHRASE);
 });
 afterEach(() => {
@@ -104,32 +83,6 @@ it('goes on once the wallet is stored', async () => {
       state: { fromOnboarding: true },
     })
   );
-});
-
-describe('a site that asked to sign in', () => {
-  // The window shows the page itself, the home page, or one that was opened from there.
-  const paths = [RouteUrls.SetPassword, RouteUrls.Home, RouteUrls.ViewSecretKey];
-
-  it.each(paths)('is answered for the only account, and no page is opened: %s', async path => {
-    mocks.site.request = {};
-    mocks.site.accounts = [{}];
-    window.history.replaceState(null, '', `#${path}`);
-    mocks.setPassword.mockResolvedValue();
-    await setPassword();
-    await waitFor(() => expect(mocks.finishSignIn).toHaveBeenCalledTimes(1));
-    expect(mocks.finishSignIn).toHaveBeenCalledWith(0);
-    expect(mocks.navigate).not.toHaveBeenCalled();
-  });
-
-  it.each(paths)('leads to the choice between several accounts: %s', async path => {
-    mocks.site.request = {};
-    mocks.site.accounts = [{}, {}];
-    window.history.replaceState(null, '', `#${path}`);
-    mocks.setPassword.mockResolvedValue();
-    await setPassword();
-    await waitFor(() => expect(mocks.navigate.mock.calls).toEqual([[RouteUrls.ChooseAccount]]));
-    expect(mocks.finishSignIn).not.toHaveBeenCalled();
-  });
 });
 
 describe('a wallet that was not stored', () => {

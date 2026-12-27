@@ -18,10 +18,8 @@ import { RouteUrls } from '@shared/route-urls';
 import { StoredWalletError } from '@shared/storage/wallet-of-window';
 import { analytics } from '@shared/utils/analytics';
 
-import { useFinishAuthRequest } from '@app/common/authentication/use-finish-auth-request';
 // HACK -- Cat21: see `isReady`.
 import { isBackedUp } from '@app/common/backed-up-key';
-import { useOnboardingState } from '@app/common/hooks/auth/use-onboarding-state';
 import { useKeyActions } from '@app/common/hooks/use-key-actions';
 // HACK -- Cat21: see `goOn`.
 import { openPath } from '@app/common/open-page';
@@ -45,7 +43,6 @@ import {
 import { WalletName } from '@app/components/wallet-name';
 // HACK -- Cat21: see `isOnlyHere`.
 import { UnstoredSecretKey } from '@app/features/container/unstored-secret-key';
-import { useStacksAccounts } from '@app/store/accounts/blockchain/stacks/stacks-account.hooks';
 // HACK -- Cat21: see `failure`.
 import { useActiveWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
 
@@ -62,9 +59,7 @@ const setPasswordFormValues: SetPasswordFormValues = { password: '', confirmPass
 export function SetPasswordPage() {
   const [loading, setLoading] = useState(false);
   const [strengthResult, setStrengthResult] = useState(blankPasswordValidation);
-  const stacksAccounts = useStacksAccounts();
   const { setPassword } = useKeyActions();
-  const finishSignIn = useFinishAuthRequest();
   const navigate = useNavigate();
   // HACK -- Cat21: what keeps the wallet from being stored. After a final one no try can help.
   const [failure, setFailure] = useState<{ error: unknown; isFinal: boolean } | null>(null);
@@ -98,7 +93,6 @@ export function SetPasswordPage() {
       forgetPhraseToRestore();
     };
   }, []);
-  const { decodedAuthRequest } = useOnboardingState();
 
   /* HACK -- Cat21: two steps, since a wallet is stored once the first one ends, whatever the
      second one does. Upstream:
@@ -114,23 +108,13 @@ export function SetPasswordPage() {
       }),
     [setPassword, openedWith]
   );
-  const goOn = useCallback(async () => {
-    if (decodedAuthRequest) {
-      if (!stacksAccounts) return;
-
-      if (stacksAccounts && stacksAccounts.length > 1) {
-        void navigate(RouteUrls.ChooseAccount);
-      } else {
-        await finishSignIn(0);
-      }
-      /* HACK -- Cat21: the gate of this page leads to Home as soon as the wallet is stored. What a
-         person opens from there stays open. Upstream:
-    } else {
-      */
-    } else if (openPath() === RouteUrls.SetPassword || openPath() === RouteUrls.Home) {
+  /* HACK -- Cat21: the gate of this page leads to Home as soon as the wallet is stored. What a
+     person opens from there stays open. Upstream navigates in either case. */
+  const goOn = useCallback(() => {
+    if (openPath() === RouteUrls.SetPassword || openPath() === RouteUrls.Home) {
       void navigate(RouteUrls.Home, { replace: true, state: { fromOnboarding: true } });
     }
-  }, [decodedAuthRequest, stacksAccounts, navigate, finishSignIn]);
+  }, [navigate]);
 
   const onSubmit = useCallback(
     async ({ password }: SetPasswordFormValues) => {
@@ -160,7 +144,7 @@ export function SetPasswordPage() {
           return;
         }
         try {
-          await goOn();
+          goOn();
         } catch (error) {
           logger.error('The page after a saved wallet did not open', {
             error: error instanceof Error ? error.name : typeof error,

@@ -71,15 +71,19 @@ since CAT-21 wallet doesn't ship a Stacks surface anyway.
 
 The request channels are our own too: the inpage script hands a provider's
 requests to the content script as `cat21WalletRequest` DOM events, not as
-Leather's `request` event, and the legacy requests as `cat21Wallet…` events
-instead of Leather's `hiroWallet…` ones
-(`apps/extension/src/shared/inpage-types.ts`).
+Leather's `request` event (`apps/extension/src/shared/inpage-types.ts`).
 With real Leather on the page, a request a site sends to one wallet reaches
 that wallet only, so one `sendTransfer` cannot open an approval in both.
 Sites and the SDK never fire the event themselves; they call
 `window.Cat21Provider.request`.
 
 ## API surface
+
+`request` is the only way to ask this wallet for anything. The provider's
+methods of old Stacks sites (`authenticationRequest`, `signatureRequest`,
+`structuredDataSignatureRequest`, `transactionRequest`) and `psbtRequest`
+reject at once and open no window; a site signs a PSBT with
+`request('signPsbt')`.
 
 CAT-21 wallet's provider implements the same JSON-RPC contract as Leather
 for the Bitcoin subset, minus Stacks methods. The handler registry

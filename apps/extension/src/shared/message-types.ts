@@ -17,7 +17,6 @@ export enum ExternalMethods {
   signatureRequest = 'hiroWalletSignatureRequest',
   signatureResponse = 'hiroWalletSignatureResponse',
   structuredDataSignatureRequest = 'hiroWalletStructuredDataSignatureRequest',
-  structuredDataSignatureResponse = 'hiroWalletStructuredDataSignatureResponse',
   psbtRequest = 'hiroWalletPsbtRequest',
   psbtResponse = 'hiroWalletPsbtResponse',
 }
@@ -50,7 +49,7 @@ export interface Message<Methods extends ExtensionMethods, Payload = undefined>
 
 type AuthenticationRequestMessage = Message<ExternalMethods.authenticationRequest, string>;
 
-export type AuthenticationResponseMessage = Message<
+type AuthenticationResponseMessage = Message<
   ExternalMethods.authenticationResponse,
   {
     authenticationRequest: string;
@@ -60,7 +59,7 @@ export type AuthenticationResponseMessage = Message<
 
 type SignatureRequestMessage = Message<ExternalMethods.signatureRequest, string>;
 
-export type SignatureResponseMessage = Message<
+type SignatureResponseMessage = Message<
   ExternalMethods.signatureResponse,
   {
     signatureRequest: string;
@@ -75,7 +74,7 @@ type StructuredDataSignatureRequestMessage = Message<
 
 type PsbtRequestMessage = Message<ExternalMethods.psbtRequest, string>;
 
-export type PsbtResponseMessage = Message<
+type PsbtResponseMessage = Message<
   ExternalMethods.psbtResponse,
   {
     psbtRequest: string;

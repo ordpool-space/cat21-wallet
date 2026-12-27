@@ -55,16 +55,18 @@ vi.mock('@shared/utils/analytics', () => ({
 vi.mock('@app/common/account-restoration/account-restore', () => ({
   recurseAccountsForActivity: () => Promise.resolve(0),
 }));
-/** The request of a site the wallet is made for, and how its answer ends. */
-const site = vi.hoisted<{ request?: object; finish(): Promise<void> }>(() => ({
-  finish: () => Promise.resolve(),
-}));
-vi.mock('@app/common/authentication/use-finish-auth-request', () => ({
-  useFinishAuthRequest: () => () => site.finish(),
-}));
-vi.mock('@app/common/hooks/auth/use-onboarding-state', () => ({
-  useOnboardingState: () => ({ decodedAuthRequest: site.request }),
-}));
+/** Runs as the password page asks which page is open, to go on from it. */
+const step = vi.hoisted<{ afterSave(): void }>(() => ({ afterSave: () => undefined }));
+vi.mock('@app/common/open-page', async importOriginal => {
+  const page = await importOriginal<{ openPath(): string }>();
+  return {
+    ...page,
+    openPath() {
+      step.afterSave();
+      return page.openPath();
+    },
+  };
+});
 const told = vi.hoisted<string[]>(() => []);
 vi.mock('@app/features/toasts/use-toast', () => ({
   useToast: () => ({
@@ -139,8 +141,7 @@ beforeEach(() => {
   closed = [];
   reloaded = [];
   told.length = 0;
-  site.request = undefined;
-  site.finish = () => Promise.resolve();
+  step.afterSave = () => undefined;
   tab = 0;
   for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
     vi.spyOn(console, level).mockImplementation((...parts: unknown[]) => {
@@ -494,16 +495,17 @@ describe('the stored wallet is the one whose words were shown last', { timeout: 
     expect(await opens(first)).toBe(words);
   });
 
-  it('and is told as stored when the answer to the site fails after it', async () => {
+  it('and is told as stored when the page after it does not open', async () => {
     await openWindow(RouteUrls.Onboarding);
     const words = await toWords();
-    site.request = {};
-    const finish = vi.fn(() => Promise.reject(new Error(`no answer with ${words}`)));
-    site.finish = finish;
+    const fail = vi.fn(() => {
+      throw new Error(`no page with ${words}`);
+    });
+    step.afterSave = fail;
     answerAtOnce();
     await setPassword(first);
     await arrivesAt('wallet');
-    expect(finish).toHaveBeenCalledTimes(1);
+    expect(fail).toHaveBeenCalledTimes(1);
     expect(walletsStored()).toBe(1);
     expect(view.queryByRole('alert')).toBeNull();
     expect(logged.join('\n')).toContain('The page after a saved wallet did not open');
@@ -836,22 +838,6 @@ describe('the backup button is ready once the Secret Key was shown', { timeout: 
     answerAtOnce();
     await setPassword(first);
     await arrivesAt('wallet');
-    expect(await opens(first)).toBe(words);
-  });
-
-  it('and the page for the password follows it: a site asked to sign in', async () => {
-    const answered = vi.fn(() => Promise.resolve());
-    site.request = {};
-    site.finish = answered;
-    await openWindow(RouteUrls.Onboarding);
-    fireEvent.click(await view.findByTestId(OnboardingSelectors.SignUpBtn));
-    await arrivesAt('words page');
-    expect(backupButton().disabled).toBe(true);
-    const words = wordsShown();
-    answerAtOnce();
-    await setPassword(first);
-    await arrivesAt('wallet');
-    expect(answered).toHaveBeenCalledTimes(1);
     expect(await opens(first)).toBe(words);
   });
 

@@ -5,7 +5,6 @@ import { RouteUrls } from '@shared/route-urls';
 import { closeWindow } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
 
-import { useOnboardingState } from '@app/common/hooks/auth/use-onboarding-state';
 import { useKeyActions } from '@app/common/hooks/use-key-actions';
 // HACK -- Cat21: see startOnboarding.
 import { StoredWalletNotice, useOnlyWithoutWallet } from '@app/common/stored-wallet-notice';
@@ -18,7 +17,6 @@ import { WelcomeLayout } from './welcome.layout';
 
 export function WelcomePage() {
   const navigate = useNavigate();
-  const { decodedAuthRequest } = useOnboardingState();
 
   const keyActions = useKeyActions();
   // HACK -- Cat21: see startOnboarding.
@@ -45,11 +43,8 @@ export function WelcomePage() {
     }
     keyActions.generateWalletKey();
     analytics.track('generate_new_secret_key');
-    if (decodedAuthRequest) {
-      return navigate(RouteUrls.SetPassword);
-    }
     return navigate(RouteUrls.BackUpSecretKey);
-  }, [keyActions, decodedAuthRequest, navigate, onlyWithoutWallet]);
+  }, [keyActions, navigate, onlyWithoutWallet]);
 
   useEffect(() => {
     return () => setIsGeneratingWallet(false);

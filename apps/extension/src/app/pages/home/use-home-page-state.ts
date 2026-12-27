@@ -1,11 +1,5 @@
-import { useNavigate } from 'react-router';
-
-import { RouteUrls } from '@shared/route-urls';
-
 import { useAccountScaledBalanceAnalytics } from '@app/common/app-analytics';
 import { useAccountDisplayName } from '@app/common/hooks/account/use-account-names';
-import { useOnboardingState } from '@app/common/hooks/auth/use-onboarding-state';
-import { useOnMount } from '@app/common/hooks/use-on-mount';
 import { useSwitchAccountSheet } from '@app/common/switch-account/use-switch-account-sheet-context';
 import {
   useCurrentAccountAvailableBalance,
@@ -24,9 +18,7 @@ import { useTogglePrivateMode } from '@app/store/settings/settings.actions';
 import { useIsPrivateMode } from '@app/store/settings/settings.selectors';
 
 export function useHomePageState() {
-  const { decodedAuthRequest } = useOnboardingState();
   const { toggleSwitchAccount } = useSwitchAccountSheet();
-  const navigate = useNavigate();
   const account = useCurrentStacksAccount();
   const currentAccount = useCurrentAccountId();
   const isPrivateMode = useIsPrivateMode();
@@ -45,10 +37,6 @@ export function useHomePageState() {
   const stxAccountBalance = useStxAccountBalance(currentAccount);
   /* HACK -- Cat21: one "Try again" reads Home's balances again. */
   const balanceRetry = useRetryHomeBalances();
-
-  useOnMount(() => {
-    if (decodedAuthRequest) return navigate(RouteUrls.ChooseAccount);
-  });
 
   return {
     totalBalance,

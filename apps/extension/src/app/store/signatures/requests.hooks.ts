@@ -9,7 +9,7 @@ import { useStacksAccounts } from '@app/store/accounts/blockchain/stacks/stacks-
 
 /* HACK -- Cat21: carries the requesting document's documentId (upstream 2fd3af365 carries the
  * frameId) so the answer reaches only that document, not every frame of the tab. */
-export function useSignatureRequestSearchParams() {
+function useSignatureRequestSearchParams() {
   const { documentId, origin, tabId } = useDefaultRequestParams();
 
   return useMemo(() => {

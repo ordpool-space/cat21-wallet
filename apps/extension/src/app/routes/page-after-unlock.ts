@@ -77,10 +77,6 @@ export const requestParams = [
 export const agentRequestParam = 'cat21RequestId';
 
 const requestPages: string[] = [
-  RouteUrls.PsbtRequest,
-  RouteUrls.SignatureRequest,
-  RouteUrls.TransactionRequest,
-  RouteUrls.ChooseAccount,
   RouteUrls.RpcGetAddresses,
   RouteUrls.RpcSignPsbt,
   RouteUrls.RpcSendTransfer,

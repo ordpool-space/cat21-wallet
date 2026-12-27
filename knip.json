@@ -154,7 +154,6 @@
       "ignore": [
         "src/shared/global-types.ts",
         "src/shared/models/global-types.ts",
-        "src/app/common/unsafe-auth-response.ts",
         "src/app/common/url-join.ts",
         "src/background/cat21/**",
         "src/app/pages/network/**",

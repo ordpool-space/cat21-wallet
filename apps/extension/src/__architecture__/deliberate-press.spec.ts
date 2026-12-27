@@ -26,8 +26,6 @@ const windows: Record<string, string> = {
   Cat21CreateAskConfirm: 'pages/cat21-confirm/cat21-confirm-route.tsx',
   Cat21MintConfirm: 'pages/cat21-confirm/cat21-confirm-route.tsx',
   Cat21TransferConfirm: 'pages/cat21-confirm/cat21-confirm-route.tsx',
-  ChooseAccount: 'pages/legacy-account-auth/legacy-account-auth.tsx',
-  PsbtRequest: 'pages/psbt-request/psbt-request.tsx',
   RpcGetAddresses: 'pages/rpc-get-addresses/rpc-get-addresses.tsx',
   RpcSendTransfer: 'pages/rpc-send-transfer/rpc-send-transfer.routes.tsx',
   RpcSignBip322Message: 'pages/rpc-sign-bip322-message/rpc-sign-bip322-message.tsx',
@@ -39,8 +37,6 @@ const windows: Record<string, string> = {
   RpcStxTransferSip10Ft: 'pages/rpc-stx-transfer-sip10-ft/rpc-stx-transfer-sip10-ft.routes.tsx',
   RpcStxTransferSip9Nft: 'pages/rpc-stx-transfer-sip9-nft/rpc-stx-transfer-sip9-nft.routes.tsx',
   RpcStxTransferStx: 'pages/rpc-stx-transfer-stx/rpc-stx-transfer-stx.routes.tsx',
-  SignatureRequest: 'pages/sign-stacks-message-request/sign-stacks-message-request.tsx',
-  TransactionRequest: 'pages/transaction-request/transaction-request.tsx',
 };
 /** `open` shows the wallet's home page to a site that asks for it, and approves nothing. */
 const windowsWithoutApproval = ['Home'];
@@ -48,7 +44,6 @@ const windowsWithoutApproval = ['Home'];
 /** What the background opens a window from. */
 const openers = [
   'background/cat21/popup-bridge.ts',
-  'background/messaging/legacy/legacy-external-message-handler.ts',
   ...[
     'get-addresses',
     'open',
@@ -65,10 +60,13 @@ const openers = [
   ].map(name => `background/messaging/rpc-methods/${name}.ts`),
 ];
 
-/** The route files, whose sheets and Ledger steps open over a window, and the dialog of app.tsx. */
+/**
+ * The route files, whose sheets and Ledger steps open over a window, the dialog of app.tsx and
+ * the account sheet of container.tsx.
+ */
 const overWindows = [
   'routes/rpc-routes.tsx',
-  'routes/request-routes.tsx',
+  'features/dialogs/switch-account-sheet/switch-account-sheet.tsx',
   'features/dialogs/taproot-utxo-warning-dialog/taproot-utxo-warning-dialog.tsx',
 ];
 
@@ -80,8 +78,6 @@ const approving = [
   'features/dialogs/taproot-utxo-warning-dialog/taproot-utxo-warning-dialog.tsx',
   'features/message-signer/stacks-sign-message-action.tsx',
   'features/psbt-signer/psbt-signer.tsx',
-  'features/stacks-high-fee-warning/stacks-high-fee-dialog.tsx',
-  'features/stacks-transaction-request/submit-action.tsx',
 ];
 
 /** By what it does: per file, the elements that take a press and approve nothing. */
@@ -95,9 +91,6 @@ const notApproving: Record<string, Record<string, string[]>> = {
     'features/fee-editor/components/fee-item-button.tsx': ['onClick'],
     'features/psbt-signer/components/psbt-inputs-outputs-totals/components/psbt-address-total-item.tsx':
       ['valueAction'],
-    'features/stacks-transaction-request/contract-preview.tsx': ['onClick'],
-    'features/stacks-transaction-request/legacy-contract-deploy-details/contract-deploy-details.tsx':
-      ['styled.button'],
   },
   'copies a text': {
     'components/layout/card/components/summary-footer.tsx': ['onClickCopy'],
@@ -129,9 +122,6 @@ const notApproving: Record<string, Record<string, string[]>> = {
     'features/nonce-editor/nonce-editor.tsx': ['onCancel'],
     'features/plain-send-coins/plain-send-coins-notice.tsx': ['() => onReject()'],
     'features/psbt-signer/psbt-signer.tsx': ['onCancelClick'],
-    'features/stacks-high-fee-warning/stacks-high-fee-dialog.tsx': [
-      '() => setShowHighFeeWarningSheet(false)',
-    ],
     'pages/cat21-confirm/cat21-confirm-route.tsx': ['() => void leave()'],
     'pages/cat21-confirm/cat21-orderbook-publish-status.tsx': ['onClose', 'onClose'],
   },
@@ -174,7 +164,6 @@ const notApproving: Record<string, Record<string, string[]>> = {
       'e => { e.preventDefault(); onClickRequestedByLink(); }',
     ],
     'components/disclaimer.tsx': ['() => openInNewTab(learnMoreUrl)'],
-    'components/fees-row/components/fees-row.layout.tsx': ['() => openInNewTab(url)'],
     'components/layout/card/components/summary-footer.tsx': ['onClickLink'],
     'components/rpc-transaction-request/transaction-header.tsx': ['onPressRequestedByLink'],
     'features/cat21-confirmation/cat21-cat-unit-notice.tsx': ['() => openInNewTab(href)'],
@@ -191,17 +180,6 @@ const notApproving: Record<string, Record<string, string[]>> = {
       [
         "() => openInNewTab( getStacksExplorerLink({ mode: networkMode, type: 'address', value, isNakamoto: isNakamotoTestnet, }) )",
       ],
-    'features/stacks-high-fee-warning/stacks-high-fee-dialog.tsx': [
-      '() => openInNewTab(learnMoreUrl)',
-    ],
-    'features/stacks-transaction-request/legacy-contract-call-details/contract-call-details.tsx': [
-      '() => handleOpenStacksTxLink({ txid: formatContractId(contractAddress, contractName), })',
-    ],
-    'features/stacks-transaction-request/legacy-transaction-error/error-messages.tsx': ['onGetStx'],
-    'features/stacks-transaction-request/principal-value.tsx': [
-      "() => openInNewTab( getStacksExplorerLink({ mode: chain.stacks.chainId === ChainId.Mainnet ? 'mainnet' : 'testnet', type: 'address', value: address, isNakamoto: isNakamotoTestnet, }) )",
-    ],
-    'pages/legacy-account-auth/legacy-account-auth.tsx': ['() => openInNewTab(url.origin)'],
     'pages/rpc-get-addresses/rpc-get-addresses.tsx': ['focusInitiatingTab'],
     'pages/rpc-send-transfer/rpc-send-transfer.tsx': [
       "e => { e.preventDefault(); analytics.track('user_clicked_requested_by_link', { endpoint: 'sendTransfer', }); focusTabAndWindow(tabId); }",
@@ -233,23 +211,11 @@ const notApproving: Record<string, Record<string, string[]>> = {
     'features/psbt-signer/components/shortened-text.tsx': ['() => setIsOpen(!isOpen)'],
     'features/rpc-stacks-transaction-request/stacks/contract-call/function-arguments/function-argument-item.tsx':
       ['() => setIsExpanded(!isExpanded)'],
-    'features/stacks-transaction-request/legacy-contract-deploy-details/contract-deploy-details.tsx':
-      ["() => setTab('code')", "() => setTab('details')"],
-    'features/stacks-transaction-request/legacy-transaction-error/error-messages.tsx': [
-      '() => setIsShowingSwitchAccount(true)',
-    ],
     'pages/cat21-confirm/cat21-confirm-route.tsx': ['() => setPickerOpen(true)'],
-    'pages/transaction-request/transaction-request.tsx': ['() => navigate(RouteUrls.EditNonce)'],
   },
   'changes what is asked for, which the approval then shows': {
     'components/account/account-list-item.layout.tsx': [
       '() => onSelectAccount({ fingerprint, accountIndex })',
-    ],
-    'components/fees-row/components/fee-estimate-item.tsx': [
-      '() => !disableFeeSelection && onSelectItem(index)',
-    ],
-    'components/fees-row/fees-row.tsx': [
-      '() => handleSelectFeeEstimateOrCustomField(FeeTypes.Custom)',
     ],
     'features/cat21-confirmation/cat21-funding-picker.tsx': ['() => onPick(card.outpoint)'],
     'features/dialogs/edit-nonce-dialog/components/edit-nonce-form.tsx': ['onSubmit'],
@@ -261,9 +227,6 @@ const notApproving: Record<string, Record<string, string[]>> = {
     ],
     'features/fee-editor/fee-editor.tsx': ['onSave'],
     'features/nonce-editor/nonce-editor.tsx': ['onSave'],
-  },
-  'runs from an ApproveButton': {
-    'pages/transaction-request/transaction-request.tsx': ['onSubmit'],
   },
 };
 

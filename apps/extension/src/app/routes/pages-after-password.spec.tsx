@@ -104,9 +104,7 @@ const outcomes: Record<string, Outcome> = {
     '/cat21-buy',
     '/cat21-list',
     '/manage-tokens',
-    '/select-theme',
-    '/transaction',
-    '/transaction/edit-tx-nonce'
+    '/select-theme'
   ),
   // They belong to no wallet.
   ...each('the page, without a password', '/unauthorized-request', '/forgot-password'),
@@ -139,7 +137,6 @@ const outcomes: Record<string, Outcome> = {
     '/set-password',
     '/sign-in',
     '/cat21-accept-bid-confirm',
-    '/transaction/broadcast-error',
     '/stx-call-contract/edit-nonce',
     '/stx-call-contract/broadcast-error',
     '/stx-deploy-contract/edit-nonce',
@@ -158,9 +155,6 @@ const outcomes: Record<string, Outcome> = {
   // The wallet opens these with a request in the address. Without one they have nothing to show.
   ...each(
     'the error page',
-    '/choose-account',
-    '/signature',
-    '/psbt',
     '/get-addresses',
     '/sign-bip322-message',
     '/sign-psbt',
@@ -206,13 +200,12 @@ const stepsOfTransaction = [
 ];
 /** The steps with a Ledger, at each page that signs. */
 const signing = [
-  ...['/signature', '/sign-stacks-message'].map(address => ({ address, steps: stepsOfMessage })),
+  { address: '/sign-stacks-message', steps: stepsOfMessage },
   ...[
     '/send/btc',
     '/send/btc/choose-fee',
     '/send/stx/confirm',
     '/send/symbol/contractId/confirm',
-    '/transaction',
     '/send-transfer',
     '/sign-bip322-message',
     '/sign-psbt',

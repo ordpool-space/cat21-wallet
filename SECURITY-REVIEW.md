@@ -284,9 +284,9 @@ PSBT which inputs contain one of the account's two keys: in the output script,
 the redeem or witness script, the taproot internal key or a taproot leaf. The
 dialog names all of them and hands the signer every coin the request spends
 with what it showed about it (`approvedCoins`). `usePsbtSigningGate` runs
-before every signature of `signPsbt`, of the legacy `/psbt` popup, of a
-descriptor request and of a Ledger, and works from the PSBT again. A request
-is signed as a whole or not at all:
+before every signature of `signPsbt`, of a descriptor request and of a
+Ledger, and works from the PSBT again. A request is signed as a whole or not
+at all:
 
 - Only planned inputs are signed. An index the site named without a key of the
   account, an input whose coin the PSBT does not give, the same coin at two

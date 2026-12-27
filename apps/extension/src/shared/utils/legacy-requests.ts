@@ -50,9 +50,6 @@ export type CommonSignaturePayload = ReplaceTypes<
     network: StacksNetwork;
   }
 >;
-export interface SignaturePayload extends CommonSignaturePayload {
-  message: string;
-}
 export type TransactionPayload = ContractCallPayload | ContractDeployPayload | STXTransferPayload;
 
 export function getLegacyTransactionPayloadFromToken(requestToken: string) {
