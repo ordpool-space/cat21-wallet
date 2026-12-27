@@ -213,9 +213,9 @@ generator (`apps/extension/scripts/generate-manifest.js`).
 The hans-crypto PAT lives only in the headquarter (per workspace CLAUDE.md
 rules), never in this repo.
 
-## 6. Chrome extension manifest permissions are minimal
+## 6. The extension reaches only the servers of one table
 
-**Status:** verified, host_permissions deliberately broad.
+**Status:** verified, enforced by the browser and by a guard in the code.
 
 `apps/extension/scripts/generate-manifest.js` requests:
 
@@ -225,14 +225,26 @@ rules), never in this repo.
 - `notifications` — for cat-received notifications
 - `nativeMessaging` — for the MCP NMH bridge (Cat21-specific addition)
 
-`host_permissions` is narrowed to 9 explicit patterns
-(cat21-ord, ordpool, the orderbook, ord.io, ordinals.com, mempool,
-blockstream, and localhost as `localhost` and `127.0.0.1`).
-No Hiro host is among them: Stacks is switched off
-(`src/shared/stacks-switched-off.ts`, which also refuses the hosts of ALEX,
-`alexlab.co` and `alexgo.io`). `host_permissions` does not cap the
-network: the production CSP is `connect-src *`, so a host missing from the
-list is still reachable wherever its CORS allows.
+`packages/models/src/network/wallet-servers.ts` names every server the wallet
+asks: address, purpose, caller and networks. Two layers hold it:
+
+- `connect-src` and `host_permissions` are generated from the table, one policy
+  for every build and for Chromium and Firefox. It names the paths of the
+  servers and this computer (`localhost`, `127.0.0.1`, every port); pictures,
+  fonts, scripts and workers come from the extension itself, frames are off.
+  `built-servers.spec.ts` compares the finished manifests with the table, and
+  `scripts/check-built-extension.js` the manifest of a built package with the
+  generator.
+- `src/shared/server-guard.ts` stands around `fetch`, `XMLHttpRequest` and
+  `WebSocket` in the pages and the service worker and refuses every address the
+  table does not name before anything is sent. A browser test in which it
+  refuses something fails.
+
+The guard sees the first address of a request only. A redirect to a foreign
+host is refused by the policy (`tests/specs/cat21/server-redirect.spec.ts`).
+After a redirect a policy no longer compares the path, so a listed server can
+redirect to another path of a listed host. Neither layer compares the network a
+page is on: the callers take their server from the table by network.
 
 ## 7. New code uses native fetch; upstream Leather code keeps axios
 
