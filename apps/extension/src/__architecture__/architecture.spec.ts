@@ -3412,6 +3412,35 @@ describe('the coins of this wallet’s transactions have one keeper, the service
     expect(naming.map(({ file }) => file)).toEqual(['shared/storage/sent-transactions-key.ts']);
   });
 
+  it('every use of chrome.storage.session is known, so each of its notes was held against the privacy policy', () => {
+    const uses = code
+      .map(({ file, text }) => ({
+        file,
+        count: Array.from(text.matchAll(/\bstorage\s*(?:\??\.\s*session\b|\[['"]session)/gu))
+          .length,
+      }))
+      .filter(({ count }) => count > 0)
+      .sort((a, b) => (a.file < b.file ? -1 : 1));
+    expect(
+      uses.map(({ file, count }) => [file, count]),
+      'chrome.storage.session is used in a new place. If something new is stored there, name it in PRIVACY-POLICY.md ("Kept in memory only") and in session-notes.spec.ts, then count the place here.'
+    ).toEqual([
+      ['app/debug.ts', 1],
+      ['app/features/popup-send-form-restoration/use-restore-form-state.ts', 3],
+      ['app/features/popup-send-form-restoration/use-update-persisted-send-form-values.ts', 5],
+      ['app/pages/cat21-confirm/use-cat21-request-from-url.ts', 3],
+      ['app/store/session-restore.ts', 2],
+      ['app/store/unlock-id.ts', 1],
+      ['background/background.ts', 7],
+      ['background/messaging/answer-closed-request.ts', 1],
+      ['background/messaging/internal-methods/message-handler.ts', 1],
+      ['background/messaging/undelivered-answers.ts', 5],
+      ['shared/messaging/answer-on-window-close.ts', 9],
+      ['shared/storage/goes-with-wallet.ts', 1],
+      ['shared/storage/wallet-of-window.ts', 5],
+    ]);
+  });
+
   it('only that module names their storage entry', () => {
     const naming = code.filter(({ text }) => text.includes('cat21:spent-coins'));
     expect(naming.map(({ file }) => file)).toEqual(['background/cat21/spent-coins.ts']);
