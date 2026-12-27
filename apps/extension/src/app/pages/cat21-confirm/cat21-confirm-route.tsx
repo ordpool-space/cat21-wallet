@@ -58,6 +58,7 @@ import {
   describeCostLine,
   describeProceedsLine,
   fiatAtPrice,
+  fiatRateOf,
 } from '@app/features/cat21-confirmation/cat21-cost-line.model';
 import {
   type ConsentRefusal,
@@ -99,6 +100,7 @@ import {
 } from '@app/features/cat21-confirmation/cat21-mint-landing';
 import { Cat21ProceedsLine } from '@app/features/cat21-confirmation/cat21-proceeds-line';
 import { Cat21UncheckedDayNotice } from '@app/features/cat21-confirmation/cat21-unchecked-day-notice';
+import { shownAssetText } from '@app/features/cat21-confirmation/shown-asset-text';
 import { textOfShown } from '@app/features/shown-fee/text-of-shown';
 import { useEarlierTries } from '@app/query/bitcoin/transaction/use-earlier-tries';
 import { useSignedBefore } from '@app/query/bitcoin/utxos/use-signed-before';
@@ -1154,6 +1156,7 @@ function Cat21ConfirmRoute() {
       accountContext.paymentAddress,
       accountContext.ordinalsAddress
     ),
+    fiat: fiatRateOf(btcMarketData?.price ?? null),
   };
   const pickerModel = describeFundingPicker(fundingState, fundingViewContext);
   // What the person pays and the size, from the same preview, in sats and in
@@ -1204,7 +1207,7 @@ function Cat21ConfirmRoute() {
       setErrorTitle(null);
     }
   }
-  const catUnitView = describeCatUnit(catUnit, fundingViewContext.linkFor);
+  const catUnitView = describeCatUnit(catUnit, fundingViewContext.linkFor, assetConsentRequest);
   // A person can read content again that could not be checked, instead of
   // confirming it. The tick goes with the reread.
   const catUnitUnchecked =
@@ -1231,6 +1234,7 @@ function Cat21ConfirmRoute() {
         {mintLanding ? (
           <Cat21MintLanding
             landing={mintLanding}
+            linkFor={fundingViewContext.linkFor}
             consents={assetConsents}
             onChange={changeAssetConsents}
           />
@@ -1272,6 +1276,7 @@ function Cat21ConfirmRoute() {
             consentBoxShown(catUnitView, assetConsentRequest) && assetConsentRequest ? (
               <Cat21AssetConsent
                 request={assetConsentRequest}
+                linkFor={fundingViewContext.linkFor}
                 consents={assetConsents}
                 onChange={changeAssetConsents}
               />
@@ -1309,7 +1314,7 @@ function Cat21ConfirmRoute() {
       <>
         {refusalSentence == null ? null : (
           <styled.p textStyle="body.02" overflowWrap="anywhere" data-testid="cat21-consent-refusal">
-            {refusalSentence}
+            {shownAssetText(refusalSentence)}
           </styled.p>
         )}
         {fundingArea}

@@ -31,15 +31,16 @@ const listLoaded = { timeout: 25_000 };
 
 test.setTimeout(90_000);
 
-/** HACK -- Cat21: the coins a transaction spends, with nothing on them. */
+/** HACK -- Cat21: the coins a pending transaction spends, with nothing else on them. */
 function spentCoins(tx: BitcoinTx) {
-  return tx.vin.map(({ txid, vout, prevout }) => ({
+  return tx.vin.map(({ txid, vout, prevout }, vin) => ({
     txid,
     vout,
     value: prevout.value,
     height: 810_200,
     address: prevout.scriptpubkey_address,
     inscribed: false,
+    spentBy: { txid: tx.txid, vin },
   }));
 }
 

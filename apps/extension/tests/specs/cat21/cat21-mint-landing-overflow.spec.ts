@@ -3,6 +3,8 @@ import { storedWalletId } from '@tests/stored-wallet-id';
 import { keepNumbersOnOneLine, rareSatGroupInSentence, rareSatInSentence } from 'ordpool-sdk/core';
 import { inscribedAt0CoinAnswers, routesForCoinAnswers } from 'ordpool-sdk/testing';
 
+import { BITCOIN_API_BASE_URL_MAINNET } from '@leather.io/models';
+
 import { test } from '../../fixtures/fixtures';
 import {
   TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
@@ -18,7 +20,7 @@ import { mockEsploraAddressCoins } from '../../mocks/mock-utxos';
  * The state is a mint to another address whose only coin carries an ord
  * inscription on its first sat, where the new cat lands: the SDK asks for a
  * confirmation, and its statement names the inscription and the recipient in
- * full. The coin set and both indexes' answers are routed. The answers are the
+ * full. The coin set, both indexes' answers and whether the coin is spent are routed. The answers are the
  * SDK's recorded ones (`inscribedAt0CoinAnswers`, regtest), with the regtest
  * addresses moved to the test account's mainnet address (the scan refuses an
  * address of another network).
@@ -34,7 +36,11 @@ if (!INSCRIPTION_ID) throw new Error('the recorded coin has no inscription');
 const [COIN_TXID, COIN_VOUT] = RECORDED.outpoint.split(':');
 const COIN_VALUE = RECORDED.ord.value;
 if (typeof COIN_VALUE !== 'number') throw new Error('the recorded coin has no value');
-const ANSWERS = routesForCoinAnswers(RECORDED, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21_ORD });
+const ANSWERS = routesForCoinAnswers(RECORDED, {
+  ordApiUrl: ORD,
+  cat21OrdApiUrl: CAT21_ORD,
+  esploraApiUrl: BITCOIN_API_BASE_URL_MAINNET,
+});
 
 /**
  * The coin's first sat, from the recorded answer. On mainnet each of the first
@@ -83,8 +89,12 @@ test.describe('CAT-21 mint confirm dialog at the popup width', () => {
         address: TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
       },
     ]);
-    for (const host of [ORD, CAT21_ORD]) {
-      await context.route(`${host}/**`, route => {
+    for (const routed of [
+      `${ORD}/**`,
+      `${CAT21_ORD}/**`,
+      `${BITCOIN_API_BASE_URL_MAINNET}/tx/${COIN_TXID}/outspend/**`,
+    ]) {
+      await context.route(routed, route => {
         const answer = ANSWERS[decodeURIComponent(route.request().url())];
         return answer === undefined ? route.fallback() : route.fulfill({ json: answer });
       });

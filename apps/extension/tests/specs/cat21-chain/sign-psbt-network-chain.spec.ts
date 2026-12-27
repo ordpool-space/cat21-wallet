@@ -5,13 +5,12 @@ import { HDKey } from '@scure/bip32';
 import { generateMnemonic, mnemonicToSeedSync } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english';
 import * as btc from '@scure/btc-signer';
-import { stackAddress } from '@tests/browser-run';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { KnownOrdinalWalletType, Network, createChildInscribeTransactions } from 'ordpool-sdk';
 import { buildCat21BidPsbt, buildCat21MintPsbt, buildCat21TransferPsbt } from 'ordpool-sdk/core';
-import { seedDirtyCoin } from 'ordpool-sdk/e2e';
+import { esploraUrl, seedDirtyCoin } from 'ordpool-sdk/e2e';
 
 import { addNetwork } from '../../fixtures/add-network';
 import {
@@ -42,7 +41,7 @@ import {
   postRawTx,
   readReceiveAddress,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitForCatAtOutput,
   waitOrdStockIndexed,
   waitOutputIndexed,
@@ -62,7 +61,6 @@ import {
 
 // On this machine and answered by a route: nothing listens on the port.
 const siteUrl = 'http://localhost:4821/';
-const electrsUrl = stackAddress(process.env, 'E2E_ELECTRS_HOST_PORT');
 const coinBtc = 0.0005;
 const feeSats = 1_000n;
 const regtest = { bech32: 'bcrt', pubKeyHash: 0x6f, scriptHash: 0xc4, wif: 0xef };
@@ -115,15 +113,15 @@ async function requestSignature(
   return { popup: await popupOpens, response };
 }
 
-/** The answers the regtest electrs gives the wallet for a transaction. */
-function isElectrsAnswerFor(txid: string) {
-  return (response: Response) => response.url() === `${electrsUrl}/tx/${txid}`;
+/** The answers the regtest rbitcoin gives the wallet for a transaction. */
+function isEsploraAnswerFor(txid: string) {
+  return (response: Response) => response.url() === `${esploraUrl()}/tx/${txid}`;
 }
 
 /** The answer came from the server itself: no route of a test has an address. */
-async function expectFromElectrs(response: Response, status: number) {
-  expect(await response.serverAddr()).toMatchObject({ port: Number(new URL(electrsUrl).port) });
-  expect(response.headers()['x-powered-by']).toContain('electrs');
+async function expectFromEsplora(response: Response, status: number) {
+  expect(await response.serverAddr()).toMatchObject({ port: Number(new URL(esploraUrl()).port) });
+  expect(response.headers()['x-powered-by']).toMatch(/^rbitcoin-esplora\//);
   expect(response.status()).toBe(status);
 }
 
@@ -174,7 +172,7 @@ async function signedBySite(
 async function sendAndMine(tx: btc.Transaction) {
   expect(await postRawTx(tx.hex)).toEqual({ status: 200, body: tx.id });
   mine(1);
-  await waitElectrsSynced();
+  await waitEsploraSynced();
   return getEsploraTx(tx.id);
 }
 
@@ -204,7 +202,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
   async function fundIndexedCoin(address = owner): Promise<Coin> {
     const coin = await fundCleanCoin(address, coinBtc);
     mine(1);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     await waitOutputIndexed(coin.txid, coin.vout);
     await waitOrdStockIndexed(coin.txid, coin.vout);
     return coin;
@@ -234,7 +232,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
   /** A fresh cat on `address`, in the shape the SDK's builders take, with its id. */
   async function catInput(address: string, scriptPubKey: Uint8Array) {
     const txid = mintCatViaRawTx(address);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const catId = await getCatIdAtOutput(txid, 0);
     const [{ value }] = (await getEsploraTx(txid)).vout;
     return { catId, input: { txid, vout: 0, value, scriptPubKey } };
@@ -260,7 +258,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     const broadcast = await postRawTx(signed.hex);
     expect(broadcast).toEqual({ status: 200, body: signed.id });
     mine(1);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const tx = await getEsploraTx(signed.id);
     expect(tx.status.confirmed).toBe(true);
     expect(tx.vin.map(input => `${input.txid}:${input.vout}`)).toEqual([
@@ -271,7 +269,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
   test('a coin regtest does not have is not signed', async ({ context }) => {
     const txid = 'ab'.repeat(32);
     const site = await openSite(context);
-    const electrsAnswers = context.waitForEvent('response', isElectrsAnswerFor(txid));
+    const esploraAnswers = context.waitForEvent('response', isEsploraAnswerFor(txid));
     const { popup, response } = await requestSignature(context, site, {
       hex: psbtSpending({ txid, vout: 0 }, owner),
       network: 'regtest',
@@ -280,10 +278,10 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     await expect(popup.getByTestId(SendCryptoAssetSelectors.PsbtRefusal)).toContainText(
       'This request is for Regtest, but a coin in it could not be found there, so nothing was signed.'
     );
-    const answer = await electrsAnswers;
-    await expectFromElectrs(answer, 404);
+    const answer = await esploraAnswers;
+    await expectFromEsplora(answer, 404);
     expect(await answer.text()).toBe('Transaction not found');
-    expect(answer.headers()['content-type']).toBe('text/plain');
+    expect(answer.headers()['content-type']).toBe('text/plain; charset=utf-8');
     await expect(popup.getByRole('button', { name: 'Confirm' })).toBeDisabled();
     await closeOnceAnswered(popup);
     expect(await response).toMatchObject({
@@ -297,7 +295,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     const { txid } = await fundIndexedCoin();
     const vout = (await getEsploraTx(txid)).vout.length;
     const site = await openSite(context);
-    const electrsAnswers = context.waitForEvent('response', isElectrsAnswerFor(txid));
+    const esploraAnswers = context.waitForEvent('response', isEsploraAnswerFor(txid));
     const { popup, response } = await requestSignature(context, site, {
       hex: psbtSpending({ txid, vout }, owner),
       network: 'regtest',
@@ -306,7 +304,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     await expect(popup.getByTestId(SendCryptoAssetSelectors.PsbtRefusal)).toContainText(
       'This request describes a coin differently than the network does, so nothing was signed.'
     );
-    await expectFromElectrs(await electrsAnswers, 200);
+    await expectFromEsplora(await esploraAnswers, 200);
     await expect(popup.getByRole('button', { name: 'Confirm' })).toBeDisabled();
     await closeOnceAnswered(popup);
     expect(await response).toMatchObject({
@@ -353,7 +351,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
   /**
    * Closes the window while its broadcast has no answer: the route sends the
    * POST on to a server that never answers, and `submit` decides whether the
-   * node gets the transaction. The look-up after that goes to electrs itself.
+   * node gets the transaction. The look-up after that goes to rbitcoin itself.
    */
   async function closeWhileSending(
     context: BrowserContext,
@@ -363,7 +361,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     const site = await openSite(context);
     const sink = await startLoopbackBitcoinApi();
     try {
-      await context.route(`${electrsUrl}/tx`, route => route.continue({ url: `${sink.url}/tx` }));
+      await context.route(`${esploraUrl()}/tx`, route => route.continue({ url: `${sink.url}/tx` }));
       const { popup, response } = await requestSignature(context, site, {
         hex: psbtSpending(coin, owner),
         network: 'regtest',
@@ -373,11 +371,11 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
       await expect.poll(() => sink.posted).toHaveLength(1);
       const tx = btc.Transaction.fromRaw(hexToBytes(sink.posted[0]));
       expect(tx.getInput(0)).toMatchObject({ txid: hexToBytes(coin.txid), index: coin.vout });
-      // The broadcast of the wallet did not reach electrs.
-      expect((await fetch(`${electrsUrl}/tx/${tx.id}`)).status).toBe(404);
+      // The broadcast of the wallet did not reach rbitcoin.
+      expect((await fetch(`${esploraUrl()}/tx/${tx.id}`)).status).toBe(404);
       await submit(tx);
       await waitForOpenRequests(popup, ['POST']);
-      const lookUp = context.waitForEvent('response', isElectrsAnswerFor(tx.id));
+      const lookUp = context.waitForEvent('response', isEsploraAnswerFor(tx.id));
       await popup.close();
       const answer = await lookUp;
       const told = await response;
@@ -388,23 +386,23 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     }
   }
 
-  test('a window closed while sending gives the txid when electrs has the transaction', async ({
+  test('a window closed while sending gives the txid when rbitcoin has the transaction', async ({
     context,
   }) => {
     const { txid, lookUp, response } = await closeWhileSending(context, async tx => {
       expect(await postRawTx(tx.hex)).toEqual({ status: 200, body: tx.id });
       await getEsploraTx(tx.id);
     });
-    await expectFromElectrs(lookUp, 200);
+    await expectFromEsplora(lookUp, 200);
     expect(lookUp.headers()['content-type']).toBe('application/json');
     expect(response).toMatchObject({ result: { txid } });
   });
 
-  test('a window closed while sending says "not known" when electrs does not have the transaction', async ({
+  test('a window closed while sending says "not known" when rbitcoin does not have the transaction', async ({
     context,
   }) => {
     const { txid, lookUp, response } = await closeWhileSending(context, () => Promise.resolve());
-    await expectFromElectrs(lookUp, 404);
+    await expectFromEsplora(lookUp, 404);
     expect(response).toMatchObject({ error: { code: -32603, data: { txid } } });
   });
 
@@ -414,7 +412,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     extensionId,
   }) => {
     // A testnet of the wallet's own network list, with its bitcoin API on this
-    // machine. The regtest electrs answers for it: it knows the coin, at a
+    // machine. The regtest rbitcoin answers for it: it knows the coin, at a
     // regtest address.
     const testnet = {
       ...localNetwork,
@@ -429,9 +427,9 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     await context.route(
       url => url.href.startsWith(`${testnet.bitcoinUrl}/`),
       ignoreClosedContext(async route => {
-        const url = route.request().url().replace(testnet.bitcoinUrl, electrsUrl);
+        const url = route.request().url().replace(testnet.bitcoinUrl, esploraUrl());
         const answer = await route.fetch({ url });
-        answers.push({ path: url.slice(electrsUrl.length), status: answer.status() });
+        answers.push({ path: url.slice(esploraUrl().length), status: answer.status() });
         await route.fulfill({ response: answer });
       })
     );
@@ -472,7 +470,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
       valueSats: 546,
     });
     mine(1);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     await waitOutputIndexed(parent.txid, parent.vout);
     await waitOrdStockIndexed(parent.txid, parent.vout);
     const funding = await fundIndexedCoin();
@@ -521,7 +519,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     commit.finalize();
     expect(commit.id).toBe(child.commitTxid);
 
-    const commitLookUp = context.waitForEvent('response', isElectrsAnswerFor(child.commitTxid));
+    const commitLookUp = context.waitForEvent('response', isEsploraAnswerFor(child.commitTxid));
     const revealRequest = await requestSignature(context, site, {
       hex: bytesToHex(child.revealPsbtForWallet),
       network: 'regtest',
@@ -532,8 +530,8 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     ).toContainText(
       'The fee could not be checked, because this transaction spends a coin that the network does not know yet.'
     );
-    // The commit was looked up on regtest, and electrs does not have it.
-    await expectFromElectrs(await commitLookUp, 404);
+    // The commit was looked up on regtest, and rbitcoin does not have it.
+    await expectFromEsplora(await commitLookUp, 404);
     await expect(
       revealRequest.popup.getByTestId(SendCryptoAssetSelectors.PsbtFeeNamed)
     ).toContainText('Fee according to the request:');
@@ -552,7 +550,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     expect(await postRawTx(commit.hex)).toEqual({ status: 200, body: child.commitTxid });
     expect(await postRawTx(reveal.hex)).toEqual({ status: 200, body: child.revealTxid });
     mine(1);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     for (const txid of [child.commitTxid, child.revealTxid]) {
       expect((await getEsploraTx(txid)).status.confirmed).toBe(true);
     }

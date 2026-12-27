@@ -16,7 +16,7 @@ import {
   readReceiveAddress,
   stashCat21Request,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitForBackendBids,
 } from './regtest-harness';
 
@@ -54,7 +54,7 @@ function scriptHexFor(address: string): string {
  * in the intent, per "never derive a payment address from an on-chain lookup").
  * Open the confirm route in a fresh popup page, NO click. NO STUB: backend2.cat21.space is
  * forwarded to the real cat21-indexer backend on regtest, which validates the
- * bid's buyer inputs against electrs + the cat against cat21-ord before
+ * bid's buyer inputs against rbitcoin + the cat against cat21-ord before
  * persisting. We prove:
  *
  *   1. SILENT      — the wallet posts a bid with zero clicks (autoconfirm).
@@ -94,7 +94,7 @@ test.describe('CAT-21 autonomous buy (Path 3 / NMH, regtest chain truth)', () =>
     const sellerPaymentAddress = newRegtestAddress('bech32');
     const catMintTxid = mintCatViaRawTx(sellerCatAddress);
 
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     const catNumber = await getCatNumber(catId);
 

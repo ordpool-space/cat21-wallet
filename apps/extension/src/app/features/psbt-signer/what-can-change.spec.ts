@@ -14,6 +14,7 @@ import { assetDetails } from '@app/features/plain-send-coins/plain-send-coins.fi
 import type { SignedInputContent } from '@app/features/plain-send-coins/plain-send-coins.types';
 
 import { assetsText } from './asset-texts';
+import { unknownAsset } from './assets-on-the-way';
 import { planPsbtSigning } from './psbt-signing-plan';
 import { assetsCarried, whatCanChange } from './what-can-change';
 
@@ -205,5 +206,28 @@ describe('an asset in the sentences of its box', () => {
         'I give away 2 cats whose numbers are not known and the 5000 sats they sit on to bc1qalien.',
       ],
     ]);
+  });
+});
+
+describe('what a coin carries', () => {
+  const inscriptionIds = Array.from(
+    { length: 12 },
+    (_, position) => `${(position + 1).toString(16).padStart(64, '0')}i0`
+  );
+
+  it('is every asset by its name, also of a kind the card only counts', () => {
+    const assets = { ...assetDetails.inscription, inscriptionIds };
+    const carried = assetsCarried({ state: 'assets', assets });
+    expect(carried.isComplete).toBe(true);
+    expect(carried.assets.map(({ fullName }) => fullName)).toEqual(
+      inscriptionIds.map(id => expect.stringContaining(id))
+    );
+  });
+
+  it('is not complete when the coin has more rare sats than the scan lists', () => {
+    const assets = { ...assetDetails.inscription, moreRareSats: true };
+    const carried = assetsCarried({ state: 'assets', assets });
+    expect(carried.isComplete).toBe(false);
+    expect(carried.assets.map(({ name }) => name)).not.toContain(unknownAsset);
   });
 });

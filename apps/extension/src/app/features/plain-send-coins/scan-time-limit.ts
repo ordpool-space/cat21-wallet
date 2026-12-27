@@ -1,3 +1,5 @@
+import { NoAnswerError } from 'ordpool-sdk/core';
+
 /** An index that does not answer in this time has failed the look-up, so no screen waits forever. */
 const lookUpTimeoutMs = 60_000;
 
@@ -8,7 +10,7 @@ const lookUpTimeoutMs = 60_000;
 export function endingInTime<T>(lookUp: Promise<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(
-      () => reject(new Error('The content index did not answer in time.')),
+      () => reject(new NoAnswerError('The content index did not answer in time.')),
       lookUpTimeoutMs
     );
     void lookUp.then(resolve, reject).finally(() => clearTimeout(timer));

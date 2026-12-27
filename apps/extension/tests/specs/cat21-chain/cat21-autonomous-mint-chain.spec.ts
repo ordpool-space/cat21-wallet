@@ -11,7 +11,7 @@ import {
   readReceiveAddress,
   stashCat21Request,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitForCatAtOutput,
 } from './regtest-harness';
 
@@ -31,7 +31,7 @@ import {
  *
  *   1. SILENT   — a real broadcast happens with zero clicks on the approve
  *                 button (the auto-confirm path drove it).
- *   2. CHAIN    — electrs reports the tx with locktime == 21, output 0 paying
+ *   2. CHAIN: rbitcoin reports the tx with locktime == 21, output 0 paying
  *                 the recipient.
  *   3. INDEXER  — cat21-ord recognizes the cat.
  *
@@ -57,7 +57,7 @@ test.describe('CAT-21 autonomous mint (Path 3 / NMH, regtest chain truth)', () =
     // Fund + wait for the funding output to be indexed (mint content-scan).
     // The autonomous guard refuses a dirty coin, so this one is funded clean.
     await fundCleanCoin(fundingAddress, 0.001);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
 
     // Enable agent mode with the default permissive policy (enabled=true;
     // per-action cap 10000 > the 546-sat mint; fee cap 50 > 5). Just save the
@@ -114,7 +114,7 @@ test.describe('CAT-21 autonomous mint (Path 3 / NMH, regtest chain truth)', () =
 
     // 3. INDEXER TRUTH.
     mine(1);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const output = await waitForCatAtOutput(mintTxid, 0);
     expect(output.cats.length).toBeGreaterThan(0);
     expect(output.cats[0]).toMatch(/^[0-9a-f]{64}i\d+$/);

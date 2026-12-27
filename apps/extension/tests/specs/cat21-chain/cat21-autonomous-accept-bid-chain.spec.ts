@@ -18,7 +18,7 @@ import {
   readReceiveAddress,
   stashCat21Request,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitForCatAtOutput,
   waitForUtxoAt,
 } from './regtest-harness';
@@ -77,7 +77,7 @@ test.describe('CAT-21 autonomous accept bid (Path 3 / NMH, regtest chain truth)'
 
     // Give the wallet a cat to sell.
     const catMintTxid = mintCatViaRawTx(sellerOrdinalsAddress);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     const catTx = await getEsploraTx(catMintTxid);
     const catOut = catTx.vout[0];
@@ -90,7 +90,7 @@ test.describe('CAT-21 autonomous accept bid (Path 3 / NMH, regtest chain truth)'
     const buyerAddress = buyerP2wpkh.address;
     if (!buyerAddress) throw new Error('failed to derive buyer address');
     await fundCleanCoin(buyerAddress, 0.01);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const buyerFunding = await waitForUtxoAt(buyerAddress, 1_000_000);
 
     // Buyer builds the ord-style bid PSBT and signs ONLY its funding input.
@@ -173,7 +173,7 @@ test.describe('CAT-21 autonomous accept bid (Path 3 / NMH, regtest chain truth)'
 
     // 3. INDEXER TRUTH: the cat now belongs to the buyer.
     mine(1);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const output = await waitForCatAtOutput(settlementTxid, 0);
     expect(output.cats).toContain(cat21OrdKeyOf(catId));
     expect(output.address).toBe(buyerAddress);

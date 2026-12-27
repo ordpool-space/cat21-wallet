@@ -175,7 +175,8 @@ const RESULT_UNKNOWN_NOTE =
   'after its retryAfterSeconds is safe.' +
   ' If a denial has consentFacts, a person would be asked to confirm what leaves with a coin: ' +
   'its requests are the ones the wallet dialog shows (statements word for word), which only a ' +
-  'person in the wallet can confirm.';
+  'person in the wallet can confirm.' +
+  ' Where a detail counts assets ("12 inscriptions"), detailCounts lists every one of them.';
 
 /**
  * The names a bid tool takes, ord's repeatable `offer accept --inscription`

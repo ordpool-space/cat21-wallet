@@ -7,12 +7,14 @@ import {
   type CoreFundingUtxo,
   type DroppedSelection,
   type ExpertRequiredCause,
+  type FiatRate,
   type FundingNoticePick,
   type FundingNoticeView,
   type FundingPinContent,
   type FundingRecommendationStatus,
   type LandingRefusal,
   type MintStatus,
+  type ToldSentence,
   type UtxoAssetDetail,
   type WalletAddressTopology,
   coinCardView,
@@ -27,6 +29,8 @@ import {
 import type { HeldAs } from '@shared/cat21/spent-outpoints';
 
 import { notEnoughText } from '@app/features/plain-send-coins/not-enough-text';
+
+import { runeNamesShown } from './counted-assets';
 
 /**
  * The funding preview state: the resolved `MintStatus`, plus `not-applicable`
@@ -84,7 +88,7 @@ export function isPreviewOpen(state: FundingPreviewState): boolean {
   if (state.mintLanding?.isRefusalOpen) return true;
   if (state.status !== 'expert-required') return false;
   return (
-    state.cause !== 'named-assets' ||
+    (state.cause !== 'named-assets' && state.cause !== 'many-assets') ||
     state.picker.candidates.some(({ bucket }) => bucket === 'failed')
   );
 }
@@ -99,8 +103,11 @@ export function isPreviewOpen(state: FundingPreviewState): boolean {
  * while the candidates stay listed.
  */
 export interface MintLanding {
-  /** The SDK's lines for what stays the wallet's own (`landingInfo`): information, never a gate. */
-  info: string[];
+  /**
+   * The SDK's lines for what stays the wallet's own (`landingInfoDetails`), with the
+   * list behind every count: information, never a gate.
+   */
+  info: ToldSentence[];
   /** The confirmations the landing needs (`assetConsentRequests`); empty when none. */
   requests: AssetConsentRequest[];
   /**
@@ -217,9 +224,9 @@ export type FundingNoticeModel =
   | { kind: 'pick-required' }
   /** The coin the action will spend carries assets, or content that is unknown. */
   | { kind: 'assets'; pick: NoticeCoin }
-  /** Every covering coin carries NAMED assets and this wallet may not spend
-   * them (one address for everything): the box is the SDK's notice for the
-   * recommended coin, CTA held. */
+  /** Every covering coin carries NAMED assets and none is spent without a
+   * pick (one address for everything, or more assets than anyone reads by
+   * name): the box is the SDK's notice for the recommended coin, CTA held. */
   | { kind: 'assets-blocked'; pick: NoticeCoin };
 
 /**
@@ -233,14 +240,25 @@ export interface FundingViewContext {
   feeRate: number | null;
   linkFor: CoinLinkFor;
   topology: WalletAddressTopology;
+  /** The wallet's BTC price, for the amounts on a card; null without one. */
+  fiat: FiatRate | null;
+}
+
+/** Whether the box is about a coin still to be chosen, or about the one being spent. */
+function noticeStatus(kind: 'assets' | 'assets-blocked') {
+  return kind === 'assets-blocked' ? 'expert-required' : 'asset-notice';
 }
 
 /** The box's words for an asset notice, from the SDK (`fundingNoticeView`). */
 export function fundingNoticeText(
-  model: { pick: NoticeCoin },
+  model: { kind: 'assets' | 'assets-blocked'; pick: NoticeCoin },
   context: FundingViewContext
 ): FundingNoticeView | null {
-  return fundingNoticeView(model.pick, { linkFor: context.linkFor, topology: context.topology });
+  return fundingNoticeView(model.pick, {
+    status: noticeStatus(model.kind),
+    linkFor: context.linkFor,
+    topology: context.topology,
+  });
 }
 
 /**
@@ -327,8 +345,15 @@ export function describeFundingNotice(
     // names such a cause only with the recommended coin among the candidates
     // and that line present; a state without them is outside its contract and
     // holds Approve with the SDK's preview-failed sentence.
-    if (state.cause === 'named-assets' && state.assets) {
-      return { kind: 'assets-blocked', pick: { bucket: 'assets', assets: state.assets } };
+    if ((state.cause === 'named-assets' || state.cause === 'many-assets') && state.assets) {
+      return {
+        kind: 'assets-blocked',
+        pick: {
+          bucket: 'assets',
+          assets: state.assets,
+          landingFates: state.picker.recommended?.landingFates,
+        },
+      };
     }
     if (state.picker.candidates.length > 0 && pickerListLine(state.picker, null) != null) {
       return { kind: 'pick-required' };
@@ -347,7 +372,8 @@ export function describeFundingNotice(
     // notice leaves out what an information line or a box already names, so it
     // names what comes home as change, and says nothing when nothing is left.
     const coin = { ...pick, bucket: pick.bucket };
-    if (fundingNoticeView(coin) == null) return { kind: 'none' };
+    if (fundingNoticeView(coin, { status: noticeStatus('assets') }) == null)
+      return { kind: 'none' };
     return { kind: 'assets', pick: coin };
   }
   return failClosedOnUnknownStatus(state.status);
@@ -456,6 +482,7 @@ export function describeFundingPicker(
       recommendation,
       pickedOutpoint,
       fee,
+      fiat: context.fiat,
       linkFor: context.linkFor,
     });
     const namedAssets = candidate.bucket === 'assets' && namesAssets(candidate.assets);
@@ -484,14 +511,15 @@ function pickerListLine(source: FundingPickerSource, pickedOutpoint: string | nu
   return expertRequiredListLine({
     status: source.recommendationStatus,
     recommended: source.recommended,
+    candidates: source.candidates,
   });
 }
 
-/** Rune names whose etching links the picker resolves: the runes on every candidate. */
+/** Rune names whose etching links the picker resolves: the runes a card names (`runeNamesShown`). */
 export function fundingPickerRuneNames(state: FundingPreviewState): string[] {
   if (!('picker' in state)) return [];
   return state.picker.candidates.flatMap(candidate =>
-    candidate.bucket === 'assets' ? (candidate.assets?.runeNames ?? []) : []
+    candidate.bucket === 'assets' ? runeNamesShown(candidate.assets) : []
   );
 }
 

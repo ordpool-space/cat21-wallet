@@ -14,7 +14,7 @@ import {
   readReceiveAddress,
   stashCat21Request,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitOutpointClassifiedDirty,
   waitOutputIndexed,
 } from './regtest-harness';
@@ -76,7 +76,7 @@ const ASSET_CLASSES: DirtyCoinAsset[] = ['inscription', 'cat', 'rune', 'rareSat'
  * 'clean' unconditionally. Each class then goes RED — the mint spends the
  * smaller covering coin, which is the asset coin. Restore and each goes GREEN.
  *
- * Prereqs: the regtest stack WITH the full ord (:8081) up (SDK bootstrap
+ * Prereqs: the regtest stack WITH the full ord up (SDK bootstrap
  * `--with-ord-stock`). The SDK seed helpers reach the stack via docker exec and
  * read REGTEST_* (bitcoind container, wallet, ord containers); point them at the
  * running stack (local: cubes-e2e-* ; CI: ordpool-e2e-consumer-*).
@@ -124,7 +124,7 @@ test.describe('CAT-21 four-class dirty-coin funding safety (Path 3 autonomous, r
       // that too, but the SDK unit-tests it; here we want the positive path).
       mine(3);
 
-      await waitElectrsSynced();
+      await waitEsploraSynced();
       await waitOutputIndexed(dirty.txid, dirty.vout);
       // Precondition: the guard's own merged classify sees the asset before the
       // mint runs, so a slow ord-stock read can't let a genuinely dirty coin

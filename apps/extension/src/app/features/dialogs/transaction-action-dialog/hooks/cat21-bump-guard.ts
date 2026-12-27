@@ -3,6 +3,7 @@ import { type UtxoClassification, classificationVerdict } from 'ordpool-sdk/core
 
 import type { OwnedUtxo } from '@leather.io/models';
 
+import type { OtherSpender } from '@app/features/plain-send-coins/classify-coin';
 import { coinOutpoint } from '@app/features/plain-send-coins/plain-send-coins.model';
 import type { CoinOnNetwork, SpentCoin } from '@app/features/psbt-signer/psbt-signing.types';
 
@@ -47,6 +48,11 @@ const notCheckableHere =
   'The fee of this transaction cannot be raised on this network, because its coins cannot be checked for cats and other assets here.';
 const spendsUnconfirmedCoin =
   'The fee cannot be raised yet, because this transaction spends a coin that is still unconfirmed. Try again once that coin has confirmed.';
+const hasConfirmed = 'The fee cannot be raised any more, because this transaction has confirmed.';
+const wasReplaced =
+  'The fee cannot be raised any more, because another transaction has replaced this one.';
+const serverDoesNotKnowIt =
+  'The fee cannot be raised right now, because the server does not know this transaction.';
 const laterMayDepend =
   'The fee of this transaction cannot be raised, because a later transaction may depend on it.';
 const signedOtherwise =
@@ -83,6 +89,12 @@ const refusalMessages = {
   'input-not-checked': couldNotBeChecked,
   /** The wallet cannot name all of its addresses, so one of these may be its own. */
   'own-addresses-not-known': couldNotBeChecked,
+  /** The transaction itself stands in a block. */
+  confirmed: hasConfirmed,
+  /** The server names another transaction as the spender of an input, waiting or in a block. */
+  replaced: wasReplaced,
+  /** The server names no transaction that spends an input. */
+  'not-known-to-server': serverDoesNotKnowIt,
   /** An input the scan cannot answer for until its transaction is in a block. */
   'input-unconfirmed': spendsUnconfirmedCoin,
   /** The network has no content index. */
@@ -102,6 +114,9 @@ export type BumpCheck =
       evicted: Extract<ReplacementDescendants, { status: 'known' }>;
     }
   | { status: 'refused'; reason: BumpRefusal; message: string };
+
+/** What is on an input of the pending transaction, or that the transaction no longer spends it. */
+type ReplacedInputAnswer = UtxoClassification | OtherSpender;
 
 /** The address, script, key and key origin the account derives for a coin. */
 interface CoinPayer {
@@ -128,8 +143,8 @@ interface CheckBumpArgs {
   readParents(coins: SpentCoin[]): Promise<Map<string, CoinOnNetwork>>;
   /** Throws for a coin whose path belongs to no key of the account. */
   payerOf(coin: OwnedUtxo): CoinPayer;
-  /** The content scan of one coin; null on a network without content indexes. */
-  classify: ((outpoint: string) => Promise<UtxoClassification>) | null;
+  /** The content scan of one input of `tx`; null on a network without content indexes. */
+  classify: ((outpoint: string) => Promise<ReplacedInputAnswer>) | null;
   /** Whether a transaction is in a block; asked only for an input the scan had no answer for. */
   isConfirmed(txid: string): Promise<boolean>;
 }
@@ -208,6 +223,26 @@ async function refusalOfParents(
   return states.every(state => state === 'found') ? null : 'input-not-checked';
 }
 
+function isOtherSpender(answer: ReplacedInputAnswer): answer is OtherSpender {
+  return typeof answer === 'object' && 'spentBy' in answer;
+}
+
+/**
+ * Why `txid` is no pending transaction any more, or null when no answer says so.
+ * Its inputs can have different answers: a block is final, another transaction
+ * can still be replaced itself, and nobody can mean a server that lags.
+ */
+function noLongerPending(txid: string, answers: PromiseSettledResult<ReplacedInputAnswer>[]) {
+  const spenders = answers.flatMap(answer =>
+    answer.status === 'fulfilled' && isOtherSpender(answer.value) ? [answer.value] : []
+  );
+  if (spenders.some(({ spentBy, height }) => spentBy === txid && height !== null))
+    return 'confirmed';
+  if (spenders.some(({ spentBy }) => spentBy !== null && spentBy !== txid)) return 'replaced';
+  if (spenders.some(({ spentBy }) => spentBy === null)) return 'not-known-to-server';
+  return null;
+}
+
 function sumOf(amounts: { valueSats: number }[]): number {
   return amounts.reduce((sum, { valueSats }) => sum + valueSats, 0);
 }
@@ -244,15 +279,25 @@ export async function checkBump({
   if (read.status === 'rejected') return refused('coins-not-read');
   const coins = new Map(read.value.map(coin => [coinOutpoint(coin), coin]));
   const inputs = original.inputs.flatMap(input => ownInput(input, coins, payerOf) ?? []);
-  if (inputs.length === 0 || inputs.length !== original.inputs.length)
-    return refused('input-not-known');
-  const parents = await refusalOfParents(inputs, readParents);
-  if (parents) return refused(parents);
-  if (!isSignedByThisWallet(original, inputs)) return refused('signed-otherwise');
+  const isEveryInputOwn = inputs.length > 0 && inputs.length === original.inputs.length;
+  if (isEveryInputOwn) {
+    const parents = await refusalOfParents(inputs, readParents);
+    if (parents) return refused(parents);
+    if (!isSignedByThisWallet(original, inputs)) return refused('signed-otherwise');
+  }
 
-  const scans = await Promise.allSettled(inputs.map(input => classify(coinOutpoint(input))));
+  // Asked before an unknown input is refused: the account lists the coins of a
+  // confirmed transaction no more, and then that is the reason.
+  const scans = await Promise.allSettled(
+    original.inputs.map(input => classify(coinOutpoint(input)))
+  );
+  const gone = noLongerPending(original.txid, scans);
+  if (gone) return refused(gone);
+  if (!isEveryInputOwn) return refused('input-not-known');
   const verdicts = scans.map(scan =>
-    scan.status === 'fulfilled' ? classificationVerdict(scan.value) : 'not-checked'
+    scan.status === 'fulfilled' && !isOtherSpender(scan.value)
+      ? classificationVerdict(scan.value)
+      : 'not-checked'
   );
   if (verdicts.includes('has-assets')) return refused('input-carries-assets');
   const unanswered = inputs.filter((_input, index) => verdicts[index] !== 'clean');

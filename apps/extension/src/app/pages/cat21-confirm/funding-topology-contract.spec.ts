@@ -97,6 +97,7 @@ const NAMED: UtxoClassification = {
     runeBalances: null,
     rareSats: [],
     incomplete: false,
+    moreRareSats: false,
   },
 };
 
@@ -110,6 +111,7 @@ const inscriptionAwayFromFirstSat: CatUtxoContentPort = {
   inspectCatUtxo: outpoint =>
     Promise.resolve({
       indexed: true,
+      spent: false,
       assets: [
         {
           kind: 'inscription',
@@ -199,6 +201,7 @@ describe('funding-topology contract (wallet <-> SDK simulate*)', () => {
       runeBalances: null,
       rareSats: [],
       incomplete: false,
+      moreRareSats: false,
     };
     const { ports } = dirtyOnly({ verdict: 'has-assets', assets: nothingNamed });
     const sim = await simulateMint(params({ fundingTopology: 'separate-payment-address' }), ports);

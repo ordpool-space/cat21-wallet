@@ -1,5 +1,4 @@
 import { type BrowserContext, type Page, type Route } from '@playwright/test';
-import { namedContainer, stackAddress } from '@tests/browser-run';
 import { changeStoredState, expectRunningOn } from '@tests/fixtures/stored-state';
 import { getTestSoftwareAccountDefaultWalletState } from '@tests/page-object-models/onboarding.page';
 import { storedWalletId } from '@tests/stored-wallet-id';
@@ -13,7 +12,17 @@ import {
   classifyOutpoint,
   parseCatId,
 } from 'ordpool-sdk/core';
-import { fundCommonSats, waitForElectrsBlock, waitForUtxoMatching } from 'ordpool-sdk/e2e';
+import {
+  chainStack,
+  esploraUrl,
+  fundCommonSats,
+  ordStockUrl,
+  ordUrl,
+  stackUrl,
+  waitForEsploraBlock,
+  waitForRelay,
+  waitForUtxoMatching,
+} from 'ordpool-sdk/e2e';
 import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
 /**
@@ -47,18 +56,18 @@ export function ignoreClosedContext(
  * Chain-truth harness for the cat21-wallet real-button E2E suite.
  *
  * The wallet is driven through its OWN popup UI (Path 2) against a live
- * regtest chain: bitcoind mines and funds, electrs serves the Esplora API
+ * regtest chain: bitcoind mines and funds, rbitcoin serves the Esplora API
  * the wallet's Bitcoin client speaks, and cat21-ord (--index-cat21) is the
  * indexer we assert against. Nothing is mocked below the button click —
  * the wallet builds, signs, and broadcasts a real transaction.
  *
- * Stack (from ordpool-sdk/e2e/docker-compose.regtest.yml):
- *   ordpool-e2e-bitcoind  RPC :18443 (user/pass ordpool/ordpool)
- *   ordpool-e2e-electrs   Esplora HTTP :3000
- *   ordpool-e2e-cat21-ord ord HTTP :8080  (cat-only index)
- *   ordpool-e2e-ord-stock ord HTTP :8081  (full ord: sats + runes, no cats)
+ * Stack (from ordpool-sdk/e2e, in a slot of its own that names its host ports):
+ *   bitcoind   RPC (user/pass ordpool/ordpool)
+ *   rbitcoin   Esplora HTTP
+ *   cat21-ord  ord HTTP (cat-only index)
+ *   ord-stock  ord HTTP (full ord: sats + runes, no cats)
  *
- * The full ord (:8081) is required for EVERY funding-selecting flow, not just
+ * The full ord is required for EVERY funding-selecting flow, not just
  * the dirty-coin spec: the SDK core classifies every funding candidate against
  * both ords (four-class scan), so mint/transfer/bid/buy all read it. Bring it
  * up with the bootstrap's `--with-ord-stock` flag.
@@ -67,21 +76,22 @@ export function ignoreClosedContext(
  *   - We switch its `currentNetworkId` to the built-in `sbtcDevenv` config
  *     (mode='regtest', bitcoinUrl='http://localhost:3010/api/proxy'). That
  *     makes the keychain derive bcrt addresses AND makes the UTXO/broadcast
- *     clients resolve a real base URL. (The built-in `regtest` reads electrs
- *     at `http://localhost:3010` directly; the harness keeps `sbtcDevenv`,
+ *     clients resolve a real base URL. (The built-in `regtest` reads
+ *     at `http://localhost:3011` directly; the harness keeps `sbtcDevenv`,
  *     whose `/api/proxy` prefix is what the interception below keys on.)
  *   - Every wallet Bitcoin request is `http://localhost:3010/api/proxy/...`;
- *     interception strips `/api/proxy` and forwards to electrs at :3000
+ *     interception strips `/api/proxy` and forwards to the stack's rbitcoin
  *     (identical Esplora path shapes: /address/:a/utxo, /tx, /tx/:id/hex,
  *     POST /tx).
  *   - cat21-ord is hardcoded to ord.cat21.space in the wallet; interception
- *     rewrites that host -> localhost:8080.
+ *     rewrites that host to the stack's cat21-ord.
  */
 
-// Containers and ports come from the slot of the stack started for the run, so the same
-// specs run against `docker-compose.regtest.yml` OR the CI `consumer-environment` stack.
-// Neither has a default: `docker exec` mines and pays in whatever stack it reaches. By
-// hand, see playwright.config.chain.ts for the whole command.
+// Which stack this is comes from the environment of its slot (ordpool-sdk
+// scripts/e2e-slots.mjs), read at each use so that listing the specs needs no
+// stack: `esploraUrl()`, `ordUrl()` (cat21-ord), `ordStockUrl()` (the full ord,
+// `--index-sats --index-runes`, the second `/output` source of the content scan)
+// and the containers of `chainStack()`. Each throws when it is not named.
 const MINER_WALLET = 'e2e-miner';
 /**
  * Funds cat mints only. Specs send cats to miner addresses, so a miner coin
@@ -91,13 +101,6 @@ const MINER_WALLET = 'e2e-miner';
  * cat always takes output 0, so its coins never carry a cat.
  */
 const MINTER_WALLET = 'e2e-cat-minter';
-const ELECTRS_BASE = stackAddress(process.env, 'E2E_ELECTRS_HOST_PORT');
-const CAT21_ORD_BASE = stackAddress(process.env, 'E2E_ORD_HOST_PORT');
-// The full ord (`--index-sats --index-runes`, NO --index-cat21), the second
-// `/output` source the four-class funding-safety scan reads (inscriptions +
-// runes + rare sats). The wallet's classify port hits `ord.ordpool.space`; the
-// route rewrite below forwards it here. The SDK seed helpers read the same port.
-const ORD_STOCK_BASE = stackAddress(process.env, 'E2E_ORD_STOCK_HOST_PORT');
 
 /**
  * The harness reads the regtest indexes with the content-scan setting the
@@ -112,10 +115,12 @@ const regtestScan: ClassifyOutpointOptions['contentScan'] = {
 /**
  * The REAL CAT-21 orderbook backend (cat21-indexer) running locally against the
  * regtest chain (BACKEND_NETWORK=regtest, ORD_API_URL -> local cat21-ord,
- * MariaDB). The create-ask flow publishes a real ask here — no stub.
+ * MariaDB), on the slot's `E2E_APP_BACKEND_PORT`. The create-ask flow publishes a
+ * real ask here, no stub.
  */
-const ORDERBOOK_BACKEND_BASE =
-  process.env.E2E_ORDERBOOK_BACKEND_URL || '<E2E_ORDERBOOK_BACKEND_URL>';
+function orderbookUrl(): string {
+  return stackUrl('appBackend');
+}
 
 /**
  * Built-in sBTC-devenv network id (WalletDefaultNetworkConfigurationIds.sbtcDevenv).
@@ -132,7 +137,7 @@ const WALLET_BITCOIN_PATH_PREFIX = '/api/proxy';
 function bitcoinCli(args: string[], wallet?: string): string {
   const base = [
     'exec',
-    namedContainer(process.env, 'REGTEST_BITCOIND_CONTAINER'),
+    chainStack().containers.bitcoind,
     'bitcoin-cli',
     '-regtest',
     '-rpcuser=ordpool',
@@ -211,6 +216,7 @@ function ensureMinterFunds(): void {
   if (Number(bitcoinCli(['getbalance'], MINTER_WALLET)) > 0) return;
   // Coinbase rewards mature after 100 confirmations.
   const addr = bitcoinCli(['getnewaddress'], MINTER_WALLET);
+  waitForRelay();
   bitcoinCli(['generatetoaddress', '101', addr]);
 }
 
@@ -309,7 +315,8 @@ export function twoCatsOnTwoSats(address: string): {
  * An unconfirmed child of `parentTxid`: the miner wallet spends output `vout`
  * of it (an output paying a miner address) together with coins of its own, at
  * `feeRate` sat/vB with nLockTime `locktime` (21 mints a cat), and broadcasts
- * without mining. Returns the child's txid.
+ * without mining. Returns the child's txid. The parent may have been sent through
+ * rbitcoin, so bitcoind is asked once it has it.
  */
 export function spendUnconfirmedOutput(
   parentTxid: string,
@@ -317,6 +324,7 @@ export function spendUnconfirmedOutput(
   feeRate: number,
   locktime = 0
 ): string {
+  waitForRelay();
   const raw = bitcoinCli(
     [
       'createrawtransaction',
@@ -342,7 +350,7 @@ export function spendUnconfirmedOutput(
 }
 
 /**
- * Wait until the full ord (`ORD_STOCK_BASE`) has indexed the output. A cat move
+ * Wait until the full ord (`ordStockUrl`) has indexed the output. A cat move
  * reads the cat's coin from both indexes (`inspectCatUtxoViaOrd`) and refuses a
  * coin either has not indexed yet as unknown content, so a spec that moves a
  * cat waits for both.
@@ -352,7 +360,7 @@ export async function waitOrdStockIndexed(
   vout: number,
   timeoutMs = 60_000
 ): Promise<void> {
-  const url = `${ORD_STOCK_BASE}/output/${txid}:${vout}`;
+  const url = `${ordStockUrl()}/output/${txid}:${vout}`;
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     try {
@@ -398,8 +406,13 @@ export function coinbaseTxidAt(height: number): string {
   return coinbase;
 }
 
-/** Mine `n` blocks to a fresh miner address, returning the new height. */
+/**
+ * Mine `n` blocks to a fresh miner address, returning the new height. rbitcoin
+ * answers a broadcast from its own mempool and hands the transaction to bitcoind
+ * afterwards, so the block waits until bitcoind has everything rbitcoin took.
+ */
 export function mine(n: number): number {
+  waitForRelay();
   const addr = minerNewAddress();
   bitcoinCli(['generatetoaddress', String(n), addr]);
   return blockHeight();
@@ -415,6 +428,7 @@ export function ensureSpendableMinerFunds(): void {
   const balance = Number(bitcoinCli(['getbalance'], MINER_WALLET));
   if (balance <= 0) {
     const addr = minerNewAddress();
+    waitForRelay();
     bitcoinCli(['generatetoaddress', '101', addr]);
   }
 }
@@ -436,13 +450,13 @@ export function fundAddressUnconfirmed(address: string, amountBtc: number): stri
   return bitcoinCli(['sendtoaddress', address, amountBtc.toFixed(8)], MINER_WALLET);
 }
 
-// ── electrs / cat21-ord polling (node-side fetch, not through the wallet) ───
+// ── esplora / cat21-ord polling (node-side fetch, not through the wallet) ───
 
 const refusalTextLimit = 500;
 
 /**
- * What a server that refused a read answered, with the start of its text: electrs
- * gives nearly every failure of its own status 400, so only the text names it.
+ * What a server that refused a read answered, with the start of its text: the
+ * status alone rarely names the failure.
  */
 async function refusedRead(url: string, resp: Response): Promise<Error> {
   const text = await resp.text();
@@ -451,7 +465,7 @@ async function refusedRead(url: string, resp: Response): Promise<Error> {
 
 async function fetchText(url: string): Promise<string> {
   // `Accept: application/json` is load-bearing for cat21-ord: without it ord
-  // serves HTML. electrs ignores the header and returns JSON regardless.
+  // serves HTML. The Esplora server ignores the header and returns JSON regardless.
   const resp = await fetch(url, { headers: { Accept: 'application/json' } });
   if (!resp.ok) throw await refusedRead(url, resp);
   return await resp.text();
@@ -466,15 +480,15 @@ async function fetchJson<T>(url: string): Promise<T> {
 }
 
 /**
- * Poll until electrs serves bitcoind's tip: its height and the tip block's
- * transactions (the SDK's `waitForElectrsBlock`, which names what is still
+ * Poll until the Esplora server serves bitcoind's tip: its height and the tip block's
+ * transactions (the SDK's `waitForEsploraBlock`, which names what is still
  * missing on timeout). Address history is indexed after that, so address
  * reads keep their own waits (`waitForUtxoAt`).
  */
-export async function waitElectrsSynced(timeoutMs = 60_000): Promise<void> {
+export async function waitEsploraSynced(timeoutMs = 60_000): Promise<void> {
   const height = blockHeight();
   const blockHash = bitcoinCli(['getblockhash', String(height)]);
-  await waitForElectrsBlock({ electrsUrl: ELECTRS_BASE, height, blockHash, timeoutMs });
+  await waitForEsploraBlock({ esploraUrl: esploraUrl(), height, blockHash, timeoutMs });
 }
 
 export interface EsploraTx {
@@ -489,14 +503,14 @@ export interface EsploraTx {
 }
 
 /**
- * The transaction as electrs serves it. A transaction that reached electrs
- * only through a block (sendtoaddress, then mine) is served once electrs has
- * written that block's transactions, which `waitElectrsSynced` waits for; a
+ * The transaction as the Esplora server has it. One that reached the server
+ * only through a block (sendtoaddress, then mine) is served once it has
+ * written that block's transactions, which `waitEsploraSynced` waits for; a
  * 404 is still waited out until `timeoutMs` as a guard, any other status
  * fails at once.
  */
 export async function getEsploraTx(txid: string, timeoutMs = 30_000): Promise<EsploraTx> {
-  const url = `${ELECTRS_BASE}/tx/${txid}`;
+  const url = `${esploraUrl()}/tx/${txid}`;
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const resp = await fetch(url, { headers: { Accept: 'application/json' } });
@@ -504,16 +518,16 @@ export async function getEsploraTx(txid: string, timeoutMs = 30_000): Promise<Es
     if (resp.status !== 404) throw await refusedRead(url, resp);
     if (Date.now() > deadline) {
       throw new Error(
-        `electrs does not serve tx ${txid} after ${timeoutMs}ms (last GET ${url} -> 404)`
+        `the Esplora server does not serve tx ${txid} after ${timeoutMs}ms (last GET ${url} -> 404)`
       );
     }
     await sleep(500);
   }
 }
 
-/** Posts a raw transaction to electrs; its status and body, a refusal by the node included. */
+/** Posts a raw transaction to the Esplora server; its status and body, a refusal by the node included. */
 export async function postRawTx(rawHex: string): Promise<{ status: number; body: string }> {
-  const resp = await fetch(`${ELECTRS_BASE}/tx`, { method: 'POST', body: rawHex });
+  const resp = await fetch(`${esploraUrl()}/tx`, { method: 'POST', body: rawHex });
   return { status: resp.status, body: (await resp.text()).trim() };
 }
 
@@ -530,8 +544,12 @@ export interface MempoolVerdict {
   'reject-reason'?: string;
 }
 
-/** Asks the node whether its mempool would take the transaction, without sending it. */
+/**
+ * Asks the node whether its mempool would take the transaction, without sending
+ * it, once it has everything rbitcoin took.
+ */
 export function askMempool(rawHex: string): MempoolVerdict {
+  waitForRelay();
   const [verdict]: MempoolVerdict[] = JSON.parse(
     bitcoinCli(['testmempoolaccept', JSON.stringify([rawHex])])
   );
@@ -545,7 +563,7 @@ export interface EsploraUtxo {
   status: { confirmed: boolean };
 }
 
-/** electrs' answer for who spends an output: unspent, or the spending txid. */
+/** The Esplora server's answer for who spends an output: unspent, or the spending txid. */
 export interface EsploraOutspend {
   spent: boolean;
   txid?: string;
@@ -553,14 +571,14 @@ export interface EsploraOutspend {
 }
 
 export async function getEsploraOutspend(txid: string, vout: number): Promise<EsploraOutspend> {
-  return fetchJson<EsploraOutspend>(`${ELECTRS_BASE}/tx/${txid}/outspend/${vout}`);
+  return fetchJson<EsploraOutspend>(`${esploraUrl()}/tx/${txid}/outspend/${vout}`);
 }
 
 /** Stock ord's answer for an output: its HTTP status and whether it calls the output spent. */
 export async function getStockOrdOutputSpent(
   outpoint: string
 ): Promise<{ status: number; spent: unknown }> {
-  const resp = await fetch(`${ORD_STOCK_BASE}/output/${outpoint}`, {
+  const resp = await fetch(`${ordStockUrl()}/output/${outpoint}`, {
     headers: { Accept: 'application/json' },
   });
   if (!resp.ok) return { status: resp.status, spent: null };
@@ -570,10 +588,10 @@ export async function getStockOrdOutputSpent(
 }
 
 export async function getAddressUtxos(address: string): Promise<EsploraUtxo[]> {
-  return fetchJson<EsploraUtxo[]>(`${ELECTRS_BASE}/address/${address}/utxo`);
+  return fetchJson<EsploraUtxo[]>(`${esploraUrl()}/address/${address}/utxo`);
 }
 
-/** Poll electrs until a confirmed UTXO of at least `minValue` sats exists at `address`. */
+/** Poll the Esplora server until a confirmed UTXO of at least `minValue` sats exists at `address`. */
 export async function waitForUtxoAt(
   address: string,
   minValue = 1,
@@ -616,7 +634,7 @@ export async function waitOutputIndexed(
   vout: number,
   timeoutMs = 60_000
 ): Promise<void> {
-  const url = `${CAT21_ORD_BASE}/output/${txid}:${vout}`;
+  const url = `${ordUrl()}/output/${txid}:${vout}`;
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     try {
@@ -660,8 +678,8 @@ export async function waitOutpointClassifiedDirty(
   for (;;) {
     try {
       const c = await classifyOutpoint(outpoint, {
-        ordApiUrl: ORD_STOCK_BASE,
-        cat21OrdApiUrl: CAT21_ORD_BASE,
+        ordApiUrl: ordStockUrl(),
+        cat21OrdApiUrl: ordUrl(),
         contentScan: regtestScan,
       });
       if (!c.clean) {
@@ -710,8 +728,8 @@ export async function waitOutpointClassifiedClean(
   for (;;) {
     try {
       const c = await classifyOutpoint(outpoint, {
-        ordApiUrl: ORD_STOCK_BASE,
-        cat21OrdApiUrl: CAT21_ORD_BASE,
+        ordApiUrl: ordStockUrl(),
+        cat21OrdApiUrl: ordUrl(),
         contentScan: regtestScan,
       });
       if (c.clean) {
@@ -741,15 +759,15 @@ export async function waitOutpointClassifiedClean(
  */
 export async function landingRareSatOf(outpoint: string): Promise<RareSatOnCoin | null> {
   const c = await classifyOutpoint(outpoint, {
-    ordApiUrl: ORD_STOCK_BASE,
-    cat21OrdApiUrl: CAT21_ORD_BASE,
+    ordApiUrl: ordStockUrl(),
+    cat21OrdApiUrl: ordUrl(),
     contentScan: regtestScan,
   });
   return c.rareSats.find(r => r.offset === 0) ?? null;
 }
 
 /**
- * Fund the address with one coin on common sats and wait until electrs and ord
+ * Fund the address with one coin on common sats and wait until the Esplora server and ord
  * have indexed it clean; returns the coin's txid, vout and outpoint. A plain
  * `sendtoaddress` from the miner wallet can drop a coinbase's first sat (an
  * uncommon sat) or a cat a spec sent to a miner address onto the payment
@@ -786,7 +804,7 @@ export async function waitForCatAtOutput(
   vout: number,
   timeoutMs = 90_000
 ): Promise<Cat21OrdOutput> {
-  const url = `${CAT21_ORD_BASE}/output/${txid}:${vout}`;
+  const url = `${ordUrl()}/output/${txid}:${vout}`;
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     try {
@@ -823,7 +841,7 @@ export interface BackendAsk {
  * backend's database, not that a stub echoed it back.
  */
 export async function getBackendAsk(catNumber: number): Promise<BackendAsk | null> {
-  const resp = await fetch(`${ORDERBOOK_BACKEND_BASE}/api/v1/asks/cat/${catNumber}`, {
+  const resp = await fetch(`${orderbookUrl()}/api/v1/asks/cat/${catNumber}`, {
     headers: { Accept: 'application/json' },
   });
   if (resp.status === 404) return null;
@@ -849,7 +867,7 @@ export async function waitForBackendAsk(
 
 /** cat21-ord's cat number for the cat `catId` (its mint txid). */
 export async function getCatNumber(catId: string): Promise<number> {
-  const cat = await fetchJson<{ number: number }>(`${CAT21_ORD_BASE}/cat/${cat21OrdKeyOf(catId)}`);
+  const cat = await fetchJson<{ number: number }>(`${ordUrl()}/cat/${cat21OrdKeyOf(catId)}`);
   return cat.number;
 }
 
@@ -871,7 +889,7 @@ export async function getCat21OrdCatPlace(catId: string): Promise<IndexedPlace> 
     satpoint?: string;
     address?: string | null;
     value?: number | null;
-  }>(`${CAT21_ORD_BASE}/cat/${cat21OrdKeyOf(catId)}`);
+  }>(`${ordUrl()}/cat/${cat21OrdKeyOf(catId)}`);
   return { satpoint: cat.satpoint ?? null, address: cat.address ?? null, value: cat.value ?? null };
 }
 
@@ -882,7 +900,7 @@ export async function getCat21OrdCatPlace(catId: string): Promise<IndexedPlace> 
  * mainnet-gated probe is otherwise never exercised against real infra).
  */
 export async function getOrdOutputByOutpoint(outpoint: string): Promise<unknown> {
-  return fetchJson<unknown>(`${CAT21_ORD_BASE}/output/${outpoint}`);
+  return fetchJson<unknown>(`${ordUrl()}/output/${outpoint}`);
 }
 
 export interface BackendBid {
@@ -906,7 +924,7 @@ export async function waitForBackendBids(
   catVout: number,
   timeoutMs = 30_000
 ): Promise<BackendBid[]> {
-  const url = `${ORDERBOOK_BACKEND_BASE}/api/v1/bids/outpoint/${catTxid}/${catVout}`;
+  const url = `${orderbookUrl()}/api/v1/bids/outpoint/${catTxid}/${catVout}`;
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     try {
@@ -931,21 +949,21 @@ export { approveUntilBroadcast } from './approve-until-broadcast';
 
 /**
  * Broadcast capture: the route interceptor records the txid returned by
- * electrs for the wallet's `POST /tx`, so the spec can assert the exact
+ * the Esplora server for the wallet's `POST /tx`, so the spec can assert the exact
  * transaction the wallet built — no guessing which mempool entry is ours.
  */
 export interface BroadcastCapture {
   txids: string[];
   lastRawHex: string | null;
   /**
-   * Count of electrs `/address/<a>/utxo` responses served to the wallet — a
+   * Count of Esplora `/address/<a>/utxo` responses served to the wallet: a
    * signal that the account's UTXOs have been fetched at least once.
    */
   utxoResponses: number;
   /**
    * Bodies POSTed to the CAT-21 Orderbook (backend2.cat21.space), captured so a
    * create-ask test can find the published ask; the request itself goes
-   * to the real regtest orderbook backend (`ORDERBOOK_BACKEND_BASE`).
+   * to the real regtest orderbook backend (`orderbookUrl`).
    */
   orderbookPosts: { path: string; body: string }[];
 }
@@ -956,10 +974,10 @@ export function newCapture(): BroadcastCapture {
 
 /**
  * Install the regtest route rewrites on the browser context:
- *   - localhost:3010/api/proxy -> electrs (wallet Bitcoin client, sbtcDevenv)
- *   - ord.cat21.space  -> localhost:8080  (wallet cat21-ord client)
- *   - ord.ordpool.space -> localhost:8081 (wallet full-ord classify scan)
- *   - the precise fee endpoint -> the SDK's captured answer (electrs has no
+ *   - localhost:3010/api/proxy -> rbitcoin (wallet Bitcoin client, sbtcDevenv)
+ *   - ord.cat21.space   -> cat21-ord (wallet cat21-ord client)
+ *   - ord.ordpool.space -> the full ord (wallet classify scan)
+ *   - the precise fee endpoint -> the SDK's captured answer (rbitcoin has no
  *     fee endpoint; the mint uses the form's rate)
  *
  * The interceptor proxies via `route.fetch` (server-side) and fulfils with
@@ -969,14 +987,14 @@ export async function installRegtestRoutes(
   context: BrowserContext,
   capture: BroadcastCapture
 ): Promise<void> {
-  // Wallet Bitcoin client (electrs Esplora): strip the /api/proxy prefix the
-  // sbtcDevenv bitcoinUrl carries and forward to electrs at the same host.
+  // Wallet Bitcoin client (Esplora): strip the /api/proxy prefix the
+  // sbtcDevenv bitcoinUrl carries and forward to the stack at the same path.
   await context.route(
     url => url.host === WALLET_BITCOIN_HOST && url.pathname.startsWith(WALLET_BITCOIN_PATH_PREFIX),
     ignoreClosedContext(async route => {
       const original = new URL(route.request().url());
       const strippedPath = original.pathname.slice(WALLET_BITCOIN_PATH_PREFIX.length);
-      const target = `${ELECTRS_BASE}${strippedPath}${original.search}`;
+      const target = `${esploraUrl()}${strippedPath}${original.search}`;
       const isBroadcast = route.request().method() === 'POST' && strippedPath === '/tx';
       if (isBroadcast) {
         capture.lastRawHex = route.request().postData();
@@ -998,8 +1016,8 @@ export async function installRegtestRoutes(
       const target = route
         .request()
         .url()
-        .replace('https://ord.cat21.space', CAT21_ORD_BASE)
-        .replace('http://ord.cat21.space', CAT21_ORD_BASE);
+        .replace('https://ord.cat21.space', ordUrl())
+        .replace('http://ord.cat21.space', ordUrl());
       const resp = await route.fetch({ url: target });
       const bodyText = await resp.text();
       await route.fulfill({ response: resp, body: bodyText });
@@ -1009,15 +1027,15 @@ export async function installRegtestRoutes(
   // Full-ord host rewrite: the four-class funding-safety scan reads
   // inscriptions + runes + rare sats from `ord.ordpool.space`. cat21-ord
   // (--index-cat21) cannot answer these, so every cat21 action that selects
-  // funding hits this host per candidate; forward it to the stock ord (:8081).
+  // funding hits this host per candidate; forward it to the stock ord.
   await context.route(
     url => url.hostname === 'ord.ordpool.space',
     ignoreClosedContext(async route => {
       const target = route
         .request()
         .url()
-        .replace('https://ord.ordpool.space', ORD_STOCK_BASE)
-        .replace('http://ord.ordpool.space', ORD_STOCK_BASE);
+        .replace('https://ord.ordpool.space', ordStockUrl())
+        .replace('http://ord.ordpool.space', ordStockUrl());
       const resp = await route.fetch({ url: target });
       const bodyText = await resp.text();
       await route.fulfill({ response: resp, body: bodyText });
@@ -1033,7 +1051,7 @@ export async function installRegtestRoutes(
     url => url.hostname === 'backend2.cat21.space',
     ignoreClosedContext(async route => {
       const req = route.request();
-      const target = req.url().replace(/https?:\/\/backend2\.cat21\.space/, ORDERBOOK_BACKEND_BASE);
+      const target = req.url().replace(/https?:\/\/backend2\.cat21\.space/, orderbookUrl());
       if (req.method() === 'POST') {
         capture.orderbookPosts.push({
           path: new URL(req.url()).pathname,
@@ -1047,8 +1065,8 @@ export async function installRegtestRoutes(
   );
 
   // Fee rates: the wallet asks the network's bitcoin API for `/v1/fees/precise`,
-  // which electrs does not serve; the SDK's real capture of that endpoint
-  // answers instead. Registered after the electrs route, so it takes precedence.
+  // which rbitcoin does not serve; the SDK's real capture of that endpoint
+  // answers instead. Registered after the Esplora route, so it takes precedence.
   await context.route(
     url => url.pathname.endsWith('/v1/fees/precise'),
     ignoreClosedContext(async route => {

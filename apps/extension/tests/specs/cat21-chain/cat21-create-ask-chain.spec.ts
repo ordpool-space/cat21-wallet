@@ -10,7 +10,7 @@ import {
   newRegtestAddress,
   readReceiveAddress,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitForBackendAsk,
 } from './regtest-harness';
 
@@ -59,7 +59,7 @@ test.describe('CAT-21 create bid (regtest chain truth)', () => {
 
     // Mint a cat the wallet owns (real nLockTime=21 tx to its taproot addr).
     const catMintTxid = mintCatViaRawTx(ordinalsAddress);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     const catNumber = await getCatNumber(catId);
 

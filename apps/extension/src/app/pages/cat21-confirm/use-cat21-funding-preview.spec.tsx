@@ -129,6 +129,7 @@ const NAMED = {
     runeBalances: null,
     rareSats: [],
     incomplete: false,
+    moreRareSats: false,
   },
 } satisfies UtxoClassification;
 
@@ -181,6 +182,7 @@ function previewDeps(
       inspectCatUtxo: (outpoint: string) =>
         Promise.resolve({
           indexed: true,
+          spent: false,
           assets: outpoint.startsWith(`${CAT_UTXO.txid}:`)
             ? [
                 {
@@ -215,6 +217,7 @@ const PICKER_CONTEXT: FundingViewContext = {
   feeRate: 5,
   linkFor: (kind, ref) => defaultCoinLink(kind, ref),
   topology: 'separate-payment-address',
+  fiat: null,
 };
 const TRANSFER: Cat21TransferIntent = { catId: CAT_ID, recipient: OTHER_ADDR, feeRate: 5 };
 const BUY: Cat21PlaceBidIntent = {
@@ -339,6 +342,7 @@ describe('simulateFundingPreview', () => {
           inspectCatUtxo: (outpoint: string) =>
             Promise.resolve({
               indexed: true,
+              spent: false,
               assets: [
                 {
                   kind: 'cat' as const,
@@ -505,7 +509,7 @@ describe('simulateFundingPreview', () => {
     expect(cards[outpointOf(small)]).toEqual({
       card: {
         outpoint: outpointOf(small),
-        amountLabel: '30\u00A0000\u00A0sat',
+        amountLabel: '30\u00A0000\u00A0sats',
         badge: 'Recommended',
         feeLine: `Fee\u00A0${feeOf(small)}`,
         outpointLine: 'aaaaaaaa…aaaaaaaa:0',
@@ -522,7 +526,7 @@ describe('simulateFundingPreview', () => {
     });
     expect(cards[outpointOf(large)]).toMatchObject({
       card: {
-        amountLabel: '100\u00A0000\u00A0sat',
+        amountLabel: '100\u00A0000\u00A0sats',
         badge: null,
         feeLine: `Fee\u00A0${feeOf(large)}`,
         outpointLine: 'bbbbbbbb…bbbbbbbb:0',
@@ -625,7 +629,7 @@ describe('simulateFundingPreview', () => {
     // The SDK stopped, so the list opens on its own and says how to go on; no
     // box, Approve held until the pick.
     expect(picker?.mustChoose).toBe(true);
-    expect(picker?.listLine).toMatch(/^No plain coin covers this\. Pick one of the coins below/u);
+    expect(picker?.listLine).toMatch(/^Pick one of the coins below to pay with it, or send/u);
     const held = describeFundingNotice(blocked);
     expect(held).toEqual({ kind: 'pick-required' });
     expect(isApproveBlocked(held)).toBe(true);
@@ -744,6 +748,7 @@ describe('coins in use are why an action falls short', () => {
         catUtxoContent: {
           inspectCatUtxo: () =>
             Promise.resolve({
+              spent: false,
               indexed: true,
               assets: [
                 {
@@ -1242,6 +1247,7 @@ describe('useCat21FundingPreview', () => {
       const inspectCatUtxo = vi.fn(() =>
         Promise.resolve({
           indexed: true,
+          spent: false,
           assets: [
             {
               kind: 'inscription' as const,
@@ -1471,7 +1477,13 @@ describe('useCat21FundingPreview', () => {
         };
       }
       const refused = buyOf(() =>
-        Promise.resolve({ indexed: true, assets: [], runeNames: ['DOG'], runeBalances: null })
+        Promise.resolve({
+          indexed: true,
+          spent: false,
+          assets: [],
+          runeNames: ['DOG'],
+          runeBalances: null,
+        })
       );
       await refused.until('error');
       const reads = refused.inspectCatUtxo.mock.calls.length;

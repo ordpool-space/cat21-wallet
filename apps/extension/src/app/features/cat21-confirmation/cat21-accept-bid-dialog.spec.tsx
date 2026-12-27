@@ -47,6 +47,7 @@ const INSCRIPTION_ID = normalizeInscriptionId(`${'d3'.repeat(32)}i0`);
 
 const plainCat: CatUtxoContent = {
   indexed: true,
+  spent: false,
   assets: [{ kind: 'cat', catId: CAT_ID, number: 12, satpoint: `${OUTPOINT}:0`, sat: 1_000 }],
   runeNames: [],
   runeBalances: null,
@@ -85,7 +86,7 @@ const acceptIntent = {
 const acceptCopy = makeCat21ConfirmationCopy(acceptIntent, 12);
 
 function renderDialog(state: CatUnitState) {
-  const view = describeCatUnit(state, (kind, ref) => defaultCoinLink(kind, ref));
+  const view = describeCatUnit(state, (kind, ref) => defaultCoinLink(kind, ref), null);
   render(
     <Cat21ConfirmationDialog
       shown=""
@@ -113,7 +114,7 @@ function portOf(content: CatUtxoContent | null) {
 }
 
 function readWith(content: CatUtxoContent | null) {
-  return readCatUnit(portOf(content), OUTPOINT, names);
+  return readCatUnit(portOf(content), OUTPOINT, 'accept', names);
 }
 
 function approve() {
@@ -146,7 +147,7 @@ describe('the accept-bid confirm dialog', () => {
   ])(
     '(b) a cat coin that also carries %s: refused before Approve, Approve held',
     async (_label, content, bidNames, reason) => {
-      const state = await readCatUnit(portOf(content), OUTPOINT, bidNames);
+      const state = await readCatUnit(portOf(content), OUTPOINT, 'accept', bidNames);
       expect(state).toMatchObject({ status: 'refused', reason });
       renderDialog(state);
       const refused = screen.getByTestId('cat21-cat-unit-refused');
@@ -167,7 +168,7 @@ describe('the accept-bid confirm dialog', () => {
       // The person's dialog reads the coin under the SDK's confirmable rule:
       // runes and content that could not be checked leave only with the
       // seller's confirmation (cat21-asset-consent.spec.tsx pins the box).
-      const state = await readConfirmableCatUnit(portOf(content), OUTPOINT, names.names);
+      const state = await readConfirmableCatUnit(portOf(content), OUTPOINT, { names: names.names });
       expect(state).toMatchObject({ status: 'needs-consent', reason });
       renderDialog(state);
       const notice = screen.getByTestId('cat21-cat-unit-confirm');

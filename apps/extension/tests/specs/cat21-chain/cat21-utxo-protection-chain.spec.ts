@@ -12,7 +12,7 @@ import {
   getOrdOutputByOutpoint,
   mintCatViaRawTx,
   newRegtestAddress,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitForCatAtOutput,
 } from './regtest-harness';
 
@@ -62,7 +62,7 @@ test.describe('CAT-21 UTXO protection (regtest real-infra, node-side — no UI)'
     const catTxid = mintCatViaRawTx(catAddress);
     const plain = await fundCleanCoin(plainAddress, 0.0004);
 
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const catOutput = await waitForCatAtOutput(catTxid, 0);
     expect(catOutput.cats.length).toBeGreaterThan(0);
 

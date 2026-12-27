@@ -225,6 +225,7 @@ export function useCat21RpcDeps(
   // Inert in production: the wallet is mainnet in normal use, and any other
   // non-mainnet mode still collapses to testnet.
   const networkMode = network.chain.bitcoin.mode;
+  const { bitcoinUrl } = network.chain.bitcoin;
   const networkLabel = toNetworkLabel(networkMode);
   const accountKey = accountIdToSliceKey(currentAccount);
   const signedFor = useSignedFor();
@@ -299,7 +300,7 @@ export function useCat21RpcDeps(
   });
 
   return useMemo<Cat21RpcDeps>(() => {
-    const contentPorts = ordContentPorts(networkMode, checksSignal);
+    const contentPorts = ordContentPorts({ mode: networkMode, bitcoinUrl }, checksSignal);
     /** The bid on the screen as a request, or null while there is none or its cat is not known. */
     function bidRequest(): string | null {
       const shown = shownRef.current;
@@ -594,6 +595,7 @@ export function useCat21RpcDeps(
     ordinalsPublicKey,
     networkLabel,
     networkMode,
+    bitcoinUrl,
     network.id,
     keptBids,
     accountKey,

@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { sendingWorker } from '@tests/unit/sending-worker';
-import { BroadcastNotSentError } from 'ordpool-sdk/core';
+import { BroadcastNotSentError, BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { spendOf } from '@shared/cat21/spent-outpoints';
@@ -42,7 +42,7 @@ vi.mock('./use-check-taproot-utxos', () => ({
   },
 }));
 
-const RAW_TX = `0200000001${'11'.repeat(32)}0500000000ffffffff01${'00'.repeat(8)}00${'00'.repeat(4)}`;
+const RAW_TX = `0200000001${'11'.repeat(32)}050000000151ffffffff01${'00'.repeat(8)}00${'00'.repeat(4)}`;
 const TXID = spendOf(RAW_TX).txid;
 
 async function broadcast(response: Response | Error) {
@@ -62,6 +62,15 @@ async function broadcast(response: Response | Error) {
     })
   );
   return { onSuccess, onError };
+}
+
+/** Every own field of an error and of its causes, as a log would write it. */
+function everythingIn(error: Error): string {
+  const fields = Object.fromEntries(
+    Object.getOwnPropertyNames(error).map(name => [name, Reflect.get(error, name)])
+  );
+  const cause = error.cause instanceof Error ? everythingIn(error.cause) : '';
+  return `${JSON.stringify(fields)} ${cause}`;
 }
 
 describe('useBitcoinBroadcastTransaction', () => {
@@ -146,6 +155,15 @@ describe('useBitcoinBroadcastTransaction', () => {
     NETWORK.id = 'mainnet';
     NETWORK.named = false;
     expect(worker.orders()).toMatchObject([{ networkId: 'testnet4', isNetworkNamedBySite: true }]);
+  });
+
+  it('an unknown outcome reaches the caller as one, without the signed transaction', async () => {
+    const { onError } = await broadcast(new TypeError('Failed to fetch'));
+    const [error] = onError.mock.calls[0] ?? [];
+    expect(error).toBeInstanceOf(BroadcastOutcomeUnknownError);
+    expect(error.message).toMatch(/^The transaction may have been sent\./);
+    expect(error.signedTx).toBeNull();
+    expect(everythingIn(error)).not.toContain(RAW_TX);
   });
 
   describe('what runs before sending', () => {

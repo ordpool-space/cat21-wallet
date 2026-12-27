@@ -4,6 +4,7 @@ import {
   type Cat21GateRejectReason,
   type ExpertRequiredCause,
   NBSP,
+  type TxFailureCode,
   describeTxFailure,
 } from 'ordpool-sdk/core';
 
@@ -28,6 +29,9 @@ export const SIGNED_NOT_AS_SHOWN = 'signed-not-as-shown';
 export const SIGNED_NOT_AS_SHOWN_SENTENCE =
   'What would be signed is not what the confirm window shows, so nothing was signed or sent. Close the window and start again.';
 
+/** While the check of the coins has no answer yet (the SDK's code `funding-scanning`). */
+const FUNDING_SCANNING = 'Still checking what the funding coins hold. Try again in a moment.';
+
 /** One sentence per SDK funding-block cause. None is a lack of funds. */
 const FUNDING_BLOCK_COPY: Record<ExpertRequiredCause, string> = {
   'unknown-content':
@@ -36,6 +40,17 @@ const FUNDING_BLOCK_COPY: Record<ExpertRequiredCause, string> = {
     'The only coins that can pay for this carry assets that could not be identified, so none was spent. Send plain Bitcoin to your wallet, then try again.',
   'named-assets':
     'The only coins that can pay for this carry assets, so none was spent. Send plain Bitcoin to your wallet, then try again.',
+  'many-assets':
+    'The only coins that can pay for this carry many assets, so none was spent. Send plain Bitcoin to your wallet, then try again.',
+};
+
+/**
+ * The wallet's own sentence for a reason of a failed broadcast. The SDK's also names another
+ * wallet as a way out, for a site that any wallet can sign for.
+ */
+const TX_FAILURE_COPY: Partial<Record<TxFailureCode, string>> = {
+  'signature-or-script-refused':
+    'The network did not accept a signature or script in this transaction, so nothing was sent. Sign it again.',
 };
 
 /**
@@ -244,7 +259,8 @@ export function humanizeCat21Error(
     // Signing, relaying or broadcasting failed: the SDK names the node's or
     // the wallet's reason in one sentence with what to do (Bitcoin Core
     // v30.2's reject reasons). The raw text stays in `detail` for agents.
-    return describeTxFailure(detail ?? '').userMessage;
+    const { code, userMessage } = describeTxFailure(detail ?? '');
+    return TX_FAILURE_COPY[code] ?? userMessage;
   }
 
   // Whether the transaction went out is unknown (the node may have taken it, or
@@ -256,12 +272,16 @@ export function humanizeCat21Error(
   // The cat UTXO carries something ord would not move with the cat: the SDK's
   // sentence names what is on the coin and why it stays.
   if (reason === 'cat-utxo-refused' && detail) return detail;
+  // A coin is not what its previous transaction says: the detail is the SDK's sentence.
+  if (reason === 'coin-details-differ' && detail) return detail;
 
   // The coin that would pay carries assets and this path may not spend one
   // (an agent, or a click whose check named no coin): nothing was signed.
   if (has('asset-spend-not-permitted')) {
     return 'The only coin that can pay for this carries assets, so it was not spent. Send plain Bitcoin to your wallet, then try again.';
   }
+
+  if (has('funding-scanning')) return FUNDING_SCANNING;
 
   // The coin set could not be read for the funding pick; matched before the
   // funding-pick texts it may ride behind, since it is no lack of funds.
@@ -278,6 +298,9 @@ export function humanizeCat21Error(
   }
   if (has('carry assets the scan could not name')) {
     return FUNDING_BLOCK_COPY['unnamed-assets'];
+  }
+  if (has('the only covering coins carry a large number of assets')) {
+    return FUNDING_BLOCK_COPY['many-assets'];
   }
   if (has('the available coins carry assets')) {
     return FUNDING_BLOCK_COPY['named-assets'];
@@ -434,13 +457,17 @@ const fundsMissingCode = refusalCode({
   detail: 'funding-pick-failed',
 });
 
+/** The code of a click whose funding coin is no longer the one the dialog showed. */
+const coinChangedCode = refusalCode({ reason: 'funding-selection-changed' });
+
 /**
  * The error of a click to show beside the notice, so the dialog says one thing
  * once (FAMILY_UX "a screen stays calm"). The notice always stays: it says why
  * Approve is held, or what a click spends. While nothing pays for the action
  * its box says that funds are missing and which limit refuses the action, so an
- * error for one of the two is dropped, told by its code (`refusalCode`). Every
- * other error stays beside it.
+ * error for one of the two is dropped, told by its code (`refusalCode`), and so
+ * is the one for a coin that has gone, which asks to approve again. Every other
+ * error stays beside it.
  */
 export function errorBesideNotice(
   error: string | null,
@@ -450,7 +477,8 @@ export function errorBesideNotice(
   /** The code of the limit the box names, or null without one. */
   limitCode: string | null
 ): string | null {
-  const boxSaysIt = errorCode === fundsMissingCode || errorCode === limitCode;
+  const boxSaysIt =
+    errorCode === fundsMissingCode || errorCode === coinChangedCode || errorCode === limitCode;
   return model.kind === 'insufficient' && boxSaysIt ? null : error;
 }
 

@@ -30,7 +30,7 @@ import {
   readReceiveAddress,
   stashCat21Request,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitOutpointClassifiedDirty,
   waitOutputIndexed,
 } from './regtest-harness';
@@ -111,7 +111,7 @@ async function openDialog(
 /** Mint a cat to `address` and return its cat id (the mint txid) once cat21-ord knows it. */
 async function catAt(address: string): Promise<string> {
   const mintTxid = mintCatViaRawTx(address);
-  await waitElectrsSynced();
+  await waitEsploraSynced();
   return getCatIdAtOutput(mintTxid, 0);
 }
 
@@ -123,7 +123,7 @@ async function seedRareSatCoin(fundingAddress: string): Promise<string> {
     valueSats: DIRTY_SATS,
   });
   mine(3);
-  await waitElectrsSynced();
+  await waitEsploraSynced();
   await waitOutputIndexed(dirty.txid, dirty.vout);
   await waitOutpointClassifiedDirty(dirty.outpoint);
   return dirty.outpoint;
@@ -270,7 +270,7 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     const paymentCatId = await catAt(fundingAddress);
     // The list reads cat21-ord's address index, which lists a confirmed cat.
     mine(1);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
 
     await page.goto(`chrome-extension://${extensionId}/index.html#/`);
     await page.getByTestId(HomePageSelectors.HomePageContainer).waitFor({ state: 'visible' });
@@ -490,7 +490,7 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     );
     await fundCleanCoin(fundingAddress, 0.001);
     mine(1);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const { buy } = await catsToTradeFrom(ordinalsAddress);
     const allowed = newRegtestAddress('bech32');
 
@@ -563,7 +563,7 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
       onboardingPage.signInExistingUser(m)
     );
     const mintTxid = mintCatViaRawTx(ordinalsAddress);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const catId = await getCatIdAtOutput(mintTxid, 0);
     // The sats the cat's UTXO holds, as the chain has them.
     const catSats = (await getEsploraTx(mintTxid)).vout[0]?.value;

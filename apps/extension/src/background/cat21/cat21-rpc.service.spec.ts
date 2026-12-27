@@ -1,12 +1,15 @@
 import { base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { RawPSBTV0 } from '@scure/btc-signer/psbt';
+import { SIGNED_TX } from '@tests/unit/signed-tx';
 import {
   BroadcastNotSentError,
   BroadcastOutcomeUnknownError,
   type CatId,
   type CatUtxoAsset,
   type CatUtxoContent,
+  type CatUtxoRefusalReason,
+  CoinDetailsDifferError,
   NBSP,
   Network,
   OrdHttpStatusError,
@@ -20,6 +23,7 @@ import {
   normalizeInscriptionId,
   parseCatId,
 } from 'ordpool-sdk/core';
+import * as sdk from 'ordpool-sdk/core';
 import {
   catWithInscriptionAt1000CoinAnswers,
   inscribedAt0CoinAnswers,
@@ -27,13 +31,18 @@ import {
 } from 'ordpool-sdk/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
+
 import {
   consentHoldsApprove,
   describeCatUnit,
   readCatUnit,
   readConfirmableCatUnit,
 } from '@app/features/cat21-confirmation/cat21-cat-unit.model';
-import { clickRefusalView } from '@app/features/cat21-confirmation/cat21-error-copy';
+import {
+  clickRefusalView,
+  humanizeCat21Error,
+} from '@app/features/cat21-confirmation/cat21-error-copy';
 import {
   type FundingPreviewState,
   fundingPreviewCoin,
@@ -50,6 +59,7 @@ import { simulateFundingPreview } from '@app/pages/cat21-confirm/simulate-fundin
 import { resolveAcceptBid } from './accept-bid-resolver';
 import type { Cat21BidValidation } from './builders/accept-bid-validator';
 import { validateBidPsbtWithSdk } from './builders/validate-bid-psbt';
+import { postCat21Result } from './cat21-result-bus';
 import {
   BroadcastResult,
   Cat21AccountContext,
@@ -63,9 +73,16 @@ import type {
   Cat21Intent,
   Cat21MintIntent,
   Cat21PlaceBidIntent,
+  Cat21RpcDenied,
   Cat21RpcResult,
   Cat21TransferIntent,
 } from './types';
+
+// The SDK as it is; one mint can be made to end with an error of the SDK.
+vi.mock('ordpool-sdk/core', async importOriginal => {
+  const actual = await importOriginal<typeof import('ordpool-sdk/core')>();
+  return { ...actual, executeMint: vi.fn(actual.executeMint) };
+});
 
 // The SDK's well-known dummy keypair. The core's fee simulation
 // dummy-signs with this exact key to measure vsize; these fixtures
@@ -189,6 +206,7 @@ const NAMED_ASSETS: UtxoClassification = {
     runeBalances: null,
     rareSats: [],
     incomplete: false,
+    moreRareSats: false,
   },
 };
 
@@ -196,6 +214,22 @@ const NAMED_ASSETS: UtxoClassification = {
 const FUNDING_COIN = { txid: defaultUtxo().txid, vout: 0, value: 50_000 };
 
 /** The named inscription NAMED_ASSETS reports, as the notice shows it. */
+const ASKS_THE_OWNER =
+  'This needs a confirmation by the person who owns the wallet, so nothing was signed. Do not send this again on your own. What has to be confirmed: ';
+const ASKS_TO_READ_AGAIN =
+  'The contents of a coin could not be read just now, so nothing was signed. Try the same request again later. If the coin still cannot be read then, stop: only the person who owns the wallet can decide. What they would have to confirm: ';
+const ASKS_THE_OWNER_AGAIN =
+  'What was confirmed has changed since, so nothing was signed. The person who owns the wallet has to confirm again: ';
+
+/** What `denial` asks to be confirmed, as an agent reads it: with plain spaces. */
+function statementsForAgent({ consentFacts }: Pick<Cat21RpcDenied, 'consentFacts'>): string {
+  if (!consentFacts) throw new Error('expected something to confirm');
+  return consentFacts.requests
+    .flatMap(({ statements }) => statements)
+    .join(' ')
+    .replaceAll(NBSP, ' ');
+}
+
 const NAMED_DETAIL = {
   inscriptionIds: [`${'ab'.repeat(32)}i0`],
   runeNames: [],
@@ -206,6 +240,7 @@ const NAMED_DETAIL = {
   runeBalances: null,
   rareSats: [],
   incomplete: false,
+  moreRareSats: false,
 };
 
 /**
@@ -281,6 +316,7 @@ function runFunded(
 function catAt(outpoint: string, ...extra: CatUtxoAsset[]): CatUtxoContent {
   return {
     indexed: true,
+    spent: false,
     assets: [
       { kind: 'cat', catId: VALID_CAT_ID, number: 42, satpoint: `${outpoint}:0`, sat: 5_000 },
       ...extra,
@@ -290,9 +326,37 @@ function catAt(outpoint: string, ...extra: CatUtxoAsset[]): CatUtxoContent {
   };
 }
 
+/** The port for a cat's coin that a confirmed or waiting transaction spends already. */
+function spentCoinPort() {
+  return {
+    inspectCatUtxo: vi.fn((outpoint: string) =>
+      Promise.resolve({ ...catAt(outpoint), spent: true })
+    ),
+  };
+}
+
+/** The action on a spent coin ends with its own sentence, and nothing was signed or sent. */
+function expectSpentRefused(result: Cat21RpcResult, deps: SpyDeps, sentence: string) {
+  expect(result).toMatchObject({
+    ok: false,
+    value: { reason: 'cat-utxo-refused', detail: sentence, catUtxoRefused: { reason: 'spent' } },
+  });
+  for (const spy of [
+    deps.signWithConfirmation,
+    deps.signSilently,
+    deps.signBidInputs,
+    deps.broadcast,
+    deps.postBid,
+    deps.publishAsk,
+  ]) {
+    expect(spy).toHaveBeenCalledTimes(0);
+  }
+}
+
 /** A coin the index has read and on which it places nothing. */
 const NOTHING_PLACED: CatUtxoContent = {
   indexed: true,
+  spent: false,
   assets: [],
   runeNames: [],
   runeBalances: null,
@@ -337,6 +401,7 @@ function inscriptionOnAnotherSat(outpoint: string): CatUtxoAsset {
  */
 const ORD_BASE = 'https://ord.example';
 const CAT21_ORD_BASE = 'https://cat21-ord.example';
+const ESPLORA_BASE = 'https://electrs.example';
 
 interface ReadCat {
   catId: CatId;
@@ -355,8 +420,9 @@ interface ReadInscription {
 function ordReaderPort(cats: ReadCat[], inscriptions: ReadInscription[] = []) {
   return {
     inspectCatUtxo(outpoint: string) {
-      const [txid] = outpoint.split(':');
+      const [txid, vout] = outpoint.split(':');
       const answers: Record<string, unknown> = {
+        [`${ESPLORA_BASE}/tx/${txid}/outspend/${vout}`]: { spent: false },
         [`${CAT21_ORD_BASE}/output/${outpoint}`]: {
           address: ACCOUNT_ORDINALS_ADDR,
           confirmations: 1,
@@ -421,6 +487,7 @@ function ordReaderPort(cats: ReadCat[], inscriptions: ReadInscription[] = []) {
       return inspectCatUtxoViaOrd(outpoint, {
         ordApiUrl: ORD_BASE,
         cat21OrdApiUrl: CAT21_ORD_BASE,
+        esploraApiUrl: ESPLORA_BASE,
         contentScan: { network: Network.Mainnet },
       });
     },
@@ -436,6 +503,7 @@ function recordedCoinReader(coin: ReturnType<typeof inscribedAt0CoinAnswers>) {
   const routes = routesForCoinAnswers(coin, {
     ordApiUrl: ORD_BASE,
     cat21OrdApiUrl: CAT21_ORD_BASE,
+    esploraApiUrl: ESPLORA_BASE,
   });
   vi.stubGlobal(
     'fetch',
@@ -456,6 +524,7 @@ function recordedCoinReader(coin: ReturnType<typeof inscribedAt0CoinAnswers>) {
       inspectCatUtxoViaOrd(outpoint, {
         ordApiUrl: ORD_BASE,
         cat21OrdApiUrl: CAT21_ORD_BASE,
+        esploraApiUrl: ESPLORA_BASE,
         contentScan: { network: Network.Regtest, rarePalindromes: 'off' },
       })
     ),
@@ -839,7 +908,26 @@ describe('Cat21RpcService.mint', () => {
       // The dialog previewed asset-notice, named the assets and hands that coin
       // to mint. Manual threads separate-payment-address with it, so execute
       // proceeds on exactly that coin; the service trusts that consent.
-      deps = makeDeps({ classifyOutpoint: vi.fn(() => Promise.resolve(NAMED_ASSETS)) });
+      // The inscription sits on a sat that comes back to the account as change.
+      deps = makeDeps({
+        classifyOutpoint: vi.fn(() => Promise.resolve(NAMED_ASSETS)),
+        catUtxoContent: {
+          inspectCatUtxo: vi.fn((outpoint: string) =>
+            Promise.resolve({
+              ...NOTHING_PLACED,
+              assets: [
+                {
+                  kind: 'inscription' as const,
+                  inscriptionId: normalizeInscriptionId(NAMED_DETAIL.inscriptionIds[0]),
+                  number: 7,
+                  satpoint: `${outpoint}:10000`,
+                  sat: null,
+                },
+              ],
+            })
+          ),
+        },
+      });
       service = new Cat21RpcService(deps);
       const result = await service.mint(makeIntent(), 'popup', ANNOTATED_ASSET_PIN);
       expect(result.ok).toBe(true);
@@ -972,6 +1060,20 @@ describe('Cat21RpcService.mint', () => {
         expect(result.value.detail).toContain('Insufficient funds');
       }
     });
+
+    it.each(['mint', 'transfer', 'place_bid'] as const)(
+      'nothing covers: a %s ends as a refused pick',
+      async kind => {
+        deps = makeDeps({ spendableUtxos: vi.fn(() => Promise.resolve([])) });
+        expect(await runFunded(new Cat21RpcService(deps), kind, null)).toEqual({
+          ok: false,
+          value: {
+            reason: 'intent-invariant-violated',
+            detail: expect.stringMatching(/^funding-pick-failed: Insufficient funds for /u),
+          },
+        });
+      }
+    );
 
     it('transfer and buy carry the same funding block as mint (one mapping, three flows)', async () => {
       // The same mapCoreError serves mint, transfer and buy, so all three
@@ -1121,6 +1223,23 @@ describe('Cat21RpcService.mint', () => {
         expect(result.value.broadcastNotSent).toEqual({ retryAfterSeconds: 10 });
       }
       expect(deps.broadcast).toHaveBeenCalledTimes(1);
+    });
+
+    it('an agent hears of an unknown outcome without the signed transaction', async () => {
+      const signedTx = { txid: 'ab'.repeat(32), hex: SIGNED_TX.hex };
+      deps = makeDeps({
+        broadcast: vi.fn(() =>
+          Promise.reject(
+            new BroadcastOutcomeUnknownError('broadcast HTTP 502: bad gateway', { signedTx })
+          )
+        ),
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.mint(makeIntent(), 'mcp-nmh');
+      expect(result).toMatchObject({ ok: false, value: { reason: 'result-unknown' } });
+      expect(deps.broadcast).toHaveBeenCalledWith('deadbeef');
+      expect(JSON.stringify(result)).not.toContain(SIGNED_TX.hex);
+      expect(JSON.stringify(result)).not.toContain('deadbeef');
     });
 
     it('reports result-unknown when the node may have taken the transaction', async () => {
@@ -1297,7 +1416,9 @@ describe('Cat21RpcService.transfer', () => {
         const state = await simulateFundingPreview(declared.intent, deps, null);
         const outpoint = catUnitOutpoint(declared, deps);
         if (outpoint == null) throw new Error('expected the dialog to read the cat coin');
-        const catUnit = await readConfirmableCatUnit(deps.catUtxoContent, outpoint, null);
+        const catUnit = await readConfirmableCatUnit(deps.catUtxoContent, outpoint, {
+          transferOf: declared.intent.catId,
+        });
         expect(catUnit).toMatchObject({ status: 'needs-consent' });
         const currentKey = currentTransferConsentKey(declared, catUnit);
         expect('picker' in state ? state.consentKey : null).toBe(currentKey);
@@ -1335,13 +1456,59 @@ describe('Cat21RpcService.transfer', () => {
         expect(named, statement).toBeDefined();
       }
       // And the notice above the box says what the agent's refusal says.
-      const dialog = await readConfirmableCatUnit(deps.catUtxoContent, refused.outpoint, null);
-      expect(dialog).toMatchObject({
-        status: 'needs-consent',
+      const dialog = await readConfirmableCatUnit(deps.catUtxoContent, refused.outpoint, {
+        transferOf: recordedTransferIntent().catId,
+      });
+      expect(dialog).toMatchObject({ status: 'needs-consent', assets: refused.assets });
+      expect(describeCatUnit(dialog, () => null, request)).toMatchObject({
         message: refused.message,
-        assets: refused.assets,
       });
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+      expect(deps.signSilently).not.toHaveBeenCalled();
+    });
+
+    it('an agent gets the list behind a count with the rows and the order the dialog shows', async () => {
+      const inscriptionIds = Array.from({ length: 12 }, (_, position) =>
+        normalizeInscriptionId(`${(position + 1).toString(16).padStart(64, 'e')}i0`)
+      );
+      deps = makeDeps({
+        catUtxoContent: {
+          inspectCatUtxo: vi.fn((outpoint: string) =>
+            Promise.resolve(
+              catAt(
+                outpoint,
+                ...inscriptionIds.map((inscriptionId, position) => ({
+                  kind: 'inscription' as const,
+                  inscriptionId,
+                  number: position,
+                  satpoint: `${outpoint}:${position + 1}`,
+                  sat: 5_001 + position,
+                }))
+              )
+            )
+          ),
+        },
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.transfer(makeTransferIntent({ mode: 'autonomous' }), 'mcp-nmh');
+      if (result.ok) throw new Error('expected the autonomous transfer to be refused');
+      const { detail, detailCounts, catUtxoRefused } = result.value;
+      if (!catUtxoRefused) throw new Error('expected the refusal to carry the coin’s facts');
+      expect(detail).toContain('12\u00A0inscriptions');
+      expect(detailCounts?.map(({ label, complete }) => ({ label, complete }))).toEqual([
+        { label: '12\u00A0inscriptions', complete: true },
+      ]);
+      const told = detailCounts?.[0].items.map(({ id }) => id);
+      expect(told).toEqual(inscriptionIds);
+
+      const dialog = await readConfirmableCatUnit(deps.catUtxoContent, catUtxoRefused.outpoint, {
+        transferOf: makeTransferIntent().catId,
+      });
+      const view = describeCatUnit(dialog, () => null, null);
+      if (view?.kind !== 'confirm') throw new Error('expected the dialog to ask');
+      const counted = view.items.find(item => item.lines);
+      expect(counted?.label).toBe('12\u00A0inscriptions');
+      expect(counted?.lines?.map(line => line.parts?.id)).toEqual(told);
       expect(deps.signSilently).not.toHaveBeenCalled();
     });
 
@@ -1357,7 +1524,10 @@ describe('Cat21RpcService.transfer', () => {
       expect(result.value.consentFacts).toEqual({
         code: 'additional-inscriptions',
         userMessage: result.value.detail,
+        userMessageCounts: result.value.detailCounts,
         requests: [request],
+        landingInfo: [],
+        landingInfoDetails: [],
       });
       expect(deps.signSilently).not.toHaveBeenCalled();
     });
@@ -1705,6 +1875,7 @@ describe('Cat21RpcService.transfer', () => {
         runeBalances: null,
         rareSats: [],
         incomplete: false,
+        moreRareSats: false,
       };
       deps = makeDeps({
         resolveCatUtxo: vi.fn(() => cat),
@@ -1916,7 +2087,7 @@ describe('Cat21RpcService.transfer', () => {
       // A coin whose content was read has no unknown cause.
       expect(result.value.catUtxoRefused?.unknownCause).toBeNull();
       // The SDK's sentence names the cat's unit first, then what sits on the other sat.
-      expect(result.value.detail).toContain('carries Cat #2 and, on another sat, Cat #4.');
+      expect(result.value.detail).toContain('carries Cat #2\u00A0and, on another sat, Cat #4.');
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
       expect(deps.signBidInputs).not.toHaveBeenCalled();
     });
@@ -1937,7 +2108,7 @@ describe('Cat21RpcService.transfer', () => {
         detail: 'ord 503',
       });
       expect(result.value.detail).toBe(
-        'This coin could not be read, so it cannot be moved safely. Try again.'
+        'This coin could not be read, so we cannot say what is on it. Try again, or confirm below.'
       );
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
       expect(deps.signBidInputs).not.toHaveBeenCalled();
@@ -1965,15 +2136,198 @@ describe('Cat21RpcService.transfer', () => {
         },
       });
       if (result.ok) return;
-      expect(result.value.detail).toContain('the index answered 503');
+      expect(result.value.detail).toBe(
+        'This coin could not be read, so we cannot say what is on it. Try again, or confirm below.'
+      );
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+    });
+
+    /** What the window hands to the agent that asked for `result`. */
+    async function toldToAgent(result: Cat21RpcResult) {
+      const send = vi.fn((_message: unknown) => Promise.resolve());
+      await postCat21Result(send, 'request', result);
+      return send.mock.calls[0][0];
+    }
+
+    it('a coin that could not be read: the window points to its box, the agent’s answer does not', async () => {
+      deps = makeDeps({
+        catUtxoContent: { inspectCatUtxo: vi.fn(() => Promise.reject(new Error('ord 503'))) },
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.transfer(makeTransferIntent({ mode: 'manual' }), 'mcp-nmh');
+      if (result.ok) throw new Error('expected the transfer to be refused');
+      expect(result.value.detail).toContain('confirm below');
+      expect(clickRefusalView(result.value).consentRefusal?.message).toBe(result.value.detail);
+
+      const told = await toldToAgent(result);
+      const { textForAgent, ...denial } = result.value;
+      const sentence = ASKS_TO_READ_AGAIN + statementsForAgent(result.value);
+      expect(told).toEqual({
+        source: 'cat21-result-bus',
+        requestId: 'request',
+        result: {
+          ok: false,
+          value: {
+            ...denial,
+            detail: sentence,
+            catUtxoRefused: { ...denial.catUtxoRefused, message: sentence },
+            consentFacts: { ...denial.consentFacts, userMessage: sentence },
+          },
+        },
+      });
+      expect(textForAgent).toBe(sentence);
+      expect(JSON.stringify(told)).not.toContain('confirm below');
+    });
+
+    it('an agent reads a refusal without a box as the window shows it', async () => {
+      const result = await new Cat21RpcService(
+        makeDeps({ catUtxoContent: spentCoinPort() })
+      ).transfer(makeTransferIntent({ mode: 'manual' }), 'mcp-nmh');
+      if (result.ok) throw new Error('expected the transfer to be refused');
+      expect(result.value.detail).toBe('This coin has already been spent, so it cannot be moved.');
+      const { textForAgent: _textForAgent, ...shown } = result.value;
+      expect(await toldToAgent(result)).toEqual({
+        source: 'cat21-result-bus',
+        requestId: 'request',
+        result: { ok: false, value: shown },
+      });
+    });
+
+    it('a coin with more than the cat: the agent reads what its owner has to confirm', async () => {
+      const result = await new Cat21RpcService(
+        makeDeps({
+          catUtxoContent: {
+            inspectCatUtxo: (outpoint: string) =>
+              Promise.resolve(catAt(outpoint, inscriptionOnAnotherSat(outpoint))),
+          },
+        })
+      ).transfer(makeTransferIntent({ mode: 'manual' }), 'mcp-nmh');
+      if (result.ok) throw new Error('expected the transfer to be refused');
+      expect(result.value.detail).toMatch(/^This coin carries Cat/u);
+      const statements = statementsForAgent(result.value);
+      expect(statements).toMatch(/^I know that Inscription [0-9a-f]{64}i0 goes to the recipient/u);
+      const text = ASKS_THE_OWNER + statements;
+      expect(await toldToAgent(result)).toMatchObject({
+        result: {
+          value: {
+            detail: text,
+            catUtxoRefused: { reason: 'additional-inscriptions', message: text },
+            consentFacts: { userMessage: text, requests: result.value.consentFacts?.requests },
+          },
+        },
+      });
+    });
+
+    describe('a transfer moves the cat its request names', () => {
+      /** The coin of the request's cat as the indexes know it: with another cat alone. */
+      const anotherCat = {
+        inspectCatUtxo: (outpoint: string) =>
+          Promise.resolve({ ...catAt(outpoint), assets: [bonusCatOn(outpoint)] }),
+      };
+
+      it.each([
+        ['manual', 'popup', []],
+        ['manual', 'popup', [{ token: 'ab'.repeat(32) }]],
+        ['autonomous', 'mcp-nmh', []],
+      ] as const)('%s over %s, confirmed %j', async (mode, transport, consents) => {
+        deps = makeDeps({ catUtxoContent: anotherCat });
+        const result = await new Cat21RpcService(deps).transfer(
+          makeTransferIntent({ mode }),
+          transport,
+          null,
+          consents
+        );
+        expect(result).toMatchObject({
+          ok: false,
+          value: {
+            reason: 'cat-utxo-refused',
+            catUtxoRefused: { reason: 'not-on-input', catIds: [VALID_CAT_ID] },
+          },
+        });
+        expect(result.ok ? null : result.value.consentFacts).toBeUndefined();
+        for (const spy of [deps.signWithConfirmation, deps.signSilently, deps.broadcast]) {
+          expect(spy).toHaveBeenCalledTimes(0);
+        }
+      });
+
+      it('its preview has no costs to approve', async () => {
+        deps = makeDeps({ catUtxoContent: anotherCat });
+        expect(
+          await simulateFundingPreview(makeTransferIntent({ mode: 'manual' }), deps, null)
+        ).toEqual({
+          status: 'error',
+          certain: true,
+        });
+      });
+    });
+
+    it.each([
+      [
+        'an unread coin',
+        () => Promise.reject(new Error('ord 503')),
+        /^I know that the contents of this coin could not be checked/u,
+      ],
+      [
+        'a coin that is read',
+        (outpoint: string) => Promise.resolve(catAt(outpoint, inscriptionOnAnotherSat(outpoint))),
+        /^I know that Inscription [0-9a-f]{64}i0 goes to the recipient/u,
+      ],
+    ])(
+      '%s confirmed for something else: the window points to its list, the agent’s answer does not',
+      async (_name, inspect, statement) => {
+        deps = makeDeps({ catUtxoContent: { inspectCatUtxo: vi.fn(inspect) } });
+        const result = await new Cat21RpcService(deps).transfer(
+          makeTransferIntent({ mode: 'manual' }),
+          'mcp-nmh',
+          null,
+          [{ token: 'ab'.repeat(32) }]
+        );
+        if (result.ok) throw new Error('expected the transfer to be refused');
+        expect(result.value.detail).toContain('Read the list below again');
+        expect(clickRefusalView(result.value).consentRefusal?.message).toBe(result.value.detail);
+        const told = await toldToAgent(result);
+        const statements = statementsForAgent(result.value);
+        expect(statements).toMatch(statement);
+        const detail = ASKS_THE_OWNER_AGAIN + statements;
+        expect(told).toMatchObject({
+          result: {
+            value: {
+              detail,
+              catUtxoRefused: { message: detail },
+              consentFacts: { userMessage: detail, requests: result.value.consentFacts?.requests },
+            },
+          },
+        });
+      }
+    );
+
+    it('a coin already spent: its sentence, and nothing is signed', async () => {
+      deps = makeDeps({ catUtxoContent: spentCoinPort() });
+      service = new Cat21RpcService(deps);
+      for (const mode of ['manual', 'autonomous'] as const) {
+        const result = await service.transfer(
+          makeTransferIntent({ mode }),
+          mode === 'manual' ? 'popup' : 'mcp-nmh'
+        );
+        expectSpentRefused(
+          result,
+          deps,
+          'This coin has already been spent, so it cannot be moved.'
+        );
+      }
     });
 
     it('says the indexes have not caught up only when an index has not indexed the coin', async () => {
       deps = makeDeps({
         catUtxoContent: {
           inspectCatUtxo: vi.fn(() =>
-            Promise.resolve({ indexed: false, assets: [], runeNames: [], runeBalances: null })
+            Promise.resolve({
+              indexed: false,
+              spent: false,
+              assets: [],
+              runeNames: [],
+              runeBalances: null,
+            })
           ),
         },
       });
@@ -1987,7 +2341,9 @@ describe('Cat21RpcService.transfer', () => {
         },
       });
       if (result.ok) return;
-      expect(result.value.detail).toContain('Try again once the indexes have caught up.');
+      expect(result.value.detail).toBe(
+        'The content of this coin is not known yet, so we cannot say what is on it. Try again once the indexes have caught up, or confirm below.'
+      );
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
     });
   });
@@ -2016,6 +2372,17 @@ describe('Cat21RpcService.createAsk', () => {
       ...overrides,
     };
   }
+
+  it('a coin already spent is not listed: its sentence, and nothing is signed or published', async () => {
+    deps = makeDeps({ catUtxoContent: spentCoinPort() });
+    service = new Cat21RpcService(deps);
+    expectSpentRefused(
+      await service.createAsk(makeCreateAskIntent(), 'popup'),
+      deps,
+      "This cat's coin has already been spent, so it cannot be listed for sale. Load the cat again."
+    );
+    expect(deps.confirmAskPublication).toHaveBeenCalledTimes(0);
+  });
 
   describe("ord's offer rule: every cat and inscription on the coin is named", () => {
     function onCoin(
@@ -2687,6 +3054,21 @@ describe('Cat21RpcService.tradeNames: the gate’s names for the dialog, read on
   });
 });
 
+// Build a real PSBT with the seller's cat input at index 0 and a
+// payment output at index 1 matching the wallet's payment address.
+function buildRealBidPsbt(): string {
+  const tx = new btc.Transaction({ allowUnknownInputs: true });
+  tx.addInput({
+    txid: 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210',
+    index: 0,
+    witnessUtxo: { script: p2trOrdinals.script, amount: 546n },
+    sighashType: btc.SigHash.ALL,
+  });
+  tx.addOutputAddress(p2wpkhMainnet.address!, 546n, btc.NETWORK);
+  tx.addOutputAddress(p2wpkhMainnet.address!, 100_000n, btc.NETWORK);
+  return hex.encode(tx.toPSBT());
+}
+
 describe('Cat21RpcService.acceptBid', () => {
   let deps: SpyDeps;
   let service: Cat21RpcService;
@@ -2728,10 +3110,22 @@ describe('Cat21RpcService.acceptBid', () => {
     service = new Cat21RpcService(deps);
   });
 
+  it('a coin already spent: the bid is not accepted, and nothing is signed or sent', async () => {
+    deps = makeAcceptDeps({ catUtxoContent: spentCoinPort() });
+    service = new Cat21RpcService(deps);
+    for (const mode of ['manual', 'autonomous'] as const) {
+      expectSpentRefused(
+        await service.acceptBid(makeAcceptBidIntent({ mode }), 'popup'),
+        deps,
+        'The coin this bid asks for has already been spent, so the bid cannot be accepted.'
+      );
+    }
+  });
+
   describe('the seller confirms what leaves with the coin', () => {
     /** A statement about the runes, ending with the bid's buyer output (output 0) named in full. */
     const BUYER_STATEMENT_END = new RegExp(
-      `UNCOMMON•GOODS${NBSP}.*goes to the buyer \\(${p2wpkhMainnet.address ?? 'no address'}\\)\\.$`,
+      `UNCOMMON•GOODS 2500${NBSP}.*goes to the buyer \\(${p2wpkhMainnet.address ?? 'no address'}\\)\\.$`,
       'u'
     );
     function runesDeps() {
@@ -2761,7 +3155,10 @@ describe('Cat21RpcService.acceptBid', () => {
       expect(result.value.consentFacts).toEqual({
         code: 'runes',
         userMessage: result.value.detail,
+        userMessageCounts: [],
         requests: [request],
+        landingInfo: [],
+        landingInfoDetails: [],
       });
       expect(deps.signSilently).not.toHaveBeenCalled();
     });
@@ -3518,6 +3915,21 @@ describe('Cat21RpcService.acceptBid', () => {
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.value.reason).toBe('broadcast-failed');
     });
+    it('an accept with an unknown outcome is told without the signed transaction', async () => {
+      const signedTx = { txid: 'ab'.repeat(32), hex: SIGNED_TX.hex };
+      deps = makeAcceptDeps({
+        broadcast: vi.fn(() =>
+          Promise.reject(
+            new BroadcastOutcomeUnknownError('broadcast HTTP 502: bad gateway', { signedTx })
+          )
+        ),
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.acceptBid(makeAcceptBidIntent(), 'mcp-nmh');
+      expect(result).toMatchObject({ ok: false, value: { reason: 'result-unknown' } });
+      expect(JSON.stringify(result)).not.toContain(SIGNED_TX.hex);
+    });
+
     it('reports result-unknown when an accept broadcast may have reached the node', async () => {
       deps = makeAcceptDeps({
         broadcast: vi.fn(() =>
@@ -3957,7 +4369,7 @@ describe('Cat21RpcService.acceptBid', () => {
       expect(result.value.catUtxoRefused?.inscriptionIds).toEqual([]);
       // The SDK's sentence names the cat by its number, read from the real ord answer.
       expect(result.value.detail).toBe(
-        'Cat #4 does not sit on the first sat of this coin. A coin like this cannot be traded for now.'
+        'Cat #4\u00A0does not sit on the first sat of this coin. A coin like this cannot be traded for now.'
       );
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
       expect(deps.signBidInputs).not.toHaveBeenCalled();
@@ -3986,6 +4398,18 @@ describe('Cat21RpcService.buy', () => {
   beforeEach(() => {
     deps = makeDeps();
     service = new Cat21RpcService(deps);
+  });
+
+  it('a coin already spent gets no bid: its sentence, and nothing is signed or posted', async () => {
+    deps = makeDeps({ catUtxoContent: spentCoinPort() });
+    service = new Cat21RpcService(deps);
+    for (const mode of ['manual', 'autonomous'] as const) {
+      expectSpentRefused(
+        await service.placeBid(makeBuyIntent({ mode }), mode === 'manual' ? 'popup' : 'mcp-nmh'),
+        deps,
+        "This cat's coin has already been spent, so no bid can be made on it. Load the cat again."
+      );
+    }
   });
 
   describe('policy counterparties', () => {
@@ -4383,6 +4807,34 @@ describe('Cat21RpcService.buy', () => {
       expect(deps.postBid).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['the wallet picks', null],
+      ['a person picked', FUNDING_COIN],
+    ])(
+      'a coin %s is compared with its previous transaction before anything is signed',
+      async (_, pin) => {
+        deps = makeDeps({
+          getAccountContext: vi.fn(() => ({
+            ...defaultAccountCtx(),
+            paymentAddress: btc.p2pkh(accountKey, btc.NETWORK).address!,
+          })),
+          spendableUtxos: vi.fn(() =>
+            Promise.resolve([{ ...FUNDING_COIN, transactionHex: 'ab'.repeat(10) }])
+          ),
+        });
+        service = new Cat21RpcService(deps);
+        expect(await service.mint(makeIntent(), 'popup', pin)).toMatchObject({
+          ok: false,
+          value: {
+            reason: 'coin-details-differ',
+            detail: new CoinDetailsDifferError(`${FUNDING_COIN.txid}:0`, 'any').message,
+          },
+        });
+        expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+        expect(deps.broadcast).not.toHaveBeenCalled();
+      }
+    );
+
     it('maps a bid-post rejection to broadcast-failed (bid-post-failed)', async () => {
       deps = makeDeps({
         postBid: vi.fn(() => Promise.reject(new Error('rate-limited'))),
@@ -4633,7 +5085,7 @@ describe('Cat21RpcService.buy', () => {
       expect(result.value.catUtxoRefused?.inscriptionIds).toEqual([]);
       // The SDK's sentence names the cat by its number, read from the real ord answer.
       expect(result.value.detail).toBe(
-        'Cat #4 does not sit on the first sat of this coin. A coin like this cannot be traded for now.'
+        'Cat #4\u00A0does not sit on the first sat of this coin. A coin like this cannot be traded for now.'
       );
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
       expect(deps.signBidInputs).not.toHaveBeenCalled();
@@ -4659,8 +5111,12 @@ describe("the confirm dialog's cat line, through the real ord reader", () => {
   const outpoint = `${defaultCatUtxo().txid}:0`;
 
   it('names a cat and its bonus cat on one sat before Approve, and leaves Approve free', async () => {
-    const state = await readCatUnit(ordReaderPort(CAT_AND_BONUS_CAT_ON_ONE_SAT), outpoint);
-    expect(describeCatUnit(state, defaultCoinLink)).toEqual({
+    const state = await readCatUnit(
+      ordReaderPort(CAT_AND_BONUS_CAT_ON_ONE_SAT),
+      outpoint,
+      'transfer'
+    );
+    expect(describeCatUnit(state, defaultCoinLink, null)).toEqual({
       kind: 'moves',
       heading: 'On the cat’s sat, moving together:',
       items: [
@@ -4673,20 +5129,21 @@ describe("the confirm dialog's cat line, through the real ord reader", () => {
   it("names an ord inscription on the cat's sat as moving with the cat", async () => {
     const state = await readCatUnit(
       ordReaderPort([{ catId: VALID_CAT_ID, number: 2, offset: 0 }], LOCKTIME_21_INSCRIPTION),
-      outpoint
+      outpoint,
+      'transfer'
     );
-    expect(describeCatUnit(state, defaultCoinLink)).toMatchObject({
+    expect(describeCatUnit(state, defaultCoinLink, null)).toMatchObject({
       kind: 'moves',
       items: [{ label: 'Cat #2' }, { label: `inscription ${OTHER_SAT_INSCRIPTION_ID}` }],
     });
   });
 
   it('shows the refusal naming both cats when they sit on two sats', async () => {
-    const state = await readCatUnit(ordReaderPort(CATS_ON_TWO_SATS), outpoint);
-    const view = describeCatUnit(state, defaultCoinLink);
+    const state = await readCatUnit(ordReaderPort(CATS_ON_TWO_SATS), outpoint, 'transfer');
+    const view = describeCatUnit(state, defaultCoinLink, null);
     expect(view?.kind).toBe('refused');
     if (view?.kind !== 'refused') return;
-    expect(view.message).toContain('carries Cat #2 and, on another sat, Cat #4.');
+    expect(view.message).toContain('carries Cat #2\u00A0and, on another sat, Cat #4.');
   });
 });
 
@@ -4776,7 +5233,10 @@ describe('Cat21RpcService.mint: the person confirms what the new cat lands on', 
     expect(result.value.consentFacts).toEqual({
       code: 'funding-sat-unconfirmed',
       userMessage: result.value.detail?.replace(/^funding-sat-unconfirmed: /u, ''),
+      userMessageCounts: result.value.detailCounts,
       requests,
+      landingInfo: [],
+      landingInfoDetails: [],
     });
     expect(deps.signWithConfirmation).not.toHaveBeenCalled();
   });
@@ -5164,5 +5624,743 @@ describe('Cat21RpcService.limitRefusal', () => {
     expect(
       service.limitRefusal({ kind: 'transfer', intent: makeTransferIntent() }, 'popup')
     ).toBeNull();
+  });
+});
+
+describe('Cat21RpcService: no answer to an agent points to a box of the window', () => {
+  const modes = ['manual', 'autonomous'] as const;
+  const kinds = ['transfer', 'accept_bid', 'create_ask', 'place_bid'] as const;
+  const answers: Record<string, (outpoint: string) => Promise<CatUtxoContent>> = {
+    'no answer': () => Promise.reject(new Error('no answer')),
+    'an error status': () =>
+      Promise.reject(new OrdHttpStatusError('returned 503', 503, 'http://ord.test')),
+    'not indexed': outpoint => Promise.resolve({ ...catAt(outpoint), indexed: false, assets: [] }),
+  };
+
+  function run(
+    service: Cat21RpcService,
+    kind: (typeof kinds)[number],
+    mode: (typeof modes)[number]
+  ) {
+    switch (kind) {
+      case 'transfer':
+        return service.transfer(makeTransferIntent({ mode }), 'mcp-nmh');
+      case 'accept_bid':
+        return service.acceptBid(
+          {
+            bidPsbt: buildRealBidPsbt(),
+            expectedCatId: VALID_CAT_ID,
+            expectedCatIds: [VALID_CAT_ID],
+            expectedInscriptionIds: [],
+            expectedPriceSats: 100_000,
+            expectedSellerUtxo: {
+              txid: 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210',
+              vout: 0,
+            },
+            mode,
+          },
+          'mcp-nmh'
+        );
+      case 'create_ask':
+        return service.createAsk(
+          {
+            catId: VALID_CAT_ID,
+            expectedCatIds: [VALID_CAT_ID],
+            expectedInscriptionIds: [],
+            priceSats: 100_000,
+            paymentAddress: ACCOUNT_PAYMENT_ADDR,
+            mode,
+          },
+          'mcp-nmh'
+        );
+      case 'place_bid':
+        return service.placeBid(makeBuyIntent({ mode }), 'mcp-nmh');
+      default: {
+        const exhaustive: never = kind;
+        return exhaustive;
+      }
+    }
+  }
+
+  it.each(
+    kinds.flatMap(kind =>
+      modes.flatMap(mode => Object.keys(answers).map(answer => [kind, mode, answer] as const))
+    )
+  )('%s, %s, %s', async (kind, mode, answer) => {
+    const canBeConfirmed = kind === 'transfer' || kind === 'accept_bid';
+    const catUtxoContent = { inspectCatUtxo: vi.fn(answers[answer]) };
+    const deps =
+      kind === 'accept_bid' ? makeAcceptDeps({ catUtxoContent }) : makeDeps({ catUtxoContent });
+    const result = await run(new Cat21RpcService(deps), kind, mode);
+    const send = vi.fn((_message: unknown) => Promise.resolve());
+    await postCat21Result(send, 'request', result);
+    const [told] = send.mock.calls[0];
+    expect(told).toMatchObject({
+      result: {
+        ok: false,
+        value: {
+          reason: 'cat-utxo-refused',
+          detail: expect.stringMatching(
+            canBeConfirmed
+              ? /could not be read just now, so nothing was signed\. .* I know that the contents of this coin could not be checked/u
+              : /so it cannot be moved safely/u
+          ),
+          catUtxoRefused: { reason: 'content-unknown' },
+        },
+      },
+    });
+    expect(JSON.stringify(told)).not.toContain('confirm below');
+  });
+});
+
+describe('Cat21RpcService: no answer to an agent points to something on a screen', () => {
+  const DIRECTION = /\b(?:below|box(?:es)?|tick(?:ed)?|list)\b/iu;
+  const kinds = ['mint', 'transfer', 'accept_bid', 'create_ask', 'place_bid'] as const;
+  type Kind = (typeof kinds)[number];
+  const calls = kinds.flatMap(kind =>
+    (['manual', 'autonomous'] as const).map(mode => [kind, mode] as const)
+  );
+  const OTHER_COUNTERPARTY = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+  const [NAMED_ID] = NAMED_DETAIL.inscriptionIds;
+
+  interface Situation {
+    /** What the indexes say about any coin; `catAt` when it is left out. */
+    content?(outpoint: string): Promise<CatUtxoContent>;
+    /** What the request names beside its cat, or in place of it. */
+    names?: { catIds?: string[]; inscriptionIds?: string[] };
+    deps?: Partial<Cat21RpcDeps>;
+    /** The scan found the inscription of `NAMED_DETAIL` on the paying coin. */
+    isAssetCoin?: boolean;
+    /** A second output of a mint, right after the new cat's. */
+    hasTip?: boolean;
+    /** The new cat of a mint goes to the wallet's own address. */
+    isToOwnAddress?: boolean;
+  }
+
+  function placed(id: string, offset: number) {
+    return (outpoint: string): CatUtxoAsset => ({
+      kind: 'inscription',
+      inscriptionId: normalizeInscriptionId(id),
+      number: 7,
+      satpoint: `${outpoint}:${offset}`,
+      sat: 5_000 + offset,
+    });
+  }
+  function carrying(...assets: ((outpoint: string) => CatUtxoAsset)[]) {
+    return (outpoint: string) =>
+      Promise.resolve(catAt(outpoint, ...assets.map(asset => asset(outpoint))));
+  }
+  function only(...assets: ((outpoint: string) => CatUtxoAsset)[]) {
+    return (outpoint: string) =>
+      Promise.resolve({
+        ...catAt(outpoint),
+        valueSats: 50_000,
+        assets: assets.map(asset => asset(outpoint)),
+      });
+  }
+  function noAnswer(): Promise<never> {
+    return Promise.reject(new Error('no answer'));
+  }
+  function notIndexed(outpoint: string) {
+    return Promise.resolve({ ...catAt(outpoint), indexed: false, assets: [] });
+  }
+
+  const situations: Record<string, Situation> = {
+    'no answer': { content: noAnswer },
+    'an error status': {
+      content: () => Promise.reject(new OrdHttpStatusError('returned 503', 503, 'http://ord.test')),
+    },
+    'not indexed': { content: notIndexed },
+    'no answer about a coin with an inscription': { content: noAnswer, isAssetCoin: true },
+    'not indexed, a coin with an inscription': { content: notIndexed, isAssetCoin: true },
+    'no place on the coin': {
+      content: outpoint =>
+        Promise.resolve(catAt(outpoint, { ...inscriptionOnAnotherSat(outpoint), satpoint: null })),
+    },
+    'nothing on the coin': { content: only() },
+    'no cat': { content: only(placed(NAMED_ID, 0)) },
+    'cats on two sats': {
+      content: outpoint =>
+        Promise.resolve(catAt(outpoint, { ...bonusCatOn(outpoint), satpoint: `${outpoint}:300` })),
+    },
+    'an inscription on another sat': { content: carrying(inscriptionOnAnotherSat) },
+    'an inscription on another sat, named': {
+      content: carrying(inscriptionOnAnotherSat),
+      names: { inscriptionIds: [OTHER_SAT_INSCRIPTION_ID] },
+    },
+    'twelve inscriptions on another sat': {
+      content: carrying(
+        ...Array.from({ length: 12 }, (_, position) =>
+          placed(`${(position + 1).toString(16).padStart(64, 'e')}i0`, 330)
+        )
+      ),
+    },
+    runes: {
+      content: outpoint =>
+        Promise.resolve({
+          ...catAt(outpoint),
+          runeNames: ['UNCOMMON•GOODS'],
+          runeBalances: { 'UNCOMMON•GOODS': { amount: '2500', divisibility: 0, symbol: null } },
+        }),
+    },
+    'an inscription on another sat, and runes': {
+      content: outpoint =>
+        Promise.resolve({
+          ...catAt(outpoint, inscriptionOnAnotherSat(outpoint)),
+          runeNames: ['UNCOMMON•GOODS'],
+          runeBalances: { 'UNCOMMON•GOODS': { amount: '2500', divisibility: 0, symbol: null } },
+        }),
+    },
+    'a second cat on the sat': {
+      content: outpoint => Promise.resolve(catAt(outpoint, bonusCatOn(outpoint))),
+    },
+    'a name that is not on the coin': { names: { inscriptionIds: [OTHER_SAT_INSCRIPTION_ID] } },
+    'the cat named twice': { names: { catIds: [VALID_CAT_ID, VALID_CAT_ID] } },
+    'a spent coin': { content: spentCoinPort().inspectCatUtxo },
+    'another value': {
+      content: outpoint => Promise.resolve({ ...catAt(outpoint), valueSats: 547 }),
+    },
+    'no value': {
+      content: outpoint => Promise.resolve({ ...catAt(outpoint), valueSats: null }),
+    },
+    'a paying coin with an inscription where the cat goes': {
+      content: only(placed(NAMED_ID, 0)),
+      isAssetCoin: true,
+    },
+    'a paying coin with an inscription where the cat goes, and one elsewhere': {
+      content: only(placed(NAMED_ID, 0), placed(OTHER_SAT_INSCRIPTION_ID, 646)),
+      isAssetCoin: true,
+      hasTip: true,
+    },
+    'a paying coin with an inscription that stays, and one elsewhere': {
+      content: only(placed(NAMED_ID, 0), placed(OTHER_SAT_INSCRIPTION_ID, 646)),
+      isAssetCoin: true,
+      hasTip: true,
+      isToOwnAddress: true,
+    },
+    'a paying coin with an inscription elsewhere': {
+      content: only(placed(NAMED_ID, 646)),
+      isAssetCoin: true,
+      hasTip: true,
+    },
+    'a paying coin that could not be scanned': {
+      deps: { classifyOutpoint: vi.fn(() => Promise.reject(new Error('no answer'))) },
+    },
+    'no coin that pays': { deps: { spendableUtxos: vi.fn(() => Promise.resolve([])) } },
+    'another coin than the one shown': {
+      deps: { spendableUtxos: vi.fn(() => Promise.resolve([LARGE_COIN])) },
+    },
+    'a signature that fails': {
+      deps: {
+        signWithConfirmation: vi.fn(noAnswer),
+        signSilently: vi.fn(noAnswer),
+        signBidInputs: vi.fn(noAnswer),
+      },
+    },
+  };
+
+  function depsOf(kind: Kind, { content, deps, isAssetCoin }: Situation) {
+    const overrides = {
+      ...(content ? { catUtxoContent: { inspectCatUtxo: vi.fn(content) } } : {}),
+      ...(isAssetCoin ? { classifyOutpoint: vi.fn(() => Promise.resolve(NAMED_ASSETS)) } : {}),
+      ...deps,
+    };
+    return kind === 'accept_bid' ? makeAcceptDeps(overrides) : makeDeps(overrides);
+  }
+
+  function run(
+    kind: Kind,
+    mode: 'manual' | 'autonomous',
+    situation: Situation,
+    consents: { token: string }[]
+  ) {
+    const service = new Cat21RpcService(depsOf(kind, situation));
+    const names = {
+      expectedCatIds: situation.names?.catIds ?? [VALID_CAT_ID],
+      expectedInscriptionIds: situation.names?.inscriptionIds ?? [],
+    };
+    const shown = situation.isAssetCoin
+      ? ANNOTATED_ASSET_PIN
+      : { ...FUNDING_COIN, bucket: 'clean' as const };
+    const pin = mode === 'manual' ? shown : null;
+    switch (kind) {
+      case 'mint': {
+        const tip = situation.hasTip ? { tip: { address: OTHER_COUNTERPARTY, value: 1_000 } } : {};
+        const to = situation.isToOwnAddress ? { recipient: ACCOUNT_ORDINALS_ADDR } : {};
+        return service.mint(makeIntent({ mode, ...tip, ...to }), 'mcp-nmh', pin, consents);
+      }
+      case 'transfer':
+        return service.transfer(makeTransferIntent({ mode }), 'mcp-nmh', pin, consents);
+      case 'accept_bid':
+        return service.acceptBid(
+          {
+            bidPsbt: buildRealBidPsbt(),
+            expectedCatId: VALID_CAT_ID,
+            ...names,
+            expectedPriceSats: 100_000,
+            expectedSellerUtxo: { txid: defaultCatUtxo().txid, vout: 0 },
+            mode,
+          },
+          'mcp-nmh',
+          consents
+        );
+      case 'create_ask':
+        return service.createAsk(
+          {
+            catId: VALID_CAT_ID,
+            ...names,
+            priceSats: 100_000,
+            paymentAddress: ACCOUNT_PAYMENT_ADDR,
+            mode,
+          },
+          'mcp-nmh'
+        );
+      case 'place_bid':
+        return service.placeBid(makeBuyIntent({ mode, ...names }), 'mcp-nmh', pin);
+      default: {
+        const exhaustive: never = kind;
+        return exhaustive;
+      }
+    }
+  }
+
+  /** The answer as the agent gets it, or null when the call went through. */
+  async function refusalToldToAgent(result: Cat21RpcResult) {
+    const send = vi.fn((message: { result: Cat21RpcResult }) => {
+      void message;
+      return Promise.resolve();
+    });
+    await postCat21Result(message => send(asAnswer(message)), 'request', result);
+    const { result: told } = send.mock.calls[0][0];
+    return told.ok ? null : told.value;
+  }
+  function asAnswer(message: unknown): { result: Cat21RpcResult } {
+    if (typeof message !== 'object' || message === null || !('result' in message))
+      throw new Error('expected an answer');
+    return JSON.parse(JSON.stringify(message));
+  }
+
+  function takesConsent(kind: Kind, mode: string) {
+    return mode === 'manual' && ['mint', 'transfer', 'accept_bid'].includes(kind);
+  }
+
+  /** Every refusal of one kind of call, with the situation it comes from. */
+  async function refusalsOf(kind: Kind, mode: 'manual' | 'autonomous') {
+    const refusals = [];
+    for (const [name, situation] of Object.entries(situations)) {
+      for (const consents of takesConsent(kind, mode) ? [[], [{ token: 'ab'.repeat(32) }]] : [[]]) {
+        const told = await refusalToldToAgent(await run(kind, mode, situation, consents));
+        if (told)
+          refusals.push({ name: `${name}${consents.length > 0 ? ', confirmed' : ''}`, told });
+      }
+    }
+    return refusals;
+  }
+
+  it.each(calls)('%s, %s', async (kind, mode) => {
+    const refusals = await refusalsOf(kind, mode);
+    expect(refusals.length).toBeGreaterThan(5);
+    const pointing = refusals.filter(({ told }) => DIRECTION.test(JSON.stringify(told)));
+    expect(pointing.map(({ name, told }) => [name, told.detail])).toEqual([]);
+  });
+
+  /** A refusal without its texts, which an agent reads in words of its own. */
+  function withoutTexts({
+    detail: _detail,
+    detailCounts: _detailCounts,
+    textForAgent: _textForAgent,
+    catUtxoRefused,
+    consentFacts,
+    ...denial
+  }: Cat21RpcDenied) {
+    return {
+      ...denial,
+      catUtxoRefused: catUtxoRefused && { ...catUtxoRefused, message: null },
+      consentFacts: consentFacts && {
+        ...consentFacts,
+        userMessage: null,
+        userMessageCounts: null,
+      },
+    };
+  }
+
+  /** Every refusal of one kind of call as the service gives it to the window. */
+  async function windowRefusalsOf(kind: Kind, mode: 'manual' | 'autonomous') {
+    const refusals = [];
+    for (const [name, situation] of Object.entries(situations)) {
+      const result = await run(kind, mode, situation, []);
+      if (!result.ok) refusals.push({ name, result, denial: result.value });
+    }
+    return refusals;
+  }
+
+  it.each(calls)('%s, %s: an agent gets every fact the window has', async (kind, mode) => {
+    const refusals = await windowRefusalsOf(kind, mode);
+    expect(refusals.length).toBeGreaterThan(5);
+    for (const { name, result, denial } of refusals) {
+      const told = await refusalToldToAgent(result);
+      if (!told) throw new Error('expected the agent to be refused too');
+      expect(withoutTexts(told), name).toEqual(JSON.parse(JSON.stringify(withoutTexts(denial))));
+    }
+  });
+
+  it('has every fact in at least one refusal, so that its loss shows', async () => {
+    const all: Cat21RpcDenied[] = [];
+    for (const [kind, mode] of calls) {
+      all.push(...(await windowRefusalsOf(kind, mode)).map(({ denial }) => denial));
+    }
+    // The answer is written anew for an agent only where its text is another one.
+    const rewritten = all.filter(({ textForAgent }) => textForAgent !== undefined);
+    const coins = rewritten.flatMap(({ catUtxoRefused }) => catUtxoRefused ?? []);
+    const asked = rewritten.flatMap(({ consentFacts }) => consentFacts ?? []);
+    const facts = {
+      assets: coins.some(({ assets }) => assets.length > 0),
+      runeNames: coins.some(({ runeNames }) => runeNames.length > 0),
+      runeBalances: coins.some(({ runeBalances }) => runeBalances !== null),
+      catIds: coins.some(({ catIds }) => catIds.length > 0),
+      inscriptionIds: coins.some(({ inscriptionIds }) => inscriptionIds.length > 0),
+      unknownCause: coins.some(({ unknownCause }) => unknownCause !== null),
+      requests: asked.some(({ requests }) => requests.length > 0),
+      landingInfo: asked.some(({ landingInfo }) => landingInfo.length > 0),
+      landingInfoDetails: asked.some(({ landingInfoDetails }) => landingInfoDetails.length > 0),
+      funding: all.some(({ funding }) => funding),
+      fundingSelectionChanged: all.some(denial => denial.fundingSelectionChanged),
+      assetSpendNotPermitted: all.some(denial => denial.assetSpendNotPermitted),
+    };
+    expect(Object.entries(facts).filter(([, isThere]) => !isThere)).toEqual([]);
+  });
+
+  it('covers every reason a cat’s coin is refused for, and every code of a mint that asks', async () => {
+    const all = [];
+    for (const [kind, mode] of calls) all.push(...(await refusalsOf(kind, mode)));
+    const reasons: Record<CatUtxoRefusalReason, true> = {
+      'content-unknown': true,
+      'no-cat': true,
+      'multiple-cats': true,
+      'additional-inscriptions': true,
+      runes: true,
+      'duplicate-name': true,
+      'nothing-on-input': true,
+      'not-named': true,
+      'not-on-input': true,
+      'offset-not-zero': true,
+      spent: true,
+    };
+    const seen = new Set(all.flatMap(({ told }) => told.catUtxoRefused?.reason ?? []));
+    // The gate refuses a request that names a cat twice before its coin is read.
+    expect([...seen, 'duplicate-name'].sort()).toEqual(Object.keys(reasons).sort());
+    const mintCodes = all.flatMap(({ told }) =>
+      told.catUtxoRefused ? [] : (told.consentFacts?.code ?? [])
+    );
+    expect([...new Set(mintCodes)].sort()).toEqual([
+      'asset-consent-stale',
+      'funding-assets-leave',
+      'funding-sat-position-unknown',
+      'funding-sat-unconfirmed',
+    ]);
+  });
+
+  it.each([
+    [
+      'no answer about a coin with an inscription',
+      'funding-sat-position-unknown',
+      /^I know that this coin carries Inscription [0-9a-f]{64}i0, but not on which of its sats/u,
+    ],
+    [
+      'a paying coin with an inscription where the cat goes',
+      'funding-sat-unconfirmed',
+      /^I know that Inscription [0-9a-f]{64}i0 goes to the recipient \(\w+\), together with the new cat on its sat\.$/u,
+    ],
+    [
+      'a paying coin with an inscription elsewhere',
+      'funding-assets-leave',
+      /^I know that Inscription [0-9a-f]{64}i0 goes to an address that is not yours \(\w+\)\.$/u,
+    ],
+    [
+      'a paying coin with an inscription where the cat goes, and one elsewhere',
+      'funding-sat-unconfirmed',
+      /^I know that Inscription [0-9a-f]{64}i0 goes to the recipient \(\w+\), together with the new cat on its sat\. .*Inscription [0-9a-f]{64}i0 goes to an address that is not yours \(\w+\)\.$/u,
+    ],
+  ])(
+    'a mint, %s: the window points to its box, the agent reads the SDK’s text',
+    async (name, code, statement) => {
+      const result = await run('mint', 'manual', situations[name], []);
+      if (result.ok) throw new Error('expected the mint to be refused');
+      const { consentFacts, detail } = result.value;
+      expect(detail).toContain(consentFacts?.userMessage);
+      expect(clickRefusalView(result.value).consentRefusal?.message).toMatch(/below/u);
+      const told = await refusalToldToAgent(result);
+      const statements = statementsForAgent(result.value);
+      expect(statements).toMatch(statement);
+      expect(told?.detail).toBe(`${code}: ${ASKS_THE_OWNER}${statements}`);
+      expect(told?.consentFacts).toMatchObject({
+        code,
+        userMessage: ASKS_THE_OWNER + statements,
+      });
+      expect(told?.consentFacts?.requests).toEqual(consentFacts?.requests);
+      expect(told?.detailCounts).toBeUndefined();
+      expect(told?.consentFacts?.userMessageCounts).toEqual([]);
+    }
+  );
+});
+
+describe('every error and every code of the SDK has a decision here', () => {
+  type Sdk = typeof sdk;
+  type SdkErrorName = {
+    [Name in keyof Sdk]: Sdk[Name] extends new (...args: never) => Error ? Name : never;
+  }[keyof Sdk];
+  type CodeOf<Name> = Name extends SdkErrorName
+    ? InstanceType<Sdk[Name]> extends { code: infer Code }
+      ? Code extends string
+        ? string extends Code
+          ? never
+          : Code
+        : never
+      : never
+    : never;
+  type SdkErrorCode = CodeOf<SdkErrorName> | sdk.TxFailureCode;
+
+  const ADD_FUNDS = 'Add funds to your wallet, then try again.';
+  const GENERAL = 'This could not be completed. Refresh and try again.';
+  const OUTPOINT = `${FUNDING_COIN.txid}:0`;
+  const coin = { ...FUNDING_COIN, bucket: 'failed' as const };
+  const recommendation = {
+    status: 'expert-required' as const,
+    recommended: coin,
+    candidates: [coin],
+  };
+
+  const errors: Record<SdkErrorName, { error: Error; says: string }> = {
+    FundingNotReadyError: {
+      error: new sdk.FundingNotReadyError('insufficient-funds', 'any words'),
+      says: ADD_FUNDS,
+    },
+    FundingBlockedError: {
+      error: new sdk.FundingBlockedError(recommendation),
+      says: 'A funding coin could not be checked for assets right now. Try again in a moment.',
+    },
+    FundingSelectionChangedError: {
+      error: new sdk.FundingSelectionChangedError(
+        { txid: FUNDING_COIN.txid, vout: 0, reason: 'gone' },
+        recommendation
+      ),
+      says: 'The funding coin changed since you reviewed it. Check the details and approve again.',
+    },
+    AssetSpendNotPermittedError: {
+      error: new sdk.AssetSpendNotPermittedError(coin, recommendation),
+      says: 'The only coin that can pay for this carries assets, so it was not spent. Send plain Bitcoin to your wallet, then try again.',
+    },
+    CoinDetailsDifferError: {
+      error: new sdk.CoinDetailsDifferError(OUTPOINT, 'any words'),
+      says: 'The details of a coin for this transaction do not match the transaction it comes from, so the coin is not used and nothing was sent. Try again in a moment.',
+    },
+    BidValueDiffersError: {
+      error: new sdk.BidValueDiffersError(OUTPOINT, 'any words'),
+      says: GENERAL,
+    },
+    CatUtxoRefusedError: {
+      error: new sdk.CatUtxoRefusedError(OUTPOINT, {
+        reason: 'no-cat',
+        content: null,
+        unknownCause: null,
+        catIds: [],
+        inscriptionIds: [],
+        unitSatpoint: null,
+      }),
+      says: 'This coin carries no cat.',
+    },
+    InscribeInputError: {
+      error: new sdk.InscribeInputError('batch-empty', 'any words', 'Any words.'),
+      says: GENERAL,
+    },
+    BroadcastOutcomeUnknownError: {
+      error: new sdk.BroadcastOutcomeUnknownError('any words'),
+      says: outcomeUnknownText.line,
+    },
+    // No action of this wallet ends with one of these: they belong to a wallet beside a
+    // page, to a pasted transaction, to a watched key, or a port answers them before.
+    BroadcastNotSentError: { error: new sdk.BroadcastNotSentError(null), says: GENERAL },
+    CoinSpentUnsureError: {
+      error: new sdk.CoinSpentUnsureError('mint', 'any words'),
+      says: GENERAL,
+    },
+    FundingPreviewStaleError: { error: new sdk.FundingPreviewStaleError(null), says: GENERAL },
+    InscribeRevealPendingError: {
+      error: new sdk.InscribeRevealPendingError({
+        commitTxId: 'aa',
+        revealTxId: 'bb',
+        commitAddress: '',
+        commitHex: '',
+        revealHex: '',
+        reason: 'any words',
+        kept: false,
+      }),
+      says: GENERAL,
+    },
+    NoAnswerError: { error: new sdk.NoAnswerError('any words'), says: GENERAL },
+    NotReplacedInputError: {
+      error: new sdk.NotReplacedInputError(OUTPOINT, 'aa', null, null),
+      says: GENERAL,
+    },
+    OrdHttpStatusError: { error: new sdk.OrdHttpStatusError('any words', 503, ''), says: GENERAL },
+    SignedPsbtError: {
+      error: new sdk.SignedPsbtError({ code: 'signed-psbt-invalid', sentence: 'Any words.' }),
+      says: GENERAL,
+    },
+    WalletConnectError: { error: new sdk.WalletConnectError('any words'), says: GENERAL },
+    WalletLeftError: { error: new sdk.WalletLeftError('sent'), says: GENERAL },
+    WalletNotConnectedError: { error: new sdk.WalletNotConnectedError(), says: GENERAL },
+    WalletRequestError: {
+      error: new sdk.WalletRequestError('any words', { code: null, walletMessage: null }),
+      says: GENERAL,
+    },
+    WatchOnlyDeriveError: {
+      error: new sdk.WatchOnlyDeriveError('invalid-key', 'any words'),
+      says: GENERAL,
+    },
+  };
+
+  async function saidAfter(error: Error) {
+    vi.mocked(sdk.executeMint).mockRejectedValueOnce(error);
+    const deps = makeDeps();
+    const result = await new Cat21RpcService(deps).mint(makeIntent(), 'popup');
+    if (result.ok) throw new Error('expected the mint to be refused');
+    expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+    const { error: said, consentRefusal } = clickRefusalView(result.value);
+    return said ?? consentRefusal?.message;
+  }
+
+  it('names every error the SDK exports', () => {
+    const exported = Object.entries(sdk)
+      .filter(([, value]) => typeof value === 'function' && value.prototype instanceof Error)
+      .map(([name]) => name);
+    expect(Object.keys(errors).sort()).toEqual(exported.sort());
+  });
+
+  it.each(Object.entries(errors))('%s', async (_name, { error, says }) => {
+    expect(await saidAfter(error)).toBe(says);
+  });
+
+  it('coins that are still being checked: a sentence of its own, behind a code of its own', async () => {
+    const sentence = 'Still checking what the funding coins hold. Try again in a moment.';
+    const error = new sdk.FundingNotReadyError('funding-scanning', sentence);
+    vi.mocked(sdk.executeMint).mockRejectedValueOnce(error);
+    expect(await new Cat21RpcService(makeDeps()).mint(makeIntent(), 'popup')).toEqual({
+      ok: false,
+      value: { reason: 'intent-invariant-violated', detail: `funding-scanning: ${sentence}` },
+    });
+    expect(await saidAfter(error)).toBe(sentence);
+    expect(await saidAfter(new sdk.FundingNotReadyError('funding-scanning', 'any words'))).toBe(
+      sentence
+    );
+  });
+
+  const codes: Record<SdkErrorCode, 'add funds' | 'not a lack of funds'> = {
+    'insufficient-funds': 'add funds',
+    'invalid-inscription-id': 'not a lack of funds',
+    'duplicate-gallery-item': 'not a lack of funds',
+    'duplicate-trait': 'not a lack of funds',
+    'invalid-trait-value': 'not a lack of funds',
+    'invalid-json-metadata': 'not a lack of funds',
+    'properties-conflict': 'not a lack of funds',
+    'body-or-delegate-required': 'not a lack of funds',
+    'output-below-dust': 'not a lack of funds',
+    'envelope-field-not-allowed': 'not a lack of funds',
+    'sat-offset-outside-utxo': 'not a lack of funds',
+    'sat-offset-needs-padding': 'not a lack of funds',
+    'padding-not-needed': 'not a lack of funds',
+    'sat-utxo-must-be-taproot': 'not a lack of funds',
+    'sat-utxo-key-mismatch': 'not a lack of funds',
+    'no-padding-coin-available': 'not a lack of funds',
+    'parent-not-found': 'not a lack of funds',
+    'parent-not-owned': 'not a lack of funds',
+    'parent-must-be-taproot': 'not a lack of funds',
+    'action-input-carries-assets': 'not a lack of funds',
+    'action-input-unchecked': 'not a lack of funds',
+    'funding-sat-unconfirmed': 'not a lack of funds',
+    'funding-assets-leave': 'not a lack of funds',
+    'funding-sat-position-unknown': 'not a lack of funds',
+    'funding-inscription-not-found': 'not a lack of funds',
+    'asset-consent-stale': 'not a lack of funds',
+    'outpoint-spent': 'not a lack of funds',
+    'reveal-too-heavy': 'not a lack of funds',
+    'properties-too-large': 'not a lack of funds',
+    'property-compression-ratio': 'not a lack of funds',
+    'brotli-wasm-missing': 'not a lack of funds',
+    'sat-utxo-must-be-selected': 'not a lack of funds',
+    'batch-empty': 'not a lack of funds',
+    'batch-destination-not-allowed': 'not a lack of funds',
+    'batch-satpoint-required': 'not a lack of funds',
+    'batch-satpoint-not-allowed': 'not a lack of funds',
+    'batch-duplicate-satpoint': 'not a lack of funds',
+    'batch-postage-not-allowed': 'not a lack of funds',
+    'batch-sat-offset-not-allowed': 'not a lack of funds',
+    'unsupported-payment-address': 'not a lack of funds',
+    'package-check-unavailable': 'not a lack of funds',
+    'package-rejected': 'not a lack of funds',
+    'pair-not-saved': 'not a lack of funds',
+    'export-not-saved': 'not a lack of funds',
+    'package-not-accepted': 'not a lack of funds',
+    'commit-outcome-unknown': 'not a lack of funds',
+    'reveal-pending': 'not a lack of funds',
+    'fee-below-relay-minimum': 'not a lack of funds',
+    'replacement-fee-too-low': 'not a lack of funds',
+    'inputs-missing-or-spent': 'not a lack of funds',
+    'already-sent': 'not a lack of funds',
+    'mint-coin-spent': 'not a lack of funds',
+    'transfer-coin-spent': 'not a lack of funds',
+    'accept-coin-spent': 'not a lack of funds',
+    'unconfirmed-chain-too-long': 'not a lack of funds',
+    'fee-above-node-maximum': 'not a lack of funds',
+    'not-standard': 'not a lack of funds',
+    'not-accepted-yet': 'not a lack of funds',
+    'signature-or-script-refused': 'not a lack of funds',
+    'wallet-declined': 'not a lack of funds',
+    'wallet-left': 'not a lack of funds',
+    'wallet-left-unpublished': 'not a lack of funds',
+    'wallet-not-connected': 'not a lack of funds',
+    'wallet-changed-transaction': 'not a lack of funds',
+    'wallet-changed-transaction-unpublished': 'not a lack of funds',
+    'wallet-signed-partly': 'not a lack of funds',
+    'wallet-signed-partly-unpublished': 'not a lack of funds',
+    'coin-details-differ': 'not a lack of funds',
+    'bid-value-differs': 'not a lack of funds',
+    'network-unreachable': 'not a lack of funds',
+    'broadcast-busy': 'not a lack of funds',
+    'broadcast-outcome-unknown': 'not a lack of funds',
+    unknown: 'not a lack of funds',
+    'coins-unavailable': 'not a lack of funds',
+    'preview-failed': 'not a lack of funds',
+    'bid-unreadable': 'not a lack of funds',
+    'preview-stale': 'not a lack of funds',
+    'cat-utxo-refused': 'not a lack of funds',
+    'signed-psbt-unreadable': 'not a lack of funds',
+    'signed-psbt-unsigned': 'not a lack of funds',
+    'signed-psbt-different': 'not a lack of funds',
+    'signed-psbt-invalid': 'not a lack of funds',
+    'funding-scanning': 'not a lack of funds',
+    'funding-blocked': 'not a lack of funds',
+    'funding-selection-changed': 'not a lack of funds',
+    'funding-preview-stale': 'not a lack of funds',
+    'asset-spend-not-permitted': 'not a lack of funds',
+    'not-replaced-input': 'not a lack of funds',
+    'repeat-not-confirmed': 'not a lack of funds',
+    'invalid-key': 'not a lack of funds',
+    'unrecognised-prefix': 'not a lack of funds',
+    'network-mismatch': 'not a lack of funds',
+    'script-type-conflict': 'not a lack of funds',
+    'script-type-ambiguous': 'not a lack of funds',
+    'invalid-args': 'not a lack of funds',
+    'derivation-failed': 'not a lack of funds',
+  };
+
+  it.each(Object.entries(codes))('%s: %s', (code, decision) => {
+    const said = [
+      humanizeCat21Error(code, 'any words'),
+      humanizeCat21Error('intent-invariant-violated', `${code}: any words`),
+    ];
+    expect(said.map(sentence => sentence === ADD_FUNDS)).toEqual(
+      said.map(() => decision === 'add funds')
+    );
   });
 });

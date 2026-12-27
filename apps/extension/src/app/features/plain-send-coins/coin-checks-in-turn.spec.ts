@@ -1,4 +1,5 @@
 import { type OutputAnswers, ordOutputFetch } from '@tests/unit/ord-output-fetch';
+import { selectFunding } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCoinCheckLine } from './coin-check-line';
@@ -731,5 +732,53 @@ describe('coins that hang do not keep the others from their check', () => {
 });
 
 describe('a list that is handed over five coins at a time', () => {
-  it.todo('ends after 70 seconds when the index is silent, and a new try checks every coin');
+  /** The SDK's coin selection asks for the next coin as soon as one has ended. */
+  async function select(outpoints: string[]) {
+    const coins = outpoints.map(outpoint => ({
+      txid: outpoint.slice(0, 64),
+      vout: 0,
+      value: 10_000,
+    }));
+    const { candidates } = await selectFunding(coins, 1_000, {
+      classify: outpoint => classifyOutpointAt(outpoint, indexes),
+    });
+    return candidates.map(({ bucket }) => bucket);
+  }
+
+  it.each([35, 200])(
+    'silent: %i coins are not checked after 70 seconds, and a new try checks them all',
+    async count => {
+      const outpoints = outpointsOf(count);
+      let isSilent = true;
+      const index = indexesThatAnswer(outpoints, {
+        replyOf: () => (isSilent ? 'silent' : 'clean'),
+      });
+      const ended = vi.fn();
+      const checks = select(outpoints);
+      void checks.then(ended);
+      await vi.advanceTimersByTimeAsync(silenceMs - 1);
+      expect(ended).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await checks).toEqual(outpoints.map(() => 'failed'));
+      expect(index.started).toEqual(outpoints.slice(0, 2 * atOnce));
+
+      isSilent = false;
+      const again = select(outpoints);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await again).toEqual(outpoints.map(() => 'clean'));
+    }
+  );
+
+  it('five that hang in front: all others have their answers', async () => {
+    const outpoints = outpointsOf(35);
+    const silent = outpoints.slice(0, atOnce);
+    indexesThatAnswer(outpoints, {
+      replyOf: outpoint => (silent.includes(outpoint) ? 'silent' : 'clean'),
+    });
+    const checks = select(outpoints);
+    await vi.advanceTimersByTimeAsync(silenceMs);
+    expect(await checks).toEqual(
+      outpoints.map(outpoint => (silent.includes(outpoint) ? 'failed' : 'clean'))
+    );
+  });
 });

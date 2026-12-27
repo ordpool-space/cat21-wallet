@@ -5,12 +5,13 @@
  */
 import {
   type CatUtxoContentPort,
+  type UtxoClassification,
   checkSessionValidity,
   inspectCatUtxoViaOrd,
   parseCatId,
 } from 'ordpool-sdk/core';
 
-import type { BitcoinNetworkModes } from '@leather.io/models';
+import type { BitcoinChainConfig, BitcoinNetworkModes } from '@leather.io/models';
 
 import {
   BidPostError,
@@ -45,6 +46,9 @@ import { resolveAskBundle } from '@app/pages/cat21-create-ask/publish-to-orderbo
 
 import type { Cat21RpcDeps } from './cat21-rpc.service';
 
+/** The network whose coins are read: which indexes, and the bitcoin API that knows what is spent. */
+export type CoinReadNetwork = Pick<BitcoinChainConfig, 'mode' | 'bitcoinUrl'>;
+
 /**
  * The two content reads, from full ord (inscriptions, runes, rare sats) and
  * cat21-ord (cats):
@@ -58,7 +62,9 @@ import type { Cat21RpcDeps } from './cat21-rpc.service';
  *   - `catUtxoContent`: what sits on a cat UTXO (every cat and ord inscription
  *     with its satpoint, and the runes). The SDK refuses to move a coin with
  *     anything on another sat than the cat; a failed read rejects and is
- *     refused as unknown content, never read as "only the cat".
+ *     refused as unknown content, never read as "only the cat". The bitcoin
+ *     API of the network is asked too whether the coin is spent: a spent one
+ *     is refused as spent, and no answer is a failed read.
  *
  * `callerSignal` says whether the caller still wants the scan: aborted (the
  * dialog is gone, the wallet locked, the account changed), a coin still
@@ -66,25 +72,38 @@ import type { Cat21RpcDeps } from './cat21-rpc.service';
  * its own signal ends with that one instead.
  */
 export function ordContentPorts(
-  network: BitcoinNetworkModes,
+  network: CoinReadNetwork,
   callerSignal: () => AbortSignal | undefined
 ): Pick<Cat21RpcDeps, 'classifyOutpoint' | 'catUtxoContent'> {
-  // The network's indexes and its content-scan setting; a network without
-  // them rejects every read, so no coin there is read as clean.
-  function indexes() {
-    const endpoints = contentIndexEndpoints(network);
-    if (endpoints == null) throw new Error(`no content index for ${network}`);
-    return endpoints;
-  }
   const catUtxoContent: CatUtxoContentPort = {
-    inspectCatUtxo: async (outpoint: string) => inspectCatUtxoViaOrd(outpoint, indexes()),
+    inspectCatUtxo: async (outpoint: string) =>
+      inspectCatUtxoViaOrd(outpoint, {
+        ...indexesOf(network.mode),
+        esploraApiUrl: network.bitcoinUrl,
+      }),
   };
   return {
     // The scan the plain send runs too (`classifyOutpointAt`).
     classifyOutpoint: async (outpoint: string, signal = callerSignal()) =>
-      classifyOutpointAt(outpoint, indexes(), { signal }),
+      classifyOutpointOn(network.mode, outpoint, signal),
     catUtxoContent,
   };
+}
+
+/** The network's indexes; without them every read rejects, so no coin there is read as clean. */
+function indexesOf(mode: BitcoinNetworkModes) {
+  const endpoints = contentIndexEndpoints(mode);
+  if (endpoints == null) throw new Error(`no content index for ${mode}`);
+  return endpoints;
+}
+
+/** The scan of one coin, `classifyOutpoint` of `ordContentPorts`, which asks the indexes alone. */
+export async function classifyOutpointOn(
+  mode: BitcoinNetworkModes,
+  outpoint: string,
+  signal: AbortSignal | undefined
+): Promise<UtxoClassification> {
+  return classifyOutpointAt(outpoint, indexesOf(mode), { signal });
 }
 
 type SessionStorage = Parameters<typeof clearCat21Session>[1];

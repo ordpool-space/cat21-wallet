@@ -138,7 +138,7 @@ describe('makeCat21ConfirmationCopy', () => {
         title: CAT_ID,
         identifier: true,
       });
-      expect(copy.rows[1]).toEqual({ label: 'Price', value: '21\u00A0000\u00A0sat' });
+      expect(copy.rows[1]).toEqual({ label: 'Price', value: '21\u00A0000\u00A0sats' });
       expect(copy.rows[2]).toEqual({
         label: 'Paid to',
         value: 'bc1q paym entt osel ler',
@@ -182,7 +182,7 @@ describe('makeCat21ConfirmationCopy', () => {
       // The user's decision input is the money they receive, not a byte count.
       expect(copy.rows).toEqual([
         { label: 'Cat', value: '5e115e11…5e115e11', title: SOLD_CAT_ID, identifier: true },
-        { label: 'Price', value: '21\u00A0000\u00A0sat' },
+        { label: 'Price', value: '21\u00A0000\u00A0sats' },
       ]);
     });
   });
@@ -206,7 +206,7 @@ describe('makeCat21ConfirmationCopy', () => {
       expect(copy.approveButtonLabel).toBe('Place bid');
       expect(copy.rows).toEqual([
         { label: 'Cat', value: '#42' },
-        { label: 'Price', value: '50\u00A0000\u00A0sat' },
+        { label: 'Price', value: '50\u00A0000\u00A0sats' },
         // Seller payout arrived from the bid: truncated by default, full
         // grouped form on demand (the person has nothing to compare it to).
         {
@@ -371,7 +371,7 @@ describe('makeCat21ConfirmationCopy', () => {
 
     it('buy: the bid is the "Price" the buyer pays (money leaves), never "You receive"', () => {
       // The total the buyer pays is the cost line's "You pay"; the row names the bid.
-      expect(buy.rows.find(r => r.label === 'Price')?.value).toBe('50\u00A0000\u00A0sat');
+      expect(buy.rows.find(r => r.label === 'Price')?.value).toBe('50\u00A0000\u00A0sats');
       expect(buy.rows.some(r => r.label === COST_LINE_LABELS.receive)).toBe(false);
       expect(buy.paragraphs.join(' ')).toMatch(/you pay/i);
       // The bid's commitment is read before the click, not behind "Why?".
@@ -380,7 +380,7 @@ describe('makeCat21ConfirmationCopy', () => {
 
     it('sell/accept: the price the seller is paid, never "You pay"', () => {
       // What the bid pays is the line's "You receive"; the row names the price asked.
-      expect(sell.rows.find(r => r.label === 'Price')?.value).toBe('21\u00A0000\u00A0sat');
+      expect(sell.rows.find(r => r.label === 'Price')?.value).toBe('21\u00A0000\u00A0sats');
       expect(sell.rows.some(r => r.label === COST_LINE_LABELS.pay)).toBe(false);
       // One "You receive" only, the line's: a row saying it too would contradict
       // it whenever the bid pays more than the price asked.
@@ -410,7 +410,7 @@ describe('makeCat21ConfirmationCopy', () => {
         null
       );
       const amount = copy.rows.find(r => r.label === 'Price')?.value;
-      expect(amount).toBe('1\u00A0234\u00A0567\u00A0sat');
+      expect(amount).toBe('1\u00A0234\u00A0567\u00A0sats');
       expect(amount).not.toContain(',');
       expect(amount).not.toContain('.');
     });

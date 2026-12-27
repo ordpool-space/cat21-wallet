@@ -6,7 +6,7 @@ import { Button, Callout } from '@leather.io/ui';
 import { createMoney } from '@leather.io/utils';
 
 import { formatCurrency } from '@app/common/currency-formatter';
-import { Cat21AssetConsent } from '@app/features/cat21-confirmation/cat21-asset-consent';
+import { ConsentBox } from '@app/features/cat21-confirmation/consent-box';
 
 import { assetsText, infoText } from '../asset-texts';
 import { useAmountText } from '../hooks/use-amount-text';
@@ -62,7 +62,7 @@ export function PsbtWhatCanChange({
                   {lines.map((parts, index) => (
                     <PsbtAssetLine key={index} parts={parts} />
                   ))}
-                  <Cat21AssetConsent
+                  <ConsentBox
                     request={request}
                     consents={given}
                     onChange={onChange}

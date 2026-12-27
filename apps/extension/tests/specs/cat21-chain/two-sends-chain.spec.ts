@@ -17,7 +17,7 @@ import {
   newRegtestAddress,
   readReceiveAddress,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
 } from './regtest-harness';
 
 /**
@@ -86,7 +86,7 @@ test('two sends reviewed side by side both confirm', async ({
   await sentCount(capture, 2);
 
   mine(1);
-  await waitElectrsSynced();
+  await waitEsploraSynced();
   const sent = [await getEsploraTx(capture.txids[0]), await getEsploraTx(capture.txids[1])];
   expect(sent.map(({ status }) => status.confirmed)).toEqual([true, true]);
   expect(sent.map(({ vout }) => [vout[0].scriptpubkey_address, vout[0].value])).toEqual(

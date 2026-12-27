@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ConsentDialog } from '@tests/unit/cat21-consent-dialog';
-import { Network, cat21OrdKeyOfCat, inspectCatUtxoViaOrd, parseCatId } from 'ordpool-sdk/core';
+import {
+  Network,
+  cat21OrdKeyOfCat,
+  inspectCatUtxoViaOrd,
+  keepNumbersOnOneLine,
+  parseCatId,
+} from 'ordpool-sdk/core';
 import { builtCoinAnswers, routesForCoinAnswers } from 'ordpool-sdk/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -35,6 +41,7 @@ vi.mock(
 
 const ORD_BASE = 'https://ord.example';
 const CAT21_ORD_BASE = 'https://cat21-ord.example';
+const ESPLORA_BASE = 'https://electrs.example';
 const OUTPOINT = `${'5a'.repeat(32)}:0`;
 const CAT_ID = parseCatId('c1'.repeat(32));
 const CAT_NUMBER = 9;
@@ -47,7 +54,7 @@ function coinWithCatAt(catOffset: number) {
       value: 2_000,
       cats: [{ key: cat21OrdKeyOfCat(CAT_ID), number: CAT_NUMBER, offset: catOffset }],
     }),
-    { ordApiUrl: ORD_BASE, cat21OrdApiUrl: CAT21_ORD_BASE }
+    { ordApiUrl: ORD_BASE, cat21OrdApiUrl: CAT21_ORD_BASE, esploraApiUrl: ESPLORA_BASE }
   );
   vi.stubGlobal(
     'fetch',
@@ -68,6 +75,7 @@ function coinWithCatAt(catOffset: number) {
       inspectCatUtxoViaOrd(outpoint, {
         ordApiUrl: ORD_BASE,
         cat21OrdApiUrl: CAT21_ORD_BASE,
+        esploraApiUrl: ESPLORA_BASE,
         contentScan: { network: Network.Regtest, rarePalindromes: 'off' },
       }),
   };
@@ -108,8 +116,7 @@ describe('matrix row 4: an accept no confirmation lifts', () => {
     '%s: the SDK’s sentence, no box, Approve held, nothing signed',
     async (_label, catOffset, catIds, sentence) => {
       const state = await readConfirmableCatUnit(coinWithCatAt(catOffset), OUTPOINT, {
-        catIds,
-        inscriptionIds: [],
+        names: { catIds, inscriptionIds: [] },
       });
       expect(state).toMatchObject({ status: 'refused', rule: 'bid' });
       const onApprove = vi.fn();
@@ -122,7 +129,9 @@ describe('matrix row 4: an accept no confirmation lifts', () => {
         />
       );
       // The text: the SDK's sentence, word for word.
-      expect(screen.getByTestId('cat21-cat-unit-refused').textContent).toContain(sentence);
+      expect(screen.getByTestId('cat21-cat-unit-refused').textContent).toContain(
+        keepNumbersOnOneLine(sentence)
+      );
       // No box to tick.
       expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
       // Nothing is signed: a click on Approve reaches nothing.

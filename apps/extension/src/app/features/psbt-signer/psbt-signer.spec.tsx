@@ -72,6 +72,7 @@ import { RpcSignPsbt } from '@app/pages/rpc-sign-psbt/rpc-sign-psbt';
 import type { CoinSpend, CoinSpender } from '@background/cat21/outspend-read';
 
 import { PsbtSigner } from './psbt-signer';
+import { signingPlanCopy } from './psbt-signing-plan';
 import type { RequestApproval } from './psbt-signing.types';
 
 // The second a button waits is of no matter here.
@@ -4207,6 +4208,17 @@ describe('a request the wallet cannot sign as asked is refused before Confirm', 
     serveCoins(inputs);
     openRequest({ inputs });
     await expectRefused('does not carry the transaction the coin of input 1 comes from');
+  });
+
+  it('for a P2PKH coin, which is compared with the transaction it comes from', async () => {
+    const coin = withParent(own(btc.p2pkh(segwitKey.publicKey).script));
+    const inputs = [coin];
+    serveCoins(inputs);
+    // The first place that names the txid is the input of the transaction to sign.
+    const named = hexToBytes(String(coin.txid)).reverse();
+    const hex = bytesToHex(psbtOf(inputs).toPSBT()).replace(bytesToHex(named), 'ab'.repeat(32));
+    openRequest({ inputs, hex });
+    await expectRefused(signingPlanCopy.describedTwice);
   });
 });
 

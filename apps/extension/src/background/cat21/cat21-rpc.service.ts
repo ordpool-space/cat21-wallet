@@ -19,6 +19,7 @@ import {
   type CatUtxoContent,
   type CatUtxoContentPort,
   CatUtxoRefusedError,
+  CoinDetailsDifferError,
   type ContentScanPort,
   type CoreFundingUtxo,
   type CreateBidArtifact,
@@ -31,11 +32,13 @@ import {
   KnownOrdinalWalletType,
   type NamedCoinContent,
   Network,
+  type SentenceCount,
   type SignPort,
   type UtxoClassification,
   type UtxosPort,
   type WalletAddressTopology,
   acceptConsentContext,
+  assertBidAcceptable,
   assertCatUtxoConsented,
   assertSettleMatchesBid,
   assetConsentFactsOf,
@@ -51,6 +54,7 @@ import {
   executeTransfer,
   isAssetSpendNotPermittedError,
   isFundingBlockedError,
+  isFundingNotReadyError,
   isFundingSelectionChangedError,
   isOneAddressWallet,
   parseCatId,
@@ -64,6 +68,7 @@ import { type SendRefusal, SendRefusedError } from '@shared/cat21/send-refusals'
 import { limitsRefusalSentence, withLimitsSentence } from '@shared/cat21/stored-agent-policy';
 
 import { accountOwnAddresses } from './account-own-addresses';
+import { textForAgent } from './answer-for-agent';
 import { validateAcceptBid } from './builders/accept-bid-validator';
 import { buildAsk } from './builders/ask-builder';
 import {
@@ -631,6 +636,7 @@ export class Cat21RpcService {
           paymentPublicKey: hex.decode(paymentPublicKey),
           paymentAddress: accountCtx.paymentAddress,
           catUtxo: { txid: catUtxo.txid, vout: catUtxo.vout, value: catUtxo.value },
+          expectedCatId: intent.catId,
           recipientAddress: intent.recipient,
           feeRatePerVbyte: intent.feeRate,
           assetConsents,
@@ -713,7 +719,8 @@ export class Cat21RpcService {
           expectedCatIds: resources.expectedCatIds,
           expectedInscriptionIds: resources.expectedInscriptionIds,
         },
-        this.deps.catUtxoContent
+        this.deps.catUtxoContent,
+        'ask'
       );
     } catch (err) {
       return mapCoreError(err);
@@ -952,13 +959,14 @@ export class Cat21RpcService {
     // among them). A refusal here books nothing.
     let sellerCoin: CatUtxoContent;
     try {
-      sellerCoin = await readBidCatUtxo(
+      sellerCoin = await assertBidAcceptable(
+        this.deps.catUtxoContent,
+        `${sellerCatUtxo.txid}:${sellerCatUtxo.vout}`,
         {
-          expectedSellerUtxo: { txid: sellerCatUtxo.txid, vout: sellerCatUtxo.vout },
-          expectedCatIds: resources.expectedCatIds,
-          expectedInscriptionIds: resources.expectedInscriptionIds,
+          catIds: resources.expectedCatIds,
+          inscriptionIds: resources.expectedInscriptionIds,
         },
-        this.deps.catUtxoContent
+        'create-bid'
       );
     } catch (err) {
       return mapCoreError(err);
@@ -1515,11 +1523,23 @@ function bidMismatch({ reason, detail }: Extract<Cat21BidValidation, { ok: false
   return denied('inbound-bid-mismatch', `${reason}: ${detail ?? ''}`);
 }
 
+/** The lists behind the counts of a refusal's sentence (`Cat21RpcDenied.detailCounts`), if it counts. */
+function detailCountsOf(err: { userMessageCounts: SentenceCount[] }) {
+  return err.userMessageCounts.length > 0 ? { detailCounts: err.userMessageCounts } : {};
+}
+
+/** The text for an agent (`Cat21RpcDenied.textForAgent`), where it is not the window's sentence. */
+function agentTextOf(err: CatUtxoRefusedError | InscribeInputError) {
+  const text = textForAgent(err);
+  return text === err.userMessage ? {} : { textForAgent: text };
+}
+
 /**
  * Denial for an inscribe refusal the SDK raised before signing (a mint's
  * landing on the funding coin): its code and sentence in `detail`, and when a
  * confirmation lifts it the dialog's requests as `consentFacts`, so an agent
- * reports exactly what a person is asked.
+ * reports exactly what a person is asked, in the text for an agent
+ * (`answerForAgent`).
  */
 function deniedInscribeInput(err: InscribeInputError): Cat21RpcResult {
   const consentFacts = assetConsentFactsOf(err);
@@ -1528,7 +1548,9 @@ function deniedInscribeInput(err: InscribeInputError): Cat21RpcResult {
     value: {
       reason: 'intent-invariant-violated',
       detail: `${err.code}: ${err.userMessage}`,
+      ...detailCountsOf(err),
       ...(consentFacts ? { consentFacts } : {}),
+      ...agentTextOf(err),
     },
   };
 }
@@ -1644,7 +1666,9 @@ function deniedCatUtxoRefused(err: CatUtxoRefusedError): Cat21RpcResult {
     value: {
       reason: 'cat-utxo-refused',
       detail: err.userMessage,
+      ...detailCountsOf(err),
       ...(consentFacts ? { consentFacts } : {}),
+      ...agentTextOf(err),
       catUtxoRefused: {
         outpoint: err.outpoint,
         reason: err.reason,
@@ -1758,23 +1782,26 @@ function deniedBroadcast(
  *   - `SignError`      → `broadcast-failed: sign-failed`
  *   - `BroadcastOutcomeUnknownError` (the node may have taken the
  *     transaction) → `result-unknown`
+ *   - `CoinDetailsDifferError` → the error's own code with the SDK's sentence
  *   - `BroadcastError` → `broadcast-failed` (with `broadcastNotSent` when the
  *     busy API took nothing)
  *   - `FundingBlockedError` (expert-required: a coin carries assets, or its
  *     scan failed) → `intent-invariant-violated: funding-pick-failed: <msg>`
  *     PLUS the structured `funding` field (cause, recommended coin, every
  *     candidate), so an agent gets the same facts a person's picker shows.
- *   - the remaining funding throws that are not a blocked recommendation
- *     (nothing covers, insufficient funds: a plain `Error` whose message
- *     starts `Insufficient funds`/`nothing covers`) →
- *     `intent-invariant-violated: funding-pick-failed: <the SDK message>`,
- *     no `funding` (there is no coin to decide about)
+ *   - `FundingNotReadyError` → `intent-invariant-violated` without `funding`
+ *     (there is no coin to decide about): `funding-scanning: <the SDK message>`
+ *     while the coins are being checked, `funding-pick-failed: <the SDK message>`
+ *     when nothing covers, as for a plain `Error` whose message says so
  *   - anything else → `intent-invariant-violated: build-failed`
  */
 function mapCoreError(err: unknown): Cat21RpcResult {
   // A cat UTXO ord would not move (something on another sat, runes, no cat,
   // unknown content): stopped before signing, with what was read on it.
   if (err instanceof CatUtxoRefusedError) return deniedCatUtxoRefused(err);
+  // A coin is not what its previous transaction says: stopped before signing, with the
+  // SDK's sentence (the message).
+  if (err instanceof CoinDetailsDifferError) return denied(err.code, err.message);
   // A mint's landing (a code `isFundingLandingCode` names) or another inscribe refusal:
   // stopped before signing, with the SDK's sentence, and for a refusal a
   // confirmation lifts the request the dialog shows.
@@ -1810,6 +1837,12 @@ function mapCoreError(err: unknown): Cat21RpcResult {
     return denied('intent-invariant-violated', `funding-pick-failed: ${err.message}`, err.toJSON());
   }
   const msg = errorDetail(err);
+  // No coin pays yet, and there is none to decide about: nothing covers, or the coins are
+  // still being checked, which another try in a moment answers.
+  if (isFundingNotReadyError(err)) {
+    const code = err.code === 'funding-scanning' ? err.code : 'funding-pick-failed';
+    return denied('intent-invariant-violated', `${code}: ${msg}`);
+  }
   if (/Select a funding UTXO|Insufficient funds|only asset coins cover|nothing covers/.test(msg)) {
     return denied('intent-invariant-violated', `funding-pick-failed: ${msg}`);
   }

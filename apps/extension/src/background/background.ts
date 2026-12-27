@@ -48,6 +48,7 @@ import {
   readPublicAccount,
 } from './cat21/background-signer';
 import {
+  classifyOutpointOn,
   ordContentPorts,
   orderbookReads,
   postBidWithSession,
@@ -483,7 +484,7 @@ setTimeout(() => {
         return { choice: catFundingCoins(utxos), outbound: utxos.outbound };
       },
       classifyOutpoint: (network, outpoint, signal) =>
-        ordContentPorts(network, () => signal).classifyOutpoint(outpoint),
+        classifyOutpointOn(network, outpoint, signal),
       checksSignal: () => agentCheckSignals.forCall(),
       touchedAmong: outpoints => spentCoins.touchedAmong(outpoints),
       cat21OrdClient: getCat21OrdApiClient(),

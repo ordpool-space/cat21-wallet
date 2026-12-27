@@ -19,6 +19,7 @@ function classification(over: Partial<OrdClassification> = {}): OrdClassificatio
   return {
     outpoint: 'abc:0',
     indexed: true,
+    spent: false,
     clean: true,
     rarityChecked: true,
     networkChecked: true,
@@ -29,6 +30,7 @@ function classification(over: Partial<OrdClassification> = {}): OrdClassificatio
     catSat: null,
     rareSat: null,
     rareSats: [],
+    moreRareSats: false,
     ...over,
   };
 }
@@ -68,7 +70,7 @@ describe('contentScanVerdictOf, the rule of the port', () => {
     );
     expect(verdict).toMatchObject({
       verdict: 'has-assets',
-      assets: { inscriptionIds: [inscriptionId], incomplete: true },
+      assets: { inscriptionIds: [inscriptionId], incomplete: true, moreRareSats: false },
     });
   });
 
@@ -77,7 +79,7 @@ describe('contentScanVerdictOf, the rule of the port', () => {
     // unknown, as the SDK's scanner answers it (scan-failed).
     expect(() =>
       contentScanVerdictOf(classification({ indexed: true, clean: false, rarityChecked: false }))
-    ).toThrow(/rarity is unknown/);
+    ).toThrow(/its rare sats are unknown/);
   });
 
   it('classifies an indexed coin carrying no assets as clean', () => {
@@ -117,6 +119,7 @@ describe('contentScanVerdictOf, the rule of the port', () => {
         // Every rare sat on the coin, one line each on the card.
         rareSats,
         incomplete: false,
+        moreRareSats: false,
       },
     });
   });

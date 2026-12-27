@@ -25,7 +25,7 @@ import {
   newRegtestAddress,
   readReceiveAddress,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitOutpointClassifiedDirty,
   waitOutputIndexed,
 } from './regtest-harness';
@@ -55,7 +55,7 @@ import {
  * `determineUtxosForSpend` return the fee as size times rate; the case without
  * a change output goes RED.
  *
- * Prereqs: the regtest stack WITH the full ord (:8081), as for the other
+ * Prereqs: the regtest stack WITH the full ord, as for the other
  * cat21-chain specs.
  */
 
@@ -116,7 +116,7 @@ test.describe('A plain BTC send keeps asset coins out (regtest)', () => {
       valueSats: DIRTY_SATS,
     });
     mine(3);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     await waitOutputIndexed(dirty.txid, dirty.vout);
     await waitOutpointClassifiedDirty(dirty.outpoint);
 
@@ -158,7 +158,7 @@ test.describe('A plain BTC send keeps asset coins out (regtest)', () => {
       valueSats: DIRTY_SATS,
     });
     mine(3);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     await waitOutputIndexed(dirty.txid, dirty.vout);
     await waitOutpointClassifiedDirty(dirty.outpoint);
 
@@ -190,7 +190,7 @@ test.describe('A plain BTC send keeps asset coins out (regtest)', () => {
     // The larger coin, clean, on the ordinals address.
     const taproot = await fundCleanCoin(taprootAddress, DIRTY_SATS / 1e8);
     mine(1);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
 
     await openSendForm(page, extensionId);
     await sendPage.amountInput.fill(SEND_BTC);
@@ -226,7 +226,7 @@ test.describe('A plain BTC send keeps asset coins out (regtest)', () => {
         valueSats: DIRTY_SATS,
       });
       mine(3);
-      await waitElectrsSynced();
+      await waitEsploraSynced();
       await waitOutputIndexed(dirty.txid, dirty.vout);
       await waitOutpointClassifiedDirty(dirty.outpoint);
 
@@ -246,7 +246,7 @@ test.describe('A plain BTC send keeps asset coins out (regtest)', () => {
         .toBe(1);
 
       mine(1);
-      await waitElectrsSynced();
+      await waitEsploraSynced();
       const tx = await getEsploraTx(capture.txids[0]);
       expect(tx.status.confirmed).toBe(true);
       expect(tx.vin.map(i => `${i.txid}:${i.vout}`)).toEqual([clean.outpoint]);

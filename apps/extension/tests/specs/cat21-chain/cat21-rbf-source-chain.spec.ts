@@ -13,7 +13,7 @@ import {
   newRegtestAddress,
   readReceiveAddress,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
 } from './regtest-harness';
 
 /**
@@ -28,7 +28,7 @@ test.describe('Increase fee from the bytes of the transaction (regtest chain tru
   // No pending transaction of the shared test account carries into a later test.
   test.afterEach(async () => {
     mine(1);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
   });
 
   for (const source of ['kept', 'server']) {
@@ -70,7 +70,7 @@ test.describe('Increase fee from the bytes of the transaction (regtest chain tru
       await expect.poll(() => broadcasts.txids.length, { timeout: 60_000 }).toBe(before + 1);
 
       mine(1);
-      await waitElectrsSynced();
+      await waitEsploraSynced();
       const replacement = await getEsploraTx(broadcasts.txids[before]);
       expect(replacement.status.confirmed).toBe(true);
       expect(replacement.locktime).toBe(21);

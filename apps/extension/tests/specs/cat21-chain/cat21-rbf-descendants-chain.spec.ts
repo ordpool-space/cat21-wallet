@@ -14,7 +14,7 @@ import {
   readReceiveAddress,
   spendUnconfirmedOutput,
   switchToRegtestNetwork,
-  waitElectrsSynced,
+  waitEsploraSynced,
   waitOutputIndexed,
 } from './regtest-harness';
 
@@ -47,7 +47,7 @@ async function mintToMiner(
   await switchToRegtestNetwork(page, extensionId);
   const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
   const { txid: fundingTxid } = await fundCleanCoin(fundingAddress, 0.001);
-  await waitElectrsSynced();
+  await waitEsploraSynced();
   const fundingTx = await getEsploraTx(fundingTxid);
   const fundingVout = fundingTx.vout.findIndex(o => o.scriptpubkey_address === fundingAddress);
   await waitOutputIndexed(fundingTxid, fundingVout);
@@ -114,7 +114,7 @@ test.describe('Increase fee with unconfirmed descendants (regtest chain truth)',
     // The node took the replacement: it confirms, keeps the mint's locktime,
     // and its fee covers the original's and the child's.
     mine(1);
-    await waitElectrsSynced();
+    await waitEsploraSynced();
     const replacement = await getEsploraTx(replacementTxid);
     expect(replacement.status.confirmed).toBe(true);
     expect(replacement.locktime).toBe(21);
