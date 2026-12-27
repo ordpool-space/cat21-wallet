@@ -168,6 +168,10 @@ describe('without a copy', () => {
   );
 });
 
+describe('while the switch of the second copy is off', () => {
+  it.todo('an installation, a start and every change write no note and open no database');
+});
+
 describe('the note that a removal has begun', () => {
   it.todo('is not there before the person confirmed the removal, also after a cancelled one');
   it.todo('is the walletIdOf of the stored wallet, not the fingerprint of its words');
@@ -176,6 +180,8 @@ describe('the note that a removal has begun', () => {
   it.todo('is taken back and read back when the removal failed and the wallet is surely there');
   it.todo('stays when it cannot be taken back, and the outcome counts as not known');
   it.todo('stays when nobody can say whether the wallet is still there');
+  it.todo('that cannot be taken back makes a refusal before the deletion "not known" too');
+  it.todo('is waited for when its write hangs, so none lands after the lock was given back');
   it.todo('stays once no wallet is stored, whatever failed after the deletion');
   it.todo('goes in the write that puts the name on the list and notes "on purpose", not before');
 
@@ -201,6 +207,7 @@ describe('a removal', () => {
   it.todo('goes on beside a copy of another wallet that no list names, which stays');
   it.todo('of a Ledger goes on beside such a copy, and that wallet comes back at the next start');
   it.todo('leaves the list in the local storage');
+  it.todo('has ended the unlock before it waits for the notes, also when their write hangs');
   it.todo('has "on purpose" noted once it is finished, also by a start');
   it.todo(
     'that is broken off while the window stays open is not told as a wallet that is still there'
@@ -280,6 +287,8 @@ describe('a wallet that is gone', () => {
   it.todo('does not come back when an old copy of it turns up again, which is deleted');
   it.todo('does not come back when the storage falls back to it: the new one comes from the copy');
   it.todo('can be restored with its words, has a new name and a copy again');
+  it.todo('restored with its words opens beside an old copy from before, which never comes back');
+  it.todo('is also one with the old password: only the new password opens the wallet after that');
   it.todo('restored with its words comes back from that copy when the stored one is lost');
 });
 
@@ -642,6 +651,7 @@ describe('the time and the turn', () => {
   );
   it.todo('every read and write of the copy is inside the one lock');
   it.todo('the service worker signs for no agent and no site before its start has compared');
+  it.todo('a window opens after the start of the service worker that waits ahead of it');
   it.todo('one window unlocks while the worker finishes a removal: exactly one of them wins');
   it.todo('no window is left unlocked without a stored wallet');
 });
