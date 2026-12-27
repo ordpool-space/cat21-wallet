@@ -24,6 +24,7 @@ import { formatCurrency } from '@app/common/currency-formatter';
 // HACK -- Cat21: the fiat half, empty when no price is known.
 import { formatFiat } from '@app/common/fiat-value';
 import { useSignedFor } from '@app/common/made-for';
+import { queryClient } from '@app/common/persistence';
 import { SignPsbtArgs } from '@app/common/psbt/requests';
 import { useRpcSignPsbtParams } from '@app/common/psbt/use-psbt-request-params';
 import { requestKeyOfPage } from '@app/common/request-key';
@@ -42,9 +43,10 @@ import { RequestEndedError } from '@app/features/psbt-signer/request-ended-error
 import { noSignatureState } from '@app/features/psbt-signer/signature-not-given';
 import { nothingShown } from '@app/features/psbt-signer/signed-as-shown';
 import { transactionToNote } from '@app/features/psbt-signer/transaction-to-note';
-import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
+import { useBroadcastWithoutCoinRead } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
 import { useNoteTransaction } from '@app/query/bitcoin/transaction/use-send-transaction';
-import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
+// HACK -- Cat21: see its use below.
+import { accountUtxosQueryKeyHead } from '@app/query/bitcoin/utxos/utxos.query-key';
 import {
   useCalculateBitcoinFiatValue,
   useCryptoCurrencyMarketDataMeanAverage,
@@ -82,8 +84,12 @@ export function useRpcSignPsbt() {
   // HACK -- Cat21: a request that ended is not approved again, also after a reload.
   const requestEnd = useRequestEnd();
   const descriptorDetails = useDescriptorPsbtDetails(psbtHex ?? '', descriptor ?? '');
+  /* HACK -- Cat21: no server hears of an address of the account for a request. What the inputs
+     carry is looked up by their outpoints. Upstream:
   const { broadcastTx, isBroadcasting } = useBitcoinBroadcastTransaction();
   const { refetchUtxos } = useCurrentUtxos();
+  */
+  const { broadcastTx, isBroadcasting } = useBroadcastWithoutCoinRead();
   // HACK -- Cat21: for a transaction the site gets.
   const noteTransaction = useNoteTransaction();
   const keys = useOwnPublicKeys();
@@ -138,7 +144,14 @@ export function useRpcSignPsbt() {
         */
         await approved.succeed(successOf(txid));
 
+        /* HACK -- Cat21: the stored coins are old now, and the next page that shows them reads
+           them again. Upstream:
         await refetchUtxos();
+        */
+        void queryClient.invalidateQueries({
+          queryKey: [accountUtxosQueryKeyHead],
+          refetchType: 'none',
+        });
 
         const psbtTxSummaryState = {
           fee: formatCurrency(fee, { preset: 'pad-decimals' }),

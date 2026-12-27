@@ -32,7 +32,7 @@ const mocks = vi.hoisted(() => ({
   signPsbt: vi.fn(),
   getPsbtAsTransaction: vi.fn(),
   broadcastTx: vi.fn(),
-  refetchUtxos: vi.fn(),
+  invalidateQueries: vi.fn(),
   readEndAgain: vi.fn(),
   noteTransaction: vi.fn(),
   lookOnceMore: vi.fn(),
@@ -100,7 +100,7 @@ vi.mock('@app/features/psbt-signer/hooks/use-signing-network', () => ({
 }));
 
 vi.mock('@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction', () => ({
-  useBitcoinBroadcastTransaction: () => ({
+  useBroadcastWithoutCoinRead: () => ({
     broadcastTx: mocks.broadcastTx,
     isBroadcasting: false,
   }),
@@ -110,8 +110,8 @@ vi.mock('@app/query/bitcoin/transaction/use-send-transaction', () => ({
   useNoteTransaction: () => mocks.noteTransaction,
 }));
 
-vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
-  useCurrentUtxos: () => ({ refetchUtxos: mocks.refetchUtxos }),
+vi.mock('@app/common/persistence', () => ({
+  queryClient: { invalidateQueries: mocks.invalidateQueries },
 }));
 
 vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
@@ -267,7 +267,6 @@ describe(useRpcSignPsbt.name, () => {
       tabs: { sendMessage: mocks.sendMessage },
     });
     mocks.useDescriptorPsbtDetails.mockReturnValue(null);
-    mocks.refetchUtxos.mockResolvedValue(undefined);
     mocks.useCryptoCurrencyMarketDataMeanAverage.mockReturnValue({
       price: createMoney(0, 'USD'),
     });
@@ -339,7 +338,10 @@ describe(useRpcSignPsbt.name, () => {
       }),
       { documentId }
     );
-    expect(mocks.refetchUtxos).toHaveBeenCalled();
+    // The stored coins are old now, and this window reads none.
+    expect(mocks.invalidateQueries.mock.calls).toEqual([
+      [{ queryKey: ['utxos-service-get-account-utxos'], refetchType: 'none' }],
+    ]);
     expect(mocks.navigate).toHaveBeenCalledWith(
       RouteUrls.RpcSignPsbtSummary,
       expect.objectContaining({ state: expect.objectContaining({ txId: 'txid-123' }) })

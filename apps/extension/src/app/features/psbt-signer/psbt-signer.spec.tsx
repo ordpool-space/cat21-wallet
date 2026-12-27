@@ -131,10 +131,7 @@ vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
   useCalculateBitcoinFiatValue: () => () => undefined,
 }));
 vi.mock('@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction', () => ({
-  useBitcoinBroadcastTransaction: () => ({ broadcastTx: mocks.broadcast, isBroadcasting: false }),
-}));
-vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
-  useCurrentUtxos: () => ({ refetchUtxos: vi.fn() }),
+  useBroadcastWithoutCoinRead: () => ({ broadcastTx: mocks.broadcast, isBroadcasting: false }),
 }));
 vi.mock('@app/hooks/use-user-settings', () => ({
   useUserSettings: () => ({ network: { id: 'mainnet' } }),
