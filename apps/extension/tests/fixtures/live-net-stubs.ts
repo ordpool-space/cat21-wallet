@@ -10,15 +10,13 @@ import { TEST_APP_ADDRESS_PORT, readTestAppPort } from '../test-app-port';
    version control, with source and capture date.
 
    Every request to a non-loopback http(s) host that no spec route answered
-   reaches this context route and gets one of three answers:
+   reaches this context route and gets one of two answers:
      - a captured response from tests/fixtures/live-net/ (each file names
        where it was captured, a CI run or a curl call, and when). An EXACT fixture matches method +
        full URL (the fixed mainnet test account, constant URLs). A TEMPLATE
        fixture matches the URL with its account part replaced by a placeholder
        (a fresh wallet's address, xpub descriptor or Stacks principal), so one
        captured empty-account answer serves every fresh wallet;
-     - blocked: a host whose responses are display-only images above the
-       capture size cap (`BLOCKED`), aborted without a stub;
      - unstubbed: aborted, and reported through `onUnstubbed`, so the test
        fails. Adding a stub means capturing the real response first.
    Spec routes registered later (the regtest harness) take precedence, so a
@@ -56,13 +54,6 @@ function liveNetTemplateOf(url: string): string {
     .replace(BTC_ADDRESS, '<btc-address>')
     .replace(STX_ADDRESS, '<stx-address>');
 }
-
-const BLOCKED: { host: string; why: string }[] = [
-  {
-    host: 'images.leather.io',
-    why: 'token icons, display only; several are above the capture size cap',
-  },
-];
 
 function loadStubs(): Map<string, LiveNetStub> {
   const stubs = new Map<string, LiveNetStub>();
@@ -139,9 +130,7 @@ export async function installLiveNetStubs(
       });
       return;
     }
-    if (!BLOCKED.some(b => b.host === url.hostname)) {
-      onUnstubbed(liveNetKey(method, url));
-    }
+    onUnstubbed(liveNetKey(method, url));
     await route.abort('blockedbyclient');
   });
 }
