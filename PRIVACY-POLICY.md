@@ -45,28 +45,37 @@ Someone who can read this browser's files could see them, but could not
 spend your bitcoin with them.
 
 Kept in memory only and gone when you close the browser: the key that
-unlocks your seed, open requests of sites and agents, with the id of the
-transaction an agent's request sends, answers a site has not picked up
-yet, that agent mode is off, when this could not be stored, and a send
-form you have not finished. The same goes for these notes about your
-transactions:
+unlocks your seed, open requests of sites and agents, with the id of
+the transaction that comes of a request and, for a site, the server it
+is sent to, answers a site has not picked up yet, that agent mode is
+off, when this could not be stored, and a send form you have not
+finished. The same goes for these notes about your transactions:
 
 - the newest transactions the wallet sent or may have sent for you, as
-  signed transactions, so that you can raise their fee, or send the last
-  one again while nobody knows what became of it
-- for each transaction the wallet sends: its id and its coins, when it
-  was sent, from which account, to whom, how much, over which network
-  and server, which earlier ones it replaces or you knew of, and what
-  became of it. Once that is known, the recipients and the amounts are
-  deleted from this note. The signed transaction still contains them
-- the coins your transactions used, also the ones you only signed for in
-  a bid or for a site, with the ids and times of those transactions and
-  what became of them, the account, the network and the server, and what
-  the network last said about each coin, so that no coin is spent twice
+  signed transactions, so that you can raise their fee. The last one
+  nobody knows the outcome of can be kept once more, so that you can
+  send it again. That copy is deleted when you lock the wallet, if not
+  before
+- for each transaction the wallet sends: its id, its coins and its lock
+  time, when it was last sent or when its outcome became known, from
+  which wallet and account, to whom, how much, over which network and
+  server, which earlier ones it replaces or you knew of, whether Home
+  still shows it, and what became of it. Once that is noted, the
+  recipients and the amounts are deleted from this note. The signed
+  transaction still contains them
+- the coins your transactions used, also ones you only signed for in a
+  bid or for a site, with the ids and times of those transactions and
+  what became of them, the account, the network and the server, and
+  what the network last said about each coin, so that no coin is spent
+  twice
 
-When you remove the wallet, the signed transactions and the notes of the
-transactions the wallet sent go with it. The notes of used coins stay,
-so that they are there when you restore it right away.
+When you remove the wallet or put another one in its place, the signed
+transactions and the notes of the transactions the wallet sent go with
+it. If something of them is left, because the browser did not delete it
+or a transaction was being sent at that moment, it goes when you open
+the wallet next, or at the latest when you close the browser. The notes
+of used coins stay, so that they are there when you restore it right
+away.
 
 ## Data CAT-21 wallet sends to remote services
 
