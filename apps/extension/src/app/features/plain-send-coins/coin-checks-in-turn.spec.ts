@@ -13,10 +13,7 @@ import { paymentAddress } from './plain-send-coins.fixtures';
  * boundary, so what is counted here are the requests that go out.
  */
 
-vi.mock('@leather.io/services', () => ({
-  getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
-  getCat21OrdBasePath: () => 'https://ord.cat21.space',
-}));
+vi.mock('@leather.io/services', () => ({}));
 
 const atOnce = 5;
 const checkMs = 60_000;

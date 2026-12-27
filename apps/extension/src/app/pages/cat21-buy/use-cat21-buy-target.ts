@@ -4,7 +4,7 @@
  * Given a cat number (parsed from a bare number OR a shared ask link),
  * this fetches two things:
  *   - the cat's id (its mint txid) + current existence, from cat21-ord
- *     (`fetchCatByNumber`): the `catId` the SDK gate + buy builder need;
+ *     (`findCatByNumber`): the `catId` the SDK gate + buy builder need;
  *   - the cat's active orderbook ask (`fetchCat21AskForCat`):
  *     the ask price + seller payment address, when the cat is listed.
  *
@@ -22,9 +22,10 @@ import { useCallback, useRef, useState } from 'react';
 
 import { getCat21OrdApiClient } from '@leather.io/services';
 
-import { fetchCatByNumber } from '@shared/cat21/cat21-ord-cats';
+import { findCatByNumber } from '@shared/cat21/cat21-ord-cats';
 
 import { fetchCat21AskForCat } from '@app/common/cat21-orderbook/cat21-orderbook-client';
+import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
 import type { ParsedBuyTarget } from './cat21-buy-form.helper';
 
@@ -43,7 +44,8 @@ type Cat21BuyTargetView =
     }
   /** cat21-ord doesn't know this cat number (never minted / bad number). */
   | { step: 'not-found' }
-  | { step: 'error'; detail: string };
+  /** cat21-ord could not be read, or the network has none: whether the cat exists is unknown. */
+  | { step: 'error' };
 
 interface UseCat21BuyTargetResult {
   view: Cat21BuyTargetView;
@@ -54,6 +56,7 @@ interface UseCat21BuyTargetResult {
 
 export function useCat21BuyTarget(): UseCat21BuyTargetResult {
   const [view, setView] = useState<Cat21BuyTargetView>({ step: 'idle' });
+  const network = useCurrentNetwork().chain.bitcoin.bitcoinNetwork;
 
   const lastLookup = useRef(0);
 
@@ -62,50 +65,56 @@ export function useCat21BuyTarget(): UseCat21BuyTargetResult {
     setView({ step: 'idle' });
   }, []);
 
-  const resolve = useCallback((target: ParsedBuyTarget) => {
-    const lookup = ++lastLookup.current;
-    function answer(view: Cat21BuyTargetView) {
-      if (lookup === lastLookup.current) setView(view);
-    }
-    if (target.catNumber == null) {
-      setView({ step: 'idle' });
-      return;
-    }
-    const { catNumber, askSats: linkAskSats, sellerPaymentAddress: linkPayTo } = target;
-    setView({ step: 'loading' });
-    void (async () => {
-      let catId: string;
-      let resolvedNumber: number;
-      try {
-        const cat = await fetchCatByNumber(getCat21OrdApiClient(), catNumber);
-        catId = cat.catId;
-        resolvedNumber = cat.number;
-      } catch {
-        // cat21-ord 404s (or fails to parse) on an unknown cat number.
-        answer({ step: 'not-found' });
+  const resolve = useCallback(
+    (target: ParsedBuyTarget) => {
+      const lookup = ++lastLookup.current;
+      function answer(view: Cat21BuyTargetView) {
+        if (lookup === lastLookup.current) setView(view);
+      }
+      if (target.catNumber == null) {
+        setView({ step: 'idle' });
         return;
       }
+      const { catNumber, askSats: linkAskSats, sellerPaymentAddress: linkPayTo } = target;
+      setView({ step: 'loading' });
+      void (async () => {
+        let catId: string;
+        let resolvedNumber: number;
+        try {
+          const cat = await findCatByNumber(getCat21OrdApiClient(), catNumber);
+          if (cat === null) {
+            answer({ step: 'not-found' });
+            return;
+          }
+          catId = cat.catId;
+          resolvedNumber = cat.number;
+        } catch {
+          answer({ step: 'error' });
+          return;
+        }
 
-      // The orderbook ask is best-effort context (ask + payTo). A
-      // missing ask is not an error: the buyer may be bidding off
-      // a shared link, or bidding unsolicited.
-      let orderbookAskSats: number | null = null;
-      let askPayTo: string | null = null;
-      const ask = await fetchCat21AskForCat({ catNumber: resolvedNumber });
-      if (ask.ok && ask.value) {
-        orderbookAskSats = ask.value.askSats;
-        askPayTo = ask.value.payTo;
-      }
+        // The orderbook ask is best-effort context (ask + payTo). A
+        // missing ask is not an error: the buyer may be bidding off
+        // a shared link, or bidding unsolicited.
+        let orderbookAskSats: number | null = null;
+        let askPayTo: string | null = null;
+        const ask = await fetchCat21AskForCat({ catNumber: resolvedNumber, network });
+        if (ask.ok && ask.value) {
+          orderbookAskSats = ask.value.askSats;
+          askPayTo = ask.value.payTo;
+        }
 
-      answer({
-        step: 'ready',
-        catId,
-        catNumber: resolvedNumber,
-        askSats: linkAskSats ?? orderbookAskSats,
-        sellerPaymentAddress: linkPayTo ?? askPayTo,
-      });
-    })();
-  }, []);
+        answer({
+          step: 'ready',
+          catId,
+          catNumber: resolvedNumber,
+          askSats: linkAskSats ?? orderbookAskSats,
+          sellerPaymentAddress: linkPayTo ?? askPayTo,
+        });
+      })();
+    },
+    [network]
+  );
 
   return { view, resolve, reset };
 }

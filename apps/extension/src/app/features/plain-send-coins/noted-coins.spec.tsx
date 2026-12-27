@@ -34,8 +34,6 @@ vi.mock('@leather.io/services', () => ({
     unchecked: [],
   },
   getUtxosService: () => mocks,
-  getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
-  getCat21OrdBasePath: () => 'https://ord.cat21.space',
 }));
 vi.mock('./classify-coin', () => ({ classifyOutpointAt: () => Promise.resolve(cleanScan) }));
 vi.mock('@app/query/bitcoin/balance/btc-balance.hooks', () => ({

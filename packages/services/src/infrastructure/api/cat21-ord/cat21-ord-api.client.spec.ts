@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { type BitcoinNetwork } from '@leather.io/models';
+
 import addressWithCats from './__fixtures__/address-with-cats.json';
 import cat0 from './__fixtures__/cat-0.json';
 import outputWithCat from './__fixtures__/output-with-cat.json';
@@ -25,7 +27,7 @@ interface CacheCall {
   key: unknown[];
 }
 
-function makeClient() {
+function makeClient(network: () => BitcoinNetwork = () => 'mainnet') {
   const cacheCalls: CacheCall[] = [];
   const cache = {
     fetchWithCache: vi.fn((key: unknown[], fetchFn: () => Promise<unknown>) => {
@@ -36,9 +38,12 @@ function makeClient() {
   const limiter = {
     add: vi.fn((_type: unknown, fn: () => Promise<unknown>) => fn()),
   };
-  // The client only touches `cache.fetchWithCache` and `limiter.add`; the casts
+  const settings = {
+    getSettings: () => ({ network: { chain: { bitcoin: { bitcoinNetwork: network() } } } }),
+  };
+  // The client only touches these members of its collaborators; the casts
   // keep the test free of the full inversify container.
-  const client = new Cat21OrdApiClient(cache as never, limiter as never);
+  const client = new Cat21OrdApiClient(cache as never, limiter as never, settings as never);
   return { client, cache, limiter, cacheCalls };
 }
 
@@ -121,6 +126,43 @@ describe('Cat21OrdApiClient URL + header + parse', () => {
   });
 });
 
+describe('Cat21OrdApiClient asks the server of the network the wallet is on', () => {
+  it('is on regtest the cat21-ord of this computer, with a cache of its own', async () => {
+    let network: BitcoinNetwork = 'regtest';
+    const { client, cacheCalls } = makeClient(() => network);
+    respondWith(cat0);
+    await client.fetchCat21(cat0.id);
+    network = 'mainnet';
+    respondWith(cat0);
+    await client.fetchCat21(cat0.id);
+
+    expect(getMock.mock.calls.map(([url]) => url)).toEqual([
+      `http://localhost:8080/cat/${cat0.id}`,
+      `https://ord.cat21.space/cat/${cat0.id}`,
+    ]);
+    expect(cacheCalls.map(({ key }) => key[1])).toEqual([
+      'http://localhost:8080',
+      'https://ord.cat21.space',
+    ]);
+  });
+
+  it.each(['testnet3', 'testnet4', 'signet'] as const)(
+    'rejects on %s and asks nobody: the cats there are unknown, never none',
+    async network => {
+      const { client } = makeClient(() => network);
+      const reads = [
+        client.fetchAddressCat21s('tb1q'),
+        client.fetchCat21('42'),
+        client.fetchOutput('ab:0'),
+        client.fetchStatus(),
+      ];
+      for (const read of reads)
+        await expect(read).rejects.toThrow('Cats are not listed on this network.');
+      expect(getMock).not.toHaveBeenCalled();
+    }
+  );
+});
+
 describe('Cat21OrdApiClient caching', () => {
   it('routes through the cache with a stable key by default', async () => {
     const { client, cacheCalls } = makeClient();
@@ -129,7 +171,7 @@ describe('Cat21OrdApiClient caching', () => {
     await client.fetchStatus();
 
     expect(cacheCalls).toHaveLength(1);
-    expect(cacheCalls[0].key).toEqual(['cat21-ord-status']);
+    expect(cacheCalls[0].key).toEqual(['cat21-ord-status', 'https://ord.cat21.space']);
   });
 
   it('keys the cache by the query argument for per-item endpoints', async () => {
@@ -138,7 +180,11 @@ describe('Cat21OrdApiClient caching', () => {
 
     await client.fetchOutput('deadbeef:1');
 
-    expect(cacheCalls[0].key).toEqual(['cat21-ord-output', 'deadbeef:1']);
+    expect(cacheCalls[0].key).toEqual([
+      'cat21-ord-output',
+      'https://ord.cat21.space',
+      'deadbeef:1',
+    ]);
   });
 
   it('skips the cache entirely when skipCache is set', async () => {

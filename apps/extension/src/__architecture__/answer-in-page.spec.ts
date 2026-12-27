@@ -1,7 +1,11 @@
 import type { BrowserContext, Route } from '@playwright/test';
-import { TESTNET_FEE_RATES_URL, answerExactly } from '@tests/fixtures/answer-in-page';
+import { answerExactly } from '@tests/fixtures/answer-in-page';
 import { installLiveNetStubs } from '@tests/fixtures/live-net-stubs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { requireServerFor } from '@leather.io/models';
+
+import { preciseFeesUrl } from '../../../../packages/services/src/infrastructure/api/ordpool/precise-fee-rates';
 
 /**
  * The guard of the browser tests as the network of a page: it hears of every
@@ -36,7 +40,7 @@ async function guardedNetwork() {
 }
 
 describe("the answer to the read of a testnet's fee rates", () => {
-  const url = TESTNET_FEE_RATES_URL;
+  const url = preciseFeesUrl(requireServerFor('bitcoin-api', 'testnet3'));
   const init = { headers: { Accept: 'application/json' } };
   const report = vi.fn();
   let guard: Awaited<ReturnType<typeof guardedNetwork>>;

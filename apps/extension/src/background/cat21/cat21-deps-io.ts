@@ -11,7 +11,12 @@ import {
   parseCatId,
 } from 'ordpool-sdk/core';
 
-import type { BitcoinChainConfig, BitcoinNetworkModes } from '@leather.io/models';
+import {
+  type BitcoinChainConfig,
+  type BitcoinNetwork,
+  type BitcoinNetworkModes,
+  requireServerFor,
+} from '@leather.io/models';
 
 import {
   BidPostError,
@@ -29,13 +34,13 @@ import {
   publishCat21Ask,
 } from '@app/common/cat21-orderbook/cat21-orderbook-client';
 import {
-  CAT21_ORDERBOOK_BASE_URL,
   Cat21AskPublishError,
   type Cat21OrderbookPublishState,
   type Cat21SessionHeaders,
   type SignedSoFar,
 } from '@app/common/cat21-orderbook/cat21-orderbook.types';
 import {
+  type SessionOwner,
   clearCat21Session,
   getOrCreateCat21Session,
 } from '@app/common/cat21-orderbook/cat21-session';
@@ -151,20 +156,21 @@ export function postBidWithSession(session: {
       sellerPaymentAddress: postArgs.sellerPaymentAddress,
       psbtBase64: postArgs.psbtBase64,
     };
-    const address = postArgs.buyerOrdinalsAddress;
+    const { network } = request;
+    const owner = { address: postArgs.buyerOrdinalsAddress, network };
     function signBip322(message: string) {
       const openOutcome = session.tries.open > 0 ? EARLIER_BID_MAY_BE_POSTED : null;
       return session.signBip322(message, openOutcome);
     }
     function signIn() {
-      return getOrCreateCat21Session({ address, signBip322, storage: session.storage });
+      return getOrCreateCat21Session({ ...owner, signBip322, storage: session.storage });
     }
     const attempt = createBidAttempt(session.tries);
     let headers = await attempt.prepare(async () => {
       let signedIn = await signIn();
-      const now = await readOrderbookClock();
+      const now = await readOrderbookClock(network);
       if (now !== null && !holdsAt(signedIn, now)) {
-        clearCat21Session(address, session.storage);
+        clearCat21Session(owner, session.storage);
         signedIn = await signIn();
         if (!holdsAt(signedIn, now)) throw new Error(CLOCK_IS_WRONG);
       }
@@ -172,7 +178,7 @@ export function postBidWithSession(session: {
       return signedIn;
     });
     function post() {
-      return attempt.send(() => postBidToCat21Orderbook({ request, headers }));
+      return attempt.send(() => postBidToCat21Orderbook({ request, headers, network }));
     }
     try {
       await post();
@@ -180,7 +186,7 @@ export function postBidWithSession(session: {
       if (!(err instanceof BidPostError) || !isSignInRefusal(err.code)) throw err;
       // A cached token the backend rejects (expired, rotated): clear it, sign
       // a fresh one once, retry. Same recovery the ask flow uses.
-      clearCat21Session(address, session.storage);
+      clearCat21Session(owner, session.storage);
       try {
         headers = await signIn();
       } catch {
@@ -208,9 +214,9 @@ function holdsAt(headers: Cat21SessionHeaders, nowMs: number): boolean {
  * neither a coin nor an address. Null when it is not known: the orderbook then decides on the
  * session. No cache answers, since a stored `Date` is an old one.
  */
-async function readOrderbookClock(): Promise<number | null> {
+async function readOrderbookClock(network: BitcoinNetwork): Promise<number | null> {
   try {
-    const { headers } = await readOrderbook(asksPagePath(1, 1), { cache: 'no-store' });
+    const { headers } = await readOrderbook(network, asksPagePath(1, 1), { cache: 'no-store' });
     const date = Date.parse(headers.get('Date') ?? '');
     return Number.isNaN(date) ? null : date;
   } catch {
@@ -250,7 +256,8 @@ interface AskToPublish {
  *   1. `resolving`: the headline cat number and the live bundle on the
  *      seller's coin from cat21-ord (`resolveAskBundle`).
  *   2. `signing-session`: a session token for the ordinals address, signed
- *      with BIP-322 over the wallet's own fixed message (cached per address).
+ *      with BIP-322 over the wallet's own fixed message (cached per orderbook
+ *      and address).
  *   3. `posting`: the POST; a session the orderbook rejects is cleared, signed
  *      afresh and the POST retried once.
  *
@@ -271,14 +278,16 @@ export function askPublisher(session: {
   function step(name: AskPublishStep) {
     session.onStep?.(name);
   }
-  function signIn(address: string, action: SignedSoFar) {
+  function signIn(owner: SessionOwner, action: SignedSoFar) {
     return getOrCreateCat21Session({
-      address,
+      ...owner,
       signBip322: message => session.signBip322(message, action),
       storage: session.storage,
     });
   }
   return async function publishAsk(ask: AskToPublish): Promise<{ catNumber: number }> {
+    // Before anything is read: on a network without an orderbook that is the answer.
+    requireServerFor('orderbook', ask.network);
     step('resolving');
     const { headlineNumber, bundleCatNumbers } = await resolveAskBundle(session.ord, {
       catId: parseCatId(ask.catId),
@@ -294,26 +303,27 @@ export function askPublisher(session: {
       catVout: ask.sellerUtxo.vout,
       network: ask.network,
     });
-    const address = request.ordinalsAddress;
+    const { network } = ask;
+    const owner = { address: request.ordinalsAddress, network };
     step('signing-session');
-    let headers = await signIn(address, { isSignedAlready: false, openOutcome: null });
+    let headers = await signIn(owner, { isSignedAlready: false, openOutcome: null });
     step('posting');
     await session.assertMayPost(null);
-    let result = await publishCat21Ask({ request, headers });
+    let result = await publishCat21Ask({ request, headers, network });
     let mayBePublished = !result.ok && result.mayBePublished;
     if (!result.ok && result.error.code === 'session-rejected') {
       const { error } = result;
       const openOutcome = mayBePublished ? ASK_IS_OPEN : null;
-      clearCat21Session(address, session.storage);
+      clearCat21Session(owner, session.storage);
       step('signing-session');
       try {
-        headers = await signIn(address, { isSignedAlready: true, openOutcome });
+        headers = await signIn(owner, { isSignedAlready: true, openOutcome });
         step('posting');
         await session.assertMayPost(openOutcome);
       } catch (refusal) {
         throw mayBePublished ? new Cat21AskPublishError(error, { mayBePublished }) : refusal;
       }
-      result = await publishCat21Ask({ request, headers });
+      result = await publishCat21Ask({ request, headers, network });
       if (!result.ok) mayBePublished ||= result.mayBePublished;
     }
     if (!result.ok) {
@@ -339,15 +349,25 @@ export function publishAskWithSession(session: {
   };
 }
 
-/** One public read of the orderbook; an answer other than 2xx rejects with its status. */
-async function readOrderbook(path: string, init?: Pick<RequestInit, 'cache'>): Promise<Response> {
+/**
+ * One public read of the orderbook of `network`; an answer other than 2xx rejects with its
+ * status. A network without an orderbook, and a wallet on no known network, reject
+ * and ask nobody.
+ */
+async function readOrderbook(
+  network: BitcoinNetwork | null,
+  path: string,
+  init?: Pick<RequestInit, 'cache'>
+): Promise<Response> {
+  if (network === null) throw new Error('The wallet is on no known network.');
+  const orderbook = requireServerFor('orderbook', network);
   // An orderbook that never answers would hold slots of the read tools' shared
   // request gate and stall the cat21-ord reads waiting behind them.
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ORDERBOOK_READ_TIMEOUT_MS);
   let response: Response;
   try {
-    response = await fetch(`${CAT21_ORDERBOOK_BASE_URL}${path}`, {
+    response = await fetch(`${orderbook}${path}`, {
       ...init,
       headers: { Accept: 'application/json' },
       signal: controller.signal,
@@ -375,11 +395,12 @@ function asksPagePath(itemsPerPage: number, page: number): string {
  * The orderbook's public reads the agent's `orderbook_asks` and `orderbook_bids`
  * tools need, as raw JSON for `make-read-only-probe-wires.ts` to validate
  * (it keeps structured, checked fields only, never free text). A non-2xx
- * answer rejects with its status.
+ * answer rejects with its status. `readNetwork` names the network the wallet is on,
+ * read for each request.
  */
-export function orderbookReads() {
+export function orderbookReads(readNetwork: () => Promise<BitcoinNetwork | null>) {
   async function getJson(path: string): Promise<unknown> {
-    const response = await readOrderbook(path);
+    const response = await readOrderbook(await readNetwork(), path);
     // A fixed message: a parser error quotes the body, which is Orderbook text.
     try {
       return await response.json();

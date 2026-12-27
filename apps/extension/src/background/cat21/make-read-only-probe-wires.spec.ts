@@ -15,6 +15,7 @@ import {
 } from 'ordpool-sdk/core';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { NoServerError } from '@leather.io/models';
 import type { Cat21OrdApiClient, OrdCat21 } from '@leather.io/services';
 
 import type { HeldAs } from '@shared/cat21/spent-outpoints';
@@ -811,6 +812,17 @@ describe('cat21_ord_status', () => {
     cat21OrdClient.fetchStatus.mockRejectedValueOnce(new Error('down'));
     expect(await probes.readCat21OrdStatus()).toEqual({ reachable: false });
   });
+
+  it('on a network without a cat21-ord it rejects with that, not as an outage', async () => {
+    const { probes, cat21OrdClient } = await wires();
+    // The client's own first step, for the network it is on.
+    cat21OrdClient.fetchStatus.mockImplementationOnce(() =>
+      Promise.reject(new NoServerError('cat21-ord', 'testnet4'))
+    );
+    await expect(probes.readCat21OrdStatus()).rejects.toThrow(
+      new NoServerError('cat21-ord', 'testnet4')
+    );
+  });
 });
 
 describe('orderbook_asks: open asks, checked fields only', () => {
@@ -972,6 +984,29 @@ describe("orderbook_bids: open bids on the account's own cats", () => {
     const { probes, orderbook } = await wires();
     orderbook.bidsOnOutpoint.mockResolvedValueOnce({ error: 'x' });
     await expect(probes.orderbookBids(1)).rejects.toThrow(/another shape/u);
+  });
+
+  it.each(['testnet', 'testnet4', 'signet'])(
+    'on %s there is no orderbook: it says so and asks nobody, cat21-ord included',
+    async networkId => {
+      const { probes, orderbook, cat21OrdClient } = await wires({
+        policy: null,
+        root: await storedRoot({ networkId }),
+      });
+      await expect(probes.orderbookBids(1)).rejects.toThrow(
+        new Error('There is no orderbook on this network.')
+      );
+      expect(cat21OrdClient.fetchAddressCat21s).not.toHaveBeenCalled();
+      expect(cat21OrdClient.fetchCat21).not.toHaveBeenCalled();
+      expect(orderbook.bidsOnOutpoint).not.toHaveBeenCalled();
+    }
+  );
+
+  it('a failed read of the orderbook keeps its own text', async () => {
+    const { probes, orderbook } = await wires();
+    const text = 'The orderbook could not be reached: try again later.';
+    orderbook.bidsOnOutpoint.mockRejectedValue(new Error(text));
+    await expect(probes.orderbookBids(1)).rejects.toThrow(new Error(text));
   });
 
   it('locked: refuses with the fix, asks the orderbook nothing', async () => {

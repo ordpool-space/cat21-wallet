@@ -8,6 +8,8 @@ import {
   describeTxFailure,
 } from 'ordpool-sdk/core';
 
+import { noOrderbookSentence } from '@leather.io/models';
+
 import { bidPostSentence } from '@shared/cat21/bid-refusals';
 import { agentWindowLockedSentence } from '@shared/cat21/damaged-spend-record';
 import { ASK_IS_OPEN, outcomeUnknownText } from '@shared/cat21/outcome-unknown';
@@ -236,6 +238,7 @@ export function humanizeCat21Error(
     // A bid is signed and booked before it is posted, and the post signs in to the orderbook.
     const stoppedSentence = stoppedSentenceIn(detail ?? '', { isSigned: has('bid-post-failed') });
     if (stoppedSentence !== null) return stoppedSentence;
+    if (detail?.includes(noOrderbookSentence)) return noOrderbookSentence;
     // An ask the person did not confirm, an ask or a bid the orderbook did
     // not take: no transaction was involved.
     if (has('ask-cancelled')) {

@@ -2,7 +2,8 @@ import { inject, injectable } from 'inversify';
 /* HACK -- Cat21: one coin per outpoint, from the SDK's shared helper. */
 import { dedupeUtxosByOutpoint } from 'ordpool-sdk/core';
 
-import { OwnedUtxo } from '@leather.io/models';
+// HACK -- Cat21: serverFor names the network's cat21-ord.
+import { OwnedUtxo, serverFor } from '@leather.io/models';
 import { hasBitcoinAddress } from '@leather.io/utils';
 
 /* HACK -- Cat21: Cat21OrdApiClient + fetchCatBearingUtxoIds imports per
@@ -17,7 +18,7 @@ import type { CatProbeOutcome } from '../infrastructure/api/cat21-ord/fetch-cat-
  * Esplora API, address by address (`AddressScanService`), on every network. */
 import type { DescriptorScan } from '../infrastructure/api/esplora/address-scan';
 import { AddressScanService } from '../infrastructure/api/esplora/address-scan.service';
-import { selectBitcoinNetworkMode } from '../infrastructure/settings/settings.selectors';
+import { selectBitcoinNetwork } from '../infrastructure/settings/settings.selectors';
 import type { SettingsService } from '../infrastructure/settings/settings.service';
 import { Types } from '../inversify.types';
 import { accountTransactionsOf } from '../transactions/bitcoin-transactions.service';
@@ -59,7 +60,8 @@ export class UtxosService {
     private readonly addressScanService: AddressScanService,
     @inject(Types.SettingsService) private readonly settings: SettingsService,
     /* HACK -- Cat21: Cat21OrdApiClient injected for per-UTXO cat probing per
-     * Phase 3.0 safety. Used on mainnet only; on every other network no probe runs. */
+     * Phase 3.0 safety. Used where the table of servers has a cat21-ord; on another
+     * network no probe runs. */
     private readonly cat21OrdClient: Cat21OrdApiClient
   ) {}
   /**
@@ -110,9 +112,9 @@ export class UtxosService {
      * /output query on cat21-ord, rate-limited. A coin the probe names a cat on
      * and a coin it could not check (see fetchCatBearingUtxoIds doc) both land
      * in the `protected` bucket and never reach `available`. */
-    const networkMode = selectBitcoinNetworkMode(this.settings.getSettings());
+    const network = selectBitcoinNetwork(this.settings.getSettings());
     const catProbe: CatProbeOutcome =
-      networkMode === 'mainnet'
+      serverFor('cat21-ord', network) !== null
         ? await fetchCatBearingUtxoIds(this.cat21OrdClient, totalUtxos, { signal })
         : { catBearing: [], unchecked: [] };
     return getUtxoTotals(fingerprint, totalUtxos, btcTxs, catProbe);

@@ -3,6 +3,8 @@ import { generateMnemonic } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
+import { requireServerFor } from '@leather.io/models';
+
 import { test } from '../../fixtures/fixtures';
 import {
   captureCat21Result,
@@ -50,6 +52,11 @@ import {
 // Covers a transfer fee, and a bid of BID_SATS + the 546-sat cat + fee.
 const DIRTY_SATS = 30_000;
 const BID_SATS = 8_000;
+/** The two indexes the wallet asks on regtest, as it names them. */
+const catCoinIndexes = [
+  requireServerFor('cat21-ord', 'regtest'),
+  requireServerFor('ord', 'regtest'),
+];
 
 interface DirtyWallet {
   fundingAddress: string;
@@ -110,11 +117,12 @@ function recordCatCoinActivity(context: BrowserContext, outpoint: string): strin
   }
   function isRead(url: string): boolean {
     return (
-      /^https?:\/\/ord\.(cat21|ordpool)\.space\//.test(url) && url.endsWith(`/output/${outpoint}`)
+      catCoinIndexes.some(index => url.startsWith(`${index}/`)) &&
+      url.endsWith(`/output/${outpoint}`)
     );
   }
   function hostOf(url: string): string {
-    return new URL(url).hostname;
+    return new URL(url).host;
   }
   context.on('request', request => {
     if (isRead(request.url())) log(`${hostOf(request.url())} request`);

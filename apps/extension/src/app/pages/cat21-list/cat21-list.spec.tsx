@@ -19,7 +19,7 @@ const otherCatId = 'cd'.repeat(32);
 const emptyText = 'No cats in this account yet.';
 
 const mocks = vi.hoisted(() => ({
-  mode: 'mainnet',
+  network: 'mainnet',
   taproot: true,
   account: 0,
   idsAt: vi.fn<(client: unknown, address: string) => Promise<string[]>>(),
@@ -45,7 +45,7 @@ vi.mock('@app/store/accounts/blockchain/bitcoin/taproot-account.hooks', () => ({
     mocks.taproot ? () => ({ payment: { address: addressOf('the ordinals address') } }) : undefined,
 }));
 vi.mock('@app/store/networks/networks.hooks', () => ({
-  useCurrentNetworkState: () => ({ chain: { bitcoin: { mode: mocks.mode } } }),
+  useCurrentNetworkState: () => ({ chain: { bitcoin: { bitcoinNetwork: mocks.network } } }),
 }));
 
 function show() {
@@ -82,7 +82,7 @@ function askedAddresses() {
 
 describe(Cat21List, () => {
   beforeEach(() => {
-    mocks.mode = 'mainnet';
+    mocks.network = 'mainnet';
     mocks.taproot = true;
     mocks.account = 0;
     mocks.catById.mockReset().mockResolvedValue({ number: 7 });
@@ -90,8 +90,8 @@ describe(Cat21List, () => {
   });
   afterEach(cleanup);
 
-  it.each(['mainnet', 'regtest'])('lists the cats of both addresses on %s', async mode => {
-    mocks.mode = mode;
+  it.each(['mainnet', 'regtest'])('lists the cats of both addresses on %s', async network => {
+    mocks.network = network;
     mocks.idsAt.mockImplementation((_, address) =>
       Promise.resolve(address === ordinalsAddress ? [catId] : [])
     );
@@ -122,8 +122,8 @@ describe(Cat21List, () => {
     );
   });
 
-  it.each(['testnet', 'signet'])('asks for nothing on %s and says why', mode => {
-    mocks.mode = mode;
+  it.each(['testnet3', 'testnet4', 'signet'])('asks for nothing on %s and says why', network => {
+    mocks.network = network;
     show();
     expect(screen.getByTestId('cat21-list-no-network').textContent).toBe(
       'Cats are not listed on this network.'
@@ -141,7 +141,7 @@ describe(Cat21List, () => {
       );
       const { client } = show();
       await vi.waitFor(() =>
-        expect(client.getQueryData(['cat21-ord-address-cat21s', answered])).toEqual([])
+        expect(client.getQueryData(['cat21-ord-address-cat21s', 'mainnet', answered])).toEqual([])
       );
       // The answer is on the screen as well.
       await act(() => new Promise(resolve => setTimeout(resolve)));

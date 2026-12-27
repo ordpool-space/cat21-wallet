@@ -326,6 +326,14 @@ describe('humanizeCat21Error', () => {
     );
   });
 
+  it.each(['ask-publish-failed', 'bid-post-failed'])(
+    '%s on a network without an orderbook says that there is none',
+    code => {
+      const sentence = 'There is no orderbook on this network.';
+      expect(humanizeCat21Error('broadcast-failed', `${code}: ${sentence}`)).toBe(sentence);
+    }
+  );
+
   it('never says that an ask is not published when the orderbook did not confirm it', () => {
     const { message } = new Cat21AskPublishError(
       { code: 'network-error' },

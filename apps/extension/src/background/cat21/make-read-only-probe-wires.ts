@@ -22,7 +22,13 @@ import {
 } from 'ordpool-sdk/core';
 
 import { getBtcSignerLibNetworkConfigByMode } from '@leather.io/bitcoin';
-import { type BitcoinNetworkModes, bitcoinNetworkToNetworkMode } from '@leather.io/models';
+import {
+  type BitcoinNetwork,
+  type BitcoinNetworkModes,
+  NoServerError,
+  bitcoinNetworkToNetworkMode,
+  requireServerFor,
+} from '@leather.io/models';
 import type { Cat21OrdApiClient } from '@leather.io/services';
 
 import type { AccountLimits } from '@shared/cat21/agent-limits';
@@ -451,12 +457,17 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
    * (`toBidNetwork`: every test network is `testnet3` there, as the wallet
    * posts its bids and asks) and its scure form, for checking addresses.
    */
-  async function walletNetwork(): Promise<{ network: ScureNetwork; orderbookNetwork: string }> {
+  async function walletNetwork(): Promise<{
+    bitcoinNetwork: BitcoinNetwork;
+    network: ScureNetwork;
+    orderbookNetwork: string;
+  }> {
     const bitcoinNetwork = decodeWalletProbeState(
       await readKnownRoot(args.readRoot)
     ).bitcoinNetwork;
     if (bitcoinNetwork === null) throw new Error('The wallet is on no known network.');
     return {
+      bitcoinNetwork,
       network: getBtcSignerLibNetworkConfigByMode(bitcoinNetworkToNetworkMode(bitcoinNetwork)),
       orderbookNetwork: toBidNetwork(bitcoinNetwork),
     };
@@ -593,7 +604,9 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
     async orderbookBids(page: number): Promise<Page<OrderbookBid>> {
       assertPage(page, 'orderbook_bids');
       const { account } = await unlockedAccount();
-      const { network, orderbookNetwork } = await walletNetwork();
+      const { bitcoinNetwork, network, orderbookNetwork } = await walletNetwork();
+      // The cats are read for the orderbook only: without one, cat21-ord is not asked either.
+      requireServerFor('orderbook', bitcoinNetwork);
       // Read now, not from a cache: a cat that moved has its bids elsewhere.
       // An entry of cat21-ord's list that is not a cat key is left out, so it
       // hides no other cat's bids.
@@ -642,7 +655,9 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
       try {
         const status = await ord.fetchStatus();
         return { reachable: true, height: status.height, cats: status.cats };
-      } catch {
+      } catch (err) {
+        // Not an outage: the wallet's network has no cat21-ord.
+        if (err instanceof NoServerError) throw err;
         return { reachable: false };
       }
     },

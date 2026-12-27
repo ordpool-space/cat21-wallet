@@ -33,7 +33,7 @@ import { forgetCoinOrder } from '@app/features/plain-send-coins/classify-coin';
 import { catFundingCoins, toBidNetwork } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
 
 import { queueAnalyticsRequest } from './background-analytics';
-import { resolveAcceptBid } from './cat21/accept-bid-resolver';
+import { readCatSatpoint, resolveAcceptBid } from './cat21/accept-bid-resolver';
 import { createAgentCheckSignals } from './cat21/agent-check-signals';
 import { createAgentLimits } from './cat21/agent-limits';
 import { createAgentUtxoCache } from './cat21/agent-utxo-cache';
@@ -387,6 +387,11 @@ async function readAvailableUtxos(fingerprint: string, descriptor: string) {
   return catFundingCoins(utxos);
 }
 
+// HACK -- Cat21: the network the wallet is on, read from its stored state now.
+async function storedBitcoinNetwork() {
+  return decodeWalletProbeState(await readKnownRoot(readPersistedRoot)).bitcoinNetwork;
+}
+
 // HACK -- Cat21: a sender in the shape the own-page check reads.
 function isSenderLike(value: unknown): value is { id?: string; url?: string } {
   return typeof value === 'object' && value !== null;
@@ -395,13 +400,6 @@ function isSenderLike(value: unknown): value is { id?: string; url?: string } {
 // HACK -- Cat21: one autonomous agent call, run here with no window
 // (`runAutonomousCat21Call`): the stored wallet state, the background signer
 // with the ledger, and the same services and indexes the popup reads.
-/**
- * How long the cat21-ord read of a `cat21_accept_bid` may take, as long as a
- * orderbook read (`cat21-deps-io.ts`): it runs in the autonomous queue, so a read
- * that never answers must not hold the calls behind it.
- */
-const CAT21_ORD_READ_TIMEOUT_MS = 10_000;
-
 function runAutonomous({
   arrivedAt,
   ...request
@@ -489,7 +487,7 @@ setTimeout(() => {
       touchedAmong: outpoints => spentCoins.touchedAmong(outpoints),
       cat21OrdClient: getCat21OrdApiClient(),
       feeRates: () => getOrdpoolFeeRatesClient().fetchBitcoinFeeRates({ skipCache: true }),
-      orderbook: orderbookReads(),
+      orderbook: orderbookReads(storedBitcoinNetwork),
     }),
     // cat21-result-bus integrity check: accept only messages from one of
     // our own extension pages (isOwnExtensionPageSender: our id and our
@@ -501,26 +499,13 @@ setTimeout(() => {
     resolveAcceptBid: payload =>
       resolveAcceptBid(payload, {
         walletNetwork: async () => {
-          const network = decodeWalletProbeState(
-            await readKnownRoot(readPersistedRoot)
-          ).bitcoinNetwork;
+          const network = await storedBitcoinNetwork();
           if (network === null) throw new Error('The wallet is on no known network.');
           return toBidNetwork(network);
         },
-        catSatpoint: async catId => {
-          try {
-            const cat = await fetchCatById(getCat21OrdApiClient(), catId, {
-              skipCache: true,
-              signal: AbortSignal.timeout(CAT21_ORD_READ_TIMEOUT_MS),
-            });
-            return cat.satpoint;
-          } catch {
-            throw new Error(
-              `cat21-ord did not answer for ${catId} in time or does not know it: take the id from list_cats and try again`
-            );
-          }
-        },
-        bidsOnOutpoint: (txid, vout) => orderbookReads().bidsOnOutpoint(txid, vout),
+        catSatpoint: catId => readCatSatpoint(getCat21OrdApiClient(), catId),
+        bidsOnOutpoint: (txid, vout) =>
+          orderbookReads(storedBitcoinNetwork).bidsOnOutpoint(txid, vout),
       }),
     onHostNotInstalled: () => logger.info('cat21 NMH host not installed — Path 3 disabled'),
   });

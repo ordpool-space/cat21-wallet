@@ -250,7 +250,13 @@ vi.mock('@app/store/accounts/blockchain/bitcoin/taproot-account.hooks', () => ({
 vi.mock('@app/store/networks/networks.selectors', () => ({
   useCurrentNetwork: () => ({
     id: mocks.networkId,
-    chain: { bitcoin: { mode: 'mainnet', bitcoinUrl: 'https://api.ordpool.space/api' } },
+    chain: {
+      bitcoin: {
+        bitcoinNetwork: 'mainnet',
+        mode: 'mainnet',
+        bitcoinUrl: 'https://api.ordpool.space/api',
+      },
+    },
   }),
   useCurrentNetworkId: () => mocks.networkId,
 }));
@@ -350,8 +356,6 @@ vi.mock('@leather.io/services', async importOriginal => ({
     // The coin of the cat, read before an ask is posted.
     fetchOutput: () => Promise.resolve({ cats: [`${CAT_ID}i0`] }),
   }),
-  getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
-  getCat21OrdBasePath: () => 'https://ord.cat21.space',
 }));
 // The signing libraries do not load in jsdom; no case signs.
 vi.mock('@leather.io/bitcoin', () => ({}));

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { ORDPOOL_API_URL } from '@leather.io/models';
+import { requireServerFor } from '@leather.io/models';
 
 /* HACK -- Cat21: the BTC price of the CAT-21 wallet, from ordpool's own API
    (`/api/v1/prices`, the mempool price feed: BTC in USD, EUR and other fiat
@@ -8,7 +8,8 @@ import { ORDPOOL_API_URL } from '@leather.io/models';
    balance, the send and fee screens and the cat21 dialogs show the same fiat
    value for the same sats, and the user's IP goes to no price vendor. */
 
-const ordpoolPricesUrl = `${ORDPOOL_API_URL}/api/v1/prices`;
+/** The same server on every network: a price names no account and no coin. */
+const ordpoolPricesUrl = requireServerFor('price', 'mainnet');
 
 /* `time`: when the backend took the price, Unix seconds; the 24h change asks
    for the price a day before it. */

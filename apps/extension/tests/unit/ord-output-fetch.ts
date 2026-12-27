@@ -1,8 +1,10 @@
 import { type ClassifyOutpointOptions, Network } from 'ordpool-sdk/core';
 
+import { requireServerFor } from '@leather.io/models';
+
 /**
  * A `fetch` that answers `GET <index>/output/<outpoint>` the way the full ord
- * (`ord.ordpool.space`) and cat21-ord (`ord.cat21.space`) answer it, for the
+ * and cat21-ord of mainnet and of regtest answer it, for the
  * outpoints given, and 404 for everything else. A spec stubs `fetch` with it
  * to run the real content scan (`classifyOutpointAt`) at its IO boundary.
  */
@@ -38,8 +40,10 @@ export interface OutputAnswers {
   cat21Ord: Cat21OrdOutputAnswer;
 }
 
-export const ordBase = 'https://ord.ordpool.space';
-export const cat21OrdBase = 'https://ord.cat21.space';
+export const ordBase = requireServerFor('ord', 'mainnet');
+export const cat21OrdBase = requireServerFor('cat21-ord', 'mainnet');
+export const regtestOrdBase = requireServerFor('ord', 'regtest');
+export const regtestCat21OrdBase = requireServerFor('cat21-ord', 'regtest');
 
 /** The production indexes with the mainnet content scan, as the wallet reads them on mainnet. */
 export const mainnetIndexes = {
@@ -50,8 +54,8 @@ export const mainnetIndexes = {
 
 /** The regtest indexes with the rare palindrome check on, as a build that sets it 'on' reads them. */
 export const regtestPalindromesOnIndexes = {
-  ordApiUrl: ordBase,
-  cat21OrdApiUrl: cat21OrdBase,
+  ordApiUrl: regtestOrdBase,
+  cat21OrdApiUrl: regtestCat21OrdBase,
   contentScan: { network: Network.Regtest, rarePalindromes: 'on' },
 } satisfies ClassifyOutpointOptions;
 
@@ -59,8 +63,9 @@ export function ordOutputFetch(answers: Record<string, OutputAnswers>) {
   return (input: string | URL | Request): Promise<Response> => {
     const url = urlOf(input);
     for (const [outpoint, answer] of Object.entries(answers)) {
-      if (url === `${ordBase}/output/${outpoint}`) return json({ spent: false, ...answer.ord });
-      if (url === `${cat21OrdBase}/output/${outpoint}`)
+      if ([ordBase, regtestOrdBase].some(base => url === `${base}/output/${outpoint}`))
+        return json({ spent: false, ...answer.ord });
+      if ([cat21OrdBase, regtestCat21OrdBase].some(base => url === `${base}/output/${outpoint}`))
         return json({ spent: false, ...answer.cat21Ord });
     }
     return Promise.resolve(new Response('not found', { status: 404 }));

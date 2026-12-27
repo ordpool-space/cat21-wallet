@@ -10,6 +10,7 @@
  */
 import type { CatId } from 'ordpool-sdk/core';
 
+import { NoServerError } from '@leather.io/models';
 import type { Cat21OrdApiClient } from '@leather.io/services';
 
 import { fetchCatById, fetchCatIdsAtOutput } from '@shared/cat21/cat21-ord-cats';
@@ -69,9 +70,13 @@ export async function resolveAskBundle(
 
 /**
  * The error the sell form shows for a failed publish: the orderbook's own error
- * when it refused the ask, otherwise a network error carrying the message.
+ * when it refused the ask, that the network has none, otherwise a network error carrying
+ * the message.
  */
 export function publishFailureOf(err: unknown): Cat21OrderbookError {
   if (err instanceof Cat21AskPublishError) return err.orderbookError;
+  if (err instanceof NoServerError && err.purpose === 'orderbook') {
+    return { code: 'no-orderbook', detail: err.message };
+  }
   return { code: 'network-error', detail: err instanceof Error ? err.message : String(err) };
 }

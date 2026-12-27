@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import { useQueries } from '@tanstack/react-query';
 import { Flex, styled } from 'leather-styles/jsx';
 
-import type { BitcoinNetworkModes } from '@leather.io/models';
+import { catsNotListedSentence, serverFor } from '@leather.io/models';
 import { getCat21OrdApiClient } from '@leather.io/services';
 import { Button } from '@leather.io/ui';
 
@@ -19,12 +19,6 @@ import { useCurrentAccountTaprootPayer } from '@app/store/accounts/blockchain/bi
 import { useCurrentNetworkState } from '@app/store/networks/networks.hooks';
 
 import { catCardHeading, mergeAccountCats } from './cat21-list-cats';
-
-/**
- * The networks cats are listed on. On any other one no address is asked for,
- * so the list never reads as an account without cats.
- */
-const networksWithCats: BitcoinNetworkModes[] = ['mainnet', 'regtest'];
 
 interface Cat21ListProps {
   /** For an account without cats. Only the page can point to the home screen. */
@@ -46,10 +40,12 @@ interface Cat21ListProps {
  */
 export function Cat21List({ emptyText }: Cat21ListProps) {
   const { chain } = useCurrentNetworkState();
-  if (!networksWithCats.includes(chain.bitcoin.mode)) {
+  // Without a cat21-ord no address is asked for, so the list never reads as an account
+  // without cats.
+  if (serverFor('cat21-ord', chain.bitcoin.bitcoinNetwork) === null) {
     return (
       <styled.p textStyle="body.02" data-testid="cat21-list-no-network">
-        Cats are not listed on this network.
+        {catsNotListedSentence}
       </styled.p>
     );
   }
@@ -67,6 +63,7 @@ function CatsOfAccount({ emptyText }: Cat21ListProps) {
   const navigate = useNavigate();
   const currentAccount = useCurrentAccountId();
   const madeFor = useMadeFor();
+  const network = useCurrentNetworkState().chain.bitcoin.bitcoinNetwork;
   const paymentAddress = useNativeSegwitAccountIndexAddressIndexZero(currentAccount);
   // The ordinals (Taproot) address, where the wallet receives cats and the
   // only address transfer and ask spend a cat from.
@@ -76,7 +73,7 @@ function CatsOfAccount({ emptyText }: Cat21ListProps) {
   // Both addresses of the account: a cat can sit at either.
   const [ordinalsQuery, paymentQuery] = useQueries({
     queries: [ordinalsAddress, paymentAddress].map(address => ({
-      queryKey: ['cat21-ord-address-cat21s', address],
+      queryKey: ['cat21-ord-address-cat21s', network, address],
       queryFn: () => {
         if (address == null) throw new Error('address not yet derived');
         return fetchCatIdsAtAddress(getCat21OrdApiClient(), address);
@@ -99,7 +96,7 @@ function CatsOfAccount({ emptyText }: Cat21ListProps) {
   // confirm dialog, so opening a cat's action reuses what the list loaded.
   const catQueries = useQueries({
     queries: cats.map(({ catId }) => ({
-      queryKey: ['cat21-ord-cat', catId],
+      queryKey: ['cat21-ord-cat', network, catId],
       queryFn: () => fetchCatById(getCat21OrdApiClient(), catId),
       staleTime: 30_000,
     })),

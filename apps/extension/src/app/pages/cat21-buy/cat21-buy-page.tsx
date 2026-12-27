@@ -118,7 +118,7 @@ function BuyForm() {
         ) : null}
         {target.view.step === 'error' ? (
           <ErrorLabel data-testid="cat21-buy-target-error">
-            Could not look up the cat: {target.view.detail}
+            The cat could not be looked up. Try again.
           </ErrorLabel>
         ) : null}
 

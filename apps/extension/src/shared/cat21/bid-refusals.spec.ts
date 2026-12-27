@@ -293,6 +293,15 @@ describe('createBidAttempt', () => {
     expect(tries.open).toBe(1);
   });
 
+  it.each([0, 1])('a network without an orderbook says so; %i open tries stay', async open => {
+    const tries = { open };
+    const sent = createBidAttempt(tries).send(() =>
+      Promise.resolve({ ok: false, error: { code: 'no-orderbook' } })
+    );
+    await expect(sent).rejects.toThrow(new Error('There is no orderbook on this network.'));
+    expect(tries.open).toBe(open);
+  });
+
   it('covers every reason not to note a coin of a bid', () => {
     const covered = BEFORE_IT_LEAVES.flatMap(([, err]) =>
       err instanceof SendRefusedError ? [err.reason] : []

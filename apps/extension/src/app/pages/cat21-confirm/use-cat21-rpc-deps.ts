@@ -290,7 +290,7 @@ export function useCat21RpcDeps(
   const limitsRef = useRef<AccountLimits>('unreadable');
   limitsRef.current = shownLimits.state === 'read' ? shownLimits.limits : 'unreadable';
   const catQuery = useQuery({
-    queryKey: ['cat21-ord-cat', catIdHint],
+    queryKey: ['cat21-ord-cat', network.chain.bitcoin.bitcoinNetwork, catIdHint],
     queryFn: () =>
       catIdHint
         ? fetchCatById(getCat21OrdApiClient(), catIdHint)

@@ -1,12 +1,8 @@
 import { type BrowserContext, expect } from '@playwright/test';
 import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
-import { MEMPOOL_BASE_URL } from '@leather.io/constants';
-
+import { preciseFeesUrl } from '../../../../packages/services/src/infrastructure/api/ordpool/precise-fee-rates';
 import { requestReady } from './request-ready';
-
-/** Where the wallet reads a testnet's fee rates, whatever API the network names. */
-export const TESTNET_FEE_RATES_URL = `${MEMPOOL_BASE_URL}/testnet/api/v1/fees/precise`;
 
 interface Answer {
   url: string;
@@ -29,18 +25,19 @@ export function answerExactly({ url, json, reportTo }: Answer) {
 }
 
 /**
- * Answers the read of a testnet's fee rates in the page that asks, with the
+ * Answers the read of a testnet's fee rates in the page that asks, at the fee
+ * address of the bitcoin API the network was added with (`bitcoinUrl`), with the
  * SDK's capture (its source and date stand there). The request does not leave
  * the page, so the browser asks nobody. The result waits for the first read.
  */
-export async function answerTestnetFeeRates(context: BrowserContext) {
+export async function answerTestnetFeeRates(context: BrowserContext, bitcoinUrl: string) {
   let reads = 0;
   const reportTo = 'testnetFeeRatesRead';
   await context.exposeFunction(reportTo, () => {
     reads += 1;
   });
   await context.addInitScript(answerExactly, {
-    url: TESTNET_FEE_RATES_URL,
+    url: preciseFeesUrl(bitcoinUrl),
     json: preciseFeesFixture(),
     reportTo,
   });

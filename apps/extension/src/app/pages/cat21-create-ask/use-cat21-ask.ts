@@ -25,6 +25,7 @@ import {
   getOrCreateCat21Session,
 } from '@app/common/cat21-orderbook/cat21-session';
 import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
+import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
 type Cat21AskView =
   | { step: 'idle' }
@@ -48,54 +49,59 @@ interface UseCat21AskResult {
 function useCat21Ask(): UseCat21AskResult {
   const [view, setView] = useState<Cat21AskView>({ step: 'idle' });
   const { ordinalsAddress, signBip322, assertMayPost } = useCat21SessionSigner();
+  const network = useCurrentNetwork().chain.bitcoin.bitcoinNetwork;
 
-  const refresh = useCallback((catNumber: number | null) => {
-    if (catNumber === null) {
-      setView({ step: 'idle' });
-      return;
-    }
-    setView({ step: 'loading' });
-    void (async () => {
-      try {
-        const res = await fetchCat21AskForCat({ catNumber });
-        if (!res.ok) {
-          setView({ step: 'error', detail: res.error.code });
-          return;
-        }
-        setView(
-          res.value === null
-            ? { step: 'none' }
-            : { step: 'listed', catNumber, askSats: res.value.askSats }
-        );
-      } catch (err) {
-        setView({ step: 'error', detail: err instanceof Error ? err.message : String(err) });
+  const refresh = useCallback(
+    (catNumber: number | null) => {
+      if (catNumber === null) {
+        setView({ step: 'idle' });
+        return;
       }
-    })();
-  }, []);
+      setView({ step: 'loading' });
+      void (async () => {
+        try {
+          const res = await fetchCat21AskForCat({ catNumber, network });
+          if (!res.ok) {
+            setView({ step: 'error', detail: res.error.code });
+            return;
+          }
+          setView(
+            res.value === null
+              ? { step: 'none' }
+              : { step: 'listed', catNumber, askSats: res.value.askSats }
+          );
+        } catch (err) {
+          setView({ step: 'error', detail: err instanceof Error ? err.message : String(err) });
+        }
+      })();
+    },
+    [network]
+  );
 
   const unlist = useCallback(() => {
     setView(prev => {
       if (prev.step !== 'listed') return prev;
       const { catNumber } = prev;
+      const owner = { address: ordinalsAddress, network };
       void (async () => {
         try {
           let headers = await getOrCreateCat21Session({
-            address: ordinalsAddress,
+            ...owner,
             signBip322: message =>
               signBip322(message, { isSignedAlready: false, openOutcome: null }),
           });
           await assertMayPost(null);
-          let res = await unlistCat21({ catNumber, headers });
+          let res = await unlistCat21({ catNumber, headers, network });
           if (!res.ok && res.error.code === 'session-rejected') {
             // Any 401 comes as this code, so it is not sure that the orderbook did nothing.
-            clearCat21Session(ordinalsAddress);
+            clearCat21Session(owner);
             headers = await getOrCreateCat21Session({
-              address: ordinalsAddress,
+              ...owner,
               signBip322: message =>
                 signBip322(message, { isSignedAlready: true, openOutcome: ASK_IS_OPEN }),
             });
             await assertMayPost(ASK_IS_OPEN);
-            res = await unlistCat21({ catNumber, headers });
+            res = await unlistCat21({ catNumber, headers, network });
           }
           setView(res.ok ? { step: 'unlisted' } : { step: 'error', detail: res.error.code });
         } catch (err) {
@@ -104,7 +110,7 @@ function useCat21Ask(): UseCat21AskResult {
       })();
       return { step: 'unlisting', catNumber };
     });
-  }, [assertMayPost, ordinalsAddress, signBip322]);
+  }, [assertMayPost, network, ordinalsAddress, signBip322]);
 
   return { view, refresh, unlist };
 }

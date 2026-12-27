@@ -955,7 +955,9 @@ describe('once something is signed for the orderbook', { timeout: 60_000 }, () =
       const { get } = session;
       session.get = async (...parts: Parameters<typeof get>) => {
         const isLoginKept =
-          window.localStorage.getItem(`cat21-session-${ordinalsAddress}`) !== null;
+          window.localStorage.getItem(
+            `cat21-session-https://backend2.cat21.space-${ordinalsAddress}`
+          ) !== null;
         if (isLoginKept) await browser.session.put({ [UNLOCK_ID_KEY]: 'the next unlock' });
         return get(...parts);
       };

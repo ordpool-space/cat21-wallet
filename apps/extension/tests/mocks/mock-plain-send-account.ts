@@ -4,7 +4,11 @@ import * as btc from '@scure/btc-signer';
 import { openTestSite } from '@tests/fixtures/test-site';
 import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
-import { type BitcoinTx, WalletDefaultNetworkConfigurationIds } from '@leather.io/models';
+import {
+  type BitcoinTx,
+  WalletDefaultNetworkConfigurationIds,
+  walletServers,
+} from '@leather.io/models';
 
 import { closeOnceAnswered, followRequests } from '../fixtures/close-once-answered';
 import { connectSite } from '../fixtures/connected-site';
@@ -85,8 +89,15 @@ export function noteSignedBefore(page: Page, coins: PlainSendCoin[]) {
   );
 }
 
+/** The origins of a content index on every network that has one. */
+function originsOf(purpose: 'ord' | 'cat21-ord') {
+  return walletServers.filter(server => server.purpose === purpose).map(server => server.url);
+}
+const catIndexes = originsOf('cat21-ord');
+const contentIndexes = [...originsOf('ord'), ...catIndexes];
+
 function isOrdOutputLookup(url: URL) {
-  return /^ord\.(cat21|ordpool)\.space$/.test(url.hostname) && url.pathname.startsWith('/output/');
+  return contentIndexes.includes(url.origin) && url.pathname.startsWith('/output/');
 }
 
 /** Both ords' answers for `coins`; a read of any other output is left to the next route. */
@@ -105,7 +116,7 @@ export async function mockOrdOutputs(context: BrowserContext, coins: PlainSendCo
       // Common sats, inside one block's subsidy.
       sat_ranges: [[1953000000001000, 1953000000001000 + coin.value]],
     };
-    if (url.hostname === 'ord.cat21.space') {
+    if (catIndexes.includes(url.origin)) {
       return route.fulfill({
         json: { ...answer, cats: coin.hasCat ? [`${coin.txid}i0`] : [], runes: null },
       });

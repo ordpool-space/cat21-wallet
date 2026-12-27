@@ -1,6 +1,10 @@
+import { cat21OrdKeyOfCat, parseCatId } from 'ordpool-sdk/core';
 import { describe, expect, it, vi } from 'vitest';
 
-import { type AcceptBidPorts, resolveAcceptBid } from './accept-bid-resolver';
+import { NoServerError } from '@leather.io/models';
+import type { OrdCat21 } from '@leather.io/services';
+
+import { type AcceptBidPorts, readCatSatpoint, resolveAcceptBid } from './accept-bid-resolver';
 
 const CAT_TXID = 'cc'.repeat(32);
 /** Cat ids: the cats' mint txids. */
@@ -273,5 +277,48 @@ describe('resolveAcceptBid: the accept_bid intent for an open bid', () => {
       ok: false,
       result: { value: { detail: expect.stringContaining('another shape') } },
     });
+  });
+});
+
+describe('readCatSatpoint: where the cat of an accepted bid sits', () => {
+  const catId = parseCatId(CAT_ID);
+
+  it('is what cat21-ord says now, not what a cache has', async () => {
+    const satpoint = `${'ee'.repeat(32)}:1:0`;
+    const fetchCat21 = vi.fn(
+      (id: string, _options?: { skipCache?: boolean }): Promise<OrdCat21> =>
+        Promise.resolve({
+          id,
+          number: 7,
+          satpoint,
+          content_type: null,
+          height: 824_205,
+          fee: 40_834,
+          weight: 705,
+          block_hash: null,
+          timestamp: 1_704_315_886,
+        })
+    );
+    expect(await readCatSatpoint({ fetchCat21 }, catId)).toBe(satpoint);
+    expect(fetchCat21.mock.calls).toEqual([
+      [cat21OrdKeyOfCat(catId), { skipCache: true, signal: expect.any(AbortSignal) }],
+    ]);
+  });
+
+  it('on a network without a cat21-ord says that cats are not listed there', async () => {
+    const missing = new NoServerError('cat21-ord', 'testnet4');
+    const fetchCat21 = vi.fn(() => Promise.reject(missing));
+    await expect(readCatSatpoint({ fetchCat21 }, catId)).rejects.toThrow(
+      new Error('Cats are not listed on this network.')
+    );
+  });
+
+  it('a failed request says to take the id from list_cats and try again', async () => {
+    const fetchCat21 = vi.fn(() => Promise.reject(new Error('timeout')));
+    await expect(readCatSatpoint({ fetchCat21 }, catId)).rejects.toThrow(
+      new Error(
+        `cat21-ord did not answer for ${catId} in time or does not know it: take the id from list_cats and try again`
+      )
+    );
   });
 });
