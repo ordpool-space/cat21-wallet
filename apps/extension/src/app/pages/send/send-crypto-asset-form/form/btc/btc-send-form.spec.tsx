@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { isBefore } from '@tests/unit/document-order';
 import { type OutputAnswers, mainnetIndexes, ordOutputFetch } from '@tests/unit/ord-output-fetch';
+import { token } from 'leather-styles/tokens';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { OwnedUtxo } from '@leather.io/models';
@@ -415,6 +416,41 @@ describe('BtcSendForm', () => {
     expect(
       screen.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn).hasAttribute('disabled')
     ).toBe(true);
+  });
+
+  // HACK -- Cat21: the fields end above the footer, however tall its notice is.
+  const failed = { bucket: 'failed' };
+  it.each([
+    ['has its usual height without a notice', {}, false],
+    ['says that the coins could not be read', { coinsUnknown: { state: 'unknown' } }, true],
+    ['says that coins are in use', { held: 'sent' }, true],
+    ['says that coins can’t be checked', { contentCheck: 'not-checkable' }, true],
+    [
+      'names a coin that is kept out',
+      {
+        keptOut: {
+          assets: [],
+          unknown: [{ coin: coin('9', paymentAddress, 9_000), reason: 'a', pick: failed }],
+          scanning: [],
+        },
+      },
+      true,
+    ],
+  ])('keeps the fields clear of a footer that %s', (_label, sendCoins, isBelow) => {
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    const result = formHookResult();
+    useBtcSendForm.mockReturnValue({ ...result, sendCoins: { ...result.sendCoins, ...sendCoins } });
+    renderPage();
+    const [fields, footer] = screen.getByTestId(SendCryptoAssetSelectors.SendForm).children;
+    expect(footer.contains(screen.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn))).toBe(
+      true
+    );
+    // Below the fields the footer takes its own height. Over them it takes the space they keep free.
+    expect(footer.className).toContain(isBelow ? 'pos_relative' : 'pos_absolute');
+    expect(fields.getAttribute('style')).toBe(
+      isBelow ? 'margin-bottom: 0px;' : `margin-bottom: ${token('sizes.footerHeight')};`
+    );
   });
 
   // HACK -- Cat21: what a kept-out coin carries, from the indexes' own answers.

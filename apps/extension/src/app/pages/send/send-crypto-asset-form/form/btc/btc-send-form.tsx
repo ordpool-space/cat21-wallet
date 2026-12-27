@@ -35,6 +35,7 @@ import {
   PlainSendCoinsNotice,
 } from '@app/features/plain-send-coins/plain-send-coins-notice';
 import {
+  isCoinsNoticeShown,
   plainSendAvailableSats,
   plainSendFormCta,
 } from '@app/features/plain-send-coins/plain-send-coins.model';
@@ -165,6 +166,10 @@ function BtcSendFormWithBalance({ balance: knownBalance, typedRef }: BtcSendForm
                 <Form>
                   <Card
                     dataTestId={SendCryptoAssetSelectors.SendForm}
+                    // HACK -- Cat21: a notice makes the footer taller, and no field is behind it.
+                    isFooterInFlow={
+                      Boolean(sendCoins.coinsUnknown) || isCoinsNoticeShown(sendCoins)
+                    }
                     /* HACK -- Cat21: the kept-out line sits above the CTA, so it
                        is seen before the click; the CTA is held while the coins
                        are checked. Upstream:

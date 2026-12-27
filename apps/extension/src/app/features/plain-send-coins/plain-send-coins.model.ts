@@ -222,6 +222,11 @@ export function keptOutView(coins: PlainSendCoins, linkFor: CoinLinkFor): KeptOu
   return { coins: views, unknownCount, notCheckable };
 }
 
+/** Whether the line before the CTA says something. */
+export function isCoinsNoticeShown(coins: CoinsAndUse): boolean {
+  return heldCoinsLine(coins) !== null || keptOutView(coins, () => null) !== null;
+}
+
 /** Everything the kept-out line says, as one text for `useSeen`. A link is not part of it. */
 export function keptOutText(coins: CoinsAndUse): string {
   return textOfShown([
