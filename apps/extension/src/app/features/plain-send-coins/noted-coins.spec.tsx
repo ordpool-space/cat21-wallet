@@ -131,4 +131,6 @@ describe('a site asks for a send', () => {
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
     expect(post).not.toHaveBeenCalled();
   });
+
+  it.todo('and says to close the browser, which ends that state, when trying again does not help');
 });
