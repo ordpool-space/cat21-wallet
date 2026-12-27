@@ -2382,6 +2382,23 @@ describe('a bid by hand, which the seller finishes and sends', () => {
     expect(postBidToCat21Orderbook).not.toHaveBeenCalled();
   });
 
+  it('signs in as one more signature, which knows of an earlier try that may be posted', async () => {
+    const open = await dialog();
+    const tx = signedBid();
+    await expect(postBid(tx, open)).rejects.toThrow('network-error');
+    window.localStorage.clear();
+    const kept = open.deps.keptBid();
+    if (!kept) throw new Error('No bid is kept');
+    await expect(open.deps.postBid(kept)).rejects.toThrow('network-error');
+    const message = expect.any(String);
+    const openOutcome =
+      'Your bid could not be posted to the orderbook this time, but an earlier try may be posted. Try again in a moment.';
+    expect(mocks.signSession.mock.calls).toEqual([
+      [message, { isSignedAlready: true, openOutcome: null }],
+      [message, { isSignedAlready: true, openOutcome }],
+    ]);
+  });
+
   it('is not noted when the sign-in fails', async () => {
     mocks.signSession.mockRejectedValue(new Error('locked'));
     await expect(postBid(signedBid())).rejects.toThrow('locked');

@@ -151,6 +151,20 @@ export interface Cat21OrderbookError {
   detail?: string;
 }
 
+/** What an action has done by the time it signs in to the orderbook. */
+export interface SignedSoFar {
+  /**
+   * Once the action has a signature, such as a bid, or a login that was refused: a refusal
+   * then does not say that nothing was signed.
+   */
+  isSignedAlready: boolean;
+  /**
+   * What the person reads after a lock once an earlier try may have arrived at the orderbook;
+   * null while nothing can have arrived, so that nothing was sent.
+   */
+  openOutcome: string | null;
+}
+
 /** An ask the orderbook did not take or did not confirm, carrying its mapped error. */
 export class Cat21AskPublishError extends Error {
   constructor(

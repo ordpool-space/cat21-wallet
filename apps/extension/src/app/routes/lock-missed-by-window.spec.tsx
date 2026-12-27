@@ -3,7 +3,8 @@
  * @test-kind integration
  * Real:   the app as `app/index.tsx` starts it, its store, its pages and the signer behind them, and the check
  *         of the service worker before it notes the coins of a signed transaction
- * Faked:  chrome, the network (it has the one coin of the request and refuses the rest), argon2
+ * Faked:  chrome, the network (it has the one coin of the request and refuses the rest, and the orderbook
+ *         answers where a test says so), cat21-ord's two answers for an ask, argon2
  * Proves: a window that missed that the wallet was locked gives no signature and no Secret Key away, and asks
  *         for the password; it says why where a signature was asked for
  */
@@ -17,7 +18,7 @@ import { HDKey } from '@scure/bip32';
 import { mnemonicToSeedSync } from '@scure/bip39';
 import * as btc from '@scure/btc-signer';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, renderHook, screen, waitFor } from '@testing-library/react';
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import {
@@ -42,7 +43,8 @@ import {
 } from '@tests/unit/app-window';
 import { esploraTransaction, sentTransaction } from '@tests/unit/esplora-tx-fetch';
 import { answerAtOnce } from '@tests/unit/password-worker';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { requestKeyParam } from '@shared/messaging/answer-on-window-close';
 import { RouteUrls } from '@shared/route-urls';
@@ -228,12 +230,9 @@ const requests = [
   { what: 'an ask the site keeps', address: ask, button: 'Confirm' },
 ];
 
-async function sessionSigner({ store }: OpenApp) {
+async function renderInApp<T>({ store }: OpenApp, useIt: () => T) {
   const { queryClient } = await import('@app/common/persistence');
-  const { useCat21SessionSigner } = await import(
-    '@app/common/cat21-orderbook/use-cat21-session-signer'
-  );
-  return renderHook(() => useCat21SessionSigner(), {
+  return renderHook(useIt, {
     wrapper: ({ children }) => (
       <Provider store={store}>
         <QueryClientProvider client={queryClient}>
@@ -241,12 +240,19 @@ async function sessionSigner({ store }: OpenApp) {
         </QueryClientProvider>
       </Provider>
     ),
-  }).result.current;
+  }).result;
+}
+
+async function sessionSigner(app: OpenApp) {
+  const { useCat21SessionSigner } = await import(
+    '@app/common/cat21-orderbook/use-cat21-session-signer'
+  );
+  return (await renderInApp(app, useCat21SessionSigner)).current;
 }
 
 async function signIn(app: OpenApp) {
   const { signBip322 } = await sessionSigner(app);
-  return signBip322('sign in to the orderbook');
+  return signBip322('sign in to the orderbook', { isSignedAlready: false, openOutcome: null });
 }
 
 describe('a window of an open wallet', { timeout: 60_000 }, () => {
@@ -344,14 +350,14 @@ describe('the orderbook', { timeout: 60_000 }, () => {
     async (_, missTheLock) => {
       await openWallet();
       const { assertMayPost } = await sessionSigner(await missTheLock('/popup.html#/'));
-      await expect(assertMayPost()).rejects.toThrow();
+      await expect(assertMayPost(null)).rejects.toThrow();
     }
   );
 
   it('gets it from a window of an open wallet', async () => {
     await openWallet();
     const { assertMayPost } = await sessionSigner(await openApp('/popup.html#/'));
-    await expect(assertMayPost()).resolves.toBeUndefined();
+    await expect(assertMayPost(null)).resolves.toBeUndefined();
   });
 });
 
@@ -507,4 +513,200 @@ describe('the page with the Secret Key', { timeout: 60_000 }, () => {
       await waitFor(() => expect(pathOfWindow()).toBe(RouteUrls.SetPassword));
     }
   );
+});
+
+const nothingSentAfter =
+  'The wallet was locked or reloaded after this was signed, so nothing was sent. Start again.';
+const earlierBid =
+  'Your bid could not be posted to the orderbook this time, but an earlier try may be posted. Try again in a moment.';
+const askIsOpen = 'The orderbook did not confirm the ask, so it may or may not be published.';
+
+describe('once something is signed for the orderbook', { timeout: 60_000 }, () => {
+  /** What the orderbook was asked about asks and bids, and how it answers. */
+  const requested: string[] = [];
+  let answer: (method: string) => Promise<{ status: number; data: object }>;
+  let axios: typeof import('axios').default;
+  let adapter: typeof axios.defaults.adapter;
+
+  beforeEach(async () => {
+    requested.length = 0;
+    axios = (await import('axios')).default;
+    ({ adapter } = axios.defaults);
+    axios.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
+      if (!/\/api\/v1\/(?:asks|bids)/u.test(String(config.url)))
+        return axios.getAdapter(adapter)(config);
+      const method = String(config.method).toUpperCase();
+      requested.push(`${method} ${config.url}`);
+      const { status, data } = await answer(method);
+      const response: AxiosResponse = { status, data, statusText: '', headers: {}, config };
+      if (status < 400) return response;
+      throw new AxiosError('refused', undefined, config, null, response);
+    };
+  });
+  afterEach(() => {
+    axios.defaults.adapter = adapter;
+  });
+
+  const catId = 'cc'.repeat(32);
+  const payTo = String(address);
+  const missed = {
+    'the wallet was locked': lockUnheard,
+    async 'the wallet was locked and unlocked elsewhere'() {
+      await lockUnheard();
+      await unlockElsewhere();
+    },
+  };
+
+  /** A window that has read its keys: its account has an address by then. */
+  async function openWithKeys() {
+    const app = await openApp('/popup.html#/');
+    const { useCat21SessionSigner } = await import(
+      '@app/common/cat21-orderbook/use-cat21-session-signer'
+    );
+    const signer = await renderInApp(app, useCat21SessionSigner);
+    await waitFor(() => expect(signer.current.ordinalsAddress).not.toBe(''));
+    return { app, signer: signer.current };
+  }
+
+  /** The password page says what is true: a signature was made, and what became of it. */
+  async function expectTold(sentence: string) {
+    await expectPasswordPage(sentence);
+    expect(screen.getByTestId('not-signed-notice').textContent).not.toContain('nothing was signed');
+    if (sentence !== nothingSentAfter)
+      expect(screen.getByTestId('not-signed-notice').textContent).not.toContain('nothing was sent');
+  }
+
+  describe.each(Object.entries(missed))('and %s', (_, lock) => {
+    /** The first login is refused, and the lock falls before the answer is here. */
+    function refuseLogin(data: object) {
+      return async () => {
+        await lock();
+        return { status: 401, data };
+      };
+    }
+
+    it.each([
+      ['a bid is not posted', 0, nothingSentAfter],
+      ['a bid with an earlier try that may be posted is not called unsent', 1, earlierBid],
+    ])('%s', async (_label, open, sentence) => {
+      await openWallet();
+      const { signer } = await openWithKeys();
+      const { ordinalsAddress, signBip322 } = signer;
+      const { postBidWithSession } = await import('@background/cat21/cat21-deps-io');
+      const beforePosting = vi.fn(() => Promise.resolve());
+      const postBid = postBidWithSession({
+        // The bid itself is signed before: see `useCat21RpcDeps`.
+        signBip322: (text, openOutcome) => signBip322(text, { isSignedAlready: true, openOutcome }),
+        beforePosting,
+        assertMayPostAgain: null,
+        tries: { open },
+      });
+      await lock();
+      await expect(
+        postBid({
+          network: 'mainnet',
+          catTxid: 'bb'.repeat(32),
+          catVout: 0,
+          cats: [],
+          headlineCatNumber: 7,
+          bidSats: 30_000,
+          buyerOrdinalsAddress: ordinalsAddress,
+          buyerPaymentAddress: payTo,
+          sellerPaymentAddress: payTo,
+          psbtBase64: '',
+        })
+      ).rejects.toThrow(
+        open === 0 ? nothingSentAfter : 'An earlier try of this bid may be posted.'
+      );
+      await expectTold(sentence);
+      expect(beforePosting).not.toHaveBeenCalled();
+      expect(requested).toEqual([]);
+    });
+
+    it.each([
+      ['by the orderbook', { code: 'session-expired' }, nothingSentAfter],
+      ['by an answer that is not its own', {}, askIsOpen],
+    ])('an ask whose login was refused %s is not posted again', async (_label, data, sentence) => {
+      await openWallet();
+      const { signer } = await openWithKeys();
+      const { ordinalsAddress, signBip322, assertMayPost } = signer;
+      const { askPublisher } = await import('@background/cat21/cat21-deps-io');
+      const sellerUtxo = { txid: 'ee'.repeat(32), vout: 1 };
+      const cat = {
+        id: `${catId}i0`,
+        number: 7,
+        satpoint: `${sellerUtxo.txid}:1:0`,
+        content_type: null,
+        height: 824_205,
+        fee: 40_834,
+        weight: 705,
+        block_hash: null,
+        timestamp: 1_704_315_886,
+      };
+      const publish = askPublisher({
+        ord: {
+          fetchCat21: () => Promise.resolve(cat),
+          fetchOutput: () => Promise.resolve({ value: 546, indexed: true, cats: [cat.id] }),
+        },
+        signBip322,
+        assertMayPost,
+      });
+      answer = refuseLogin(data);
+      await expect(
+        publish({
+          network: 'mainnet',
+          catId,
+          sellerUtxo,
+          priceSats: 50_000,
+          paymentAddress: payTo,
+          ordinalsAddress,
+        })
+      ).rejects.toThrow(sentence);
+      await expectTold(sentence);
+      expect(requested).toEqual([expect.stringMatching(/^POST .*\/api\/v1\/asks$/u)]);
+    });
+
+    it('an ask whose login was refused is not taken off the orderbook', async () => {
+      await openWallet();
+      const { app } = await openWithKeys();
+      const { useCat21AskFor } = await import('@app/pages/cat21-create-ask/use-cat21-ask');
+      answer = () => Promise.resolve({ status: 200, data: { askSats: 50_000, payTo } });
+      const ask = await renderInApp(app, () => useCat21AskFor(7));
+      await waitFor(() => expect(ask.current.view.step).toBe('listed'));
+      requested.length = 0;
+      answer = refuseLogin({ code: 'session-expired' });
+      act(() => ask.current.unlist());
+      await expectTold(askIsOpen);
+      // The page of the password is there a moment before the ask says so.
+      await waitFor(() => expect(ask.current.view.step).toBe('error'));
+      expect(requested).toEqual([expect.stringMatching(/^DELETE .*\/api\/v1\/asks\/cat\/7$/u)]);
+    });
+  });
+
+  it('an ask is not taken off when the lock falls after the second login', async () => {
+    await openWallet();
+    const { app, signer } = await openWithKeys();
+    const { ordinalsAddress } = signer;
+    const { useCat21AskFor } = await import('@app/pages/cat21-create-ask/use-cat21-ask');
+    answer = () => Promise.resolve({ status: 200, data: { askSats: 50_000, payTo } });
+    const ask = await renderInApp(app, () => useCat21AskFor(7));
+    await waitFor(() => expect(ask.current.view.step).toBe('listed'));
+    requested.length = 0;
+    browser.stopTelling();
+    answer = () => {
+      // The refused login is dropped; the lock falls once the next one is kept in its place.
+      const { session } = browser.chromeStorage;
+      const { get } = session;
+      session.get = async (...parts: Parameters<typeof get>) => {
+        const isLoginKept =
+          window.localStorage.getItem(`cat21-session-${ordinalsAddress}`) !== null;
+        if (isLoginKept) await browser.session.put({ [UNLOCK_ID_KEY]: 'the next unlock' });
+        return get(...parts);
+      };
+      return Promise.resolve({ status: 401, data: {} });
+    };
+    act(() => ask.current.unlist());
+    await expectTold(askIsOpen);
+    expect(requested).toEqual([expect.stringMatching(/^DELETE /u)]);
+  });
 });

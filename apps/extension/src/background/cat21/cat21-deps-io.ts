@@ -15,10 +15,12 @@ import type { BitcoinNetworkModes } from '@leather.io/models';
 import {
   BidPostError,
   CLOCK_IS_WRONG,
+  EARLIER_BID_MAY_BE_POSTED,
   createBidAttempt,
   isSignInRefusal,
 } from '@shared/cat21/bid-refusals';
 import type { BidTries } from '@shared/cat21/kept-bids';
+import { ASK_IS_OPEN } from '@shared/cat21/outcome-unknown';
 
 import { buildCreateAskRequest } from '@app/common/cat21-orderbook/build-create-ask-request';
 import {
@@ -30,6 +32,7 @@ import {
   Cat21AskPublishError,
   type Cat21OrderbookPublishState,
   type Cat21SessionHeaders,
+  type SignedSoFar,
 } from '@app/common/cat21-orderbook/cat21-orderbook.types';
 import {
   clearCat21Session,
@@ -108,7 +111,8 @@ type SessionStorage = Parameters<typeof clearCat21Session>[1];
  * same signed bid (`tries`).
  */
 export function postBidWithSession(session: {
-  signBip322(message: string): Promise<string>;
+  /** `openOutcome` as in `SignedSoFar`; the bid itself is signed already. */
+  signBip322(message: string, openOutcome: string | null): Promise<string>;
   storage?: SessionStorage;
   beforePosting(bid: PostBidArgs): Promise<void>;
   /** Null for a bid the person confirmed. */
@@ -130,7 +134,8 @@ export function postBidWithSession(session: {
     };
     const address = postArgs.buyerOrdinalsAddress;
     function signBip322(message: string) {
-      return session.signBip322(message);
+      const openOutcome = session.tries.open > 0 ? EARLIER_BID_MAY_BE_POSTED : null;
+      return session.signBip322(message, openOutcome);
     }
     function signIn() {
       return getOrCreateCat21Session({ address, signBip322, storage: session.storage });
@@ -239,16 +244,20 @@ interface AskToPublish {
 export function askPublisher(session: {
   /** cat21-ord, for the headline number and the live bundle (`getCat21OrdApiClient()`). */
   ord: Parameters<typeof resolveAskBundle>[0];
-  signBip322(message: string): Promise<string>;
+  signBip322(message: string, action: SignedSoFar): Promise<string>;
   storage?: SessionStorage;
-  assertMayPost(): Promise<void>;
+  assertMayPost(openOutcome: string | null): Promise<void>;
   onStep?(step: AskPublishStep): void;
 }) {
   function step(name: AskPublishStep) {
     session.onStep?.(name);
   }
-  function signBip322(message: string) {
-    return session.signBip322(message);
+  function signIn(address: string, action: SignedSoFar) {
+    return getOrCreateCat21Session({
+      address,
+      signBip322: message => session.signBip322(message, action),
+      storage: session.storage,
+    });
   }
   return async function publishAsk(ask: AskToPublish): Promise<{ catNumber: number }> {
     step('resolving');
@@ -268,19 +277,20 @@ export function askPublisher(session: {
     });
     const address = request.ordinalsAddress;
     step('signing-session');
-    let headers = await getOrCreateCat21Session({ address, signBip322, storage: session.storage });
+    let headers = await signIn(address, { isSignedAlready: false, openOutcome: null });
     step('posting');
-    await session.assertMayPost();
+    await session.assertMayPost(null);
     let result = await publishCat21Ask({ request, headers });
     let mayBePublished = !result.ok && result.mayBePublished;
     if (!result.ok && result.error.code === 'session-rejected') {
       const { error } = result;
+      const openOutcome = mayBePublished ? ASK_IS_OPEN : null;
       clearCat21Session(address, session.storage);
       step('signing-session');
       try {
-        headers = await getOrCreateCat21Session({ address, signBip322, storage: session.storage });
+        headers = await signIn(address, { isSignedAlready: true, openOutcome });
         step('posting');
-        await session.assertMayPost();
+        await session.assertMayPost(openOutcome);
       } catch (refusal) {
         throw mayBePublished ? new Cat21AskPublishError(error, { mayBePublished }) : refusal;
       }
@@ -300,9 +310,9 @@ export function askPublisher(session: {
  */
 export function publishAskWithSession(session: {
   ord: Parameters<typeof resolveAskBundle>[0];
-  signBip322(message: string): Promise<string>;
+  signBip322(message: string, action: SignedSoFar): Promise<string>;
   storage?: SessionStorage;
-  assertMayPost(): Promise<void>;
+  assertMayPost(openOutcome: string | null): Promise<void>;
 }): Cat21RpcDeps['publishAsk'] {
   const publish = askPublisher(session);
   return async args => {

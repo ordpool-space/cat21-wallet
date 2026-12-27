@@ -18,7 +18,12 @@ import * as bitcoin from 'bitcoinjs-lib';
 
 import { createBitcoinAddress, signBip322MessageSimple } from '@leather.io/bitcoin';
 
-import { assertSignedForOwnWallet } from '@app/common/assert-signing-own-wallet';
+import {
+  assertMayGoOn,
+  assertSignedForOwnWallet,
+  signOnceMore,
+} from '@app/common/assert-signing-own-wallet';
+import type { SignedSoFar } from '@app/common/cat21-orderbook/cat21-orderbook.types';
 import { useSignedFor } from '@app/common/made-for';
 import { useSignBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 import { useCurrentAccountTaprootPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
@@ -29,12 +34,13 @@ interface Cat21SessionSigner {
   /** The account's ordinals (taproot, index 0) address. */
   ordinalsAddress: string;
   /** Sign `message` BIP-322 with the ordinals key; resolve base64 witness. */
-  signBip322(message: string): Promise<string>;
+  signBip322(message: string, action: SignedSoFar): Promise<string>;
   /**
    * Right before something goes to the orderbook: a login from before is used without a
-   * signature, so nothing else would notice that the wallet was locked.
+   * signature, so nothing else would notice that the wallet was locked. `openOutcome` as in
+   * `SignedSoFar`.
    */
-  assertMayPost(): Promise<void>;
+  assertMayPost(openOutcome: string | null): Promise<void>;
 }
 
 export function useCat21SessionSigner(): Cat21SessionSigner {
@@ -54,7 +60,7 @@ export function useCat21SessionSigner(): Cat21SessionSigner {
   const payer = createTaprootPayer ? createTaprootPayer({ addressIndex: 0, changeIndex: 0 }) : null;
   const ordinalsAddress = payer?.payment.address ?? '';
 
-  async function signBip322(message: string): Promise<string> {
+  async function sign(message: string): Promise<string> {
     if (!payer || !ordinalsAddress) {
       throw new Error(
         'No taproot signer for the current account, cannot sign an orderbook session'
@@ -85,8 +91,14 @@ export function useCat21SessionSigner(): Cat21SessionSigner {
     return signature;
   }
 
-  async function assertMayPost() {
-    await assertSignedForOwnWallet(signedFor, unlockOfWindow());
+  function signBip322(message: string, { isSignedAlready, openOutcome }: SignedSoFar) {
+    return isSignedAlready
+      ? signOnceMore(signedFor, openOutcome, () => sign(message))
+      : sign(message);
+  }
+
+  async function assertMayPost(openOutcome: string | null) {
+    await assertMayGoOn(signedFor, unlockOfWindow(), openOutcome);
   }
 
   return { ordinalsAddress, signBip322, assertMayPost };

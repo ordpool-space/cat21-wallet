@@ -184,6 +184,8 @@ describe('postBidWithSession: what can fail comes before the coins are noted', (
     }
     return { run, steps, fetched, post, signBip322, beforePosting, assertMayPostAgain, tries };
   }
+  const earlierTry =
+    'Your bid could not be posted to the orderbook this time, but an earlier try may be posted. Try again in a moment.';
   // It names neither the coin of the cat nor an address.
   const read = 'read https://backend2.cat21.space/api/v1/asks/1/1';
 
@@ -356,6 +358,24 @@ describe('postBidWithSession: what can fail comes before the coins are noted', (
     }
   );
 
+  it.each([
+    ['is new and the orderbook refuses its login', 0, 'session-expired', null, null],
+    ['is new and another answer refuses its login', 0, 'session-rejected', null, earlierTry],
+    ['may be posted by an earlier try', 1, 'session-expired', earlierTry, earlierTry],
+  ] as const)(
+    'tells each login what became of a bid that %s',
+    async (_label, openTries, code, first, second) => {
+      const { run, post, signBip322 } = poster({ openTries });
+      post.mockResolvedValueOnce({ ok: false, error: { code } });
+      await run();
+      const message = expect.any(String);
+      expect(signBip322.mock.calls).toEqual([
+        [message, first],
+        [message, second],
+      ]);
+    }
+  );
+
   it('a clear refusal after a 401 without a code leaves the outcome open', async () => {
     const { run, post } = poster({});
     post
@@ -476,6 +496,41 @@ describe('askPublisher: the one ask pipeline of the sell form and the agent', ()
     expect(publishCat21Ask).toHaveBeenCalledTimes(2);
     expect(signBip322).toHaveBeenCalledTimes(2);
   });
+
+  it.each([
+    ['the orderbook refused', false, null],
+    [
+      'another answer refused',
+      true,
+      'The orderbook did not confirm the ask, so it may or may not be published.',
+    ],
+  ])(
+    'tells the login after one that %s what is signed and sent by then',
+    async (_label, mayBePublished, openOutcome) => {
+      vi.mocked(publishCat21Ask)
+        .mockResolvedValueOnce({
+          ok: false,
+          error: { code: 'session-rejected' },
+          mayBePublished,
+        })
+        .mockResolvedValueOnce({ ok: true });
+      const signBip322 = vi.fn(() => Promise.resolve('sig'));
+      const assertMayPost = vi.fn(() => Promise.resolve());
+      const publish = askPublisher({
+        ord: ord(),
+        signBip322,
+        storage: memoryStorage(),
+        assertMayPost,
+      });
+      await publish(ask);
+      const message = expect.any(String);
+      expect(signBip322.mock.calls).toEqual([
+        [message, { isSignedAlready: false, openOutcome: null }],
+        [message, { isSignedAlready: true, openOutcome }],
+      ]);
+      expect(assertMayPost.mock.calls).toEqual([[null], [openOutcome]]);
+    }
+  );
 
   it('asks right before each POST, and posts nothing more once it may not', async () => {
     const steps: string[] = [];

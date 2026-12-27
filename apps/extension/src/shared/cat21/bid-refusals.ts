@@ -222,6 +222,10 @@ export function createBidAttempt(tries: BidTries) {
   };
 }
 
+/** What a person reads when a bid is not posted this time and an earlier try is open. */
+export const EARLIER_BID_MAY_BE_POSTED =
+  'Your bid could not be posted to the orderbook this time, but an earlier try may be posted. Try again in a moment.';
+
 /** What a person reads when nobody knows whether the orderbook took the bid. */
 export const BID_NOT_CONFIRMED =
   'The orderbook did not confirm your bid, so it may or may not be posted. Approve again to post the same bid.';
@@ -231,7 +235,7 @@ export function bidPostSentence(text: string): string | null {
   if (text.includes(EARLIER_TRY)) {
     return text.includes(CLOCK_CODE)
       ? "Your computer's clock seems to be wrong, so your bid was not posted this time, but an earlier try may be posted. Set the clock and try again."
-      : 'Your bid could not be posted to the orderbook this time, but an earlier try may be posted. Try again in a moment.';
+      : EARLIER_BID_MAY_BE_POSTED;
   }
   if (text.includes(BID_IS_KEPT)) {
     return BID_NOT_CONFIRMED;

@@ -545,7 +545,8 @@ export function useCat21RpcDeps(
         }
         const post = postBidWithSession({
           tries: kept.tries,
-          signBip322: message => signBip322Ref.current(message),
+          signBip322: (message, openOutcome) =>
+            signBip322Ref.current(message, { isSignedAlready: true, openOutcome }),
           assertMayPostAgain: null,
           async beforePosting() {
             try {
@@ -574,8 +575,8 @@ export function useCat21RpcDeps(
         await requestGateRef.current.claim(null);
         await publishAskWithSession({
           ord: getCat21OrdApiClient(),
-          signBip322: message => signBip322Ref.current(message),
-          assertMayPost: () => assertMayPostRef.current(),
+          signBip322: (message, action) => signBip322Ref.current(message, action),
+          assertMayPost: openOutcome => assertMayPostRef.current(openOutcome),
         })(ask);
       },
     };

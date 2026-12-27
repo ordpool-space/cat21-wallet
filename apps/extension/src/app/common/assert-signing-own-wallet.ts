@@ -7,7 +7,7 @@ import { changeInRoot } from '@background/cat21/change-in-root';
 import { isAccountInRoot, isOnLedgerAlone } from '@background/cat21/order-in-use';
 import { isRootUnreadable } from '@background/cat21/stored-root';
 
-import { noteMissedLock } from './missed-lock';
+import { missedLockReason, noteMissedLock } from './missed-lock';
 import { lockedText, nothingSignedText, stateUnreadableText } from './nothing-signed';
 import { isWindowOfSite, otherOwnerTextHere } from './request-window';
 
@@ -79,6 +79,44 @@ export async function assertSignedForOwnWallet(signedFor: SignedFor, unlock: Unl
   const refusal = new SendRefusedError('locked');
   noteMissedLock(isWindowOfSite() ? signatureNotGiven(refusal) : refusal.message);
   throw refusal;
+}
+
+/**
+ * As `assertSignedForOwnWallet`, for what goes to the orderbook. `openOutcome` is what the person
+ * reads after a lock once an earlier try may have arrived there, since "nothing was sent" would
+ * not be sure then; null while nothing can have arrived.
+ */
+export async function assertMayGoOn(
+  signedFor: SignedFor,
+  unlock: Unlock,
+  openOutcome: string | null
+) {
+  try {
+    await assertSignedForOwnWallet(signedFor, unlock);
+  } catch (refusal) {
+    if (openOutcome !== null && missedLockReason() !== null) noteMissedLock(openOutcome);
+    throw refusal;
+  }
+}
+
+/**
+ * Makes one more signature for what is signed already. When the wallet is not the same any more,
+ * it is refused as the finished one is: that nothing was signed would not be true.
+ */
+export async function signOnceMore<T>(
+  signedFor: SignedFor,
+  openOutcome: string | null,
+  sign: () => Promise<T>
+) {
+  const unlock = unlockOfWindow();
+  await assertMayGoOn(signedFor, unlock, openOutcome);
+  try {
+    return await sign();
+  } catch (cause) {
+    // The lock can fall after the look above, and the check before the signature says so.
+    await assertMayGoOn(signedFor, unlock, openOutcome);
+    throw cause;
+  }
 }
 
 /** Makes a signature between the two checks; one that fails the second is dropped. */

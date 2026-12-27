@@ -14,6 +14,8 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 
+import { ASK_IS_OPEN } from '@shared/cat21/outcome-unknown';
+
 import {
   fetchCat21AskForCat,
   unlistCat21,
@@ -77,13 +79,22 @@ function useCat21Ask(): UseCat21AskResult {
       const { catNumber } = prev;
       void (async () => {
         try {
-          let headers = await getOrCreateCat21Session({ address: ordinalsAddress, signBip322 });
-          await assertMayPost();
+          let headers = await getOrCreateCat21Session({
+            address: ordinalsAddress,
+            signBip322: message =>
+              signBip322(message, { isSignedAlready: false, openOutcome: null }),
+          });
+          await assertMayPost(null);
           let res = await unlistCat21({ catNumber, headers });
           if (!res.ok && res.error.code === 'session-rejected') {
+            // Any 401 comes as this code, so it is not sure that the orderbook did nothing.
             clearCat21Session(ordinalsAddress);
-            headers = await getOrCreateCat21Session({ address: ordinalsAddress, signBip322 });
-            await assertMayPost();
+            headers = await getOrCreateCat21Session({
+              address: ordinalsAddress,
+              signBip322: message =>
+                signBip322(message, { isSignedAlready: true, openOutcome: ASK_IS_OPEN }),
+            });
+            await assertMayPost(ASK_IS_OPEN);
             res = await unlistCat21({ catNumber, headers });
           }
           setView(res.ok ? { step: 'unlisted' } : { step: 'error', detail: res.error.code });
