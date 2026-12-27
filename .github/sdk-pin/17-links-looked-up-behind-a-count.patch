@@ -1,0 +1,13 @@
+spec: src/app/features/cat21-confirmation/counted-assets.spec.ts
+only: 
+red: behind a count
+
+--- a/apps/extension/src/app/features/cat21-confirmation/counted-assets.ts
++++ b/apps/extension/src/app/features/cat21-confirmation/counted-assets.ts
+@@ -29,5 +29,5 @@
+  */
+ export function runeNamesShown(assets: UtxoAssetDetail | undefined): string[] {
+   const names = assets?.runeNames ?? [];
+-  return names.length > NAMED_ONE_BY_ONE_MAX ? [] : names;
++  return names.length > NAMED_ONE_BY_ONE_MAX * 1e6 ? [] : names;
+ }

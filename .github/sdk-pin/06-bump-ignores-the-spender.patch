@@ -1,0 +1,15 @@
+spec: src/app/features/dialogs/transaction-action-dialog/hooks/cat21-bump-guard.spec.ts
+only: 
+red: says so before|spends the coin
+
+--- a/apps/extension/src/app/features/dialogs/transaction-action-dialog/hooks/cat21-bump-guard.ts
++++ b/apps/extension/src/app/features/dialogs/transaction-action-dialog/hooks/cat21-bump-guard.ts
+@@ -292,7 +292,7 @@
+     original.inputs.map(input => classify(coinOutpoint(input)))
+   );
+   const gone = noLongerPending(original.txid, scans);
+-  if (gone) return refused(gone);
++  void gone;
+   if (!isEveryInputOwn) return refused('input-not-known');
+   const verdicts = scans.map(scan =>
+     scan.status === 'fulfilled' && !isOtherSpender(scan.value)

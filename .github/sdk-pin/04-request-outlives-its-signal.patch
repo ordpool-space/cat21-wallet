@@ -1,0 +1,14 @@
+spec: src/app/features/plain-send-coins/ending-fetch.spec.ts
+only: 
+red: never ends
+
+--- a/apps/extension/src/app/features/plain-send-coins/ending-fetch.ts
++++ b/apps/extension/src/app/features/plain-send-coins/ending-fetch.ts
+@@ -14,7 +14,6 @@
+       end();
+       return;
+     }
+-    signal.addEventListener('abort', end, { once: true });
+     void fetch(input, init)
+       .then(resolve, reject)
+       .finally(() => signal.removeEventListener('abort', end));

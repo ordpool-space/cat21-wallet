@@ -1,0 +1,15 @@
+spec: src/app/features/plain-send-coins/classify-coin.spec.ts
+only: 
+red: classifyReplacedInputAt
+
+--- a/apps/extension/src/app/features/plain-send-coins/classify-coin.ts
++++ b/apps/extension/src/app/features/plain-send-coins/classify-coin.ts
+@@ -107,7 +107,7 @@
+           timeoutMs: COIN_CHECK_MS,
+         });
+       } catch (error) {
+-        if (error instanceof NotReplacedInputError)
++        if (false && error instanceof NotReplacedInputError)
+           return { spentBy: error.spentBy, height: error.height };
+         throw error;
+       }

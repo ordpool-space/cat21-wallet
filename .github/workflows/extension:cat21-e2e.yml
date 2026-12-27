@@ -38,33 +38,159 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  cat21-e2e:
-    # Three parts of one lane, each a check of its own: a commit is green when all are.
-    # scripts/check-idle-specs.mjs asks Playwright for the tests of each part.
-    name: cat21-caps-e2e-${{ matrix.shard }}-of-3
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    defaults:
-      run:
-        working-directory: apps/extension
+  # The counter proofs, then each commit of the range by itself: typecheck, the architecture spec and the specs of the commit.
+  single-commits:
+    name: sdk-pin-commits-and-counter-proofs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/provision
+
+      - name: generate-styles
+        run: pnpm --filter @leather.io/extension prepare:build
+
+      - name: build-packages
+        run: pnpm turbo run build --filter='./packages/*' --output-logs=errors-only
+
+      # Before the commits, whose checkout takes this file away.
+      - name: counter-proofs
+        run: python3 .github/sdk-pin/run.py
+
+      - name: check-each-commit
+        if: ${{ !cancelled() }}
+        env:
+          COMMITS: >-
+            04bcc95bbcdfce6b50e16b959b41c8177a549b77
+            7b1a08e16e6d99810b862a8c1785bb14399ad62e
+            7c409697069460a90c672edd7b165efab11ce112
+            811a378b0913ca2615672585b7d2c12e7d54a770
+            30d1c8a8be7e84bd3652d4de772b1560686e157d
+        run: |
+          set +e
+          reds=0
+          root=$PWD
+          routes=src/app/routes
+          for commit in $COMMITS; do
+            cd "$root" || exit 1
+            echo "::group::$(git log -1 --format='%h %s' "$commit")"
+            git checkout --quiet --force --detach "$commit" || exit 1
+            pnpm install --frozen-lockfile || exit 1
+
+            pnpm turbo run build --filter='./packages/*' --output-logs=errors-only
+            build=$?
+
+            changed=$(git diff --diff-filter=d --name-only HEAD~1 HEAD)
+            package_specs=0
+            for spec in $(echo "$changed" | grep -E '^packages/.*\.spec\.tsx?$'); do
+              folder=$(echo "$spec" | cut -d/ -f1,2)
+              (cd "$folder" && pnpm exec vitest run "${spec#"$folder"/}") || package_specs=1
+            done
+            # The host has no lane of its own here: its types and all its specs.
+            if echo "$changed" | grep -q '^tools/'; then
+              (cd tools && pnpm exec tsc --noEmit && pnpm exec vitest run) || package_specs=1
+            fi
+
+            cd apps/extension || exit 1
+            pnpm exec tsc --noEmit
+            tsc=$?
+
+            # The specs of the commit, those beside its files, and the whole-app ones it can reach.
+            source=$(echo "$changed" | sed -n 's#^apps/extension/src/#src/#p')
+            specs="src/__architecture__/architecture.spec.ts $(echo "$source" | grep -E '\.spec\.tsx?$')"
+            for file in $(echo "$source" | grep -E '\.tsx?$' | grep -vE '\.spec\.tsx?$'); do
+              for spec in "${file%.*}.spec.ts" "${file%.*}.spec.tsx"; do
+                [ -f "$spec" ] && specs="$specs $spec"
+              done
+            done
+            if echo "$source" | grep -E '^src/app/' | grep -qvE '\.spec\.tsx?$'; then
+              specs="$specs $routes/locked-window.spec.tsx"
+            fi
+            # The hook of the notice has its tests beside the notice and in the windows.
+            if echo "$source" | grep -q 'use-earlier-tries.ts'; then
+              specs="$specs src/app/components/earlier-try-notice.spec.tsx src/app/features/psbt-signer/closed-request.spec.tsx"
+            fi
+            if echo "$source" | grep -qE 'transaction-action-dialog/|pages/send/|shown-fee/'; then
+              specs="$specs $routes/sends-after-password.spec.tsx"
+            fi
+            if echo "$changed" | grep -qE '^apps/extension/(tests/unit/app-window.tsx$|src/app/routes/.*[^c]\.tsx?$|src/shared/storage/goes-with-wallet.ts$)'; then
+              specs="$specs $(echo $routes/{locked-window,sends-after-password,pages-after-password,unstored-words}.spec.tsx)"
+            fi
+            specs=$(echo "$specs" | tr ' ' '\n' | grep . | sort -u)
+            # shellcheck disable=SC2086
+            pnpm exec vitest run $specs
+            unit=$?
+
+            echo '::endgroup::'
+            word=green
+            if [ "$build$package_specs$tsc$unit" != 0000 ]; then
+              word=RED
+              reds=$((reds + 1))
+            fi
+            line="$word $(git log -1 --format='%h' "$commit") packages $build, their specs $package_specs, tsc $tsc, specs $unit ($(echo "$specs" | wc -l) files) $(git log -1 --format='%s' "$commit")"
+            echo "$line"
+            echo "$line" >> "$RUNNER_TEMP/result.txt"
+          done
+          echo '--- all commits of this job'
+          cat "$RUNNER_TEMP/result.txt"
+          sed 's/^/- /' "$RUNNER_TEMP/result.txt" >> "$GITHUB_STEP_SUMMARY"
+          [ "$reds" = 0 ]
+
+  # The head itself, without this check commit: lint, format, unused exports and the whole suite.
+  range:
+    name: sdk-pin-head
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - run: git checkout --quiet --detach HEAD^ && git log -1 --oneline
       - uses: ./.github/actions/provision
+      # All of it, as knip reads what the builds write.
+      - name: build
+        run: pnpm build
+      # As extension:pr-build makes and checks it.
+      - name: production-build-of-the-extension
+        if: ${{ !cancelled() }}
+        working-directory: apps/extension
+        run: pnpm build
+        env:
+          WALLET_ENVIRONMENT: feature
+          TARGET_BROWSER: chromium
+      - name: check-built-extension
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @leather.io/extension run check:built
+      - name: typecheck
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @leather.io/extension typecheck
+      - name: unused-exports
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @leather.io/extension lint:unused-exports
+      - name: knip
+        if: ${{ !cancelled() }}
+        run: pnpm knip
+      - name: lint-and-format-what-changed
+        if: ${{ !cancelled() }}
+        working-directory: apps/extension
+        run: |
+          git diff --relative --diff-filter=d --name-only da38c18318140bebf8b4cc503050d8f5783743b7 HEAD > "$RUNNER_TEMP/changed"
+          grep -E '^(src|tests)/.*\.tsx?$' "$RUNNER_TEMP/changed" | xargs pnpm exec eslint --max-warnings=0
+          grep -E '\.(tsx?|json|md)$' "$RUNNER_TEMP/changed" | xargs pnpm exec prettier --check
+      - name: specs
+        if: ${{ !cancelled() }}
+        working-directory: apps/extension
+        run: pnpm exec vitest run
 
-      - name: build-packages
-        working-directory: ./
-        run: pnpm turbo build --filter=@leather.io/extension^...
-
-      - name: build-styles
-        run: pnpm run prepare:build
-
+      # The windows the pin changes, in a real browser. Only the test build has what the specs work with (`window.debug`), so it
+      # takes the place of the one above, which knip has read by now.
       - name: build-extension-in-test-mode
+        if: ${{ !cancelled() }}
+        working-directory: apps/extension
         run: pnpm build:test
         env:
           WALLET_ENVIRONMENT: testing
@@ -77,11 +203,14 @@ jobs:
           BITFLOW_PROVIDER_ADDRESS: ${{ vars.PUBLIC_BITFLOW_PROVIDER_ADDRESS }}
 
       - name: get-installed-playwright-version
+        if: ${{ !cancelled() }}
+        working-directory: apps/extension
         id: playwright-version
         run: echo "PLAYWRIGHT_VERSION=$(node -e "console.log(require('./package.json').devDependencies['@playwright/test'])")" >> "$GITHUB_ENV"
 
       - name: cache-playwright-binaries
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        if: ${{ !cancelled() }}
         id: playwright-cache
         with:
           path: ~/.cache/ms-playwright
@@ -89,62 +218,26 @@ jobs:
 
       - name: install-playwright-browsers
         run: pnpm playwright install chromium --with-deps
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        working-directory: apps/extension
+        if: ${{ !cancelled() && steps.playwright-cache.outputs.cache-hit != 'true' }}
 
-      # Playwright can only test extensions headed (see
-      # https://playwright.dev/docs/chrome-extensions), so a virtual display
-      # (xvfb) is required on the headless CI runner. PW_CHROMIUM_EXE stays
-      # unset here, so the fixture uses the bundled browser + --use-gl=egl.
-      # Beside the CAT-21 specs run the wallet's own ones named here. The titles
-      # left out are in scripts/idle-specs-exceptions.txt with their reason.
-      - name: run-cat21-caps-e2e
-        run: |
-          xvfb-run pnpm playwright test \
-            tests/specs/cat21 \
-            tests/specs/activity \
-            tests/specs/compliance-checks \
-            tests/specs/home-tabs \
-            tests/specs/manage-transaction/rbf-btc.spec.ts \
-            tests/specs/onboarding \
-            tests/specs/receive \
-            tests/specs/rpc-get-addresses \
-            tests/specs/rpc-message-signing \
-            tests/specs/rpc-open \
-            tests/specs/rpc-send-transfer \
-            tests/specs/rpc-sign-psbt \
-            tests/specs/security \
-            tests/specs/send/reviewed-send.spec.ts \
-            tests/specs/send/send-btc \
-            tests/specs/settings \
-            tests/specs/store-migrations \
-            --grep-invert "generates the correct stacks address" \
-            --shard=${{ matrix.shard }}/3 \
-            --workers=1
+      - name: windows-in-a-real-browser
+        if: ${{ !cancelled() }}
+        working-directory: apps/extension
+        run: xvfb-run pnpm playwright test tests/specs/cat21/counted-assets-window.spec.ts tests/specs/cat21/closed-request.spec.ts tests/specs/cat21/cat21-mint-landing-overflow.spec.ts tests/specs/rpc-sign-psbt/sign-psbt.spec.ts tests/specs/manage-transaction/rbf-btc.spec.ts --workers=1
         env:
-          # A Chrome net log per browser context (netLogArgs in
-          # tests/fixtures/fixtures.ts), read by check-net-log below.
           ORDPOOL_E2E_NET_LOG_DIR: net-log
 
-      # Every host the lane tried must be in the versioned hosts file; a
-      # request that left the machine fails too (the SDK's check-net-log.mjs).
       - name: check-net-log
         if: always()
+        working-directory: apps/extension
         run: node node_modules/ordpool-sdk/scripts/check-net-log.mjs net-log --allow tests/net-log-allowed-hosts.txt
 
-      - name: upload-net-log
+      - name: upload-test-results
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: cat21-e2e-net-log-${{ matrix.shard }}
-          path: apps/extension/net-log
-          retention-days: 7
-          if-no-files-found: warn
-
-      - name: upload-report-on-failure
-        if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: cat21-e2e-report-${{ matrix.shard }}
+          name: sdk-pin-test-results
           path: apps/extension/test-results
-          retention-days: 3
+          retention-days: 7
           if-no-files-found: ignore

@@ -1,0 +1,15 @@
+spec: src/app/features/plain-send-coins/coin-checks-in-turn.spec.ts
+only: 
+red: silent: 
+
+--- a/apps/extension/src/app/features/plain-send-coins/coin-check-line.ts
++++ b/apps/extension/src/app/features/plain-send-coins/coin-check-line.ts
+@@ -14,7 +14,7 @@
+ }
+ /** The SDK's own error for a silent index: a list of checks ends early with it. */
+ function noAnswer() {
+-  return new NoAnswerError('The content index did not answer in time.');
++  return new Error('The content index did not answer in time.');
+ }
+ 
+ /** How many coins without an answer keep their place at the end; the oldest go first. */

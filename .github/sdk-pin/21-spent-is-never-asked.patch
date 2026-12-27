@@ -1,0 +1,14 @@
+spec: src/background/cat21/cat21-deps-io.spec.ts
+only: 
+red: spent
+
+--- a/apps/extension/src/background/cat21/cat21-deps-io.ts
++++ b/apps/extension/src/background/cat21/cat21-deps-io.ts
+@@ -79,7 +79,6 @@
+     inspectCatUtxo: async (outpoint: string) =>
+       inspectCatUtxoViaOrd(outpoint, {
+         ...indexesOf(network.mode),
+-        esploraApiUrl: network.bitcoinUrl,
+       }),
+   };
+   return {

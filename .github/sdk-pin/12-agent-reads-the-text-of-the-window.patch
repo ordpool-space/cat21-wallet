@@ -1,0 +1,15 @@
+spec: src/background/cat21/cat21-rpc.service.spec.ts
+only: 
+red: points to
+
+--- a/apps/extension/src/background/cat21/answer-for-agent.ts
++++ b/apps/extension/src/background/cat21/answer-for-agent.ts
+@@ -8,7 +8,7 @@
+  * screen. The no-break spaces are for the lines of the window, so an agent reads plain ones.
+  */
+ export function textForAgent(err: CatUtxoRefusedError | InscribeInputError): string {
+-  return err.agentMessage.replaceAll(NBSP, ' ');
++  return err.userMessage.replaceAll(NBSP, ' ');
+ }
+ 
+ /** Whether two texts say the same; the window's keeps a number on one line with its word. */

@@ -1,0 +1,15 @@
+spec: src/app/features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.spec.tsx
+only: 
+red: own bitcoin API
+
+--- a/apps/extension/src/app/features/dialogs/transaction-action-dialog/hooks/use-bump-check.ts
++++ b/apps/extension/src/app/features/dialogs/transaction-action-dialog/hooks/use-bump-check.ts
+@@ -67,7 +67,7 @@
+         endpoints &&
+         (outpoint =>
+           classifyReplacedInputAt(outpoint, endpoints, {
+-            esploraApiUrl: bitcoinUrl,
++            esploraApiUrl: 'https://another.example/api',
+             pendingTxid: txid,
+             signal: signalNow(),
+           })),

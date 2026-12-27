@@ -1,0 +1,14 @@
+spec: src/background/cat21/cat21-rpc.service.spec.ts
+only: 
+red: the cat its request names
+
+--- a/apps/extension/src/background/cat21/cat21-rpc.service.ts
++++ b/apps/extension/src/background/cat21/cat21-rpc.service.ts
+@@ -636,7 +636,6 @@
+           paymentPublicKey: hex.decode(paymentPublicKey),
+           paymentAddress: accountCtx.paymentAddress,
+           catUtxo: { txid: catUtxo.txid, vout: catUtxo.vout, value: catUtxo.value },
+-          expectedCatId: intent.catId,
+           recipientAddress: intent.recipient,
+           feeRatePerVbyte: intent.feeRate,
+           assetConsents,

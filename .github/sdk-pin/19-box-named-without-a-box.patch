@@ -1,0 +1,15 @@
+spec: src/app/features/cat21-confirmation/cat21-cat-unit.model.spec.ts
+only: 
+red: only when there is one
+
+--- a/apps/extension/src/app/features/cat21-confirmation/cat21-cat-unit.model.ts
++++ b/apps/extension/src/app/features/cat21-confirmation/cat21-cat-unit.model.ts
+@@ -374,7 +374,7 @@
+   if (state.status === 'needs-consent') {
+     return {
+       kind: 'confirm',
+-      message: new CatUtxoRefusedError(state.outpoint, state.refusal, request).userMessage,
++      message: new CatUtxoRefusedError(state.outpoint, state.refusal, null).userMessage,
+       items: itemsOf(state.assets, linkFor),
+     };
+   }

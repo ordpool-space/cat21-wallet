@@ -1,0 +1,14 @@
+spec: src/app/features/plain-send-coins/coin-checks-in-turn.spec.ts
+only: 
+red: silent: 
+
+--- a/apps/extension/src/app/features/plain-send-coins/coin-check-line.ts
++++ b/apps/extension/src/app/features/plain-send-coins/coin-check-line.ts
+@@ -132,7 +132,6 @@
+     const isSilent = finished === atStart.finished && silences === atStart.silences;
+     if (!isSilent) return;
+     if (!lastTry && waiting.length > 0) beginLastTry();
+-    isNextOfList = true;
+     // The timer comes after everything the ended check set off.
+     setTimeout(() => (isNextOfList = false), 0);
+   }

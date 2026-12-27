@@ -1,0 +1,15 @@
+spec: src/app/features/cat21-confirmation/cat21-asset-consent.spec.tsx
+only: 
+red: under the list
+
+--- a/apps/extension/src/app/features/cat21-confirmation/cat21-asset-consent.tsx
++++ b/apps/extension/src/app/features/cat21-confirmation/cat21-asset-consent.tsx
+@@ -37,7 +37,7 @@
+   return (
+     <>
+       <Cat21SentenceCounts
+-        counts={request.statementDetails.flatMap(statement => statement.counts)}
++        counts={[]}
+         linkFor={linkFor}
+         testId="cat21-asset-consent-count"
+       />

@@ -1,0 +1,15 @@
+spec: src/app/features/psbt-signer/what-can-change.spec.ts
+only: 
+red: not complete
+
+--- a/apps/extension/src/app/features/psbt-signer/what-can-change.ts
++++ b/apps/extension/src/app/features/psbt-signer/what-can-change.ts
+@@ -173,7 +173,7 @@
+       asset: placeOf(kind, rareSat?.offset),
+     };
+   });
+-  const isComplete = named.length > 0 && !assets.incomplete && !assets.moreRareSats;
++  const isComplete = named.length > 0 && !assets.incomplete;
+   return isComplete ? named : [...named, unknownContent];
+ }
+ 

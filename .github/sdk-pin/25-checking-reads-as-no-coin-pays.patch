@@ -1,0 +1,15 @@
+spec: src/background/cat21/cat21-rpc.service.spec.ts
+only: 
+red: still being checked
+
+--- a/apps/extension/src/background/cat21/cat21-rpc.service.ts
++++ b/apps/extension/src/background/cat21/cat21-rpc.service.ts
+@@ -1840,7 +1840,7 @@
+   // No coin pays yet, and there is none to decide about: nothing covers, or the coins are
+   // still being checked, which another try in a moment answers.
+   if (isFundingNotReadyError(err)) {
+-    const code = err.code === 'funding-scanning' ? err.code : 'funding-pick-failed';
++    const code = 'funding-pick-failed';
+     return denied('intent-invariant-violated', `${code}: ${msg}`);
+   }
+   if (/Select a funding UTXO|Insufficient funds|only asset coins cover|nothing covers/.test(msg)) {

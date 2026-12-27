@@ -1,0 +1,15 @@
+spec: src/background/cat21/answer-for-agent.spec.ts
+only: 
+red: counts
+
+--- a/apps/extension/src/background/cat21/answer-for-agent.ts
++++ b/apps/extension/src/background/cat21/answer-for-agent.ts
+@@ -20,7 +20,7 @@
+ export function answerForAgent(result: Cat21RpcResult): Cat21RpcResult {
+   if (result.ok) return result;
+   const { textForAgent: text, detailCounts, ...denial } = result.value;
+-  if (text === undefined) return result;
++  if (text !== null) return result;
+   const { catUtxoRefused, consentFacts } = denial;
+   // The counts belong to the window's sentence. What another text counts stands in the
+   // requests, with the kind, the id and the link of every asset.

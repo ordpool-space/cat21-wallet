@@ -1,0 +1,12 @@
+spec: src/app/common/cat21-orderbook/cat21-session.spec.ts
+only: 
+red: 1h
+
+--- a/apps/extension/src/shared/cat21/own-session.ts
++++ b/apps/extension/src/shared/cat21/own-session.ts
+@@ -2,4 +2,4 @@
+  * How long a sign-in to the orderbook lasts that the wallet signs for itself. A sign-in
+  * cannot be ended early, and the wallet makes the next one on its own, so it is short.
+  */
+-export const ownSessionMs = 60 * 60 * 1_000;
++export const ownSessionMs = 24 * 60 * 60 * 1_000;

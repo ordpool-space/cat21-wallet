@@ -1,0 +1,15 @@
+spec: src/app/features/cat21-confirmation/cat21-mint-landing.spec.tsx
+only: 
+red: more rare sats
+
+--- a/apps/extension/src/app/features/cat21-confirmation/counted-assets.ts
++++ b/apps/extension/src/app/features/cat21-confirmation/counted-assets.ts
+@@ -7,7 +7,7 @@
+ 
+ /** Whether every count in the sentences comes with its whole list (`SentenceCount.complete`). */
+ export function countsEverything(sentences: readonly ToldSentence[]): boolean {
+-  return sentences.every(sentence => sentence.counts.every(count => count.complete));
++  return sentences.every(sentence => sentence.counts.every(count => count.complete || true));
+ }
+ 
+ /** The SDK's sentence for a coin nobody could read, without a way to confirm it. */

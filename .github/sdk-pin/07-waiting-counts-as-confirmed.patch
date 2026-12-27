@@ -1,0 +1,15 @@
+spec: src/app/features/dialogs/transaction-action-dialog/hooks/cat21-bump-guard.spec.ts
+only: 
+red: names this transaction as waiting
+
+--- a/apps/extension/src/app/features/dialogs/transaction-action-dialog/hooks/cat21-bump-guard.ts
++++ b/apps/extension/src/app/features/dialogs/transaction-action-dialog/hooks/cat21-bump-guard.ts
+@@ -236,7 +236,7 @@
+   const spenders = answers.flatMap(answer =>
+     answer.status === 'fulfilled' && isOtherSpender(answer.value) ? [answer.value] : []
+   );
+-  if (spenders.some(({ spentBy, height }) => spentBy === txid && height !== null))
++  if (spenders.some(({ spentBy, height }) => spentBy === txid))
+     return 'confirmed';
+   if (spenders.some(({ spentBy }) => spentBy !== null && spentBy !== txid)) return 'replaced';
+   if (spenders.some(({ spentBy }) => spentBy === null)) return 'not-known-to-server';

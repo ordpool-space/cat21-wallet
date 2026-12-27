@@ -1,0 +1,15 @@
+spec: src/background/cat21/cat21-rpc.service.spec.ts
+only: 
+red: previous transaction|CoinDetailsDifferError
+
+--- a/apps/extension/src/background/cat21/cat21-rpc.service.ts
++++ b/apps/extension/src/background/cat21/cat21-rpc.service.ts
+@@ -1801,7 +1801,7 @@
+   if (err instanceof CatUtxoRefusedError) return deniedCatUtxoRefused(err);
+   // A coin is not what its previous transaction says: stopped before signing, with the
+   // SDK's sentence (the message).
+-  if (err instanceof CoinDetailsDifferError) return denied(err.code, err.message);
++  if (false && err instanceof CoinDetailsDifferError) return denied(err.code, err.message);
+   // A mint's landing (a code `isFundingLandingCode` names) or another inscribe refusal:
+   // stopped before signing, with the SDK's sentence, and for a refusal a
+   // confirmation lifts the request the dialog shows.

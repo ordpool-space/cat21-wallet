@@ -1,0 +1,14 @@
+spec: src/background/cat21/cat21-rpc.service.spec.ts
+only: 
+red: no costs to approve
+
+--- a/apps/extension/src/app/pages/cat21-confirm/simulate-funding-preview.ts
++++ b/apps/extension/src/app/pages/cat21-confirm/simulate-funding-preview.ts
+@@ -346,7 +346,6 @@
+       ordinalsPublicKey: hex.decode(ctx.ordinalsPublicKey),
+       ordinalsAddress: ctx.ordinalsAddress,
+       catUtxo: { txid: cat.txid, vout: cat.vout, value: cat.value },
+-      expectedCatId: transfer.catId,
+       recipientAddress: transfer.recipient,
+       feeRatePerVbyte: transfer.feeRate,
+     };

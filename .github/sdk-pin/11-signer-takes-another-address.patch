@@ -1,0 +1,15 @@
+spec: src/background/cat21/background-signer.spec.ts
+only: session
+red: address
+
+--- a/apps/extension/src/background/cat21/background-signer.ts
++++ b/apps/extension/src/background/cat21/background-signer.ts
+@@ -162,7 +162,7 @@
+  */
+ function sessionValidUntil(message: string, ordinalsAddress: string, nowMs: number): string | null {
+   const read = readCat21SessionMessage(message, nowMs);
+-  if (!read.ok || read.address !== ordinalsAddress) return null;
++  if (!read.ok) return null;
+   if (Date.parse(read.validUntilIso) - nowMs > ownSessionMs) return null;
+   return read.validUntilIso;
+ }

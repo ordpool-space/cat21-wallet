@@ -1,0 +1,15 @@
+spec: src/app/features/cat21-confirmation/cat21-cat-unit.model.spec.ts
+only: 
+red: the cat the request names
+
+--- a/apps/extension/src/app/features/cat21-confirmation/cat21-cat-unit.model.ts
++++ b/apps/extension/src/app/features/cat21-confirmation/cat21-cat-unit.model.ts
+@@ -184,7 +184,7 @@
+   try {
+     const read: CatUtxoRead =
+       'transferOf' in action
+-        ? await readCatUtxoForTransfer(port, outpoint, action.transferOf)
++        ? await readCatUtxoForTransfer(port, outpoint)
+         : await readCatUtxoForAccept(port, outpoint, action.names);
+     if (read.leaving == null) return { status: 'movable', outpoint, assets: read.content.assets };
+     return {
