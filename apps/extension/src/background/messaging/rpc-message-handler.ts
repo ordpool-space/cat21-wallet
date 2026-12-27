@@ -9,6 +9,7 @@ import { logger } from '@shared/logger';
 import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 
 // HACK -- Cat21: see `rpcMessageHandler`.
+import { answerUnconnected } from './answer-unconnected';
 import { answerUnreadableState } from './answer-unreadable-state';
 import { getAddressesHandler } from './rpc-methods/get-addresses';
 /* HACK -- Cat21: stxGetAddressesHandler import dropped per ADR-1 + ADR-7 hide non-BTC-L1.
@@ -72,10 +73,15 @@ export async function rpcMessageHandler(request: RpcRequests, port: chrome.runti
   // one. Type safety is guaranteed by `registerRpcRequestHandler`
   const handler = rpcHandlers[request.method] as RpcHandler<any>;
 
-  /* HACK -- Cat21: a site is answered also when the stored state cannot be read. Upstream:
+  /* HACK -- Cat21: a site is answered also when the stored state cannot be read, and one
+   * that is not connected hears so before a window opens. Upstream:
   if (handler) return await handler(request, port);
   */
-  if (handler) return await answerUnreadableState(request, port, () => handler(request, port));
+  if (handler) {
+    return await answerUnreadableState(request, port, () =>
+      answerUnconnected(request, port, () => handler(request, port))
+    );
+  }
 
   void sendMessageToOriginatingFrame(
     getOriginatingFrameFromPort(port),

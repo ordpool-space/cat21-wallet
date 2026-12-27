@@ -42,10 +42,11 @@ export function getTestSoftwareAccountDefaultWalletState(fingerprint = testFinge
         },
       },
     },
-    appPermissions: {
-      entities: {},
-      ids: [],
-    },
+    // HACK -- Cat21: the connected sites are no part of this state. Upstream:
+    // appPermissions: {
+    //   entities: {},
+    //   ids: [],
+    // },
     wallets: {
       ids: [fingerprint],
       entities: {

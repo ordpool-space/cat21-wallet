@@ -35,7 +35,6 @@ import { matchLocalStorageToWallet } from '@app/common/store-utils';
 
 import { activeSlice } from './active/active.slice';
 import { agentPolicySlice } from './agent-policy/agent-policy.slice';
-import { appPermissionsSlice } from './app-permissions/app-permissions.slice';
 import { stxChainSlice } from './chains/stx-chain.slice';
 import { inMemoryKeySlice } from './in-memory-key/in-memory-key.slice';
 import { manageTokensSlice } from './manage-tokens/manage-tokens.slice';
@@ -49,7 +48,6 @@ import { broadcastActionTypeToOtherFramesMiddleware } from './utils/broadcast-ac
 export interface LocalRootState {
   active: ReturnType<typeof activeSlice.reducer>;
   agentPolicy: ReturnType<typeof agentPolicySlice.reducer>;
-  appPermissions: ReturnType<typeof appPermissionsSlice.reducer>;
   chains: {
     stx: ReturnType<typeof stxChainSlice.reducer>;
   };
@@ -69,7 +67,6 @@ export type RootState = LocalRootState & PersistedState;
 const appReducer = combineReducers({
   active: activeSlice.reducer,
   agentPolicy: agentPolicySlice.reducer,
-  appPermissions: appPermissionsSlice.reducer,
   chains: combineReducers({
     stx: stxChainSlice.reducer,
   }),

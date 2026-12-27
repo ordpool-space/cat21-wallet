@@ -30,15 +30,7 @@ vi.mock('./rpc-helpers', () => ({
   trackRpcRequestError: vi.fn(),
   trackRpcRequestSuccess: vi.fn(),
 }));
-vi.mock('@shared/permissions/permission.helpers', () => ({
-  getPermissionsByOrigin: () => Promise.resolve(undefined),
-  hasRequestedAccountPermission: () => true,
-}));
-vi.mock('@shared/storage/get-root-state', () => ({
-  getRootState: () =>
-    Promise.resolve({ appPermissions: { entities: { 'app.example.com': { origin: 'app' } } } }),
-  sendMissingStateErrorToTab: vi.fn(),
-}));
+vi.mock('./connected-sites', () => ({ connectionOf: () => Promise.resolve(null) }));
 
 const id = 'req-1';
 const sites = {

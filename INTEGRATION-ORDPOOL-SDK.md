@@ -231,6 +231,22 @@ a new attempt is a new request.
 When the window closes while the transaction is being sent, the wallet asks the
 network for it first and answers with the txid when it is there.
 
+### Deliberate deviation from Leather: a site connects before it asks for more
+
+`signPsbt`, `signMessage`, `sendTransfer` and `open` answer only a site that is
+connected: one whose `getAddresses` the person approved. Every other request
+opens no window and is rejected with
+`error: { code: 16, message: 'This site is not connected. Call getAddresses first.' }`
+(`RpcErrorCode.UNAUTHENTICATED`). Leather asks for a connection for `open` only.
+
+- On code 16, call `getAddresses` and send the request again after its answer.
+- A connection is per scheme, host and port of the page, for every network. A
+  frame counts as the site it comes from. A frame in a sandbox without
+  `allow-same-origin` cannot connect: these methods and `getAddresses` open no
+  window for it and are rejected with code 16, `This page cannot be connected.`
+- The person can disconnect a site at any time; it counts from the next request on.
+- `getInfo` and `supportedMethods` need no connection.
+
 ### Deliberate deviation from Leather and WBIP003
 
 `getAddresses` sends each address's `descriptor` empty. A descriptor carries

@@ -4,6 +4,7 @@ export function isValidUrl(str: string) {
   return !!isWebUri(str);
 }
 
+/** @knipignore -- used by its spec alone. */
 export function getHostnameFromUrl(origin: string) {
   const url = new URL(origin);
   const hostname = url.hostname;

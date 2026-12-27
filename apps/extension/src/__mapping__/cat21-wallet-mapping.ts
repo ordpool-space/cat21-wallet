@@ -116,6 +116,7 @@ export const CAT21_WALLET_MAPPING: readonly MappingArea[] = [
         status: 'deliberate',
         ref: '-',
       },
+      { id: 'LRPC-25', value: 'UNAUTHENTICATED unless connected', status: 'deliberate', ref: '-' },
       { id: 'MCP-01', value: 'server/discover missing', status: 'open', ref: 'B-33' },
       { id: 'MCP-02', value: 'legacy initialize', status: 'match', ref: '-' },
       { id: 'MCP-03', value: '_meta not read', status: 'open', ref: 'B-33' },

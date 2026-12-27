@@ -43,7 +43,6 @@ export const persistConfig: PersistConfig<LocalRootState> & HiddenUntypeDeserial
     'analytics',
     'chains',
     'softwareKeys',
-    'appPermissions',
     'networks',
     'settings',
     'wallets',

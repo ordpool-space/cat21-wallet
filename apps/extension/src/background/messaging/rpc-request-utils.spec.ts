@@ -27,7 +27,7 @@ import {
 } from './rpc-request-utils';
 
 const mocks = vi.hoisted(() => ({
-  getPermissionsByOrigin: vi.fn(),
+  connectionOf: vi.fn(),
   sendMessage: vi.fn(),
   addWindowRemovedListener: vi.fn(),
   popup: vi.fn(),
@@ -42,9 +42,7 @@ vi.mock('@background/popup', () => ({
   popup: mocks.popup,
 }));
 
-vi.mock('@shared/permissions/permission.helpers', () => ({
-  getPermissionsByOrigin: mocks.getPermissionsByOrigin,
-}));
+vi.mock('./connected-sites', () => ({ connectionOf: mocks.connectionOf }));
 
 const hostname = 'app.example.com';
 const frameId = 42;
@@ -265,7 +263,7 @@ describe(originatingFrameOf.name, () => {
 describe('rpc-request-utils: the account a request names', () => {
   // The app was last connected with account 0; this request names account 3.
   beforeEach(() => {
-    mocks.getPermissionsByOrigin.mockResolvedValue({ accountIndex: 0, fingerprint: 'abcd1234' });
+    mocks.connectionOf.mockResolvedValue({ accountIndex: 0, fingerprint: 'abcd1234' });
   });
 
   test('keeps the account index a request names over the last connected one', async () => {

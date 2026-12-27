@@ -80,7 +80,9 @@ test.describe('Rpc: Open', () => {
       jsonrpc: '2.0',
       error: {
         code: 16,
-        message: 'Permission denied, user must first connect to the wallet',
+        // HACK -- Cat21: one answer for every request that needs a connection. Upstream:
+        // message: 'Permission denied, user must first connect to the wallet',
+        message: 'This site is not connected. Call getAddresses first.',
       },
     });
   });
