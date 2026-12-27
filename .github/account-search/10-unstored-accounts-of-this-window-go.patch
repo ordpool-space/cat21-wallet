@@ -1,0 +1,18 @@
+spec: src/app/store/software-keys/account-search.spec.tsx
+only: write was refused|another window stored
+count: 1
+red: write was refused
+
+diff --git a/apps/extension/src/app/store/software-keys/software-key.actions.ts b/apps/extension/src/app/store/software-keys/software-key.actions.ts
+index 5aca06bb3..eb1215fe0 100644
+--- a/apps/extension/src/app/store/software-keys/software-key.actions.ts
++++ b/apps/extension/src/app/store/software-keys/software-key.actions.ts
+@@ -347,7 +347,7 @@ export function searchForAccounts(search: AccountSearch): AppThunk {
+           const { root } = await lookAtStoredWallet();
+           assertStillOwn();
+           const known = Math.max(
+-            getState().chains.stx[fingerprint]?.highestAccountIndex ?? 0,
++            0,
+             lastAccountIndexIn(root, fingerprint) ?? 0
+           );
+           dispatch(

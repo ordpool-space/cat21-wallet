@@ -1,0 +1,18 @@
+spec: src/app/store/software-keys/account-search.spec.tsx
+only: later in the window of a request
+count: 1
+red: window of a request
+
+diff --git a/apps/extension/src/app/features/container/use-finish-account-search.ts b/apps/extension/src/app/features/container/use-finish-account-search.ts
+index a2f11ad3e..c5c8a2211 100644
+--- a/apps/extension/src/app/features/container/use-finish-account-search.ts
++++ b/apps/extension/src/app/features/container/use-finish-account-search.ts
+@@ -15,7 +15,7 @@ export function useFinishAccountSearch() {
+   const isUnlocked = useHasActiveInMemoryWalletSecretKey();
+ 
+   useEffect(() => {
+-    if (!isUnlocked || isRequestWindow()) return;
++    if (!isUnlocked) return;
+     void dispatch(finishAccountSearch(mainnetBitcoinClient));
+   }, [dispatch, isUnlocked]);
+ }

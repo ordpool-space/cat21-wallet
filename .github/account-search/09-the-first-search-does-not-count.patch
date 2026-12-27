@@ -1,0 +1,17 @@
+spec: src/app/store/software-keys/account-search.spec.tsx
+only: searched for once
+count: 1
+red: window of the restore
+
+diff --git a/apps/extension/src/app/store/software-keys/software-key.actions.ts b/apps/extension/src/app/store/software-keys/software-key.actions.ts
+index 5aca06bb3..e9d74ffa9 100644
+--- a/apps/extension/src/app/store/software-keys/software-key.actions.ts
++++ b/apps/extension/src/app/store/software-keys/software-key.actions.ts
+@@ -179,7 +179,6 @@ function setWalletEncryptionPassword(args: {
+       if (!isSameWallet) await removeLeftOver();
+     }
+     // The search that begins below is the one of this window.
+-    mayBeginAccountSearch();
+     // The wallet is stored. Whoever called reads a rejection as "not stored", so nothing
+     // from here on rejects.
+     if (!isSameWallet) {

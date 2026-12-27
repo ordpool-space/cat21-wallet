@@ -1,0 +1,31 @@
+spec: src/app/store/software-keys/account-search.spec.tsx
+only: wallet on testnet4
+count: 1
+red: wallet on testnet4
+
+diff --git a/apps/extension/src/app/features/container/use-finish-account-search.ts b/apps/extension/src/app/features/container/use-finish-account-search.ts
+index a2f11ad3e..580340e5e 100644
+--- a/apps/extension/src/app/features/container/use-finish-account-search.ts
++++ b/apps/extension/src/app/features/container/use-finish-account-search.ts
+@@ -1,6 +1,7 @@
+ import { useEffect } from 'react';
+ 
+ import { isRequestWindow } from '@app/common/request-window';
++import { useBitcoinClient } from '@app/query/bitcoin/clients/bitcoin-client';
+ import { mainnetBitcoinClient } from '@app/query/bitcoin/clients/mainnet-bitcoin-client';
+ import { useAppDispatch } from '@app/store';
+ import { finishAccountSearch } from '@app/store/chains/stx-chain.actions';
+@@ -12,10 +13,11 @@ import { useHasActiveInMemoryWalletSecretKey } from '@app/store/in-memory-key/in
+  */
+ export function useFinishAccountSearch() {
+   const dispatch = useAppDispatch();
++  const client = useBitcoinClient();
+   const isUnlocked = useHasActiveInMemoryWalletSecretKey();
+ 
+   useEffect(() => {
+     if (!isUnlocked || isRequestWindow()) return;
+-    void dispatch(finishAccountSearch(mainnetBitcoinClient));
+-  }, [dispatch, isUnlocked]);
++    void dispatch(finishAccountSearch(client));
++  }, [client, dispatch, isUnlocked]);
+ }

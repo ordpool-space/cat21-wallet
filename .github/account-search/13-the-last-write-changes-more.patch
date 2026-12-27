@@ -1,0 +1,17 @@
+spec: src/app/store/software-keys/account-search.spec.tsx
+only: changes nothing but
+count: 1
+red: changes nothing but
+
+diff --git a/apps/extension/src/app/store/chains/stx-chain.slice.ts b/apps/extension/src/app/store/chains/stx-chain.slice.ts
+index 462b7b478..0cd07bb5a 100644
+--- a/apps/extension/src/app/store/chains/stx-chain.slice.ts
++++ b/apps/extension/src/app/store/chains/stx-chain.slice.ts
+@@ -57,6 +57,7 @@ export const stxChainSlice = createSlice({
+     // HACK -- Cat21: see `isSearchOpen`.
+     endAccountSearch(state, action: PayloadAction<string>) {
+       delete state[action.payload]?.isSearchOpen;
++      if (state[action.payload]) state[action.payload].currentAccountStacksDescriptor = 'x';
+     },
+   },
+ 

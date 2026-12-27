@@ -1,0 +1,18 @@
+spec: src/app/store/software-keys/account-search.spec.tsx
+only: searched for once
+count: 2
+red: searched for once
+
+diff --git a/apps/extension/src/app/store/software-keys/software-key.actions.ts b/apps/extension/src/app/store/software-keys/software-key.actions.ts
+index 5aca06bb3..2b0ce73a8 100644
+--- a/apps/extension/src/app/store/software-keys/software-key.actions.ts
++++ b/apps/extension/src/app/store/software-keys/software-key.actions.ts
+@@ -385,7 +385,7 @@ let searchedId: string | null = null;
+ /** HACK -- Cat21: once in a window for each wallet, also when the search does not end. */
+ export function mayBeginAccountSearch() {
+   const walletId = ownWalletId();
+-  if (!walletId || searchedId === walletId) return false;
++  if (!walletId) return false;
+   searchedId = walletId;
+   return true;
+ }

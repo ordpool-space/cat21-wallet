@@ -1,0 +1,19 @@
+spec: src/app/store/software-keys/account-search.spec.tsx
+only: next opening when|step that stores
+count: 3
+red: next opening when|step that stores
+
+diff --git a/apps/extension/src/app/store/software-keys/software-key.actions.ts b/apps/extension/src/app/store/software-keys/software-key.actions.ts
+index 5aca06bb3..e47b575e2 100644
+--- a/apps/extension/src/app/store/software-keys/software-key.actions.ts
++++ b/apps/extension/src/app/store/software-keys/software-key.actions.ts
+@@ -151,9 +151,6 @@ function setWalletEncryptionPassword(args: {
+             }),
+           ]),
+       // Only a Secret Key this window made itself surely has no accounts from before.
+-      ...(restored === null && isMade(secretKey)
+-        ? []
+-        : [stxChainSlice.actions.openAccountSearch(fingerprint)]),
+     ];
+     const root = storedPartOf(stateAfter(getState(), actions));
+     /** From here on the wallet is stored, also when the person leaves the page. */

@@ -1,0 +1,26 @@
+spec: src/app/store/software-keys/account-search.spec.tsx
+only: site named testnet4
+count: 1
+red: site named testnet4
+
+diff --git a/apps/extension/src/app/common/hooks/use-key-actions.ts b/apps/extension/src/app/common/hooks/use-key-actions.ts
+index 595737e14..d84397000 100644
+--- a/apps/extension/src/app/common/hooks/use-key-actions.ts
++++ b/apps/extension/src/app/common/hooks/use-key-actions.ts
+@@ -24,6 +24,7 @@ import { forgetAddressScanFrontiers } from '@app/query/bitcoin/address-scan';
+ /* HACK -- Cat21: see `btcClient`. Upstream:
+ import { useBitcoinClient } from '@app/query/bitcoin/clients/bitcoin-client';
+ */
++import { useBitcoinClient } from '@app/query/bitcoin/clients/bitcoin-client';
+ import { mainnetBitcoinClient } from '@app/query/bitcoin/clients/mainnet-bitcoin-client';
+ import { useBnsV2Client } from '@app/query/stacks/bns/bns-v2-client';
+ import { useAppDispatch } from '@app/store';
+@@ -45,7 +46,7 @@ export function useKeyActions() {
+   /* HACK -- Cat21: it is asked for mainnet addresses, also in a window on another network. Upstream:
+   const btcClient = useBitcoinClient();
+   */
+-  const btcClient = mainnetBitcoinClient;
++  const btcClient = useBitcoinClient();
+   const stxClient = useStacksClient();
+   const bnsV2Client = useBnsV2Client();
+ 

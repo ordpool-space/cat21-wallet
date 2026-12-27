@@ -1,0 +1,17 @@
+spec: src/app/store/software-keys/account-search.spec.tsx
+only: next opening when|until a search
+count: 3
+red: next opening when|until a search
+
+diff --git a/apps/extension/src/app/features/container/use-finish-account-search.ts b/apps/extension/src/app/features/container/use-finish-account-search.ts
+index a2f11ad3e..3c126abd2 100644
+--- a/apps/extension/src/app/features/container/use-finish-account-search.ts
++++ b/apps/extension/src/app/features/container/use-finish-account-search.ts
+@@ -16,6 +16,6 @@ export function useFinishAccountSearch() {
+ 
+   useEffect(() => {
+     if (!isUnlocked || isRequestWindow()) return;
+-    void dispatch(finishAccountSearch(mainnetBitcoinClient));
++    void [dispatch, finishAccountSearch, mainnetBitcoinClient];
+   }, [dispatch, isUnlocked]);
+ }

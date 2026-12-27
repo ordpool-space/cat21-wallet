@@ -1,0 +1,17 @@
+spec: src/app/store/software-keys/account-search.spec.tsx
+only: until a search|changes nothing but
+count: 2
+red: until a search|changes nothing but
+
+diff --git a/apps/extension/src/app/store/software-keys/software-key.actions.ts b/apps/extension/src/app/store/software-keys/software-key.actions.ts
+index 5aca06bb3..195eb6614 100644
+--- a/apps/extension/src/app/store/software-keys/software-key.actions.ts
++++ b/apps/extension/src/app/store/software-keys/software-key.actions.ts
+@@ -365,7 +365,6 @@ export function searchForAccounts(search: AccountSearch): AppThunk {
+           // HACK -- Cat21: accounts that are not stored are searched for again.
+           if (!(await isOwnStateStored())) return;
+           assertStillOwn();
+-          dispatch(stxChainSlice.actions.endAccountSearch(fingerprint));
+         })
+         /* HACK -- Cat21: one failed probe rejects the whole lookup and no
+            account above the first is restored; say so instead of leaving an

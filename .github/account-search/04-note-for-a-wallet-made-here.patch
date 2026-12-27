@@ -1,0 +1,18 @@
+spec: src/app/store/software-keys/account-search.spec.tsx
+only: is not noted for a wallet
+count: 1
+red: is not noted
+
+diff --git a/apps/extension/src/app/store/software-keys/software-key.actions.ts b/apps/extension/src/app/store/software-keys/software-key.actions.ts
+index 5aca06bb3..58ba524c9 100644
+--- a/apps/extension/src/app/store/software-keys/software-key.actions.ts
++++ b/apps/extension/src/app/store/software-keys/software-key.actions.ts
+@@ -151,7 +151,7 @@ function setWalletEncryptionPassword(args: {
+             }),
+           ]),
+       // Only a Secret Key this window made itself surely has no accounts from before.
+-      ...(restored === null && isMade(secretKey)
++      ...(restored === null && isMade('')
+         ? []
+         : [stxChainSlice.actions.openAccountSearch(fingerprint)]),
+     ];

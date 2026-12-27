@@ -1,0 +1,18 @@
+spec: src/app/store/software-keys/account-search.spec.tsx
+only: were not stored
+count: 1
+red: were not stored
+
+diff --git a/apps/extension/src/app/store/software-keys/software-key.actions.ts b/apps/extension/src/app/store/software-keys/software-key.actions.ts
+index 5aca06bb3..40c2211f1 100644
+--- a/apps/extension/src/app/store/software-keys/software-key.actions.ts
++++ b/apps/extension/src/app/store/software-keys/software-key.actions.ts
+@@ -363,7 +363,7 @@ export function searchForAccounts(search: AccountSearch): AppThunk {
+             time: (end - start) / 1000 + ' seconds',
+           });
+           // HACK -- Cat21: accounts that are not stored are searched for again.
+-          if (!(await isOwnStateStored())) return;
++          await isOwnStateStored();
+           assertStillOwn();
+           dispatch(stxChainSlice.actions.endAccountSearch(fingerprint));
+         })

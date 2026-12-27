@@ -1,0 +1,18 @@
+spec: src/app/store/software-keys/account-search.spec.tsx
+only: entered after signing out
+count: 1
+red: entered after signing out
+
+diff --git a/apps/extension/src/app/pages/onboarding/sign-in/hooks/use-sign-in.ts b/apps/extension/src/app/pages/onboarding/sign-in/hooks/use-sign-in.ts
+index cbc12b8c6..2f63972b3 100644
+--- a/apps/extension/src/app/pages/onboarding/sign-in/hooks/use-sign-in.ts
++++ b/apps/extension/src/app/pages/onboarding/sign-in/hooks/use-sign-in.ts
+@@ -113,7 +113,7 @@ export function useSignIn(canReplace: boolean) {
+         dispatch(inMemoryKeyActions.generateWalletKey(parsedKeyInput));
+         // The person entered these words.
+         keepBackedUp(parsedKeyInput);
+-        forgetMade();
++        void forgetMade;
+         goToPassword();
+         return;
+       }

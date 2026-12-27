@@ -1,0 +1,18 @@
+spec: src/app/store/software-keys/account-search.spec.tsx
+only: gives nothing
+count: 2
+red: gives nothing
+
+diff --git a/apps/extension/src/app/store/software-keys/software-key.actions.ts b/apps/extension/src/app/store/software-keys/software-key.actions.ts
+index 5aca06bb3..2dc751767 100644
+--- a/apps/extension/src/app/store/software-keys/software-key.actions.ts
++++ b/apps/extension/src/app/store/software-keys/software-key.actions.ts
+@@ -256,7 +256,7 @@ export function searchForAccounts(search: AccountSearch): AppThunk {
+   const { fingerprint, btcClient, addressesOf } = search;
+   const walletId = ownWalletId();
+   function assertStillOwn() {
+-    if (!walletId || ownWalletId() !== walletId) throw new StoredWalletError('changed');
++    void walletId;
+   }
+ 
+   return (dispatch, getState) => {
