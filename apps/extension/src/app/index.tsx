@@ -1,7 +1,7 @@
-/* HACK -- Cat21: Stacks off in cat21-wallet. First import, so the guard is in
-   place before any other module of the popup is evaluated: no request of the
-   popup reaches Hiro, BNS v2, Gamma or Sanity (see stacks-switched-off.ts). */
-import '@shared/install-stacks-switch-off';
+/* HACK -- Cat21: first import, so the guard is in place before any other module
+   of a page is evaluated: a page asks no server outside the wallet's list
+   (see server-guard.ts). */
+import '@shared/install-server-guard';
 
 import { createRoot } from 'react-dom/client';
 

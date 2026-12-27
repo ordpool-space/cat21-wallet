@@ -1,21 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  type StacksSwitchOffScope,
-  StacksSwitchedOffError,
-  installStacksSwitchOff,
-  stacksRefusalsKey,
-  stacksSwitchedOffLogPrefix,
-} from './stacks-switched-off';
+  type GuardedScope,
+  ServerRefusedError,
+  installServerGuard,
+  serverRefusalsKey,
+  serverRefusedLogPrefix,
+} from './server-guard';
 
 /**
- * The backstop of the Stacks switch-off: whatever client builds a request to
+ * The guard and the servers of Stacks: whatever client builds a request to
  * Hiro, BNS v2, Gamma, ALEX or Sanity, it is refused before it is sent. Each scope
  * here is a fresh object, so the native `fetch` / `open` it wraps is a mock
  * that records whether a request left.
  *
  * The Stacks URLs are requests the upstream Leather code builds for a mainnet
- * account; the others are hosts the wallet keeps using.
+ * account; the others are servers of the wallet.
  */
 
 const STACKS_URLS = [
@@ -35,18 +35,20 @@ const STACKS_URLS = [
   'https://api.leather.io./',
   'https://alexlab.co./',
   'https://alexgo.io./',
+  // Not of Stacks, and not on the list either.
+  'https://images.leather.io/tokens/sbtc.svg',
+  'https://notgamma.io/x',
+  'https://hiro.so.example.org/x',
+  'https://api.ordpool.space./x',
 ];
 
 const BITCOIN_URLS = [
   'https://api.ordpool.space/api/v1/prices',
   'https://ord.cat21.space/address/bc1q530dz4h80kwlzywlhx2qn0k6vdtftd93c499yq',
-  // Token icons are image loads in the wallet, which this guard does not judge.
-  'https://images.leather.io/tokens/sbtc.svg',
-  // Suffix match on a label boundary only: these merely end in the same letters.
-  'https://notgamma.io/x',
-  'https://hiro.so.example.org/x',
-  'https://api.ordpool.space./x',
 ];
+
+/** What the guard adds to every `fetch`. */
+const namesNobody = { credentials: 'omit', referrerPolicy: 'no-referrer' };
 
 class FakeXhr {
   static opened: string[] = [];
@@ -64,8 +66,8 @@ function makeScope() {
     fetch: nativeFetch,
     XMLHttpRequest: class extends FakeXhr {},
     location: { href: 'chrome-extension://abc/index.html' },
-  } satisfies StacksSwitchOffScope;
-  installStacksSwitchOff(scope);
+  } satisfies GuardedScope;
+  installServerGuard(scope);
   return { scope, nativeFetch };
 }
 
@@ -77,74 +79,75 @@ afterEach(() => {
   consoleError.mockRestore();
 });
 
-describe('installStacksSwitchOff: fetch', () => {
+describe('installServerGuard: fetch', () => {
   it.each(STACKS_URLS)('refuses %s without sending it and logs the refusal', async url => {
     const { scope, nativeFetch } = makeScope();
     const parsed = new URL(url);
     await expect(scope.fetch(url)).rejects.toEqual(
-      new StacksSwitchedOffError(`${parsed.origin}${parsed.pathname}`)
+      new ServerRefusedError(`${parsed.origin}${parsed.pathname}`)
     );
     expect(nativeFetch).toHaveBeenCalledTimes(0);
     expect(consoleError).toHaveBeenCalledWith(
-      `${stacksSwitchedOffLogPrefix} ${parsed.origin}${parsed.pathname}`
+      `${serverRefusedLogPrefix} ${parsed.origin}${parsed.pathname}`
     );
   });
 
   it('refuses a Request object and a URL object', async () => {
     const { scope, nativeFetch } = makeScope();
     await expect(scope.fetch(new Request(STACKS_URLS[0]))).rejects.toBeInstanceOf(
-      StacksSwitchedOffError
+      ServerRefusedError
     );
-    await expect(scope.fetch(new URL(STACKS_URLS[3]))).rejects.toBeInstanceOf(
-      StacksSwitchedOffError
-    );
+    await expect(scope.fetch(new URL(STACKS_URLS[3]))).rejects.toBeInstanceOf(ServerRefusedError);
     expect(nativeFetch).toHaveBeenCalledTimes(0);
   });
 
-  it.each(BITCOIN_URLS)('passes %s through to the native fetch unchanged', async url => {
-    const { scope, nativeFetch } = makeScope();
-    const init = { method: 'GET' };
-    const response = await scope.fetch(url, init);
-    expect(await response.text()).toBe('ok');
-    expect(nativeFetch).toHaveBeenCalledTimes(1);
-    expect(nativeFetch).toHaveBeenCalledWith(url, init);
-  });
+  it.each(BITCOIN_URLS)(
+    'passes %s through to the native fetch, without cookies and referrer',
+    async url => {
+      const { scope, nativeFetch } = makeScope();
+      const init = { method: 'GET' };
+      const response = await scope.fetch(url, init);
+      expect(await response.text()).toBe('ok');
+      expect(nativeFetch).toHaveBeenCalledTimes(1);
+      expect(nativeFetch).toHaveBeenCalledWith(url, { ...init, ...namesNobody });
+    }
+  );
 
   it('records each refusal on the scope, where the e2e fixture reads it', async () => {
     const { scope } = makeScope();
-    await expect(scope.fetch(STACKS_URLS[0])).rejects.toBeInstanceOf(StacksSwitchedOffError);
+    await expect(scope.fetch(STACKS_URLS[0])).rejects.toBeInstanceOf(ServerRefusedError);
     expect(() => new scope.XMLHttpRequest().open('GET', STACKS_URLS[3])).toThrow(
-      StacksSwitchedOffError
+      ServerRefusedError
     );
     const first = new URL(STACKS_URLS[0]);
     const second = new URL(STACKS_URLS[3]);
-    expect(Reflect.get(scope, stacksRefusalsKey)).toEqual([
-      `${stacksSwitchedOffLogPrefix} ${first.origin}${first.pathname}`,
-      `${stacksSwitchedOffLogPrefix} ${second.origin}${second.pathname}`,
+    expect(Reflect.get(scope, serverRefusalsKey)).toEqual([
+      `${serverRefusedLogPrefix} ${first.origin}${first.pathname}`,
+      `${serverRefusedLogPrefix} ${second.origin}${second.pathname}`,
     ]);
   });
 
   it('passes a relative extension URL through', async () => {
     const { scope, nativeFetch } = makeScope();
     await scope.fetch('/assets/logo.svg');
-    expect(nativeFetch).toHaveBeenCalledWith('/assets/logo.svg', undefined);
+    expect(nativeFetch).toHaveBeenCalledWith('/assets/logo.svg', namesNobody);
   });
 
   it('installs once per scope, so a second call does not wrap twice', async () => {
     const { scope, nativeFetch } = makeScope();
     const wrapped = scope.fetch;
-    installStacksSwitchOff(scope);
+    installServerGuard(scope);
     expect(scope.fetch).toBe(wrapped);
     await scope.fetch(BITCOIN_URLS[0]);
     expect(nativeFetch).toHaveBeenCalledTimes(1);
   });
 });
 
-describe('installStacksSwitchOff: XMLHttpRequest (axios in the popup)', () => {
+describe('installServerGuard: XMLHttpRequest (axios in the popup)', () => {
   it.each(STACKS_URLS)('open() throws for %s and nothing is opened', url => {
     const { scope } = makeScope();
     const request = new scope.XMLHttpRequest();
-    expect(() => request.open('GET', url)).toThrow(StacksSwitchedOffError);
+    expect(() => request.open('GET', url)).toThrow(ServerRefusedError);
     expect(FakeXhr.opened).toEqual([]);
   });
 
@@ -158,9 +161,9 @@ describe('installStacksSwitchOff: XMLHttpRequest (axios in the popup)', () => {
     const nativeFetch = vi.fn((_input: RequestInfo | URL, _init?: RequestInit) =>
       Promise.resolve(new Response('ok'))
     );
-    const scope: StacksSwitchOffScope = { fetch: nativeFetch };
-    installStacksSwitchOff(scope);
-    await expect(scope.fetch(STACKS_URLS[0])).rejects.toBeInstanceOf(StacksSwitchedOffError);
+    const scope: GuardedScope = { fetch: nativeFetch };
+    installServerGuard(scope);
+    await expect(scope.fetch(STACKS_URLS[0])).rejects.toBeInstanceOf(ServerRefusedError);
     expect(nativeFetch).toHaveBeenCalledTimes(0);
   });
 });
@@ -178,20 +181,20 @@ describe('Leather’s API is switched off', () => {
     const { scope, nativeFetch } = makeScope();
     const parsed = new URL(url);
     await expect(scope.fetch(url)).rejects.toEqual(
-      new StacksSwitchedOffError(`${parsed.origin}${parsed.pathname}`)
+      new ServerRefusedError(`${parsed.origin}${parsed.pathname}`)
     );
     expect(nativeFetch).toHaveBeenCalledTimes(0);
   });
 
   it.each(LEATHER_API_URLS)('XHR open() throws for %s and nothing is opened', url => {
     const { scope } = makeScope();
-    expect(() => new scope.XMLHttpRequest().open('GET', url)).toThrow(StacksSwitchedOffError);
+    expect(() => new scope.XMLHttpRequest().open('GET', url)).toThrow(ServerRefusedError);
     expect(FakeXhr.opened).toEqual([]);
   });
 
   it('a refusal logs the origin and path only, never the query', async () => {
     const { scope } = makeScope();
-    await expect(scope.fetch(LEATHER_API_URLS[1])).rejects.toBeInstanceOf(StacksSwitchedOffError);
-    expect(String(Reflect.get(scope, stacksRefusalsKey))).not.toContain('pageSize');
+    await expect(scope.fetch(LEATHER_API_URLS[1])).rejects.toBeInstanceOf(ServerRefusedError);
+    expect(String(Reflect.get(scope, serverRefusalsKey))).not.toContain('pageSize');
   });
 });

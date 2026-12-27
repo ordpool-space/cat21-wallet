@@ -36,7 +36,6 @@ const exceptions: [string, string, string][] = [
     // it; nothing of it is kept. Another name needs a run on a device first.
     'the name of the policy a Ledger device is asked to register',
   ],
-  ['apps/extension/src/shared/stacks-switched-off.ts', 'api.leather.io', hostName],
   [onboardingHooks, 'leather.io', hostName],
   [onboardingHooks, 'app.leather.io', hostName],
   [onboardingHooks, 'app.staging.leather.io', hostName],

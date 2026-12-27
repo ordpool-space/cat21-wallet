@@ -57,6 +57,8 @@ apps/extension/src/shared/wallet-servers.spec.ts|'https://mempool.space/testnet4
 apps/extension/src/shared/wallet-servers.spec.ts|'https://mempool.space/testnet4/api/%2e%2e/%2e%2e/api/address/bc1q',|spec of the table of servers: the test paths are listed, mainnet's is refused
 apps/extension/src/shared/wallet-servers.spec.ts|'http://mempool.space/testnet4/api/address/tb1q',|spec of the table of servers: the test paths are listed, mainnet's is refused
 apps/extension/src/shared/wallet-servers.spec.ts|'packages/constants/src/index.ts https://mempool.space',|spec of the table of servers: names the base of the test networks' explorer links as an address the wallet never asks
+apps/extension/src/shared/server-guard.spec.ts|'https://mempool.space/api/address/bc1q',|spec of the guard: mainnet's path at mempool is refused
+apps/extension/src/shared/server-guard.spec.ts|expect(() => new scope.WebSocket('wss://mempool.space/api/v1/ws')).toThrow(ServerRefusedError);|spec of the guard: mainnet's socket at mempool is refused
 apps/extension/src/background/monitors/address-monitors/bitcoin-transaction-monitor/monitor-sockets.spec.ts|expect(monitorSocketUrl('https://mempool.space/api')).toBeNull();|spec: no socket on mempool.space for mainnet
 packages/query/src/bitcoin/clients/bitcoin-client.spec.ts|['test3', 'https://mempool.space/testnet/api/v1/fees/precise'],|spec of the test-network routing; testnet path: the public test APIs of testnet3, testnet4 and signet, which HQ CLAUDE.md allows
 packages/query/src/bitcoin/clients/bitcoin-client.spec.ts|['test4', 'https://mempool.space/testnet4/api/v1/fees/precise'],|spec of the test-network routing; testnet path: the public test APIs of testnet3, testnet4 and signet, which HQ CLAUDE.md allows

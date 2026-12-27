@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-import { serverFor } from '@leather.io/models';
+import { isListedServer, serverFor } from '@leather.io/models';
 
 import { AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY } from '@shared/storage/agent-limits-keys';
 import { goesWithWallet } from '@shared/storage/goes-with-wallet';
@@ -2963,8 +2963,8 @@ describe('iter 12g-prep3: decodeWalletProbeState fail-closed contract', () => {
 
 describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or Sanity', () => {
   // The Stacks plumbing inherited from Leather sends nothing. Two layers: the
-  // guard in src/shared/stacks-switched-off.ts refuses every fetch and XHR to
-  // those hosts in the popup and the service worker, and every caller and
+  // guard in src/shared/server-guard.ts refuses every server outside the table,
+  // those hosts too, in the pages and the service worker, and every caller and
   // surface the wallet renders is switched off at its source, so the guard
   // never has to fire and no Stacks number or link is shown. An upstream
   // Leather sync that restores any of these lines turns this block red.
@@ -2981,26 +2981,34 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
       .replace(/^\s*\/\/.*$/gm, '');
   }
 
-  it('the guard covers the switched-off hosts', () => {
-    const src = code('src/shared/stacks-switched-off.ts');
-    expect(src).toMatch(
-      /switchedOffHostSuffixes = \[\s*'hiro\.so',\s*'bnsv2\.com',\s*'gamma\.io',\s*'sanity\.io',\s*'api\.leather\.io',\s*'alexlab\.co',\s*'alexgo\.io',?\s*\]/
+  it('the guard refuses the switched-off hosts', () => {
+    const hosts = [
+      'hiro.so',
+      'bnsv2.com',
+      'gamma.io',
+      'sanity.io',
+      'api.leather.io',
+      'alexlab.co',
+      'alexgo.io',
+    ];
+    const asked = hosts.flatMap(host => [`https://${host}/x`, `https://api.${host}/x`]);
+    expect(asked.filter(url => isListedServer(url))).toEqual([]);
+    expect(code('src/shared/server-guard.ts')).toContain('isListedServer(url.href)');
+    expect(code('src/shared/stacks-switched-off.ts')).toContain(
+      'export const stacksSwitchedOff = true;'
     );
-    expect(src).toContain('export const stacksSwitchedOff = true;');
   });
 
   it.each(['src/app/index.tsx', 'src/background/background.ts'])(
     '%s installs the guard with its first import',
     entry => {
       const firstImport = code(entry).match(/^import .*$/m);
-      expect(firstImport?.[0]).toBe("import '@shared/install-stacks-switch-off';");
+      expect(firstImport?.[0]).toBe("import '@shared/install-server-guard';");
     }
   );
 
   it('the install module installs the guard', () => {
-    expect(code('src/shared/install-stacks-switch-off.ts')).toMatch(
-      /^installStacksSwitchOff\(\);$/m
-    );
+    expect(code('src/shared/install-server-guard.ts')).toMatch(/^installServerGuard\(\);$/m);
   });
 
   it('account addresses carry no Stacks address, so the services skip their Stacks half', () => {
@@ -3277,10 +3285,10 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
 
   it('the e2e fixture fails a test whose run hit the guard, in a page or the service worker', () => {
     const src = code('tests/fixtures/fixtures.ts');
-    expect(src).toContain('text.startsWith(stacksSwitchedOffLogPrefix)');
+    expect(src).toContain('text.startsWith(serverRefusedLogPrefix)');
     expect(src).toContain('for (const worker of context.serviceWorkers()) {');
-    expect(src).toMatch(/worker\.evaluate\([\s\S]*?stacksRefusalsKey/);
-    expect(src).toContain('if (refusedStacks.length > 0) {');
+    expect(src).toMatch(/worker\.evaluate\([\s\S]*?serverRefusalsKey/);
+    expect(src).toContain('if (refusedServers.length > 0) {');
   });
 });
 
@@ -4344,8 +4352,8 @@ describe('no request reaches Leather’s API: coins and history come address by 
   // No descriptor, xpub or client id leaves the wallet. It derives its
   // addresses itself and asks the network's own Esplora API one address per
   // request
-  // (packages/services/src/infrastructure/api/esplora/); the backstop refuses
-  // Leather's API hosts (src/shared/stacks-switched-off.ts).
+  // (packages/services/src/infrastructure/api/esplora/); the guard refuses
+  // Leather's API hosts, as every server outside the table (src/shared/server-guard.ts).
 
   it('the manifest host list carries no leather.io host', async () => {
     const { default: generateManifest } = await import('../../scripts/generate-manifest.js');
@@ -4356,9 +4364,9 @@ describe('no request reaches Leather’s API: coins and history come address by 
     ).toEqual([]);
   });
 
-  it('the backstop refuses api.leather.io and its subdomains', () => {
-    const src = liveCode(read(join(EXTENSION_ROOT, 'src/shared/stacks-switched-off.ts')));
-    expect(src).toMatch(/switchedOffHostSuffixes = \[[^\]]*'api\.leather\.io'[^\]]*\]/u);
+  it('the guard refuses api.leather.io and its subdomains', () => {
+    const asked = ['https://api.leather.io/v1/x', 'https://staging.api.leather.io/v1/x'];
+    expect(asked.filter(url => isListedServer(url))).toEqual([]);
   });
 
   it.each([
