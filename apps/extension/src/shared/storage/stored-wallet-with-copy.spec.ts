@@ -971,6 +971,12 @@ describe.each(Object.entries(refusedChanges))('%s', (_, refusal) => {
   it.todo('comes back from the copy with the new password, not with the old one');
 });
 
+describe('the copy of the stored wallet', () => {
+  it.todo('is made at the next start when there is none, and by none for a Ledger');
+  it.todo('is made with a new wallet, and gets every name its list misses at a start');
+  it.todo('is not written over when it cannot be read any more once the new wallet is stored');
+});
+
 describe('a wallet that comes back from its copy', () => {
   const rest = { 'cat21:spend-ledger': { sats: 900 }, logs: ['a line'] };
 
@@ -1138,6 +1144,7 @@ describe('no wallet, nothing says why, and the copy gives no answer', () => {
 describe('a wallet that was stored while nobody could read the copy', () => {
   it.todo('is noted as such in the write that stores it: made, restored or a Ledger connected');
   it.todo('is not noted when the copy could be read');
+  it.todo('is refused when nothing says that no wallet is stored on purpose');
   it.todo('opens when the copy answers with another wallet, after "Sign out" of a damaged one too');
   it.todo('has that other wallet put aside before its own copy is made, and once only');
   it.todo('opens, and keeps the copy and the note, when that wallet cannot be put aside');
@@ -1156,6 +1163,7 @@ describe('a copy that cannot be read', () => {
 });
 
 describe('what was put aside', () => {
+  it.todo('is there once, also when the start is broken off before the new copy is made');
   it.todo('is the whole content with the fingerprint of the wallet in it, so it can be read again');
   const aside = { 'cat21:put-aside:1': { fingerprints: ['another'], content: B } };
   it('goes in the call that deletes the own wallet, also when another wallet is in it', async () => {
