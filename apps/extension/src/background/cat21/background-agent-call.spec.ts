@@ -3370,3 +3370,11 @@ describe('a stored state that cannot be read any more once the agent signed', ()
     }
   );
 });
+
+describe('the end of a call without a window', () => {
+  it.todo('over at the start: nothing is read, signed or booked, and the agent hears so');
+  it.todo('over while it is signed: nothing leaves, and the agent hears so');
+  it.todo('it left before the end: the agent hears of what was sent');
+  it.todo('a bid or an ask that may be out is never said to be unsent');
+  it.todo('a bid that ran out of time is posted by the next call, signed and booked once');
+});

@@ -4321,6 +4321,12 @@ describe('an action an agent asks for and a person confirms', () => {
       }, 40_000);
     });
 
+    it.todo('over while it is open: it says so, nothing is approved, and Close closes it');
+    it.todo('over, then loaded again: it says so, not only that it expired');
+    it.todo('signed past the end: the agent heard that nothing was sent, and nothing leaves');
+    it.todo('about to leave right before the end: it leaves, and the agent hears so');
+    it.todo('may have left in another window: it never says that nothing was sent');
+
     it('cancelled while another window still checks: that one signs and books nothing', async () => {
       const { agent, first, otherButton } = await twoWindows();
       const { limits } = mocks;

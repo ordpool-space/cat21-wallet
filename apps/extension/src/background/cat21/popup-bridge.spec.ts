@@ -322,3 +322,11 @@ describe('what a request sends', () => {
     });
   });
 });
+
+describe("the end of an agent's request", () => {
+  it.todo('is 50 seconds after its call arrived: no window gets it any more, and it claims nothing');
+  it.todo('is none for a request of a person, and none for one that names no time');
+  it.todo('is none once something may have left');
+  it.todo('marks it as unsent for a window that finds it over, and says so again after that');
+  it.todo('is not told of one that is gone, may have left, or still runs');
+});

@@ -278,3 +278,12 @@ describe('relayNmhMessageThroughPopup', () => {
     ]);
   });
 });
+
+describe("the end of an agent's request", () => {
+  it.todo('the person did not answer: nothing is sent, and the agent hears so once');
+  it.todo('something may have left: the agent waits for the window');
+  it.todo('nothing tells whether something left: the agent hears that, and never that nothing was sent');
+  it.todo('it counts from the arrival, not from the window');
+  it.todo('over before a window opens: none opens, and the agent hears so');
+  it.todo('the mark stays until the window is closed, and goes at once without a window');
+});

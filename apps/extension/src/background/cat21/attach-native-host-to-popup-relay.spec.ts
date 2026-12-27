@@ -984,3 +984,8 @@ describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_bi
     }
   });
 });
+
+describe('the time a call arrived', () => {
+  it.todo('is handed to a call that waited in the queue');
+  it.todo('is the one before the bid was read, for an accept in a window and without one');
+});
