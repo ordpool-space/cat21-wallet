@@ -405,20 +405,58 @@ describe('the page with the Secret Key', { timeout: 60_000 }, () => {
   }
   /** The password page of the wallet, not the field of the page itself, and without a reason. */
   async function expectPasswordAsked() {
-    await waitFor(() => {
-      expect(pathOfWindow()).toBe(RouteUrls.Unlock);
-      expect(passwordField()).not.toBeNull();
-    });
+    // The storage has three seconds to answer.
+    await waitFor(
+      () => {
+        expect(pathOfWindow()).toBe(RouteUrls.Unlock);
+        expect(passwordField()).not.toBeNull();
+      },
+      { timeout: 10_000 }
+    );
     expect(screen.queryByTestId('not-signed-notice')).toBeNull();
     expect(wordsOnPage()).toBe('');
   }
 
-  const changes: Record<string, () => Promise<unknown>> = {
+  /** Every look at the lock is over then, also one the storage does not answer. */
+  async function pastTheLimit() {
+    await act(() => new Promise(resolve => setTimeout(resolve, 3_500)));
+  }
+  async function showWords() {
+    await openKeyPage();
+    pressShow();
+    await waitFor(() => expect(wordsOnPage()).toBe(words));
+  }
+  function expectWordsStay() {
+    expect(pathOfWindow()).toBe(RouteUrls.ViewSecretKey);
+    expect(wordsOnPage()).toBe(words);
+  }
+
+  /** From now on the storage says nothing about the unlock, until the test has it answer. */
+  function holdAnswers() {
+    const { session } = browser.chromeStorage;
+    const { get } = session;
+    const held: (() => Promise<unknown>)[] = [];
+    session.get = (...parts: Parameters<typeof get>) =>
+      parts[0] === UNLOCK_ID_KEY
+        ? new Promise(resolve => held.push(async () => resolve(await get(...parts))))
+        : get(...parts);
+    return async function answerNow() {
+      session.get = get;
+      expect(held).toHaveLength(1);
+      await act(async () => {
+        for (const answer of held) await answer();
+      });
+    };
+  }
+
+  const locks: Record<string, () => Promise<unknown>> = {
     'the wallet was locked': lockUnheard,
     async 'the wallet was locked and unlocked elsewhere'() {
       await lockUnheard();
       await unlockElsewhere();
     },
+  };
+  const noAnswers: Record<string, () => Promise<unknown>> = {
     'the session cannot be read'() {
       const { session } = browser.chromeStorage;
       const { get } = session;
@@ -426,7 +464,12 @@ describe('the page with the Secret Key', { timeout: 60_000 }, () => {
         parts[0] === UNLOCK_ID_KEY ? Promise.reject(new Error('no answer')) : get(...parts);
       return Promise.resolve();
     },
+    'the session never answers'() {
+      holdAnswers();
+      return Promise.resolve();
+    },
   };
+  const changes = { ...locks, ...noAnswers };
 
   it('shows and copies the words of an open wallet', async () => {
     await openKeyPage();
@@ -450,18 +493,62 @@ describe('the page with the Secret Key', { timeout: 60_000 }, () => {
       expect(drawn.filter(part => part.includes('winner'))).toEqual([]);
       expect(copies).toEqual([]);
     });
+  });
 
+  describe.each(Object.entries(locks))('once %s', (_, change) => {
     it.each([
       ['the window has the focus again', () => fireEvent.focus(window)],
       ['the window is seen again', () => fireEvent(document, new Event('visibilitychange'))],
+      ['they are to be copied', pressCopy],
     ])('takes the words away that are shown, when %s', async (_when, comeBack) => {
-      await openKeyPage();
-      pressShow();
-      await waitFor(() => expect(wordsOnPage()).toBe(words));
+      await showWords();
       await change();
       comeBack();
       await expectPasswordAsked();
+      expect(copies).toEqual([]);
     });
+  });
+
+  it.each(Object.entries(noAnswers))(
+    'keeps the words that are shown, and copies none, once %s',
+    async (_, change) => {
+      await showWords();
+      await change();
+      fireEvent.focus(window);
+      await pastTheLimit();
+      expectWordsStay();
+      pressCopy();
+      await pastTheLimit();
+      expectWordsStay();
+      expect(copies).toEqual([]);
+    }
+  );
+
+  it.each([
+    ['shows', pressShow],
+    ['copies', pressCopy],
+  ])('%s no word when the session answers after the password is asked', async (_what, press) => {
+    await openKeyPage();
+    const answerNow = holdAnswers();
+    drawn.length = 0;
+    press();
+    await expectPasswordAsked();
+    // The wallet is still in the same unlock, so the late answer is a yes.
+    await answerNow();
+    await expectPasswordAsked();
+    noteWhatIsLeft();
+    expect(drawn.filter(part => part.includes('winner'))).toEqual([]);
+    expect(copies).toEqual([]);
+  });
+
+  it('keeps the words that are shown when the session tells of the lock too late', async () => {
+    await showWords();
+    await lockUnheard();
+    const answerNow = holdAnswers();
+    fireEvent.focus(window);
+    await pastTheLimit();
+    await answerNow();
+    expectWordsStay();
   });
 
   it('keeps the words a person has shown who leaves the window and comes back', async () => {

@@ -1,4 +1,5 @@
 import { oldWindow } from '@shared/storage/wallet-of-window';
+import { within } from '@shared/storage/within';
 
 import { store } from '@app/store';
 import { inMemoryKeyActions } from '@app/store/in-memory-key/in-memory-key.actions';
@@ -29,16 +30,36 @@ function askForPassword() {
   store.dispatch(inMemoryKeyActions.forgetWalletKeys());
 }
 
+/** How long a person waits for the storage before its answer counts as missing. */
+const LOCK_LIMIT_MS = 3_000;
+
 /**
- * Whether the stored Secret Key may still be shown or copied here: only in the unlock this window
- * has its keys from. It can have missed a lock, also when the wallet was unlocked again since.
- * Otherwise, and when the storage does not answer, the password is asked, and what was shown is
- * gone with its page. No reason is given there, since nothing was to be signed.
+ * Whether the wallet is still in the unlock this window has its keys from. It can have missed a
+ * lock, also when the wallet was unlocked again since. `unsure` when the storage does not say.
  */
-export async function mayShowStoredKey() {
-  const isOpen = await isStillIn(unlockOfWindow()).catch(() => false);
-  if (!isOpen) askForPassword();
-  return isOpen;
+function lockOfWindow(): Promise<'open' | 'locked' | 'unsure'> {
+  async function look() {
+    return (await isStillIn(unlockOfWindow())) ? 'open' : 'locked';
+  }
+  return within(LOCK_LIMIT_MS, 'reading the lock', look()).catch(() => 'unsure');
+}
+
+/**
+ * Whether the stored Secret Key may be shown or copied here: only while the wallet is surely open.
+ * Otherwise the password is asked, and what was shown is gone with its page. No reason is given
+ * there, since nothing was to be signed. Words a person already sees go only for a sure lock:
+ * they can be the last place these words are read in.
+ */
+export async function mayShowStoredKey(areShown: boolean) {
+  const lock = await lockOfWindow();
+  if (lock === 'open') return true;
+  if (lock === 'locked' || !areShown) askForPassword();
+  return false;
+}
+
+/** For words that are shown when a person comes back to the window. */
+export async function hideStoredKeyIfLocked() {
+  if ((await lockOfWindow()) === 'locked') askForPassword();
 }
 
 /**

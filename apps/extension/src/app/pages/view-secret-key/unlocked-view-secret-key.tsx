@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 
 // HACK -- Cat21: see their uses below.
-import { mayShowStoredKey } from '@app/common/after-other-window';
+import { hideStoredKeyIfLocked, mayShowStoredKey } from '@app/common/after-other-window';
 import { usePhraseOnScreen } from '@app/common/phrase-on-screen';
 import { Content } from '@app/components/layout';
 import { Header } from '@app/components/layout/headers/header';
@@ -23,7 +23,7 @@ export function UnlockedViewSecretKey() {
      comes back to it. */
   useEffect(() => {
     function look() {
-      if (document.visibilityState !== 'hidden') void mayShowStoredKey();
+      if (document.visibilityState !== 'hidden') void hideStoredKeyIfLocked();
     }
     window.addEventListener('focus', look);
     document.addEventListener('visibilitychange', look);

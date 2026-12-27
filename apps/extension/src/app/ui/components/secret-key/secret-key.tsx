@@ -23,7 +23,7 @@ interface SecretKeyProps {
    * HACK -- Cat21: asked right before the words are shown or copied. Left out for a Secret Key
    * that is stored nowhere yet: no password protects it, so there is no lock to ask about.
    */
-  mayGive?(): Promise<boolean>;
+  mayGive?(areShown: boolean): Promise<boolean>;
 }
 export function SecretKey({ secretKey, mayGive }: SecretKeyProps) {
   const { onCopy, hasCopied } = useClipboard(secretKey || '');
@@ -64,7 +64,7 @@ export function SecretKey({ secretKey, mayGive }: SecretKeyProps) {
   }
   // HACK -- Cat21: see `mayGive`.
   async function giveWords(give: () => void) {
-    if (mayGive && !(await mayGive())) return;
+    if (mayGive && !(await mayGive(showSecretKey))) return;
     give();
   }
   function onBackedUpSecretKey() {
