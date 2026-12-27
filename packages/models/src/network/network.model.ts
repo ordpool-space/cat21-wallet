@@ -9,9 +9,6 @@ export const HIRO_API_BASE_URL_MAINNET = 'https://api.hiro.so';
 export const HIRO_API_BASE_URL_TESTNET = 'https://api.testnet.hiro.so';
 export const HIRO_API_BASE_URL_NAKAMOTO_TESTNET = 'https://api.nakamoto.testnet.hiro.so';
 
-export const HIRO_API_BASE_URL_MAINNET_EXTENDED = 'https://api.hiro.so/extended/v1';
-export const HIRO_API_BASE_URL_TESTNET_EXTENDED = 'https://api.testnet.hiro.so/extended';
-
 /* HACK -- Cat21: the Bitcoin API (REST and broadcast) is ordpool's on
    mainnet and mempool.space's public paths on the test networks, never
    Leather's own mempool instance. The upstream lines below write that host as
