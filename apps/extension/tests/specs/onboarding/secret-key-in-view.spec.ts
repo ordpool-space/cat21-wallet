@@ -52,6 +52,8 @@ async function openStored(page: Page) {
   }, RouteUrls.ViewSecretKey);
   await page.getByTestId(SettingsSelectors.EnterPasswordInput).fill(TEST_PASSWORD);
   await page.getByTestId(SettingsSelectors.UnlockWalletBtn).click();
+  // The key is stretched from the password first. That can last longer than an expectation waits.
+  await showButton(page).waitFor();
 }
 
 const pages = [
