@@ -87,6 +87,14 @@ describe('the query cache in the storage of the extension', () => {
     expect(items.get(CACHE_KEY)).toBe(stored);
   });
 
+  it('is restored with the answers of queries the wallet has no more', async () => {
+    storeCache('2', ['btc-utxos', 'binance-market-data-BTC', 'coin-gecko-market-data-BTC']);
+    const queryClient = await start();
+    await untilStored();
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(queryClient.getQueryData(PRICE_KEY)).toBe(100_000);
+  });
+
   it('is removed at the start when another version stored it', async () => {
     storeCache('1', []);
     const queryClient = await start();
