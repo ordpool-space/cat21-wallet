@@ -28,9 +28,9 @@ const NOT_FOUND =
 const OTHER_NETWORK = 'The wallet and the orderbook are on different networks.';
 
 /**
- * The listed refusals that cat21-indexer 7d9a5c93f1a730ebc99e0e204c4991db6d5e0d5a answers
+ * The listed refusals that cat21-indexer 87a68d3bf0d4405c51cab590f3425d9eb88b9363 answers
  * before it stores a bid, with their status and what the person and the agent read. Read from its
- * source on 2026-12-25. `funding-too-many-inputs` is not listed and leaves the outcome open.
+ * source on 2026-12-27.
  */
 const ANSWERS: Record<BidRefusalCode, readonly [status: number, person: string, agent: string]> = {
   'network-mismatch': [400, OTHER_NETWORK, OTHER_NETWORK],
@@ -49,6 +49,11 @@ const ANSWERS: Record<BidRefusalCode, readonly [status: number, person: string, 
     400,
     'A coin that pays for it is already spent, or the orderbook does not know it yet. Approve again to bid with another coin.',
     'The same request bids with another coin.',
+  ],
+  'funding-too-many-inputs': [
+    400,
+    'The coins that pay for it come from unconfirmed transactions with too many inputs. Try again once they are confirmed.',
+    'The coins that pay for it come from unconfirmed transactions with too many inputs. Send the same request again once they are confirmed.',
   ],
   'ord-lookup-failed': [
     400,

@@ -1,6 +1,8 @@
 import axios from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createBidAttempt } from '@shared/cat21/bid-refusals';
+
 import {
   fetchCat21AskForCat,
   postBidToCat21Orderbook,
@@ -358,6 +360,7 @@ describe('postBidToCat21Orderbook', () => {
     'psbt-change-output-wrong-address',
     'psbt-wrong-price-exact',
     'psbt-buyer-input-unspendable',
+    'funding-too-many-inputs',
     'prevout-fetch-failed',
     'ord-lookup-failed',
     'cat-not-found',
@@ -374,6 +377,46 @@ describe('postBidToCat21Orderbook', () => {
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(502, { code: 'cats-bundle-drift' }));
     const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
     expect(res).toEqual({ ok: false, error: { code: 'rejected', detail: 'http-502' } });
+  });
+
+  describe('a bid whose coins have too many unconfirmed inputs', () => {
+    const code = 'funding-too-many-inputs';
+    const REFUSED = 'The orderbook did not take the bid, so it is not posted.';
+    const OPEN = 'The orderbook did not confirm the bid, so it may or may not be posted';
+
+    /** What is said of the bid after `failure`, an error of axios as the real one makes it. */
+    async function saidAfter(failure: object) {
+      const real = await vi.importActual<typeof import('axios')>('axios');
+      vi.mocked(axios.isAxiosError).mockImplementation(real.isAxiosError);
+      vi.mocked(axios.post).mockRejectedValueOnce(
+        Object.assign(new real.AxiosError('the request failed'), failure)
+      );
+      const sent = createBidAttempt({ open: 0 }).send(() =>
+        postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS })
+      );
+      return sent.then(
+        () => 'posted',
+        (err: unknown) => String(err)
+      );
+    }
+
+    it('is told as not posted when the orderbook says so', async () => {
+      const said = await saidAfter({ response: { status: 400, data: { code } } });
+      expect(said).toContain(`${code}. ${REFUSED}`);
+    });
+
+    it.each<[string, object]>([
+      ['a timeout', { code: 'ECONNABORTED' }],
+      ['a broken connection', { code: 'ERR_NETWORK' }],
+      ['a 400 without a code', { response: { status: 400, data: { message: code } } }],
+      ['a 400 with an unknown code', { response: { status: 400, data: { code: `${code}-2` } } }],
+      ['this code with a 500', { response: { status: 500, data: { code } } }],
+      ['this code with a 422', { response: { status: 422, data: { code } } }],
+    ])('has an open outcome after %s', async (_label, failure) => {
+      const said = await saidAfter(failure);
+      expect(said).toContain(OPEN);
+      expect(said).not.toContain('is not posted');
+    });
   });
 
   it('falls back to http-<status> when the bid error body is empty', async () => {
