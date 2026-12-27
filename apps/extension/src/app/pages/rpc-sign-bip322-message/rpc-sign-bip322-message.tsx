@@ -13,6 +13,8 @@ import { NoFeesWarningRow } from '@app/components/no-fees-warning-row';
 import { PopupHeader } from '@app/features/container/headers/popup.header';
 import { MessagePreviewBox } from '@app/features/message-signer/message-preview-box';
 import { MessageSigningRequestLayout } from '@app/features/message-signer/message-signing-request.layout';
+// HACK -- Cat21: names the network when it is not mainnet.
+import { PsbtRequestNetwork } from '@app/features/psbt-signer/psbt-request-network';
 // HACK -- Cat21: "Sign" waits until the whole message was in the window.
 import { EndOfShown, scrollToSee } from '@app/features/shown-fee/end-of-shown';
 import { textOfShown } from '@app/features/shown-fee/text-of-shown';
@@ -78,6 +80,8 @@ function RpcSignBip322Message() {
           origin={origin}
           additionalText={`. This message is signed by ${truncateMiddle(address)}`}
         />
+        {/* HACK -- Cat21: upstream names no network. */}
+        <PsbtRequestNetwork />
         <MessagePreviewBox message={message} />
         {/* HACK -- Cat21: with the end of what has to be seen, right above the buttons. */}
         <Box position="relative">

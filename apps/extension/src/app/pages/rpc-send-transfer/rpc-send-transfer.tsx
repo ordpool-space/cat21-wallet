@@ -45,8 +45,8 @@ import {
 } from '@app/features/plain-send-coins/plain-send-coins.model';
 import { heldForShortfall } from '@app/features/plain-send-coins/plain-send-fees';
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
-// HACK -- Cat21: says that the request ended.
-import { PsbtRefusal } from '@app/features/psbt-signer/psbt-request-network';
+// HACK -- Cat21: says that the request ended, and names the network when it is not mainnet.
+import { PsbtRefusal, PsbtRequestNetwork } from '@app/features/psbt-signer/psbt-request-network';
 import { SigningAccountCard } from '@app/features/rpc-stacks-transaction-request/signing-account-card/signing-account-card';
 // HACK -- Cat21: why "Approve" has to be clicked again, and for which fee.
 import { ChangedFee } from '@app/features/shown-fee/changed-fee';
@@ -149,6 +149,10 @@ export function RpcSendTransfer() {
               focusTabAndWindow(tabId);
             }}
           />
+          {/* HACK -- Cat21: upstream names no network. */}
+          <Box px="space.05">
+            <PsbtRequestNetwork />
+          </Box>
           <SigningAccountCard
             address={<AccountBitcoinAddress accountId={currentAccount} />}
             availableBalance={availableBalance}

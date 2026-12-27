@@ -14,7 +14,7 @@ const start = {
   address: 'bc1q530dz4h80kwlzywlhx2qn0k6vdtftd93c499yq',
   isLoading: false,
 };
-const mocks = vi.hoisted(() => ({ request: {} }));
+const mocks = vi.hoisted(() => ({ request: {}, mode: 'mainnet' }));
 vi.mock('./use-sign-bip322-message', () => ({ useSignBip322Message: () => mocks.request }));
 vi.mock('@app/routes/account-gate', () => ({
   AccountGate: ({ children }: { children: React.ReactNode }) => children,
@@ -29,7 +29,14 @@ vi.mock('@app/store/networks/networks.hooks', () => ({
   useCurrentNetworkState: () => ({ chain: { stacks: { url: 'https://stacks.test' } } }),
 }));
 vi.mock('@app/store/networks/networks.selectors', () => ({
-  useCurrentNetwork: () => ({ id: 'mainnet', chain: { stacks: { chainId: 1 } } }),
+  useCurrentNetwork: () => ({
+    id: mocks.mode,
+    name: `The ${mocks.mode}`,
+    chain: {
+      stacks: { chainId: 1 },
+      bitcoin: { mode: mocks.mode, bitcoinUrl: 'https://api.example' },
+    },
+  }),
 }));
 
 function page() {
@@ -47,6 +54,7 @@ beforeEach(() => {
   openWindow();
   vi.useFakeTimers();
   mocks.request = start;
+  mocks.mode = 'mainnet';
 });
 afterEach(() => {
   cleanup();
@@ -132,4 +140,10 @@ describe('the end of what is signed', () => {
   });
 });
 
-it.todo('names the network of the request when it is not mainnet');
+it('names the network of the request when it is not mainnet', () => {
+  const { rerender } = render(page());
+  expect(screen.queryByText(/^Network:/u)).toBeNull();
+  mocks.mode = 'testnet';
+  rerender(page());
+  expect(screen.getByText(/^Network:/u).textContent).toBe('Network: The testnet');
+});
