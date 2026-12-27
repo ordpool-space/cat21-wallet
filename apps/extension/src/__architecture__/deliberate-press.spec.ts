@@ -132,7 +132,7 @@ const notApproving: Record<string, Record<string, string[]>> = {
     'features/stacks-high-fee-warning/stacks-high-fee-dialog.tsx': [
       '() => setShowHighFeeWarningSheet(false)',
     ],
-    'pages/cat21-confirm/cat21-confirm-route.tsx': ['() => void navigate(-1)'],
+    'pages/cat21-confirm/cat21-confirm-route.tsx': ['() => void leave()'],
     'pages/cat21-confirm/cat21-orderbook-publish-status.tsx': ['onClose', 'onClose'],
   },
   'reads something again': {

@@ -2886,17 +2886,25 @@ describe('an action an agent asks for and a person confirms', () => {
   const MAY_BE_PUBLISHED =
     'The orderbook did not confirm the ask, so it may or may not be published.';
 
+  type StorageStep = 'read' | 'note' | 'wallet';
+
   /** What the window had booked on the day's limit, in turn. */
   let booked: Cat21SpendRequest[];
   let stored: Map<string, unknown>;
   let isStorageFull: boolean;
   /** The session storage answers nothing any more. */
   let isStorageSilent: boolean;
+  /** What a read or a note of the request, or a read of the stored wallet, waits for first. */
+  let holdStorage: (step: StorageStep) => Promise<void> | undefined;
   let closeListeners: ((windowId: number) => void)[];
   /** What the browser says of the window that was opened last: its own one, or that of a tab. */
   let windowType: 'popup' | 'normal';
   /** How often the agent was told something each time a window was to close. */
   let toldAtClose: number[];
+
+  function isOfRequest(keys: string[]) {
+    return keys.some(key => key.startsWith('cat21-request-'));
+  }
 
   /** The service worker's relay, its storage and the agent's port, which outlive a window. */
   async function agentAsks(type: string, payload: Record<string, unknown>) {
@@ -3033,29 +3041,37 @@ describe('an action an agent asks for and a person confirms', () => {
     ]);
     isStorageFull = false;
     isStorageSilent = false;
+    holdStorage = () => undefined;
     closeListeners = [];
     toldAtClose = [];
     vi.spyOn(window, 'close').mockImplementation(() => void toldAtClose.push(toAgent().length));
     booked = [];
+    const { local } = chrome.storage;
     vi.stubGlobal('chrome', {
       ...chrome,
       storage: {
         ...chrome.storage,
+        local: {
+          ...local,
+          async get(keys: string | string[]) {
+            await holdStorage('wallet');
+            return local.get(keys);
+          },
+        },
         session: {
-          get: (keys: string | string[]) =>
-            isStorageSilent
-              ? new Promise(() => undefined)
-              : Promise.resolve(
-                  Object.fromEntries(
-                    [keys].flat().flatMap(key => (stored.has(key) ? [[key, stored.get(key)]] : []))
-                  )
-                ),
-          set(items: Record<string, unknown>) {
+          async get(keys: string | string[]) {
             if (isStorageSilent) return new Promise(() => undefined);
-            if (isStorageFull) return Promise.reject(new Error('Session storage quota exceeded'));
+            if (isOfRequest([keys].flat())) await holdStorage('read');
+            return Object.fromEntries(
+              [keys].flat().flatMap(key => (stored.has(key) ? [[key, stored.get(key)]] : []))
+            );
+          },
+          async set(items: Record<string, unknown>) {
+            if (isStorageSilent) await new Promise(() => undefined);
+            if (isStorageFull) throw new Error('Session storage quota exceeded');
+            if (isOfRequest(Object.keys(items))) await holdStorage('note');
             for (const [key, value] of Object.entries(items))
               stored.set(key, structuredClone(value));
-            return Promise.resolve();
           },
           remove(keys: string | string[]) {
             if (isStorageSilent) return new Promise(() => undefined);
@@ -3640,6 +3656,8 @@ describe('an action an agent asks for and a person confirms', () => {
         fireEvent.click(approve);
         await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), { timeout: 20_000 });
         expect(leaves()).not.toHaveBeenCalled();
+        expect([mocks.sign, mocks.signSession].map(signer => signer.mock.calls)).toEqual([[], []]);
+        expect(booked).toEqual([]);
         expect((await open.error())?.toLowerCase()).toContain('nothing was sent');
         await open.cancel();
         expect(toAgent()).toHaveLength(1);
@@ -3757,6 +3775,147 @@ describe('an action an agent asks for and a person confirms', () => {
         resultFor(type, expect.objectContaining({ reason: 'broadcast-failed' }))
       );
     }, 40_000);
+
+    /** The ways a step of the storage fails. What comes after the limit counts as no answer. */
+    const failures = [
+      ['is refused', () => Promise.reject(new Error('the storage refuses'))],
+      ['never answers', () => new Promise<void>(() => undefined)],
+      ['answers after the limit', (late: Promise<void>) => late],
+    ] as const;
+    type Failure = (typeof failures)[number][1];
+
+    /** From the click on, the step fails that `isHeld` picks, until the agent has its answer. */
+    async function clickWhileHeld(
+      { agent, first, button }: Two,
+      click: 'approve' | 'cancel',
+      failure: Failure,
+      isHeld: (step: StorageStep) => boolean
+    ) {
+      const late = Promise.withResolvers<void>();
+      const held = vi.fn(() => failure(late.promise));
+      holdStorage = step => (isHeld(step) ? held() : undefined);
+      fireEvent.click(
+        click === 'approve' ? button : first.page.getByTestId('cat21-confirmation-reject')
+      );
+      await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+      expect(held).toHaveBeenCalled();
+      holdStorage = () => undefined;
+      late.resolve();
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+
+    /** Picks the given one of these steps, counted from the click. */
+    function onlyThe(nth: number, picked: StorageStep) {
+      let seen = 0;
+      return (step: StorageStep) => {
+        if (step !== picked) return false;
+        seen += 1;
+        return seen === nth;
+      };
+    }
+
+    async function expectNotSent(two: Two, value: unknown, went = { signed: 0, booked: 0 }) {
+      expect(signatures()).toEqual([went.signed, 0]);
+      expect(booked).toHaveLength(went.booked);
+      expect(two.agent.answered).toHaveBeenCalledWith(resultFor(type, value));
+      expect((await two.first.error())?.toLowerCase()).toContain('nothing was sent');
+      await expectEnded(two, 0);
+    }
+    const notSent = { reason: 'broadcast-failed', detail: expect.any(String) };
+    const nobodyKnows = { reason: 'result-unknown', detail: mayHaveLeft(type) };
+
+    it.each(failures)(
+      'approved, and only the read at the click %s: nothing is signed, booked or sent',
+      async (_way, failure) => {
+        const two = await twoWindows();
+        await clickWhileHeld(two, 'approve', failure, onlyThe(1, 'read'));
+        await expectNotSent(two, notSent);
+      },
+      40_000
+    );
+
+    // An ask books nothing, so its next read is the one of its claim.
+    it.each(isAsk ? [] : failures)(
+      'approved, and only the read before the booking %s: nothing is signed, booked or sent',
+      async (_way, failure) => {
+        const two = await twoWindows();
+        await clickWhileHeld(two, 'approve', failure, onlyThe(2, 'read'));
+        await expectNotSent(two, notSent);
+      },
+      40_000
+    );
+
+    // A claim names the signed transaction, so that one is signed and booked. An ask is
+    // claimed before its session is signed.
+    it.each([
+      ['read', isAsk ? 2 : 3],
+      ['note', 1],
+    ] as const)(
+      'approved, and only the %s of its claim is refused: nothing is sent',
+      async (step, nth) => {
+        const two = await twoWindows();
+        await clickWhileHeld(two, 'approve', failures[0][1], onlyThe(nth, step));
+        await expectNotSent(
+          two,
+          notSent,
+          isAsk ? { signed: 0, booked: 0 } : { signed: 1, booked: 1 }
+        );
+      },
+      40_000
+    );
+
+    it('approved, and every read is refused: nothing is signed, booked or sent', async () => {
+      const two = await twoWindows();
+      await clickWhileHeld(two, 'approve', failures[0][1], step => step === 'read');
+      await expectNotSent(two, nobodyKnows);
+    }, 40_000);
+
+    it.each(failures)(
+      'cancelled, and the read of the request %s: it closes, and the outcome is unknown',
+      async (_way, failure) => {
+        const two = await twoWindows();
+        await clickWhileHeld(two, 'cancel', failure, onlyThe(1, 'read'));
+        await waitFor(() => expect(toldAtClose).toEqual([1]), SETTLED);
+        expect(two.agent.answered).toHaveBeenCalledWith(resultFor(type, nobodyKnows));
+        await expectEnded(two, 0);
+        expect(signatures()).toEqual([0, 0]);
+        expect(booked).toEqual([]);
+      },
+      40_000
+    );
+
+    describe.each(failures.slice(1))('the read of the stored wallet %s', (_way, failure) => {
+      function isWallet(step: StorageStep) {
+        return step === 'wallet';
+      }
+      function forgetRequest() {
+        for (const key of [...stored.keys()]) if (isOfRequest([key])) stored.delete(key);
+      }
+
+      it('approved: nothing is signed, booked or sent', async () => {
+        const two = await twoWindows();
+        await clickWhileHeld(two, 'approve', failure, isWallet);
+        await expectNotSent(two, notSent);
+      }, 40_000);
+
+      it('approved with its request gone: nothing is signed, booked or sent', async () => {
+        const two = await twoWindows();
+        forgetRequest();
+        await clickWhileHeld(two, 'approve', failure, isWallet);
+        await expectNotSent(two, nobodyKnows);
+      }, 40_000);
+
+      it('cancelled with its request gone: it closes, and the outcome is unknown', async () => {
+        const two = await twoWindows();
+        forgetRequest();
+        await clickWhileHeld(two, 'cancel', failure, isWallet);
+        await waitFor(() => expect(toldAtClose).toEqual([1]), SETTLED);
+        expect(two.agent.answered).toHaveBeenCalledWith(resultFor(type, nobodyKnows));
+        await expectEnded(two, 0);
+        expect(signatures()).toEqual([0, 0]);
+        expect(booked).toEqual([]);
+      }, 40_000);
+    });
 
     it('cancelled while another window still checks: that one signs and books nothing', async () => {
       const { agent, first, otherButton } = await twoWindows();

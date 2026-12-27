@@ -1287,7 +1287,9 @@ describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
     expect(deps).toMatch(
       /async function assertMayPublish\(\) \{\s*await agentPolicy\.assertStillAllowed\(\);\s*await askIfInUse\(/u
     );
-    expect(deps).toMatch(/await assertMayPublish\(\);\s*await publishAskWithSession\(/u);
+    expect(deps).toMatch(
+      /await assertMayPublish\(\);\s*await requestGateRef\.current\.claim\(null\);\s*await publishAskWithSession\(/u
+    );
     expect(deps).toMatch(/confirmAskPublication: assertMayPublish,/u);
   });
 
@@ -3581,7 +3583,7 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
     expect(signatures.length).toBeGreaterThan(0);
     expect(bookings.length).toBe(signatures.length);
     expect(hook).toMatch(
-      /async function bookBeforeSigning\([^)]*\) \{\s*await assertSigningOwnWallet\(signedFor\);\s*await agentPolicy\.assertStillAllowed\(\);\s*await bookOrRefuse\(/u
+      /async function bookBeforeSigning\([^)]*\) \{\s*await assertSigningOwnWallet\(signedFor\);\s*await agentPolicy\.assertStillAllowed\(\);\s*await requestGateRef\.current\.assertOpen\(\);\s*await bookOrRefuse\(/u
     );
     // Each popup signer compares the transaction with what the window shows and
     // books it, before anything is signed.

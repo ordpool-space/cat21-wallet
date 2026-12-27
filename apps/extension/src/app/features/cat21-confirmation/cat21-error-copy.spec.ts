@@ -7,7 +7,12 @@ import {
 } from 'ordpool-sdk/core';
 import { describe, expect, it, onTestFinished } from 'vitest';
 
-import { BidPostError, bidPostSentence, createBidAttempt } from '@shared/cat21/bid-refusals';
+import {
+  BidPostError,
+  bidPostSentence,
+  createBidAttempt,
+  refusals,
+} from '@shared/cat21/bid-refusals';
 import { BID_IS_KEPT } from '@shared/cat21/kept-bids';
 import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
 import { SEND_REFUSALS, SendRefusedError } from '@shared/cat21/send-refusals';
@@ -603,6 +608,17 @@ describe('a sentence in a window that takes no approval any more', () => {
   ])('loses its invitation to approve again: %s', (sentence, rest) => {
     expect(withoutAnotherClick(sentence)).toBe(rest);
   });
+
+  // Every code the orderbook refuses a bid with, once alone and once after an open try.
+  it.each(Object.keys(refusals).flatMap(code => [false, true].map(isAfter => [code, isAfter])))(
+    'asks for no further approval: %s, after an open try: %s',
+    (code, isAfter) => {
+      const sentence = bidPostSentence(new BidPostError(String(code), isAfter === true).message);
+      expect(withoutAnotherClick(sentence ?? '')).toMatch(
+        /^The orderbook did not take your bid(?!.*\bapprove\b).*\.$/iu
+      );
+    }
+  );
 
   it.each([
     ofBid('cats-bundle-drift'),

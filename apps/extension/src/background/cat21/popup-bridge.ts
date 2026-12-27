@@ -54,11 +54,9 @@
  * `crypto.randomUUID`) is read via a thin shim so specs can stub.
  */
 import { BID_IS_KEPT, BID_MAY_BE_POSTED } from '@shared/cat21/kept-bids';
-import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
+import { ASK_IS_OPEN, outcomeUnknownText } from '@shared/cat21/outcome-unknown';
 import { RouteUrls } from '@shared/route-urls';
 import { storedWalletId } from '@shared/storage/wallet-of-window';
-
-import { ASK_IS_OPEN } from '@app/common/cat21-orderbook/cat21-orderbook.types';
 
 import type { Cat21Transport } from './mode-resolver';
 import type { Cat21Intent, Cat21RpcResult } from './types';
@@ -171,10 +169,11 @@ export async function stashCat21Request(
 export const REQUEST_STORAGE_TIMEOUT_MS = 3_000;
 
 /**
- * The answer of the storage, or an error once it takes too long: an agent and a person wait
- * for it. What the storage still does after that changes nothing for the caller.
+ * The answer of the storage, the one of the wallet included, or an error once it takes too
+ * long: an agent and a person wait for it. What the storage still does after that changes
+ * nothing for the caller.
  */
-function inTime<T>(answer: Promise<T>): Promise<T> {
+export function inTime<T>(answer: Promise<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(
       () => reject(new Error('the storage of the requests did not answer')),
@@ -197,7 +196,8 @@ export async function fetchCat21Request(
   requestId: string
 ): Promise<Cat21StashedRequest | null> {
   const found = await readStored(storage, requestId);
-  if (!found || 'isUnsent' in found || found.walletId !== (await storedWalletId())) return null;
+  if (!found || 'isUnsent' in found || found.walletId !== (await inTime(storedWalletId())))
+    return null;
   return found;
 }
 

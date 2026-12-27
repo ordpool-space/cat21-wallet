@@ -18,6 +18,10 @@ export const outcomeUnknownText = {
     'The wallet may be on another account or network now. Go back to the one you sent from before you check.',
 };
 
+/** Told behind the code, and to an agent, when nobody knows whether the orderbook took the ask. */
+export const ASK_IS_OPEN =
+  'The orderbook did not confirm the ask, so it may or may not be published.';
+
 export function isOutcomeUnknown(error: unknown): boolean {
   return error instanceof BroadcastOutcomeUnknownError;
 }

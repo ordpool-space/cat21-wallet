@@ -23,6 +23,7 @@
  *   - Site client: cat21-indexer frontend/src/app/shared/cat21-ask.service.ts
  */
 import type { BidRefusalCode } from '@shared/cat21/bid-refusals';
+import { ASK_IS_OPEN } from '@shared/cat21/outcome-unknown';
 
 /** The orderbook backend. Same instance cat21.space talks to. */
 export const CAT21_ORDERBOOK_BASE_URL = 'https://backend2.cat21.space';
@@ -149,10 +150,6 @@ export interface Cat21OrderbookError {
   /** Human-readable detail for logs; UI renders from `code`. */
   detail?: string;
 }
-
-/** Told behind the code, and to an agent, when nobody knows whether the orderbook took the ask. */
-export const ASK_IS_OPEN =
-  'The orderbook did not confirm the ask, so it may or may not be published.';
 
 /** An ask the orderbook did not take or did not confirm, carrying its mapped error. */
 export class Cat21AskPublishError extends Error {

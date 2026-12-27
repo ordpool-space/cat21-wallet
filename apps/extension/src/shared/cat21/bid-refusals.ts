@@ -64,8 +64,9 @@ const signInRefusals: Record<`session-${VerifyBip322RejectionReason}`, BidRefusa
  * `cat21-session.guard.ts` and `orderbook-errors.ts`. A status alone proves nothing, since
  * `persist-race` is a 400 that comes after the bid was stored, so an answer that is not listed
  * leaves the outcome open.
+ * @knipignore -- used in this file; exported for its spec.
  */
-const refusals = {
+export const refusals = {
   'bid-below-orderbook-floor': {
     status: 400,
     person: 'It is below the lowest price the orderbook takes. Bid more, then try again.',

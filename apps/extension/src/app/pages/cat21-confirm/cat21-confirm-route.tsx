@@ -110,6 +110,7 @@ import {
   clearCat21Request,
   endUnsentCat21Request,
   fetchCat21Request,
+  inTime,
   outcomeUnknownResult,
 } from '@background/cat21/popup-bridge';
 import type {
@@ -622,13 +623,16 @@ function Cat21ConfirmRoute() {
   }
 
   // Ends the request, or gives null when nothing tells whether something left for it: the
-  // storage does not answer, or the request went with its wallet.
+  // storage or the wallet does not answer, or the request went with its wallet.
   async function endUnsent(requestId: string) {
     const end = await endUnsentCat21Request(requestStorage(), requestId).catch(() => null);
     if (end?.state !== 'gone') return end;
     // The window knows that it lost its wallet only once it looked.
-    await assertOwnWallet().catch(() => undefined);
-    return hasLostWallet() ? null : end;
+    const hasLooked = await inTime(assertOwnWallet().catch(() => undefined)).then(
+      () => true,
+      () => false
+    );
+    return hasLooked && !hasLostWallet() ? end : null;
   }
 
   // Whoever ended the request answers it.
@@ -675,9 +679,11 @@ function Cat21ConfirmRoute() {
     const stashed = await fetchCat21Request(requestStorage(), urlRequest.requestId);
     if (!stashed) {
       // Without its wallet the service says why nothing is signed.
-      const isOwn = await assertOwnWallet().then(
-        () => true,
-        () => false
+      const isOwn = await inTime(
+        assertOwnWallet().then(
+          () => true,
+          () => false
+        )
       );
       return isOwn ? 'ended' : null;
     }
