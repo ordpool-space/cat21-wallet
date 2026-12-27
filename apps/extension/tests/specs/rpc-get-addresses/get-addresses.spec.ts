@@ -1,7 +1,4 @@
 import type { BrowserContext, Page } from '@playwright/test';
-// HACK -- Cat21: the account's testnet addresses, derived here.
-import { HDKey } from '@scure/bip32';
-import { TEST_NETWORK, p2tr, p2wpkh } from '@scure/btc-signer';
 // HACK -- Cat21: "Deny" closes the window.
 import { clickThatClosesPopup } from '@tests/click-that-closes-popup';
 // HACK -- Cat21: the testnet's bitcoin API runs on this machine.
@@ -82,32 +79,6 @@ function getExpectedResponseForKeys(keys: SupportedBlockchains[]) {
       addresses: keys.includes('bitcoin') ? bitcoinKeys : [],
     },
   };
-}
-
-// HACK -- Cat21: the account's extended public keys (public test account), at
-// m/84'/0'/0' and m/86'/0'/0'.
-const nativeSegwitXpub =
-  'xpub6BuKrNqTrGfsy8VAAdUW2KCxbHywuSKjg7hZuAXERXDv7GfuxUgUWdVRKNsgujcwdjEHCjaXWouPKi1m5gMgdWX8JpRcyMkrSxPe4Da3Lx8';
-const taprootXpub =
-  'xpub6C4MQD2bVDTfdnVe5AYKB6gE7BE4yQeKBRgukQ4Hi3phDB5fCYKEAdViQ2n7kZQ1t728QV4wKGgiR5qGigjNNrm5DCGWYUZDRVNWYb8ZWGK';
-
-/* HACK -- Cat21: the testnet addresses the wallet reads the history of while
-   none is used: the first 20 of the receive and of the change chain (BIP44
-   address gap limit), for each payment type. */
-function unusedTestnetAddresses() {
-  const nativeSegwit = HDKey.fromExtendedKey(nativeSegwitXpub);
-  const taproot = HDKey.fromExtendedKey(taprootXpub);
-  function publicKeyAt(key: HDKey, chain: number, index: number) {
-    const { publicKey } = key.deriveChild(chain).deriveChild(index);
-    if (!publicKey) throw new Error('No public key');
-    return publicKey;
-  }
-  return [0, 1].flatMap(chain =>
-    Array.from({ length: 20 }, (_, index) => [
-      p2wpkh(publicKeyAt(nativeSegwit, chain, index), TEST_NETWORK).address,
-      p2tr(publicKeyAt(taproot, chain, index).slice(1), undefined, TEST_NETWORK).address,
-    ]).flat()
-  );
 }
 
 async function interceptRequestPopup(context: BrowserContext) {
@@ -250,11 +221,8 @@ getAddressesMethods.forEach(method => {
             context,
             extensionId,
           }) => {
-            // HACK -- Cat21: the popup asks the testnet's API, which runs on this
-            // machine, for the history of the account's addresses. The test is
-            // about the addresses, so every one of them is unused. The total shows once all are read,
-            // which takes the second window of the request limiter: approving
-            // earlier closes the popup on open requests.
+            // HACK -- Cat21: the testnet's bitcoin API runs on this machine, and hears of no
+            // address: the window reads nothing of the account, so it can be approved at once.
             test.slow();
             const testnet = await startLoopbackTestnet(page, extensionId, 'testnet');
             await page.goto('localhost:3000');
@@ -263,8 +231,9 @@ getAddressesMethods.forEach(method => {
             });
             const popup = await interceptRequestPopup(context);
             await test
-              .expect(popup.getByTestId('account-total-balance'))
-              .toBeVisible({ timeout: 30_000 });
+              .expect(popup.getByTestId('get-addresses-approve-button'))
+              .toBeEnabled(requestReady);
+            test.expect(testnet.askedAddresses).toEqual([]);
             await clickConnectLeatherButton(popup);
 
             const result = await getAddressesPromise;
@@ -285,11 +254,8 @@ getAddressesMethods.forEach(method => {
               publicKey: '0347b913aed4ee088b6fea3e9537836a1c8f1b72111cf010af5589d93f3a433f02',
               derivationPath: "m/86'/0'/0'/0/0",
             });
-            // HACK -- Cat21: the history of this account's addresses, no other's.
             await testnet.stop();
-            test
-              .expect(testnet.askedAddresses.toSorted())
-              .toEqual(unusedTestnetAddresses().toSorted());
+            test.expect(testnet.askedAddresses).toEqual([]);
           });
 
           test('it returns the second accounts data after changing account', async ({

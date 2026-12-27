@@ -70,7 +70,9 @@ function RpcSignBip322Message() {
   return (
     <>
       <Outlet />
-      <PopupHeader showSwitchAccount balance="all" />
+      {/* HACK -- Cat21: no balance, so no server hears of an address before "Sign". Upstream:
+      <PopupHeader showSwitchAccount balance="all" /> */}
+      <PopupHeader showSwitchAccount />
       <MessageSigningRequestLayout>
         <MessageSigningHeader
           origin={origin}

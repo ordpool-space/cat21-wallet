@@ -8,6 +8,8 @@ import { isMatchingAccountId } from '@shared/utils';
 
 import { useAccountDisplayName } from '@app/common/hooks/account/use-account-names';
 import { useSwitchAccount } from '@app/common/hooks/account/use-switch-account';
+// HACK -- Cat21: see `balanceLabel`.
+import { isWindowOfSite } from '@app/common/request-window';
 import { AccountTotalBalance } from '@app/components/account-total-balance';
 import { AccountAddresses } from '@app/components/account/account-addresses';
 import { AccountListItemLayout } from '@app/components/account/account-list-item.layout';
@@ -64,7 +66,11 @@ export function SwitchAccountListItem({ accountId, handleClose }: SwitchAccountL
           publicKey={stacksAccount?.stxPublicKey || ''}
         />
       }
+      /* HACK -- Cat21: in the window of a site no server hears of the addresses of the
+         accounts. Upstream:
       balanceLabel={<AccountTotalBalance accountId={accountId} />}
+      */
+      balanceLabel={isWindowOfSite() ? null : <AccountTotalBalance accountId={accountId} />}
       isLoading={isLoading}
       isSelected={isSelected}
       onSelectAccount={handleClick}
