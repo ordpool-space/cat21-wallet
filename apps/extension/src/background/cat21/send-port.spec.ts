@@ -186,7 +186,7 @@ describe('a window asks which coins are touched', () => {
     const { wires, connect } = connected();
     wires.coins.touchedAmong.mockRejectedValueOnce(new Error('storage is gone'));
     await expect(askTouchedAmong(connect, [COIN])).rejects.toThrow(
-      'The wallet could not check which coins are already spent. Try again in a moment.'
+      'The wallet could not check which coins are already spent. Try again in a moment. If this message stays, close the browser completely and open it again.'
     );
   });
 });
@@ -285,7 +285,9 @@ const questions: [
   [
     'touched',
     connect => askTouchedAmong(connect, [COIN]),
-    new Error('The wallet could not check which coins are already spent. Try again in a moment.'),
+    new Error(
+      'The wallet could not check which coins are already spent. Try again in a moment. If this message stays, close the browser completely and open it again.'
+    ),
   ],
   [
     'sent-bytes',

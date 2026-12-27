@@ -86,8 +86,10 @@ vi.mock('@app/features/fee-editor/bitcoin/bitcoin-fee-editor.provider', () => ({
 
 const post = vi.fn(() => Promise.resolve(new Response('ab'.repeat(32))));
 
-function openWindow(change?: (session: Map<string, unknown>) => void) {
-  const worker = sendingWorker(post);
+function openWindow(
+  change?: (session: Map<string, unknown>) => void,
+  worker = sendingWorker(post)
+) {
   change?.(worker.session);
   vi.stubGlobal('chrome', { runtime: { connect: worker.connect } });
   render(
@@ -101,6 +103,7 @@ function openWindow(change?: (session: Map<string, unknown>) => void) {
       </RadixTooltip.Provider>
     </QueryClientProvider>
   );
+  return worker;
 }
 
 beforeEach(() => {
@@ -125,12 +128,18 @@ describe('a site asks for a send', () => {
     openWindow(session => session.set('cat21:spent-coins', 'damaged'));
     const reason = await screen.findByTestId(SendCryptoAssetSelectors.BtcBalanceUnknownReason);
     expect(reason.textContent).toBe(
-      'Reason: The wallet could not check which coins are already spent. Try again in a moment.'
+      'Reason: The wallet could not check which coins are already spent. Try again in a moment. If this message stays, close the browser completely and open it again.'
     );
     await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy());
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
     expect(post).not.toHaveBeenCalled();
   });
 
-  it.todo('and says to close the browser, which ends that state, when trying again does not help');
+  it('can be approved again once the browser was closed, which ends its session storage', async () => {
+    const worker = openWindow(session => session.set('cat21:spent-coins', 'damaged'));
+    await screen.findByTestId(SendCryptoAssetSelectors.BtcBalanceUnknownReason);
+    cleanup();
+    openWindow(session => session.clear(), worker);
+    expect(await screen.findByRole('button', { name: 'Approve' })).toBeTruthy();
+  });
 });

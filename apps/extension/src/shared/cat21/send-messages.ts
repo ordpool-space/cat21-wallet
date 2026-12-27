@@ -188,7 +188,7 @@ interface AskedPort {
 }
 
 const COINS_UNREADABLE =
-  'The wallet could not check which coins are already spent. Try again in a moment.';
+  'The wallet could not check which coins are already spent. Try again in a moment. If this message stays, close the browser completely and open it again.';
 
 type Connect = (info: { name: string }) => AskedPort;
 

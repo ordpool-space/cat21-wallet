@@ -137,7 +137,7 @@ describe('a window that reads the coins of an account', () => {
     expect((await readAccountCoins(request)).available).toEqual([coin('aa')]);
     worker.session.set('cat21:spent-coins', 'damaged');
     await expect(readAccountCoins(request)).rejects.toThrow(
-      'The wallet could not check which coins are already spent. Try again in a moment.'
+      'The wallet could not check which coins are already spent. Try again in a moment. If this message stays, close the browser completely and open it again.'
     );
   });
 });

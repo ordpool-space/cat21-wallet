@@ -5149,6 +5149,7 @@ describe('a window writes only the wallet it was opened with', () => {
       'app/features/psbt-signer/request-ended-error.ts': 2,
       'app/pages/cat21-confirm/amount-shown.ts': 2,
       'app/pages/cat21-confirm/cat21-orderbook-publish-status.tsx': 2,
+      'shared/cat21/send-messages.ts': 1,
       // Each with the windows it is for beside it.
       'app/common/wallet-change-texts.ts': 13,
       'app/features/container/old-window.tsx': 1,
