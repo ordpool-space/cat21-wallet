@@ -6,27 +6,27 @@
  * architecture spec) and empties with the browser. The service worker is its
  * only writer.
  *
- * A coin carries one note per try to send it, with the transaction's id, its
- * account and its network, written before the request leaves (`unclear`) and rewritten when the
- * answer is in. A sure refusal frees the coins of its own try and of no other.
+ * A coin carries one note per try to send it, with the transaction's id, its account and
+ * its network, written before the request leaves (`unclear`) and rewritten when the answer
+ * is in. A sure refusal frees the coins of its own try and of no other.
  *
- * Transactions that replace one another are a line, and only one of a line can go
- * through, because each spends a coin of every other. Every note carries the id of
- * its line, that of its latest try, so the line needs no walk from one to the next. Its members keep their notes: one that was replaced can still
- * go through, and one that was refused holds no coin but stays known. Its coins are
- * freed one by one, like all others, and the line ends with the last of them: until then
- * a freed coin still counts when another one joins. Once a block holds one of its coins
- * it takes no further member.
+ * Transactions that replace one another are a line, and only one of a line can go through,
+ * because each spends a coin of every other. Every note carries the id of its line, that
+ * of its latest try, so the line needs no walk from one to the next. Its members keep
+ * their notes: one that was replaced can still go through, and one that was refused holds
+ * no coin but stays known. Its coins are freed one by one, like all others, and the line
+ * ends with the last of them: until then a freed coin still counts when another one joins.
+ * Once a block holds one of its coins it takes no further member.
  *
- * Otherwise only the network frees a coin. `RELEASE_MS` after its last note the
- * server its transaction was sent to is asked (`SentOn`), whatever network the wallet is
- * on by then. The coin is free once that server has said twice, at least
- * `SECOND_LOOK_MS` apart, that nothing spends it and that it knows none of the
- * noted transactions: a server that has just started shows an empty mempool for
- * a moment. Of several servers all have to say so. One that is no longer in the wallet
- * says nothing, so the coin stays out until the browser session ends. Any other answer in between starts this anew, and a failed one says
- * nothing. A coin that is spent stays out: for good in a block, else until the
- * next look `UNCONFIRMED_ASK_MS` later.
+ * Otherwise only the network frees a coin. `RELEASE_MS` after its last note the server its
+ * transaction was sent to is asked (`SentOn`), whatever network the wallet is on by then.
+ * The coin is free once that server has said twice, at least `SECOND_LOOK_MS` apart, that
+ * nothing spends it and that it knows none of the noted transactions: a server that has
+ * just started shows an empty mempool for a moment. Of several servers all have to say so.
+ * One that is no longer in the wallet says nothing, so the coin stays out until the
+ * browser session ends. Any other answer in between starts this anew, and a failed one
+ * says nothing. A coin that is spent stays out: for good in a block, else until the next
+ * look `UNCONFIRMED_ASK_MS` later.
  *
  * A coin freed this way stays known as `freed`, with the transactions it was held for
  * (`freedFrom`): only a person uses it, after all others, since one of them can still come later.
