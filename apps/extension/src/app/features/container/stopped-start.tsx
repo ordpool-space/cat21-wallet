@@ -4,7 +4,7 @@ import { HStack, styled } from 'leather-styles/jsx';
 
 import { Button } from '@leather.io/ui';
 
-import { goOnWithoutWallet, type startOutcome } from '@shared/storage/start-outcome';
+import { goOnWithoutWallet, startOutcome } from '@shared/storage/start-outcome';
 
 import { reloadWindow } from '@app/common/reload-window';
 import {
@@ -32,11 +32,16 @@ export function isWithOwnPage(stop: ReturnType<typeof startOutcome>['stop']): st
   return stop !== null && Object.hasOwn(texts, stop);
 }
 
-/** The stored wallet is whole, so the person gets to its words before it goes. */
+/**
+ * For a stored wallet that is whole: the person gets to its words before it goes. Neither is there
+ * when another wallet is stored than the window stopped for, or when its words cannot be shown.
+ */
 function WaysWithWholeWallet() {
   const wallet = useWholeStoredWallet();
   if (wallet === 'reading') return null;
-  if (wallet === null) return <Button onClick={reloadWindow}>Reload</Button>;
+  const isMeant = wallet !== null && wallet.id === startOutcome().walletId;
+  if (!isMeant || (!wallet.secretKeys && !wallet.isLedger))
+    return <Button onClick={reloadWindow}>Reload</Button>;
   return (
     <>
       {wallet.secretKeys && <ViewStoredSecretKeys {...wallet.secretKeys} />}

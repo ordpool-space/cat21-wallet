@@ -400,6 +400,40 @@ describe('"Remove wallet"', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it.each(['two-wallets', 'gone'])(
+    'is not there for a wallet the window did not stop for, and neither are its words: %s',
+    async name => {
+      startIn(stoppedStarts[name]);
+      const id = `stored-wallet-${name}`;
+      browser.local.before.set('get', () => {
+        if (!screen.queryByTestId(id)) return undefined;
+        browser.local.before.clear();
+        return browser.local.put({ [ROOT]: another });
+      });
+      await openWindow();
+      await waitFor(() => expect(browser.local.all()[ROOT]).toEqual(another));
+      await waitFor(() => expect(buttons()).toEqual(['Reload']));
+    }
+  );
+
+  it.each(['gone', 'gone-copy-not-known'])(
+    'is not there when the words of the wallet cannot be shown: %s',
+    async name => {
+      // The oldest layout: the state is text.
+      startIn(stoppedStarts[name], JSON.stringify(stored));
+      await openWindow();
+      await pageOf(name);
+      await waitFor(() => expect(buttons()).toEqual(['Reload']));
+      expect(browser.local.all()[ROOT]).toBe(JSON.stringify(stored));
+    }
+  );
+
+  // Each with a sentence of its own, and for two wallets alone.
+  it.todo('says on the page of two wallets which one it removes, beside "View Secret Key"');
+  it.todo('says on the page of two wallets which one it removes when that is on a Ledger');
+  it.todo('says in the sheet that it is one of two wallets, beside the tick for the backup');
+  it.todo('says neither for one wallet, nor in the sheet of any other sign-out');
+
   it('stays with a sentence in the sheet when the storage fails', async () => {
     startIn(stoppedStarts['two-wallets']);
     await openWindow();

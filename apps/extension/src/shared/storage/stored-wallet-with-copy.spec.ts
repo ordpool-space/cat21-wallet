@@ -517,6 +517,89 @@ describe('a removal', () => {
   });
 });
 
+describe('two wallets, and the person removes the stored one', () => {
+  it('leaves the other one in the copy, and the next start opens it locked, with the notice', async () => {
+    start({ [ROOT]: A }, copyOf(B));
+    await browser.session.put(unlockOf(A));
+    await (await worker()).remove(A);
+    expect(both()).toEqual({ local: afterRemovalOf(A), copy: { wallet: copyOf(B) } });
+    expect(await workerStarts()).toMatchObject({ stop: null, hasComeBack: true });
+    expect(await opened()).toBe(idOf(B));
+    expect(browser.session.all()).toEqual({});
+    expect(database.all()?.wallet).toMatchObject({ wallet: copiedWalletOf(B) });
+  });
+  it('has the other one back also when the removal and the start after it are broken off', async () => {
+    vi.useFakeTimers();
+    try {
+      for (let count = 0; ; count += 1) {
+        start({ [ROOT]: A }, copyOf(B));
+        const { remove } = await worker();
+        const isBrokenOff = await isBrokenOffAfter(count, () => remove(A));
+        await isBrokenOffAfter(count % 3, workerStarts);
+        const name = await opened();
+        // Before the first write nothing was confirmed as far as the next start knows.
+        expect(name).toBe(count === 0 ? 'StoredWalletError: unreadable' : idOf(B));
+        if (!isBrokenOff) break;
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('leaves it in a copy that goes silent, from which it comes back once that answers', async () => {
+    start({ [ROOT]: A }, copyOf(B));
+    const { remove } = await worker();
+    await remove(A);
+    database.before.set('get', failing);
+    expect(await opened()).toBeNull();
+    expect(database.all()).toEqual({ wallet: copyOf(B) });
+    const window = await newWindow();
+    database.before.clear();
+    await expect(window.create(C)).rejects.toMatchObject({ refusal: 'changed' });
+    expect(await opened()).toBe(idOf(B));
+  });
+  it('puts it aside when a new wallet was made while the copy was silent, and deletes nothing', async () => {
+    start({ [ROOT]: A }, copyOf(B));
+    await (await worker()).remove(A);
+    database.before.set('get', failing);
+    await (await newWindow()).create(C);
+    database.before.clear();
+    expect(await opened()).toBe(idOf(C));
+    expect(asides()).toEqual([{ fingerprints: ['e87a850b'], content: copyOf(B) }]);
+  });
+});
+
+describe('a window that was open before a start elsewhere stopped', () => {
+  it('stores and signs only for the wallet that is still stored, and changes no wallet', async () => {
+    start({ [ROOT]: A }, copyOf(A));
+    const window = await newWindow();
+    database = browserDatabase({ wallet: copyOf(B) });
+    vi.stubGlobal('indexedDB', database.indexedDB);
+    expect(await workerStarts()).toMatchObject({ stop: 'two-wallets' });
+    const dark = walletRoot('A', 'dark');
+    await window.store(dark);
+    expect(await window.page.assertOwnWallet()).toEqual(dark);
+    await expect(window.replace(C, false)).rejects.toMatchObject({ refusal: 'silent' });
+    await expect(window.replace(A2, true)).rejects.toMatchObject({ refusal: 'silent' });
+    expect(both()).toEqual({ local: { [ROOT]: dark }, copy: { wallet: copyOf(B) } });
+  });
+  it('stores and signs nothing more once the other wallet took its place', async () => {
+    start({ [ROOT]: A }, copyOf(A));
+    const window = await newWindow();
+    database = browserDatabase({ wallet: copyOf(B) });
+    vi.stubGlobal('indexedDB', database.indexedDB);
+    await (await worker()).remove(A);
+    await workerStarts();
+    const before = both();
+    expect(nameOfStored()).toBe(idOf(B));
+    const refused = { refusal: 'changed' };
+    await expect(window.store(A)).rejects.toMatchObject(refused);
+    await expect(window.replace(C, false)).rejects.toMatchObject(refused);
+    await expect(window.remove()).rejects.toMatchObject(refused);
+    await expect(window.page.assertOwnWallet()).rejects.toMatchObject(refused);
+    expect(both()).toEqual(before);
+  });
+});
+
 describe('a removal that is broken off', () => {
   const limits = { 'cat21:agent-limits': 'of the wallet', logs: ['a line'] };
   beforeEach(() => {

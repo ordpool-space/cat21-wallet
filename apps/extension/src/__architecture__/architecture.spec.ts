@@ -4628,6 +4628,17 @@ describe('a stored wallet stays until the person removes it or another one is st
     ]);
   });
 
+  it('that no wallet is here is said by the person on one page, and counts for one step', () => {
+    expect(filesWith(/\bgoOnWithoutWallet\b/u)).toEqual([
+      'app/features/container/stopped-start.tsx',
+      'shared/storage/start-outcome.ts',
+    ]);
+    expect(filesWith(/\bisSaidToHaveNoWallet\b/u)).toEqual([
+      'shared/storage/beside-stored-wallet.ts',
+      'shared/storage/start-outcome.ts',
+    ]);
+  });
+
   it('every action that empties or changes the keys in a window is dispatched in a known place', () => {
     expect(filesWith(/\bresetWallet\(\)/u)).toEqual([
       'app/common/hooks/use-key-actions.ts',
