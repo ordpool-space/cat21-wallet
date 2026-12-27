@@ -28,7 +28,7 @@ import { walletSlice } from '@leather.io/state/wallet';
 
 import { persistConfig } from '@shared/storage/redux-persist';
 // HACK -- Cat21: see `persistor`.
-import { endStart } from '@shared/storage/wallet-of-window';
+import { endStart, stateAtStart, subscribeToStart } from '@shared/storage/wallet-of-window';
 
 // HACK -- Cat21: see `persistor`.
 import { matchLocalStorageToWallet } from '@app/common/store-utils';
@@ -120,14 +120,32 @@ export const store = configureStore({
     ),
 });
 
+const takenOver = Promise.withResolvers<void>();
+/** HACK -- Cat21: once the store has the stored state. Never, when that cannot be read. */
+export const whenTakenOver = takenOver.promise;
+
 /* HACK -- Cat21: once the stored state is taken over the window may write it, and it is known
-   whose the local storage is. Upstream:
+   whose the local storage is. After a late answer the window is not opened yet: `late-start.ts`
+   looks first whether that state is still the stored one. Upstream:
 export const persistor = persistStore(store);
 */
 export const persistor = persistStore(store, null, () => {
-  endStart('loaded');
-  matchLocalStorageToWallet();
+  takenOver.resolve();
+  if (stateAtStart() !== 'late') openWindow();
 });
+// HACK -- Cat21: what a late window takes over is not written before the window opens.
+subscribeToStart(() => {
+  if (stateAtStart() === 'late') persistor.pause();
+});
+
+/** HACK -- Cat21: ends the start, unless it ended before: from here on the window shows and writes. */
+export function openWindow() {
+  const isLate = stateAtStart() === 'late';
+  endStart('loaded');
+  if (stateAtStart() !== 'loaded') return;
+  if (isLate) persistor.persist();
+  matchLocalStorageToWallet();
+}
 
 export type AppThunk<ReturnType = void> = ThunkAction<
   Promise<ReturnType> | ReturnType,

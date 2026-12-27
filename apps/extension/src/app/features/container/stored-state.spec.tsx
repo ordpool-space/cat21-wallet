@@ -2,7 +2,8 @@
 /**
  * @test-kind integration
  * Real:   the store with redux-persist, the storage driver, the migrations, the restore of the
- *         session, the page in front of every route, the sheet to sign out, the removal
+ *         session, the opening after a late answer, the page in front of every route, the sheet to
+ *         sign out, the removal
  * Faked:  chrome.storage, the lock manager, the clock, the reload, the address monitor; a fault
  *         put into the last migration where a case asks for one
  * Proves: a window opens with the state it read, and without one it writes nothing
@@ -91,6 +92,11 @@ const firstLayout = JSON.stringify({
 });
 
 let browser: ReturnType<typeof browserStorage>;
+let locks: ReturnType<typeof lockManager>;
+function newLocks() {
+  locks = lockManager();
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: locks });
+}
 
 function start(root?: unknown) {
   browser = browserStorage({
@@ -112,8 +118,10 @@ async function openWindow() {
   const { PersistGate } = await import('redux-persist/integration/react');
   const wallet = await import('@shared/storage/wallet-of-window');
   const { restoreWalletSession } = await import('@app/store/session-restore');
+  const { openLateWindow } = await import('@app/store/late-start');
   const { userAddsWallet } = await import('@leather.io/state/wallet');
   const { settingsSlice } = await import('@app/store/settings/settings.slice');
+  openLateWindow();
   const restored = vi.fn<() => void>();
   void restoreWalletSession().then(restored);
   render(
@@ -176,6 +184,40 @@ async function expectStopped(page: Page, was: string) {
   expect(stored()).toBe(was);
 }
 
+/** The same while the read has no answer yet: it has the turn, so whoever writes waits in vain. */
+async function expectSilent(page: Page, was: string) {
+  expect(screen.getByRole('alert').textContent).toBe(TEXT);
+  expect(screen.queryByText('the first page')).toBeNull();
+  expect(screen.queryByText('loading')).toBeNull();
+  expect(page.wallet.stateAtStart()).toBe('late');
+  expect(page.store.getState()._persist.rehydrated).toBe(false);
+  expect(page.restored).toHaveBeenCalledTimes(1);
+  expect(page.store.getState().inMemoryKeys.keys).toEqual({});
+
+  page.addLedger();
+  page.changeSettings();
+  await page.persistor.flush();
+  for (const state of [today, settingsOnly, page.store.getState()]) {
+    await expect(page.wallet.writeOwnState(state)).rejects.toMatchObject({ refusal: 'unreadable' });
+    const attempts = [
+      () => page.wallet.createStoredWallet(state, whileShown, nothingBeside),
+      () =>
+        page.wallet.replaceStoredWallet(state, {
+          replacedId: walletIdOf(today) ?? '',
+          other: null,
+          beforeWrite: whileShown,
+        }),
+    ];
+    for (const attempt of attempts) {
+      const refused = expect(attempt()).rejects.toMatchObject({ refusal: 'silent' });
+      await pass(10_000);
+      await refused;
+    }
+  }
+  expect(browser.local.writes).toEqual([]);
+  expect(stored()).toBe(was);
+}
+
 function whileShown() {
   return undefined;
 }
@@ -202,7 +244,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   mocks.inPlace.ofLastMigration = null;
   localStorage.clear();
-  Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
+  newLocks();
   Object.assign(window, {
     matchMedia: () => ({
       matches: false,
@@ -221,23 +263,52 @@ describe('a state that is not read', () => {
   it.each([
     ['a wallet', today],
     ['settings only', settingsOnly],
-  ])('in time stops the window, and a late answer changes nothing: %s', async (_name, root) => {
+  ])(
+    'in time stops the window, which writes nothing, and a late answer opens it: %s',
+    async (_name, root) => {
+      start(root);
+      const was = stored();
+      const answer = Promise.withResolvers<void>();
+      browser.local.before.set('get', () => answer.promise);
+      const page = await openWindow();
+      await pass(LIMIT_MS - 1);
+      expect(screen.getByText('loading')).toBeTruthy();
+      await pass(1);
+      expect(screen.getByRole('alert').textContent).toBe(TEXT);
+      // Longer than any limit redux-persist has of its own.
+      await pass(60_000);
+      browser.local.before.clear();
+      expect(locks.asked.filter(name => name === 'cat21-stored-wallet')).toHaveLength(1);
+      await expectSilent(page, was);
+
+      answer.resolve();
+      await pass(0);
+      expectOpen(page);
+      expect(page.store.getState().settings.userSelectedTheme).toBe('dark');
+      expect(mocks.reload).not.toHaveBeenCalled();
+      page.changeSettings();
+      await page.persistor.flush();
+      expect(browser.local.all()[ROOT]).toMatchObject({
+        settings: { userSelectedTheme: 'light' },
+        ...(root === today && { softwareKeys: { ids: [FINGERPRINT] } }),
+      });
+    }
+  );
+
+  it.each([
+    ['a wallet', today],
+    ['settings only', settingsOnly],
+  ])('at all stops the window for good, which writes nothing: %s', async (_name, root) => {
     start(root);
     const was = stored();
-    const answer = Promise.withResolvers<void>();
-    browser.local.before.set('get', () => answer.promise);
+    browser.local.before.set('get', () => new Promise(() => undefined));
     const page = await openWindow();
-    await pass(LIMIT_MS - 1);
-    expect(screen.getByText('loading')).toBeTruthy();
-    await pass(1);
-    expect(screen.getByRole('alert').textContent).toBe(TEXT);
-    // Longer than any limit redux-persist has of its own.
-    await pass(60_000);
-    answer.resolve();
-    browser.local.before.clear();
-    await pass(0);
-    await expectStopped(page, was);
+    await pass(3_600_000);
+    await expectSilent(page, was);
 
+    // The window that did not get its answer is gone, and its turn with it.
+    newLocks();
+    browser.local.before.clear();
     const next = await openWindow();
     expectOpen(next);
     expect(next.store.getState().settings.userSelectedTheme).toBe('dark');
@@ -297,7 +368,7 @@ describe('a state that is not migrated', () => {
     expect(next.store.getState().settings.userSelectedTheme).toBe('dark');
   });
 
-  it('in time changes nothing once it is', async () => {
+  it('in time stops the window, which writes nothing, and opens it once it is', async () => {
     start(before);
     const was = stored();
     const answer = Promise.withResolvers<void>();
@@ -310,9 +381,19 @@ describe('a state that is not migrated', () => {
     expect(screen.getByText('loading')).toBeTruthy();
     await pass(1);
     expect(screen.getByRole('alert').textContent).toBe(TEXT);
+    await pass(60_000);
+    await expectStopped(page, was);
+    expect(browser.local.writes).toEqual([]);
     answer.resolve();
     await pass(0);
-    await expectStopped(page, was);
+    expectWallet(page);
+    page.changeSettings();
+    await page.persistor.flush();
+    expect(browser.local.all()[ROOT]).toMatchObject({
+      settings: { userSelectedTheme: 'light' },
+      softwareKeys: { ids: [FINGERPRINT] },
+      _persist: { version: 3 },
+    });
   });
 
   it.each([
@@ -445,6 +526,41 @@ describe('a wallet that is damaged', () => {
     expectWallet(await openWindow());
   });
 
+  // The page of a late window has no sheet: this one opens only once the read has ended.
+  it.each(['the sheet is open', 'the removal runs', 'the sheet was closed', 'the removal failed'])(
+    'and is read late stays as it is, whatever is stored later: %s',
+    async when => {
+      start(damaged);
+      const read = Promise.withResolvers<void>();
+      browser.local.before.set('get', () => read.promise);
+      const page = await openWindow();
+      await pass(LIMIT_MS);
+      expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+      browser.local.before.clear();
+      read.resolve();
+      await pass(0);
+      expect(page.wallet.stateAtStart()).toBe('damaged');
+
+      if (when === 'the removal runs') sent.mockReturnValue(new Promise(() => undefined));
+      if (when === 'the removal failed') sent.mockRejectedValue(new Error('no answer'));
+      if (when === 'the removal runs' || when === 'the removal failed') await askToSignOut();
+      else fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+      if (when === 'the sheet was closed')
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await pass(0);
+      const shown = document.body.textContent;
+      await browser.local.put({ [ROOT]: today });
+      await pass(1_000);
+      expect(document.body.textContent).toBe(shown);
+      expect(screen.queryAllByRole('dialog')).toHaveLength(when === 'the sheet was closed' ? 0 : 1);
+      expect(shown).toContain(damagedText);
+      expect(screen.queryByText('the first page')).toBeNull();
+      expect(page.wallet.stateAtStart()).toBe('damaged');
+      expect(mocks.reload).not.toHaveBeenCalled();
+      expect(JSON.parse(stored())).toEqual([today]);
+    }
+  );
+
   it('stays with a sentence in the sheet when the storage fails', async () => {
     start(damaged);
     const was = stored();
@@ -456,6 +572,211 @@ describe('a wallet that is damaged', () => {
     );
     expect(mocks.reload).not.toHaveBeenCalled();
     expect(stored()).toBe(was);
+  });
+});
+
+describe('a window whose answer comes late', () => {
+  const withNewPassword = {
+    ...today,
+    softwareKeys: {
+      ...today.softwareKeys,
+      entities: {
+        [FINGERPRINT]: { ...today.softwareKeys.entities[FINGERPRINT], encryptedSecretKey: 'new' },
+      },
+      salt: 'new salt',
+    },
+  };
+  const replaced = {
+    ...today,
+    softwareKeys: {
+      ids: ['deadbeef'],
+      entities: { deadbeef: { type: 'software', id: 'deadbeef', encryptedSecretKey: 'other' } },
+      salt: 'other salt',
+    },
+    wallets: {
+      ids: ['deadbeef'],
+      entities: { deadbeef: { fingerprint: 'deadbeef', type: 'software', name: 'Wallet 1' } },
+    },
+    active: { account: { fingerprint: 'deadbeef', accountIndex: 0 } },
+  };
+  const changes: [string, object | null][] = [
+    ['removed it', null],
+    ['gave it a new password', withNewPassword],
+    ['replaced it', replaced],
+  ];
+  function change(to: object | null) {
+    if (to === null) return browser.chromeStorage.local.remove(ROOT);
+    return browser.local.put({ [ROOT]: to });
+  }
+
+  /** The window stands at its page, and `answer` lets the one read go on. */
+  async function openLate(root: unknown) {
+    start(root);
+    const read = Promise.withResolvers<void>();
+    browser.local.before.set('get', () => read.promise);
+    const page = await openWindow();
+    await pass(LIMIT_MS);
+    expect(page.wallet.stateAtStart()).toBe('late');
+    browser.local.before.clear();
+    async function answer() {
+      read.resolve();
+      await pass(0);
+    }
+    return { page, answer, fail: read.reject };
+  }
+
+  /** The state is taken over; the session, which is read next, answers with `goOn`. */
+  async function openHalf() {
+    const { page, answer } = await openLate(today);
+    const session = Promise.withResolvers<void>();
+    browser.session.before.set('get', () => session.promise);
+    await answer();
+    expect(page.store.getState()._persist.rehydrated).toBe(true);
+    expectOnlyThePage();
+    async function goOn() {
+      browser.session.before.clear();
+      session.resolve();
+      await pass(0);
+    }
+    return { page, goOn };
+  }
+
+  function expectOnlyThePage() {
+    expect(screen.getByRole('alert').textContent).toBe(TEXT);
+    expect(screen.getAllByRole('button').map(({ textContent }) => textContent)).toEqual(['Reload']);
+    expect(screen.queryByText('the first page')).toBeNull();
+    expect(screen.queryByText('loading')).toBeNull();
+  }
+
+  async function expectNothingWritten(page: Page) {
+    const was = stored();
+    browser.local.writes.length = 0;
+    page.addLedger();
+    page.changeSettings();
+    await page.persistor.flush();
+    await expect(page.wallet.writeOwnState(page.store.getState())).rejects.toMatchObject({
+      refusal: 'unreadable',
+    });
+    expect(browser.local.writes).toEqual([]);
+    expect(stored()).toBe(was);
+  }
+
+  it.each(
+    changes.flatMap(([what, to]) => [
+      [what, 'was told', to] as const,
+      [what, 'missed it', to] as const,
+    ])
+  )('stays at its page when another one %s meanwhile, and the window %s', async (_, how, to) => {
+    const { page, goOn } = await openHalf();
+    if (how === 'missed it') browser.stopTelling();
+    await change(to);
+    await goOn();
+    expectOnlyThePage();
+    expect(page.wallet.stateAtStart()).toBe('failed');
+    expect(page.store.getState().inMemoryKeys.keys).toEqual({});
+    await expectNothingWritten(page);
+
+    const next = await openWindow();
+    expectOpen(next);
+    expect(next.wallet.ownWalletId()).toBe(walletIdOf(to ?? undefined));
+  });
+
+  it.each(changes)(
+    'opens with what is stored when another one %s before the read',
+    async (_, to) => {
+      start(today);
+      const held = Promise.withResolvers<void>();
+      void locks.request('cat21-stored-wallet', () => held.promise);
+      const page = await openWindow();
+      await pass(LIMIT_MS);
+      expectOnlyThePage();
+      await change(to);
+      held.resolve();
+      await pass(0);
+      expectOpen(page);
+      expect(page.wallet.ownWalletId()).toBe(walletIdOf(to ?? undefined));
+    }
+  );
+
+  it('stays at its page when nobody says what is stored now, also when that answer comes', async () => {
+    const { page, goOn } = await openHalf();
+    // Locked, so the comparison is the next read of the local storage.
+    await browser.chromeStorage.session.remove(['encryptionKey', 'walletUnlockId']);
+    const comparison = Promise.withResolvers<void>();
+    browser.local.before.set('get', () => comparison.promise);
+    await goOn();
+    await pass(LIMIT_MS - 1);
+    expect(page.wallet.stateAtStart()).toBe('late');
+    await pass(1);
+    expect(page.wallet.stateAtStart()).toBe('failed');
+    browser.local.before.clear();
+    comparison.resolve();
+    await pass(60_000);
+    expectOnlyThePage();
+    await expectNothingWritten(page);
+  });
+
+  it('stays at its page when the session cannot be read', async () => {
+    const { page, answer } = await openLate(today);
+    browser.session.before.set('get', () => Promise.reject(new Error('IO error')));
+    await answer();
+    browser.session.before.clear();
+    expectOnlyThePage();
+    expect(page.wallet.stateAtStart()).toBe('failed');
+    await expectNothingWritten(page);
+  });
+
+  it('stays at its page when the answer is an error', async () => {
+    const { page, fail } = await openLate(today);
+    fail(new Error('IO error of "stored key"'));
+    await pass(0);
+    await expectStopped(page, JSON.stringify([today]));
+    expect(page.wallet.stateAtStart()).toBe('failed');
+    expect(JSON.stringify(mocks.logged.mock.calls)).not.toContain('stored key');
+  });
+
+  it('stays at its page when nobody can read the answer', async () => {
+    const { page, answer } = await openLate('not a state');
+    await answer();
+    await expectStopped(page, JSON.stringify(['not a state']));
+    expect(page.wallet.stateAtStart()).toBe('failed');
+  });
+
+  it('does not try to write while it is late, and the first change after it opened is stored', async () => {
+    // Where redux-persist says that a write was refused.
+    const refused = vi.spyOn(console, 'error');
+    const { page, goOn } = await openHalf();
+    await page.persistor.flush();
+    expect(browser.local.writes).toEqual([]);
+    expect(refused).not.toHaveBeenCalled();
+    refused.mockRestore();
+    await goOn();
+    expect(screen.getByText('the first page')).toBeTruthy();
+    page.changeSettings();
+    await page.persistor.flush();
+    expect(browser.local.all()[ROOT]).toMatchObject({ settings: { userSelectedTheme: 'light' } });
+  });
+
+  it.each(['before the answer', 'while it opens'])('stays closed after "Reload" %s', async when => {
+    async function pressReload() {
+      fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+      await pass(0);
+    }
+    if (when === 'before the answer') {
+      const { page, answer } = await openLate(today);
+      await pressReload();
+      await answer();
+      expectOnlyThePage();
+      await expectNothingWritten(page);
+    } else {
+      const { page, goOn } = await openHalf();
+      await pressReload();
+      await goOn();
+      expectOnlyThePage();
+      await expectNothingWritten(page);
+    }
+    expect(mocks.reload).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem('cat21-wallet-of-local-storage')).toBeNull();
   });
 });
 
@@ -473,20 +794,4 @@ it('the page takes the place of the splash screen', async () => {
   start('');
   await openWindow();
   expect(document.getElementById('splash-screen')).toBeNull();
-});
-
-describe('a window whose answer comes late', () => {
-  it.todo('says so and writes nothing, and opens by itself once the state is there');
-  it.todo('stays at its page when there is never an answer');
-  it.todo(
-    'stays at its page when the wallet was removed, replaced or given a new password meanwhile'
-  );
-  it.todo('opens with what is stored when it was changed before the read had its turn');
-  it.todo('stays at its page when nobody says what is stored now');
-  it.todo('stays at its page when the answer is an error, or nobody can read it');
-  it.todo(
-    'ends as damaged when the wallet is, and stays so with the sheet open or a removal under way'
-  );
-  it.todo('stays closed after "Reload", whichever comes first');
-  it.todo('opens once a late migration ended');
 });

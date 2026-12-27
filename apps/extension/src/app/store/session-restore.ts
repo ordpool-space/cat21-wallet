@@ -17,7 +17,7 @@ import { store } from '@app/store';
 import { selectSoftwareKeys } from '@app/store/software-keys/software-key.selectors';
 
 import { inMemoryKeyActions } from './in-memory-key/in-memory-key.actions';
-import { isStillIn, keepUnlockId, unlockOfWindow } from './unlock-id';
+import { type Unlock, isStillIn, keepUnlockId, unlockOfWindow } from './unlock-id';
 
 export async function initalizeWalletSession(encryptionKey: string) {
   /* HACK -- Cat21: the key, the entry that says it is there and the id of this unlock, in
@@ -42,11 +42,11 @@ export async function clearWalletSession() {
   return chrome.storage.session.remove(['encryptionKey', UNLOCKED_KEY, UNLOCK_ID_KEY]);
 }
 
+/* HACK -- Cat21: takes the entries as `readUnlock` answers them. Upstream reads them here:
 async function getWalletSessionKey() {
-  /* HACK -- Cat21: with the id of the unlock it belongs to, and only of the stored wallet. Upstream:
   const key = await chrome.storage.session.get(['encryptionKey']);
-  */
-  const key = await readUnlock();
+*/
+function getWalletSessionKey(key: Awaited<ReturnType<typeof readUnlock>>) {
   keepUnlockId(key[UNLOCK_ID_KEY]);
   return z.string().safeParse(key.encryptionKey);
 }
@@ -56,7 +56,8 @@ async function getWalletSessionKey() {
    comes from chrome.storage.session. Either read can finish first. Reading the
    keys before rehydration decrypts an empty list and the popup boots to the
    Unlock screen although the session key exists, so the restore waits for
-   the end of the start (`endStart`). Answers whether the state was taken over. */
+   the end of the start (`endStart`), or until it is late. Answers whether the state
+   was taken over. */
 function whenStartEnded() {
   return new Promise<boolean>(resolve => {
     function look() {
@@ -70,22 +71,44 @@ function whenStartEnded() {
 }
 
 export async function restoreWalletSession() {
+  /* HACK -- Cat21: whose key it is takes a read of the local storage too. A window without its
+     state shows the page that says so, whether or not that read ends, and `restoreLateSession`
+     reads anew once a late one opens. Upstream:
   const keyResult = await getWalletSessionKey();
+  */
+  const isTakenOver = whenStartEnded();
+  const isWithoutState = isTakenOver.then(is => (is ? new Promise<never>(() => undefined) : null));
+  const entries = await Promise.race([readUnlock(), isWithoutState]);
+  if (entries === null) return;
+  const keyResult = getWalletSessionKey(entries);
 
   if (!keyResult.success) return;
   // HACK -- Cat21: see its use below.
   const unlock = unlockOfWindow();
 
   /* HACK -- Cat21: see `whenStartEnded` */
-  if (!(await whenStartEnded())) return;
+  if (!(await isTakenOver)) return;
+  await restoreKeys(keyResult.data, unlock);
+}
 
+/**
+ * HACK -- Cat21: for a window that opens late, once the state is taken over. The session is
+ * read anew: the wallet can have been locked or unlocked since the window was made.
+ */
+export async function restoreLateSession() {
+  const keyResult = getWalletSessionKey(await readUnlock());
+  if (keyResult.success) await restoreKeys(keyResult.data, unlockOfWindow());
+}
+
+/** HACK -- Cat21: upstream does this in `restoreWalletSession`. */
+async function restoreKeys(encryptionKey: string, unlock: Unlock) {
   try {
     const encryptedKeys = selectSoftwareKeys(store.getState());
 
     const decryptedKeys = await Promise.all(
       encryptedKeys.map(async softwareKey => ({
         fingerprint: softwareKey.id,
-        secretKey: await decrypt(softwareKey.encryptedSecretKey, keyResult.data),
+        secretKey: await decrypt(softwareKey.encryptedSecretKey, encryptionKey),
       }))
     );
 

@@ -6,13 +6,14 @@
  *         answering a persisted root shaped by keySlice's entity state and
  *         persistConfig.version) and chrome.storage.session.get (the
  *         `{ encryptionKey }` record initalizeWalletSession writes); the test chooses when each answers
- * Proves: the popup restores the session keys whichever of the two reads finishes first
+ * Proves: the popup restores the session keys whichever of the two reads finishes first, and a
+ *         window that opens late has the keys of the unlock the wallet is in then
  */
 import { Transaction } from '@scure/btc-signer';
 import { bytesToHex } from '@stacks/common';
 import { encryptMnemonic } from '@stacks/encryption';
-import { lockManager } from '@tests/unit/browser-storage';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { walletIdOf } from '@shared/storage/wallet-of-window';
 import { decodeText } from '@shared/utils/text-encoding';
@@ -183,6 +184,108 @@ describe('restoreWalletSession', () => {
 });
 
 describe('the keys of a window that opens late', () => {
-  it.todo('are read when it opens, and not kept from before');
-  it.todo('are not there when the wallet was locked meanwhile, so the password is asked');
+  beforeEach(() => {
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
+    vi.resetModules();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  function unlocked(root: unknown, name: string) {
+    return {
+      encryptionKey: sessionKey,
+      walletUnlocked: true,
+      walletUnlockId: `${walletIdOf(root)}:${name}`,
+    };
+  }
+
+  /** The window is made while the wallet is as `before` says, and gets its state after `meanwhile`. */
+  async function openLate(
+    before: 'locked' | 'unlocked',
+    meanwhile: (browser: ReturnType<typeof browserStorage>, root: unknown) => Promise<void>,
+    /** Runs once the window has its keys, in the read of the stored wallet that follows. */
+    whileComparing?: (browser: ReturnType<typeof browserStorage>) => Promise<void>,
+    ends: 'loaded' | 'failed' = 'loaded'
+  ) {
+    const root = await persistedRootWithOneSoftwareKey();
+    const browser = browserStorage({
+      local: { 'persist:root': root },
+      session: before === 'unlocked' ? unlocked(root, 'this unlock') : {},
+    });
+    vi.stubGlobal('chrome', { ...chrome, storage: browser.chromeStorage });
+    const read = Promise.withResolvers<void>();
+    browser.local.before.set('get', () => read.promise);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { restoreWalletSession, store } = await loadSubject();
+    const { openLateWindow } = await import('./late-start');
+    const { stateAtStart } = await import('@shared/storage/wallet-of-window');
+    const { unlockOfWindow } = await import('./unlock-id');
+    openLateWindow();
+    const restored = restoreWalletSession();
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(stateAtStart()).toBe('late');
+    browser.local.before.clear();
+    vi.useRealTimers();
+    await meanwhile(browser, root);
+    const compared = vi.fn<() => void>();
+    const unsubscribe = store.subscribe(() => {
+      if (whileComparing === undefined || restoredSecretKey(store.getState()) === undefined) return;
+      unsubscribe();
+      browser.local.before.set('get', async () => {
+        browser.local.before.clear();
+        await whileComparing(browser);
+        compared();
+      });
+    });
+    read.resolve();
+    await restored;
+    await vi.waitFor(() => expect(stateAtStart()).toBe(ends));
+    expect(compared).toHaveBeenCalledTimes(whileComparing === undefined ? 0 : 1);
+    return { key: restoredSecretKey(store.getState()), unlock: unlockOfWindow().id, root };
+  }
+
+  it('are there as soon as it opens, when the wallet stayed unlocked', async () => {
+    const { key, unlock, root } = await openLate('unlocked', () => Promise.resolve());
+    expect(key).toBe(mnemonic);
+    expect(unlock).toBe(`${walletIdOf(root)}:this unlock`);
+  });
+
+  it('are not there when the wallet was locked meanwhile, so the password is asked', async () => {
+    const { key, unlock } = await openLate('unlocked', browser =>
+      browser.chromeStorage.session.remove(['encryptionKey', 'walletUnlocked', 'walletUnlockId'])
+    );
+    expect(key).toBeUndefined();
+    expect(unlock).toBeNull();
+  });
+
+  it('are gone again when the wallet is locked while it is compared', async () => {
+    const { key, unlock } = await openLate(
+      'unlocked',
+      () => Promise.resolve(),
+      browser =>
+        browser.chromeStorage.session.remove(['encryptionKey', 'walletUnlocked', 'walletUnlockId'])
+    );
+    expect(key).toBeUndefined();
+    expect(unlock).toBeNull();
+  });
+
+  it('are gone again when it does not open, as another wallet is stored', async () => {
+    const { key } = await openLate(
+      'unlocked',
+      () => Promise.resolve(),
+      browser => browser.chromeStorage.local.remove('persist:root'),
+      'failed'
+    );
+    expect(key).toBeUndefined();
+  });
+
+  it('are those of the unlock it is in now, when it was locked before', async () => {
+    const { key, unlock, root } = await openLate('locked', (browser, root) =>
+      browser.session.put(unlocked(root, 'the next unlock'))
+    );
+    expect(key).toBe(mnemonic);
+    expect(unlock).toBe(`${walletIdOf(root)}:the next unlock`);
+  });
 });

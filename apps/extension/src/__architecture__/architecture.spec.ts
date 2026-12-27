@@ -4561,8 +4561,12 @@ describe('a stored wallet stays until the person removes it or another one is st
     const code = liveCode(read(join(SRC, owner)));
     expect(code.match(/navigator\.locks/gu)).toHaveLength(1);
     // Each step that writes takes its turn, and every one of them ends in time but the one
-    // that stores the state of the window.
-    expect(code.match(/\binTurn\(async/gu)).toHaveLength(2);
+    // that stores the state of the window. The read a window opens with has no end either: it
+    // writes nothing, and the window says that it is late.
+    expect(code.match(/\binTurn\(async/gu)).toHaveLength(3);
+    expect(code).toMatch(
+      /function openStoredWallet\(\)[^{]*\{(?:(?!\n\}).)*\breturn untilLate\(\s*inTurn\(async/su
+    );
     expect(code.match(/\binTurnWithin\(CHANGE_LIMIT_MS, async/gu)).toHaveLength(7);
   });
 
@@ -4903,6 +4907,17 @@ describe('a window writes only the wallet it was opened with', () => {
     expect(app.match(/<ConnectedApp/gu)).toHaveLength(1);
     expect(filesWith(/endStart\('loaded'\)/u)).toEqual(['app/store/index.ts']);
     expect(filesWith(/\bbootstrapped\b/u)).toEqual([]);
+  });
+
+  it('a late window opens in one place, and follows its start before the app begins', () => {
+    expect(filesWith(/\bopenWindow\(\)/u)).toEqual([
+      'app/store/index.ts',
+      'app/store/late-start.ts',
+    ]);
+    const src = liveCode(read(join(SRC, 'app/index.tsx')));
+    const follows = src.search(/^openLateWindow\(\);$/mu);
+    expect(follows).toBeGreaterThan(-1);
+    expect(src.search(/^persistAndRenderApp\(/mu)).toBeGreaterThan(follows);
   });
 
   it('every request of a site runs in the step that tells an unreadable state', () => {

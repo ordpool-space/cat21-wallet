@@ -19,7 +19,7 @@ const LOCK_NAME = 'cat21-stored-wallet';
 /** The layout this build stores the state in: the last of `migrations.ts`. */
 export const STATE_VERSION = 3;
 
-/** How long a window waits for what is stored. Its start has no other limit, see `state-at-start.ts`. */
+/** How long a window waits for what is stored before it says so. Its start goes on, see `untilLate`. */
 export const READ_LIMIT_MS = 4_000;
 /**
  * How long a person waits for a wallet to be stored or removed: "about the limit for
@@ -362,6 +362,11 @@ type StateAtStart =
   | 'reading'
   /** What is stored was read, brought to the layout of today and taken over. */
   | 'loaded'
+  /**
+   * There is no answer yet, for longer than a person should wait without a word. The one read
+   * goes on, and the window shows and writes no state until `late-start.ts` opens it.
+   */
+  | 'late'
   /** It was not. The window shows and writes no state until it is loaded again. */
   | 'failed'
   /** It was read, and the wallet in it is damaged. The window shows and writes no state either. */
@@ -379,11 +384,30 @@ export function subscribeToStart(listener: () => void) {
   return () => void startListeners.delete(listener);
 }
 
-/** The start ends once: what is answered afterwards changes nothing. */
-export function endStart(as: Exclude<StateAtStart, 'reading'>) {
-  if (start !== 'reading') return;
-  start = as;
+function goOnTo(next: StateAtStart) {
+  start = next;
   for (const listener of [...startListeners]) listener();
+}
+
+/** The start ends once: what is answered afterwards changes nothing. */
+export function endStart(as: Exclude<StateAtStart, 'reading' | 'late'>) {
+  if (start === 'reading' || start === 'late') goOnTo(as);
+}
+
+/**
+ * Runs a step of the start for as long as it takes. The page can be so busy with its own
+ * scripts that it hears an answer late which came in time, so the limit ends no step: the
+ * window only says that it is late.
+ */
+export async function untilLate<T>(step: Promise<T>): Promise<T> {
+  const timer = setTimeout(() => {
+    if (start === 'reading') goOnTo('late');
+  }, READ_LIMIT_MS);
+  try {
+    return await step;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Before the window writes a state: one that could not be read is not an empty one. */
@@ -501,17 +525,17 @@ export async function openStoredWallet(): Promise<unknown> {
     chrome.storage.onChanged.addListener(follow);
     isFollowing = true;
   }
-  return inTurnWithin(READ_LIMIT_MS, async begin => {
-    const stored = await readStored();
-    if (isDamaged(stored)) throw new DamagedWalletError();
-    const { root, id } = stored;
-    if (id === undefined) throw new StoredWalletError('unreadable');
-    // The start of the window ended meanwhile, so this answer comes too late.
-    begin();
-    // Another read of this window had its turn before.
-    if (own === undefined) own = id;
-    return root;
-  });
+  return untilLate(
+    inTurn(async () => {
+      const stored = await readStored();
+      if (isDamaged(stored)) throw new DamagedWalletError();
+      const { root, id } = stored;
+      if (id === undefined) throw new StoredWalletError('unreadable');
+      // Another read of this window had its turn before.
+      if (own === undefined) own = id;
+      return root;
+    })
+  );
 }
 
 /** What is stored now, for a page that is about to make or restore a wallet. */

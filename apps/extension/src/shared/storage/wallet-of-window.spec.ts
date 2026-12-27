@@ -127,6 +127,33 @@ describe('the start of a window', () => {
     expect(page.stateAtStart()).toBe('failed');
     expect(told).toHaveBeenCalledTimes(1);
   });
+
+  it.each(['loaded', 'failed', 'damaged'] as const)(
+    'can end late as %s, and not be late again',
+    async is => {
+      vi.useFakeTimers();
+      const page = await newWindow();
+      const step = Promise.withResolvers<void>();
+      void page.untilLate(step.promise);
+      await vi.advanceTimersByTimeAsync(4_000);
+      page.endStart(is);
+      void page.untilLate(step.promise);
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(page.stateAtStart()).toBe(is);
+    }
+  );
+
+  it('is not late when a step answers in time', async () => {
+    vi.useFakeTimers();
+    const page = await newWindow();
+    const step = Promise.withResolvers<string>();
+    const done = page.untilLate(step.promise);
+    await vi.advanceTimersByTimeAsync(3_999);
+    step.resolve('the answer');
+    expect(await done).toBe('the answer');
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(page.stateAtStart()).toBe('reading');
+  });
 });
 
 describe('the name of the stored wallet', () => {
@@ -769,18 +796,51 @@ describe('a storage that cannot be read', () => {
     await expectNothingWritten(page);
   });
 
-  it('answers after redux-persist went on without a state', async () => {
+  it('answers late: the window says so meanwhile, and writes nothing until it is opened', async () => {
     vi.useFakeTimers();
     const page = await newWindow();
     const answer = Promise.withResolvers<void>();
     browser.local.before.set('get', () => answer.promise);
-    const opening = expect(page.openStoredWallet()).rejects.toMatchObject({ refusal: 'silent' });
-    await vi.advanceTimersByTimeAsync(4_999);
-    await opening;
+    const opening = page.openStoredWallet();
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(page.stateAtStart()).toBe('reading');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(page.stateAtStart()).toBe('late');
     browser.local.before.delete('get');
+    await expect(page.writeOwnState(emptyRoot)).rejects.toMatchObject({ refusal: 'unreadable' });
+
     answer.resolve();
-    await vi.advanceTimersByTimeAsync(0);
-    await expectNothingWritten(page);
+    expect(await opening).toEqual(walletRoot('first'));
+    expect(page.stateAtStart()).toBe('late');
+    const was = browser.local.all();
+    const refused = { refusal: 'unreadable' };
+    await expect(page.writeOwnState(walletRoot('first', 'dark'))).rejects.toMatchObject(refused);
+    await expect(
+      page.createStoredWallet(walletRoot('new'), whileShown, nothingBeside)
+    ).rejects.toMatchObject(refused);
+    expect(browser.local.all()).toEqual(was);
+
+    page.endStart('loaded');
+    await page.writeOwnState(walletRoot('first', 'dark'));
+    expect(browser.local.all()[ROOT]).toEqual(walletRoot('first', 'dark'));
+  });
+
+  it('never answers: the window stays late, and writes nothing', async () => {
+    vi.useFakeTimers();
+    const page = await newWindow();
+    browser.local.before.set('get', () => new Promise(() => undefined));
+    void page.openStoredWallet();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(page.stateAtStart()).toBe('late');
+    const before = browser.local.all();
+    await expect(page.writeOwnState(emptyRoot)).rejects.toMatchObject({ refusal: 'unreadable' });
+    const making = expect(
+      page.createStoredWallet(walletRoot('new'), whileShown, nothingBeside)
+    ).rejects.toMatchObject({ refusal: 'silent' });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await making;
+    expect(browser.local.writes).toEqual([]);
+    expect(browser.local.all()).toEqual(before);
   });
 
   it('has a state nobody can read: the window writes none over it', async () => {
@@ -1117,9 +1177,4 @@ it('asks for one lock only, and runs every step whole inside it', async () => {
   await Promise.all([writing, removing]);
   expect(browser.local.all()).toEqual({});
   expect(new Set(locks.asked)).toEqual(new Set(['cat21-stored-wallet']));
-});
-
-describe('the late start of a window', () => {
-  it.todo('refuses every write until it is opened');
-  it.todo('reads what is stored once, in its turn, however late that is');
 });

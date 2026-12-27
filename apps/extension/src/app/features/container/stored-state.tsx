@@ -4,7 +4,7 @@ import { Flex, styled } from 'leather-styles/jsx';
 
 import { Button } from '@leather.io/ui';
 
-import { stateAtStart, subscribeToStart } from '@shared/storage/wallet-of-window';
+import { endStart, stateAtStart, subscribeToStart } from '@shared/storage/wallet-of-window';
 
 import { reloadWindow } from '@app/common/reload-window';
 import { ThemeSwitcherProvider } from '@app/common/theme-provider';
@@ -12,10 +12,16 @@ import { stateUnreadableText, walletDamagedText } from '@app/common/wallet-chang
 
 import { SignOutOfDamagedWallet } from './damaged-wallet';
 
+/** From here on a late answer opens this window no more: the next one reads for itself. */
+function stopAndReload() {
+  endStart('failed');
+  reloadWindow();
+}
+
 /** Stands in front of every page: without the stored state none of them can say what is true. */
 export function StoredState({ children }: { children: ReactNode }) {
   const start = useSyncExternalStore(subscribeToStart, stateAtStart);
-  if (start !== 'failed' && start !== 'damaged') return children;
+  if (start === 'reading' || start === 'loaded') return children;
   const isDamaged = start === 'damaged';
   return (
     <ThemeSwitcherProvider>
@@ -34,7 +40,7 @@ export function StoredState({ children }: { children: ReactNode }) {
         <styled.p maxWidth="400px" role="alert" textStyle="label.02">
           {isDamaged ? walletDamagedText : stateUnreadableText}
         </styled.p>
-        <Button onClick={reloadWindow}>Reload</Button>
+        <Button onClick={stopAndReload}>Reload</Button>
         {isDamaged && <SignOutOfDamagedWallet />}
       </Flex>
     </ThemeSwitcherProvider>

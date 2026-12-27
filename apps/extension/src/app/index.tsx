@@ -17,6 +17,8 @@ import { persistAndRenderApp } from '@app/common/persistence';
 import { keepWindowOfPage } from '@app/common/request-key';
 import { forgetCoinOrderOnChange } from '@app/features/plain-send-coins/forget-coin-order';
 import { store } from '@app/store';
+// HACK -- Cat21: see its use below.
+import { openLateWindow } from '@app/store/late-start';
 import { restoreWalletSession } from '@app/store/session-restore';
 
 import { App } from './app';
@@ -39,6 +41,8 @@ keepWindowOfPage();
 forgetCoinOrderOnChange(store);
 // HACK -- Cat21: before anything can be signed.
 forgetKeysAfterMissedLock();
+// HACK -- Cat21: a window whose storage answers late opens once it did.
+openLateWindow();
 
 declare global {
   interface Window {
