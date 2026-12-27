@@ -46,12 +46,11 @@ import { changeStoredState } from '../../fixtures/stored-state';
 
 const seed = HDKey.fromMasterSeed(mnemonicToSeedSync(TEST_ACCOUNT_SECRET_KEY));
 // The servers of a regtest are on this machine: which network a site names decides whom the
-// window asks. `sendTransfer` knows that chain only by the id `sbtcDevenv`.
+// window asks.
 const regtestChain = { ...btc.TEST_NETWORK, bech32: 'bcrt' };
-const networks = { mainnet: btc.NETWORK, regtest: regtestChain, sbtcDevenv: regtestChain };
+const networks = { mainnet: btc.NETWORK, regtest: regtestChain };
 type NetworkId = keyof typeof networks;
 const networkIds: NetworkId[] = ['mainnet', 'regtest'];
-const sendNetworkIds: NetworkId[] = ['mainnet', 'sbtcDevenv'];
 
 /** The script of an address, which is the same for one key on every network. */
 function scriptOf(address: string) {
@@ -271,7 +270,7 @@ test.describe('before a request is approved', () => {
         expect(await answer).toHaveProperty('error');
       });
 
-  for (const network of sendNetworkIds)
+  for (const network of networkIds)
     test(`sendTransfer on ${network} names addresses of its own account only`, async ({
       context,
       extensionId,

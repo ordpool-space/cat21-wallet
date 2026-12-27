@@ -1,4 +1,6 @@
+import { hexToBytes } from '@noble/hashes/utils';
 import { type BrowserContext, type Page, type Route } from '@playwright/test';
+import * as btc from '@scure/btc-signer';
 import { changeStoredState, expectRunningOn } from '@tests/fixtures/stored-state';
 import { getTestSoftwareAccountDefaultWalletState } from '@tests/page-object-models/onboarding.page';
 import { storedWalletId } from '@tests/stored-wallet-id';
@@ -73,16 +75,13 @@ export function ignoreClosedContext(
  * up with the bootstrap's `--with-ord-stock` flag.
  *
  * How the wallet reaches regtest:
- *   - We switch its `currentNetworkId` to the built-in `sbtcDevenv` config
- *     (mode='regtest', bitcoinUrl='http://localhost:3010/api/proxy'). That
- *     makes the keychain derive bcrt addresses AND makes the UTXO/broadcast
- *     clients resolve a real base URL. (The built-in `regtest` reads
- *     at `http://localhost:3011` directly; the harness keeps `sbtcDevenv`,
- *     whose `/api/proxy` prefix is what the interception below keys on.)
- *   - Every wallet Bitcoin request is `http://localhost:3010/api/proxy/...`;
- *     interception strips `/api/proxy` and forwards to the stack's rbitcoin
- *     (identical Esplora path shapes: /address/:a/utxo, /tx, /tx/:id/hex,
- *     POST /tx).
+ *   - We switch its `currentNetworkId` to the built-in `regtest` config
+ *     (mode='regtest', bitcoinUrl='http://localhost:3011'). That makes the
+ *     keychain derive bcrt addresses AND makes the UTXO/broadcast clients
+ *     resolve a real base URL.
+ *   - Every wallet Bitcoin request is `http://localhost:3011/...`;
+ *     interception forwards it to the stack's rbitcoin, or lets it pass when
+ *     the stack listens at that very address.
  *   - cat21-ord is hardcoded to ord.cat21.space in the wallet; interception
  *     rewrites that host to the stack's cat21-ord.
  */
@@ -122,15 +121,10 @@ function orderbookUrl(): string {
   return stackUrl('appBackend');
 }
 
-/**
- * Built-in sBTC-devenv network id (WalletDefaultNetworkConfigurationIds.sbtcDevenv).
- * mode='regtest' (⇒ bcrt address derivation) and its bitcoinUrl resolves via
- * `getMempoolUrlFromUserSettings`, unlike the bare `regtest` id.
- */
-export const REGTEST_NETWORK_ID = 'sbtcDevenv';
-/** Host of every wallet Bitcoin request under sbtcDevenv (path-prefixed /api/proxy). */
-const WALLET_BITCOIN_HOST = 'localhost:3010';
-const WALLET_BITCOIN_PATH_PREFIX = '/api/proxy';
+/** The built-in regtest network (mode='regtest', so bcrt address derivation). */
+export const REGTEST_NETWORK_ID = 'regtest';
+/** Host of every wallet Bitcoin request on regtest. */
+const WALLET_BITCOIN_HOST = 'localhost:3011';
 
 // ── bitcoind control (docker exec bitcoin-cli) ──────────────────────────────
 
@@ -948,9 +942,10 @@ export { approveUntilBroadcast } from './approve-until-broadcast';
 // ── wallet regtest wiring ───────────────────────────────────────────────────
 
 /**
- * Broadcast capture: the route interceptor records the txid returned by
- * the Esplora server for the wallet's `POST /tx`, so the spec can assert the exact
- * transaction the wallet built — no guessing which mempool entry is ours.
+ * Broadcast capture: the route interceptor records the txid of every
+ * transaction of the wallet's `POST /tx` that the Esplora server took, so the
+ * spec can assert the exact transaction the wallet built, no guessing which
+ * mempool entry is ours.
  */
 export interface BroadcastCapture {
   txids: string[];
@@ -973,8 +968,20 @@ export function newCapture(): BroadcastCapture {
 }
 
 /**
+ * The txid of a transaction as it was sent. It is worked out here, not read from
+ * the answer: the browser may have dropped the body of an answer it passed on.
+ */
+function txidOfRawTx(rawHex: string): string {
+  return btc.Transaction.fromRaw(hexToBytes(rawHex), {
+    allowUnknownInputs: true,
+    allowUnknownOutputs: true,
+    disableScriptCheck: true,
+  }).id;
+}
+
+/**
  * Install the regtest route rewrites on the browser context:
- *   - localhost:3010/api/proxy -> rbitcoin (wallet Bitcoin client, sbtcDevenv)
+ *   - localhost:3011    -> rbitcoin (wallet Bitcoin client)
  *   - ord.cat21.space   -> cat21-ord (wallet cat21-ord client)
  *   - ord.ordpool.space -> the full ord (wallet classify scan)
  *   - the precise fee endpoint -> the SDK's captured answer (rbitcoin has no
@@ -982,30 +989,40 @@ export function newCapture(): BroadcastCapture {
  *
  * The interceptor proxies via `route.fetch` (server-side) and fulfils with
  * the fetched response, capturing the broadcast txid on the `POST /tx` path.
+ * A Bitcoin request already addressed to the stack's rbitcoin goes on
+ * untouched, so its answer is the server's own and has the server's address.
  */
 export async function installRegtestRoutes(
   context: BrowserContext,
   capture: BroadcastCapture
 ): Promise<void> {
-  // Wallet Bitcoin client (Esplora): strip the /api/proxy prefix the
-  // sbtcDevenv bitcoinUrl carries and forward to the stack at the same path.
+  // Wallet Bitcoin client (Esplora), forwarded to the stack at the same path.
   await context.route(
-    url => url.host === WALLET_BITCOIN_HOST && url.pathname.startsWith(WALLET_BITCOIN_PATH_PREFIX),
+    url => url.host === WALLET_BITCOIN_HOST,
     ignoreClosedContext(async route => {
-      const original = new URL(route.request().url());
-      const strippedPath = original.pathname.slice(WALLET_BITCOIN_PATH_PREFIX.length);
-      const target = `${esploraUrl()}${strippedPath}${original.search}`;
-      const isBroadcast = route.request().method() === 'POST' && strippedPath === '/tx';
-      if (isBroadcast) {
-        capture.lastRawHex = route.request().postData();
+      const request = route.request();
+      const { pathname, search } = new URL(request.url());
+      const rawHex = request.method() === 'POST' && pathname === '/tx' ? request.postData() : null;
+      if (rawHex !== null) capture.lastRawHex = rawHex;
+
+      function record(isTaken: boolean) {
+        if (rawHex !== null && isTaken) capture.txids.push(txidOfRawTx(rawHex));
+        if (request.method() === 'GET' && /\/address\/[^/]+\/utxo$/.test(pathname)) {
+          capture.utxoResponses += 1;
+        }
       }
-      const resp = await route.fetch({ url: target });
-      const bodyText = await resp.text();
-      if (isBroadcast && resp.ok()) capture.txids.push(bodyText.trim());
-      if (route.request().method() === 'GET' && /\/address\/[^/]+\/utxo$/.test(strippedPath)) {
-        capture.utxoResponses += 1;
+
+      if (new URL(esploraUrl()).host === WALLET_BITCOIN_HOST) {
+        await route.continue();
+        const answer = await request.response();
+        // No answer: the request failed, so nothing was served and nothing was taken.
+        if (answer) record(answer.ok());
+        return;
       }
-      await route.fulfill({ response: resp, body: bodyText });
+      const answer = await route.fetch({ url: `${esploraUrl()}${pathname}${search}` });
+      const body = await answer.text();
+      record(answer.ok());
+      await route.fulfill({ response: answer, body });
     })
   );
 
@@ -1080,8 +1097,8 @@ export async function installRegtestRoutes(
 }
 
 /**
- * Switch the signed-in wallet to the built-in regtest-mode network
- * `REGTEST_NETWORK_ID` (`sbtcDevenv`) by patching `currentNetworkId` in the
+ * Switch the signed-in wallet to the built-in regtest network
+ * (`REGTEST_NETWORK_ID`) by patching `currentNetworkId` in the
  * persisted redux root while no page of the wallet is open, then loading it so
  * redux-persist rehydrates. Fails when the wallet then runs on another network. The
  * networks selector merges `defaultNetworksKeyedById`, so the id resolves to
