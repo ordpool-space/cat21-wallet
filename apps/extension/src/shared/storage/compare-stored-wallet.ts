@@ -40,7 +40,7 @@ interface Places {
   copy: CopyPlace;
 }
 
-type StopReason =
+export type StopReason =
   | 'silent'
   | 'unreadable'
   /** The stored wallet is damaged, and the copy holds none that may come back. */

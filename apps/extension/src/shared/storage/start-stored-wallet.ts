@@ -3,10 +3,9 @@
  * the stored wallet with its second copy (`compareAtStart`) and does what follows, in one turn
  * of the lock.
  *
- * It never keeps a window from going on: `openStoredWallet` says next what is stored. A start
- * that stops writes nothing in either place. When the storage is silent, or what is stored is
- * unreadable or damaged, the window shows the page of that. For every other reason to stop it
- * opens what is stored, or offers to make a wallet.
+ * It answers what the window has to say (`start-outcome.ts`). A start that stops writes nothing in
+ * either place, the window opens no wallet (`storage-driver.ts`), and the service worker signs with
+ * none. `openStoredWallet` says next whether what is stored can be read at all.
  *
  * Beside a wallet that opens it makes the copy of that wallet. What else the copy holds is put
  * aside before, unless a list names it; when it cannot be put aside, it stays there.
@@ -23,8 +22,15 @@ import { type FoundCopy, emptyCopy, makeCopy, readCopy } from './copy-place';
 import { goesWithRemoval, goesWithWallet, unlockedSession } from './goes-with-wallet';
 import { asideOf, isPutAside } from './put-aside';
 import { hasSecondCopy } from './second-copy-switch';
+import { type StartOutcome, nothingToSay } from './start-outcome';
 import { copiedWalletOf } from './wallet-copy';
-import { WALLET_NOTES_KEY, type WalletNotes, noNotes, withGone } from './wallet-notes';
+import {
+  CAME_BACK_KEY,
+  WALLET_NOTES_KEY,
+  type WalletNotes,
+  noNotes,
+  withGone,
+} from './wallet-notes';
 import {
   BESIDE_LIMIT_MS,
   STATE_VERSION,
@@ -32,6 +38,7 @@ import {
   StoredWalletError,
   ledgerId,
   startWithStored,
+  storedWalletId,
   walletIdOf,
 } from './wallet-of-window';
 
@@ -107,17 +114,19 @@ interface Opened {
 
 /**
  * Brings the copy up to date beside a wallet that opens. It ends early when a step is not surely
- * done: the wallet opens all the same, and the next start begins here again.
+ * done: the wallet opens all the same, and the next start begins here again. Answers whether the
+ * wallet is left beside a copy nobody could read.
  */
 async function matchCopy(
   turn: StartTurn,
   { root, isLedger, notes, copy: { place, content }, isPutAsideFirst }: Opened,
   until: AbortSignal
 ) {
-  if (!('gone' in place) && !isPutAsideFirst) return;
+  const isUnread = !isLedger && !('gone' in place);
+  if (!('gone' in place) && !isPutAsideFirst) return isUnread;
   // A state of an older layout gets its copy once it is stored in the one of today.
-  if (!isLedger && copiedWalletOf(root) === null) return;
-  if (isPutAsideFirst && !(await isKeptAside(turn, content))) return;
+  if (!isLedger && copiedWalletOf(root) === null) return isUnread;
+  if (isPutAsideFirst && !(await isKeptAside(turn, content))) return isUnread;
   const listed = 'gone' in place ? place.gone : [];
   const isListShort = notes.gone.some(name => !listed.includes(name));
   const isOwnThere = isLedger
@@ -128,18 +137,28 @@ async function matchCopy(
     const isDone = isLedger
       ? await emptyCopy(place, notes.gone, until)
       : await makeCopy(root, { copy: place, gone: notes.gone, until });
-    if (!isDone) return;
+    if (!isDone) return false;
   }
   if (notes.isBesideUnknownCopy)
     await turn.note({ [WALLET_NOTES_KEY]: { ...notes, isBesideUnknownCopy: false } });
+  return false;
 }
 
-async function compareAndAct(turn: StartTurn, until: AbortSignal) {
+/** `tell` hears what the window has to say, and hears it anew when a later step changes that. */
+async function compareAndAct(
+  turn: StartTurn,
+  until: AbortSignal,
+  tell: (outcome: Partial<StartOutcome>) => void
+) {
   // Together, so a copy that does not answer takes no time from the storage.
   const [found, copy] = await Promise.all([turn.read(), readCopy(until)]);
   const stored = storedPlace(found);
   const verdict = compareAtStart({ stored, copy: copy.place });
+  const walletId = found.id ?? null;
+  if (verdict.do === 'stop') tell({ stop: verdict.because, walletId });
   if (verdict.do === 'stop' || verdict.do === 'open-as-it-is' || !('notes' in stored)) return;
+  // A wallet that is gone does not open, also when the one after it cannot take its place.
+  if (verdict.do === 'bring-back' && stored.is === 'wallet') tell({ stop: 'gone', walletId });
 
   const listed = 'gone' in copy.place ? copy.place.gone : [];
   const isRemoved = verdict.do === 'finish-removal';
@@ -147,15 +166,18 @@ async function compareAndAct(turn: StartTurn, until: AbortSignal) {
   if (isRemoved) await turn.remove(goesWithRemoval, besideAtStart({ copy, until }));
   if (verdict.do === 'bring-back' || (isRemoved && verdict.then === 'bring-back')) {
     if (copy.wallet === null) return;
+    const root = stateOf(copy.wallet);
     await turn.bringBack(
-      stateOf(copy.wallet),
+      root,
       {
         ...(verdict.do === 'bring-back' && verdict.putAside ? putAside(found.root) : {}),
         [WALLET_NOTES_KEY]: { ...noNotes, gone: notes.gone },
+        [CAME_BACK_KEY]: true,
       },
       // What was put aside before stays there: no person removed or replaced a wallet.
       { ...goesWithWallet, isKept: isPutAside }
     );
+    tell({ walletId: walletIdOf(root), hasComeBack: true });
     return;
   }
   if (isRemoved) return;
@@ -171,7 +193,9 @@ async function compareAndAct(turn: StartTurn, until: AbortSignal) {
       copy,
       isPutAsideFirst: verdict.putAside,
     };
-    await matchCopy(turn, opened, until);
+    const hasComeBack = (await turn.all())[CAME_BACK_KEY] === true;
+    tell({ walletId, hasComeBack });
+    tell({ walletId, hasComeBack, isCopyUnread: await matchCopy(turn, opened, until) });
     return;
   }
   // Without a wallet in the copy only its list is stored, when a name is missing there.
@@ -189,19 +213,35 @@ function kindOf(error: unknown) {
 }
 
 /** Never fails, see above. */
-export async function startStoredWallet(): Promise<void> {
-  if (!hasSecondCopy) return;
+export async function startStoredWallet(): Promise<StartOutcome> {
+  if (!hasSecondCopy) return nothingToSay;
+  let outcome = nothingToSay;
   const limit = new AbortController();
   const timer = setTimeout(() => limit.abort(new StoredWalletError('silent')), BESIDE_LIMIT_MS);
   try {
-    await startWithStored(turn => compareAndAct(turn, limit.signal));
+    await startWithStored(turn =>
+      compareAndAct(turn, limit.signal, told => {
+        outcome = { ...nothingToSay, ...told };
+      })
+    );
   } catch (error) {
     // The window that opens what is stored meets the same and says so.
     const isSaidNext = error instanceof StoredWalletError && error.refusal !== 'unknown';
-    if (isSaidNext) return;
+    if (isSaidNext) return outcome;
     logger.error('The stored wallet was not compared with its copy', { error: kindOf(error) });
   } finally {
     clearTimeout(timer);
+  }
+  return outcome;
+}
+
+/** Once the person closed the notice that the wallet came back, no window shows it again. */
+export async function forgetThatItCameBack(): Promise<void> {
+  try {
+    // `null` reads like no entry.
+    await startWithStored(turn => turn.note({ [CAME_BACK_KEY]: null }));
+  } catch (error) {
+    logger.error('The notice was not closed for good', { error: kindOf(error) });
   }
 }
 
@@ -219,11 +259,16 @@ export async function noteInstallation(): Promise<void> {
   }
 }
 
-/** The session for whoever signs in the service worker: nobody does before `start` has ended. */
-export function unlockedSessionAfter(start: Promise<void>): typeof unlockedSession {
+/**
+ * The session for whoever signs in the service worker: nobody does before `start` has ended, and
+ * nobody with the wallet it stopped for. Another one that is stored later is not that one.
+ */
+export function unlockedSessionAfter(start: Promise<StartOutcome>): typeof unlockedSession {
   return {
     async get(key) {
-      await start;
+      const { stop, walletId } = await start;
+      // When nobody can say which wallet is stored, it counts as that one.
+      if (stop !== null && (await storedWalletId().catch(() => walletId)) === walletId) return {};
       return unlockedSession.get(key);
     },
   };

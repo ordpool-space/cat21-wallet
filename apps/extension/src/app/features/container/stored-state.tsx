@@ -1,42 +1,37 @@
 import { type ReactNode, useSyncExternalStore } from 'react';
 
-import { Flex, styled } from 'leather-styles/jsx';
-
 import { Button } from '@leather.io/ui';
 
+import { hasSecondCopy } from '@shared/storage/second-copy-switch';
+import { startOutcome, subscribeToStartOutcome } from '@shared/storage/start-outcome';
 import { stateAtStart, subscribeToStart } from '@shared/storage/wallet-of-window';
 
 import { reloadWindow } from '@app/common/reload-window';
-import { ThemeSwitcherProvider } from '@app/common/theme-provider';
 import { stateUnreadableText, walletDamagedText } from '@app/common/wallet-change-texts';
 
 import { SignOutOfDamagedWallet } from './damaged-wallet';
+import { PageWithoutState } from './page-without-state';
+import { NoWalletKnownPage, StoppedStart, isWithOwnPage } from './stopped-start';
+import { StoredSecretKeys } from './stored-secret-keys';
 
 /** Stands in front of every page: without the stored state none of them can say what is true. */
 export function StoredState({ children }: { children: ReactNode }) {
   const start = useSyncExternalStore(subscribeToStart, stateAtStart);
+  const { stop } = useSyncExternalStore(subscribeToStartOutcome, startOutcome);
+  // The window waits for the answer before it takes over the state.
+  if (stop === 'copy-not-known') return <NoWalletKnownPage />;
   if (start !== 'failed' && start !== 'damaged') return children;
+  if (isWithOwnPage(stop)) return <StoppedStart because={stop} />;
   const isDamaged = start === 'damaged';
   return (
-    <ThemeSwitcherProvider>
-      <Flex
-        alignItems="center"
-        bg="ink.background-primary"
-        color="ink.text-primary"
-        data-testid={isDamaged ? 'stored-wallet-damaged' : 'stored-state-unreadable'}
-        flexDirection="column"
-        gap="space.05"
-        height="100vh"
-        justifyContent="center"
-        px="space.05"
-        width="100%"
-      >
-        <styled.p maxWidth="400px" role="alert" textStyle="label.02">
-          {isDamaged ? walletDamagedText : stateUnreadableText}
-        </styled.p>
-        <Button onClick={reloadWindow}>Reload</Button>
-        {isDamaged && <SignOutOfDamagedWallet />}
-      </Flex>
-    </ThemeSwitcherProvider>
+    <PageWithoutState
+      data-testid={isDamaged ? 'stored-wallet-damaged' : 'stored-state-unreadable'}
+      text={isDamaged ? walletDamagedText : stateUnreadableText}
+    >
+      <Button onClick={reloadWindow}>Reload</Button>
+      {isDamaged && <SignOutOfDamagedWallet />}
+      {/* The notes beside a whole wallet can be what nobody can read. */}
+      {!isDamaged && hasSecondCopy && <StoredSecretKeys />}
+    </PageWithoutState>
   );
 }

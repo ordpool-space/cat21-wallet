@@ -47,6 +47,13 @@ export interface WalletNotes {
 /** The one entry of the local storage the notes are in. */
 export const WALLET_NOTES_KEY = 'cat21:wallet-notes';
 
+/**
+ * `true` once a wallet was brought back from its copy, until the person closed the notice of it. An
+ * entry of its own, because the service worker brings it back too and has no window to say so. It
+ * goes with the wallet.
+ */
+export const CAME_BACK_KEY = 'cat21:wallet-came-back';
+
 export const noNotes: WalletNotes = {
   begun: null,
   gone: [],

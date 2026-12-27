@@ -1,4 +1,8 @@
+import { CopyInTheWayError } from '@shared/storage/beside-stored-wallet';
 import { StoredWalletError } from '@shared/storage/wallet-of-window';
+
+import type { phraseToRestore } from './phrase-to-restore';
+import { passwordNotChangedText, walletNotReplacedText } from './second-copy-texts';
 
 /** What a person reads when the stored wallet is not this window's any more, or was not changed. */
 export const oldWindowText =
@@ -66,8 +70,13 @@ export const notFinishedOpeningText =
 export const twoWalletsText =
   'Two wallets were saved in this browser at the same time, so your password may not open them. Do not remove or reset anything yet. First find the Secret Key you wrote down. If you wrote down two, keep both: only they can bring your wallets back.';
 
-/** For a wallet that was made or restored and is not known to be stored. */
-export function saveFailedText(error: unknown) {
+/**
+ * For a wallet that was made or restored and is not known to be stored. `restored` is what was
+ * typed in place of a stored wallet, which is still there when the copy was in the way.
+ */
+export function saveFailedText(error: unknown, restored: ReturnType<typeof phraseToRestore>) {
+  if (error instanceof CopyInTheWayError && restored !== null)
+    return restored.isSameWallet ? passwordNotChangedText : walletNotReplacedText;
   // Every step of the storage fails with its own error, so any other one came before it. What
   // fails after it is no failure of the saving, see `runAndGoOn`.
   if (!(error instanceof StoredWalletError)) return notStoredText;

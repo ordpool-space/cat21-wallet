@@ -6,6 +6,7 @@ import { compareBeforeEmptying } from './compare-stored-wallet';
 import { type FoundCopy, emptyCopy, makeCopy, readCopy } from './copy-place';
 import { goesWithNewPassword } from './put-aside';
 import { hasSecondCopy } from './second-copy-switch';
+import { isSaidToHaveNoWallet } from './start-outcome';
 import { WALLET_NOTES_KEY, type WalletNotes, noNotes, withGone } from './wallet-notes';
 import { type Beside, StoredWalletError, ledgerId } from './wallet-of-window';
 
@@ -28,7 +29,7 @@ function whenNotDone(cause: unknown) {
  * Nothing was changed, because the copy could not be brought up to date: nobody knows what is in
  * it, or it cannot be emptied.
  */
-class CopyInTheWayError extends StoredWalletError {
+export class CopyInTheWayError extends StoredWalletError {
   constructor(options?: { cause: unknown }) {
     super('silent', options);
   }
@@ -53,7 +54,9 @@ function besideWith(atStart?: AtStart): Beside {
         throw new StoredWalletError('changed');
       const isUnknown = held === 'leave' || held === 'take-unreadable';
       // Beside a copy nobody can read a wallet is made only where none is expected to be.
-      const mayStay = !isReplaced && (notes.isEmptyOnPurpose || notes.begun !== null);
+      const isNoneExpected =
+        notes.isEmptyOnPurpose || notes.begun !== null || isSaidToHaveNoWallet();
+      const mayStay = !isReplaced && isNoneExpected;
       if (isUnknown && !mayStay) throw new CopyInTheWayError();
 
       const listed = 'gone' in place ? place.gone : [];

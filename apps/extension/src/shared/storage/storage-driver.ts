@@ -60,8 +60,14 @@ import { logger } from '@shared/logger';
 
 import { besideStoredWallet } from './beside-stored-wallet';
 import { removeLeftOver } from './goes-with-wallet';
+import { tellStartOutcome, whenGoingOnWithoutWallet } from './start-outcome';
 import { startStoredWallet } from './start-stored-wallet';
-import { holdsWallet, openStoredWallet, writeOwnState } from './wallet-of-window';
+import {
+  StoredWalletError,
+  holdsWallet,
+  openStoredWallet,
+  writeOwnState,
+} from './wallet-of-window';
 
 let hasReadWallet = false;
 /** Whether what this window read holds a wallet, in the layout it is stored in. */
@@ -80,8 +86,15 @@ export function wasLastStateStored() {
 export const storage = {
   async getItem(_key?: string) {
     // It asks for its turn first, so the wallet is opened after it, within one and the same time.
-    void startStoredWallet();
+    const starts = startStoredWallet().then(outcome => {
+      tellStartOutcome(outcome);
+      return outcome;
+    });
     const root = await openStoredWallet();
+    const { stop } = await starts;
+    // The page in front of all others asks (`stored-state.tsx`), and nothing is read before that.
+    if (stop === 'copy-not-known') await whenGoingOnWithoutWallet();
+    else if (stop !== null) throw new StoredWalletError('unreadable');
     hasReadWallet = holdsWallet(root);
     void removeLeftOver();
     return root;

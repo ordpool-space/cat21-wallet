@@ -28,6 +28,7 @@ import { useSyncAddressMonitor } from '../address-monitor/use-sync-address-monit
 import { useRestoreFormState } from '../popup-send-form-restoration/use-restore-form-state';
 // HACK -- Cat21: see its use below.
 import { OldWindow } from './old-window';
+import { StartNotices } from './start-notices';
 
 initalizeAnalytics();
 
@@ -75,6 +76,8 @@ export function Container() {
             onClose={() => setIsShowingSwitchAccount(false)}
           />
         )}
+        {/* HACK -- Cat21: see `start-stored-wallet.ts`. */}
+        <StartNotices />
         <ContainerLayout>
           {/* HACK -- Cat21: tells the gates which page is open. Upstream:
           <Outlet context={{ isShowingSwitchAccount, setIsShowingSwitchAccount }} />

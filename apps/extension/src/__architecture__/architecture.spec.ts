@@ -3263,7 +3263,7 @@ describe('B-31: key access is the one place in the background that reaches the s
       .sort();
     expect(importers).toEqual([
       // For the page alone, with the password asked each time.
-      'app/features/container/secret-key-of-window.tsx',
+      'app/features/container/secret-key-for-password.tsx',
       'app/store/session-restore.ts',
       'app/store/software-keys/software-key.actions.ts',
       'background/cat21/key-access.ts',
@@ -4603,9 +4603,13 @@ describe('a stored wallet stays until the person removes it or another one is st
       'background/messaging/internal-methods/end-wallet.ts',
       'shared/storage/goes-with-wallet.ts',
     ]);
-    expect(filesWith(/\baskToRemoveWallet\(/u)).toEqual(['app/common/ask-worker.ts']);
+    expect(filesWith(/\baskToRemoveWallet\(/u)).toEqual([
+      'app/common/ask-worker.ts',
+      // For a wallet beside which the start stopped, with the name that was shown.
+      'app/features/container/damaged-wallet.tsx',
+    ]);
     // A damaged wallet has one way out, and the service worker looks for itself.
-    expect(filesWith(/\baskToRemoveDamagedWallet\(/u)).toEqual([
+    expect(filesWith(/\baskToRemoveDamagedWallet[(}]/u)).toEqual([
       'app/common/ask-worker.ts',
       'app/features/container/damaged-wallet.tsx',
     ]);
@@ -4663,6 +4667,13 @@ describe('a stored wallet stays until the person removes it or another one is st
     ]);
     const closing = liveCode(read(join(SRC, 'app/common/close-with-wallet.ts')));
     expect(closing.match(/closeWindow\(\)/gu)).toHaveLength(1);
+  });
+
+  it('what the start has to say stands above every page, and goes with the page', () => {
+    const container = liveCode(read(join(SRC, 'app/features/container/container.tsx')));
+    expect(container).toMatch(
+      /<OldWindow>[\s\S]*<StartNotices \/>\s*<ContainerLayout>[\s\S]*<\/OldWindow>/u
+    );
   });
 
   it('every message a window listens to is known, and what it does with it', () => {
@@ -5014,6 +5025,7 @@ describe('a window writes only the wallet it was opened with', () => {
       'app/features/container/old-window.tsx': 1,
       // The window never opened a wallet.
       'app/features/container/damaged-wallet.tsx': 1,
+      'app/features/container/stopped-start.tsx': 1,
       'app/features/container/stored-state.tsx': 1,
       // Below "View Secret Key".
       'app/features/errors/app-error-boundary.tsx': 1,
@@ -5046,20 +5058,40 @@ describe('a window writes only the wallet it was opened with', () => {
       'app/pages/cat21-confirm/amount-shown.ts': 2,
       'app/pages/cat21-confirm/cat21-orderbook-publish-status.tsx': 2,
       // Each with the windows it is for beside it.
+      'app/common/second-copy-texts.ts': 4,
       'app/common/wallet-change-texts.ts': 12,
       'app/features/container/old-window.tsx': 1,
+      'app/features/container/stopped-start.tsx': 1,
       'app/features/container/stored-state.tsx': 1,
       'app/features/errors/app-error-boundary.tsx': 1,
     });
   });
 
   it('the way to the Secret Key of a window only decrypts and shows it', () => {
-    const { code = '' } =
-      sources.find(({ file }) => file === 'app/features/container/secret-key-of-window.tsx') ?? {};
+    function liveCodeOf(name: string) {
+      return sources.find(({ file }) => file === `app/features/container/${name}`)?.code ?? '';
+    }
+    function modulesOf(code: string) {
+      return [...code.matchAll(/ from '([^']+)'/gu)].map(([, module]) => module);
+    }
+    const touchesNothing = /\b(?:chrome|console|localStorage|sessionStorage|import\()/u;
     // No signing, no storing, no logging and no message: a new module here needs a look.
-    expect([...code.matchAll(/ from '([^']+)'/gu)].map(([, module]) => module)).toEqual([
-      'react',
+    const code = liveCodeOf('secret-key-of-window.tsx');
+    expect(modulesOf(code)).toEqual([
       'react-redux',
+      '@app/common/phrase-on-screen',
+      '@app/pages/onboarding/set-password/components/unsaved-secret-key',
+      '@app/store/in-memory-key/in-memory-key.selectors',
+      '@app/store/software-keys/software-key.selectors',
+      './or-not-shown',
+      './secret-key-for-password',
+    ]);
+    expect(code).toContain("import { useSelector } from 'react-redux';");
+    expect(code).not.toMatch(touchesNothing);
+
+    const forPassword = liveCodeOf('secret-key-for-password.tsx');
+    expect(modulesOf(forPassword)).toEqual([
+      'react',
       'leather-styles/jsx',
       '@leather.io/ui',
       '@shared/crypto/mnemonic-encryption',
@@ -5067,15 +5099,42 @@ describe('a window writes only the wallet it was opened with', () => {
       '@app/common/as-typed',
       // Sentences alone: it logs nothing.
       '@app/common/not-opened-text',
-      '@app/common/phrase-on-screen',
       '@app/components/error-label',
       '@app/pages/onboarding/set-password/components/unsaved-secret-key',
-      '@app/store/in-memory-key/in-memory-key.selectors',
-      '@app/store/software-keys/software-key.selectors',
-      './or-not-shown',
     ]);
-    expect(code).toContain("import { useSelector } from 'react-redux';");
-    expect(code).not.toMatch(/\b(?:chrome|console|localStorage|sessionStorage|import\()/u);
+    expect(forPassword).not.toMatch(touchesNothing);
+    expect(filesWith(/<SecretKeyForPassword\b/u)).toEqual([
+      'app/features/container/secret-key-of-window.tsx',
+      'app/features/container/stored-secret-keys.tsx',
+    ]);
+
+    // The same for a stored wallet the window did not open.
+    const ofStored = liveCodeOf('stored-secret-keys.tsx');
+    expect(modulesOf(ofStored)).toEqual([
+      'react',
+      'leather-styles/jsx',
+      '@leather.io/ui',
+      '@app/common/phrase-on-screen',
+      './or-not-shown',
+      './secret-key-for-password',
+      './use-whole-stored-wallet',
+    ]);
+    expect(ofStored).not.toMatch(touchesNothing);
+    // It reads the stored one, and logs the name of an error alone.
+    const whole = liveCodeOf('use-whole-stored-wallet.ts');
+    expect(modulesOf(whole)).toEqual([
+      'react',
+      '@shared/logger',
+      '@shared/storage/migrations/migrations',
+      '@shared/storage/wallet-copy',
+      '@shared/storage/wallet-of-window',
+    ]);
+    expect(whole).toContain(
+      "import { STATE_VERSION, ledgerId, lookAtStoredWallet } from '@shared/storage/wallet-of-window';"
+    );
+    expect(whole).toContain('error: error instanceof Error ? error.name : typeof error,');
+    expect(whole.match(/\blogger\./gu)).toHaveLength(1);
+    expect(whole).not.toMatch(touchesNothing);
 
     expect(liveCode(read(join(SRC, 'app/common/not-opened-text.ts')))).not.toMatch(
       /\b(?:chrome|console|logger|localStorage|sessionStorage|import\()/u

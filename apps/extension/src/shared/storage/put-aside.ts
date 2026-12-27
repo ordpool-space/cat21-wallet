@@ -12,16 +12,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** The fingerprints of the wallets in a state or in a record of the copy, as far as they can be read. */
-function fingerprintsIn(content: unknown): string[] {
+/** The fingerprints of the wallets in a state or in a record of the copy, `null` for a key without one. */
+function fingerprintsIn(content: unknown): (string | null)[] {
   if (!isRecord(content)) return [];
   const { softwareKeys, wallet } = content;
   if (isRecord(softwareKeys) && isRecord(softwareKeys.entities))
     return Object.keys(softwareKeys.entities);
   const keys = isRecord(wallet) && Array.isArray(wallet.keys) ? wallet.keys : [];
-  return keys.flatMap((key: unknown) =>
-    isRecord(key) && typeof key.id === 'string' ? [key.id] : []
-  );
+  return keys.map((key: unknown) => (isRecord(key) && typeof key.id === 'string' ? key.id : null));
 }
 
 /**
@@ -35,7 +33,8 @@ export function asideOf(content: unknown) {
 
 /**
  * The names of what goes when the words of `root` are stored under a new password: what was put
- * aside of the same words, and what names no wallet. Another wallet stays there.
+ * aside of the same words, and what holds no key. Another wallet stays there, and so does a key
+ * nobody can tell from another wallet's.
  */
 export function goesWithNewPassword(entries: Record<string, unknown>, root: unknown) {
   const own = fingerprintsIn(root);

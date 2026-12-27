@@ -12,6 +12,7 @@ import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RouteUrls } from '@shared/route-urls';
+import { CopyInTheWayError } from '@shared/storage/beside-stored-wallet';
 import { StoredWalletError } from '@shared/storage/wallet-of-window';
 
 import { keepBackedUp } from '@app/common/backed-up-key';
@@ -214,6 +215,27 @@ describe('a wallet that was not stored', () => {
         screen.getAllByTestId(OnboardingSelectors.SecretKey).map(({ textContent }) => textContent)
       ).toEqual(PHRASE.split(' '));
       expect(phraseOnScreen()).toBe('unsaved');
+    }
+  );
+
+  it.each([
+    [
+      true,
+      "Your password was not changed, because the wallet's safety copy could not be updated. Close the browser completely, open it again and try once more.",
+    ],
+    [
+      false,
+      'Your wallet was not replaced, because its safety copy could not be updated. Close the browser completely, open it again and try once more.',
+    ],
+  ])(
+    'says that the stored one is as it was when its copy was in the way; the same words: %s',
+    async (isSameWallet, text) => {
+      mocks.secretKey.current = '';
+      keepPhraseToRestore({ secretKey: PHRASE, replacedId: 'one', isSameWallet });
+      mocks.setPassword.mockRejectedValue(new CopyInTheWayError());
+      await setPassword();
+      expect((await screen.findByRole('alert')).textContent).toBe(text);
+      expect(mocks.navigate).not.toHaveBeenCalled();
     }
   );
 

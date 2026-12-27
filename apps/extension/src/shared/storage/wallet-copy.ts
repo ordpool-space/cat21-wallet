@@ -85,8 +85,10 @@ const RECORD = 'wallet';
 
 /**
  * How long one call may take. It is less than `BESIDE_LIMIT_MS`, so a step whose first call gets
- * no answer can still write what follows from that. Two of them, one before a change and one
- * after it, take no longer than `READ_LIMIT_MS`, which another window waits for its start.
+ * no answer can still write what follows from that. Two calls without an answer, one before a
+ * change and one after it, take no longer than `READ_LIMIT_MS`, which another window waits for its
+ * start. A database that answers slowly can take longer: then only `BESIDE_LIMIT_MS` ends each of
+ * the two steps, and a window that starts meanwhile may have to be loaded again.
  *
  * @knipignore -- also read by the spec, which knip does not count.
  */

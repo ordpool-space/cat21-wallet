@@ -39,6 +39,10 @@ const mocks = vi.hoisted(() => {
     logged: vi.fn<(...parts: unknown[]) => void>(),
   };
 });
+// Its web worker, which jsdom does not have. Nothing here asks for a password.
+vi.mock('@shared/crypto/generate-encryption-key', () => ({
+  deriveEncryptionKey: () => Promise.reject(new Error('no worker')),
+}));
 // The monitors load the signing libraries, which jsdom cannot run.
 vi.mock('@background/monitors/address-monitor', () => ({
   forgetMonitoredAddresses: () => undefined,

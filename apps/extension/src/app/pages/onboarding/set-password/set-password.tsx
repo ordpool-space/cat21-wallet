@@ -244,7 +244,9 @@ export function SetPasswordPage() {
                     {/* HACK -- Cat21: with the Secret Key of a wallet that may not be stored. */}
                     {failure !== null && (
                       <ErrorLabel role="alert">
-                        {isOnlyHere ? phraseOnlyHereText : saveFailedText(failure.error)}
+                        {isOnlyHere
+                          ? phraseOnlyHereText
+                          : saveFailedText(failure.error, phraseToRestore())}
                       </ErrorLabel>
                     )}
                     {wordsOnlyHere && <UnstoredSecretKey secretKey={wordsOnlyHere} />}
