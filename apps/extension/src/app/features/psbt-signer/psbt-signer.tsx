@@ -351,13 +351,10 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
 
   return (
     <PsbtSignerProvider value={psbtSignerContext}>
-      {/* HACK -- Cat21: the account stays the one that signs. Upstream:
+      {/* HACK -- Cat21: the account stays the one that signs. No balance, so no server hears of
+          an address before "Confirm". Upstream:
       <PopupHeader showSwitchAccount balance="all" /> */}
-      <PopupHeader
-        showSwitchAccount
-        balance="all"
-        isSwitchAccountOff={signing.isRunning || isBroadcasting}
-      />
+      <PopupHeader showSwitchAccount isSwitchAccountOff={signing.isRunning || isBroadcasting} />
       {banner}
       <Card
         dataTestId={PsbtSelectors.PsbtSignerCard}

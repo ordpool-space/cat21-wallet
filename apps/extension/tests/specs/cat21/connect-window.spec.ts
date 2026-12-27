@@ -5,7 +5,7 @@ import { test } from '../../fixtures/fixtures';
 
 /**
  * The window of a getAddresses request names the account by its bitcoin address
- * alone, whole and beside the balance, while the balance is read and after it.
+ * alone, and whole.
  */
 
 // On this machine and answered by a route: nothing listens on the port.
