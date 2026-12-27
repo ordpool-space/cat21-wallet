@@ -733,7 +733,7 @@ describe('the page with the Secret Key', { timeout: 60_000 }, () => {
       act(scrollToEnd);
       expectFree();
       fireEvent.click(backupButton());
-      await waitFor(() => expect(pathOfWindow()).not.toBe(RouteUrls.ViewSecretKey));
+      await waitFor(() => expect(pathOfWindow()).toBe(RouteUrls.Home));
     }
   );
 
