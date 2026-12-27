@@ -3,9 +3,10 @@
  * @test-kind integration
  * Real:   the pages from the start page to the stored wallet, their gates, the store with
  *         redux-persist, the encryption, the removal in the service worker
- * Faked:  chrome.storage and the messages between the tabs, the lock manager, argon2, analytics
+ * Faked:  chrome.storage and the messages between the tabs, the lock manager, argon2, analytics,
+ *         the reload of a tab, which is only noted
  * Proves: the stored wallet is the one whose words a page showed last, and it stays until
- *         another one is stored in its place
+ *         another one is stored in its place; its words bring it back once its key is damaged
  * Not covered: the addresses the service worker watches. It is asked here for the removal of a
  *         wallet alone, and what else a tab sends to it gets no answer.
  */
@@ -71,7 +72,11 @@ vi.mock('@app/features/toasts/use-toast', () => ({
     error: (text: string) => void told.push(text),
   }),
 }));
-vi.mock('@app/common/theme-provider', () => ({ useThemeSwitcher: () => ({ theme: 'light' }) }));
+vi.mock('@app/common/theme-provider', () => ({
+  useThemeSwitcher: () => ({ theme: 'light' }),
+  ThemeSwitcherProvider: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock('@app/features/container/headers/unlock.header', () => ({ UnlockHeader: () => null }));
 vi.mock('@app/query/bitcoin/address-scan', () => ({ forgetAddressScanFrontiers: () => undefined }));
 vi.mock('@app/query/bitcoin/clients/bitcoin-client', () => ({ useBitcoinClient: () => null }));
 vi.mock('@app/query/stacks/bns/bns-v2-client', () => ({ useBnsV2Client: () => null }));
@@ -103,6 +108,8 @@ let listeners: { tab: number; listener: OnMessage }[] = [];
 /** The methods of the messages the tabs sent, and the tabs that closed. */
 let sent: string[] = [];
 let closed: number[] = [];
+/** The tabs that asked to be loaded again. */
+let reloaded: number[] = [];
 /** The tab the test acts in. */
 let view = within(document.body);
 let tab = 0;
@@ -130,6 +137,7 @@ beforeEach(() => {
   logged.length = 0;
   sent = [];
   closed = [];
+  reloaded = [];
   told.length = 0;
   site.request = undefined;
   site.finish = () => Promise.resolve();
@@ -188,8 +196,11 @@ function Ways({ notice }: { notice: ReactNode }) {
   );
 }
 
-/** Another tab of the browser: a page and modules of its own, over the one storage. */
-async function openWindow(path: string) {
+/**
+ * Another tab of the browser: a page and modules of its own, over the one storage. The password
+ * page has the field and the button of the notice too, so it is there only for who asks for it.
+ */
+async function openWindow(path: string, { hasPasswordPage = false } = {}) {
   window.history.replaceState(null, '', '/index.html');
   const { workers } = await loadPasswordWorker();
   Object.defineProperty(navigator, 'locks', { configurable: true, value: locks });
@@ -200,12 +211,21 @@ async function openWindow(path: string) {
     ...(await original<object>()),
     closeWindow: () => void closed.push(own),
   }));
+  vi.doMock('@app/common/reload-window', () => ({ reloadWindow: () => void reloaded.push(own) }));
   const { storage } = await import('@shared/storage/storage-driver');
   const work = allTabs.open({ name: `tab ${own}`, storage });
   const { persistor, store } = await import('@app/store');
   const { storedPartOf } = await import('@shared/storage/redux-persist');
   work.follow({ store, persistor, storedPartOf: state => storedPartOf({ ...state }) });
-  await vi.waitFor(() => expect(persistor.getState().bootstrapped).toBe(true), limit);
+  const { stateAtStart } = await import('@shared/storage/wallet-of-window');
+  await vi.waitFor(() => expect(stateAtStart()).not.toBe('reading'), limit);
+  if (stateAtStart() === 'damaged') work.hasNoState();
+  else await vi.waitFor(() => expect(persistor.getState().bootstrapped).toBe(true), limit);
+  const { StoredState } = await import('@app/features/container/stored-state');
+  const { useCurrentAccountNativeSegwitAddressIndexZero } = await import(
+    '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks'
+  );
+  const { Unlock } = await import('@app/pages/unlock');
   const { OnboardingGate } = await import('@app/routes/onboarding-gate');
   const { AccountGate } = await import('@app/routes/account-gate');
   const { useOnSignOut } = await import('@app/routes/hooks/use-on-sign-out');
@@ -237,33 +257,45 @@ async function openWindow(path: string) {
     saveLimits = useSaveAgentPolicyFor();
     return <div data-testid="tab">{children}</div>;
   }
+  function Address() {
+    return <p data-testid="address">{useCurrentAccountNativeSegwitAddressIndexZero()}</p>;
+  }
   function gated(page: ReactNode, isForRestored = false) {
     return <OnboardingGate isForRestored={isForRestored}>{page}</OnboardingGate>;
   }
+  const passwordPage = (
+    <>
+      <p>asks for the password</p>
+      {hasPasswordPage && <Unlock />}
+    </>
+  );
   const { container } = render(
     <Provider store={store}>
-      <MemoryRouter initialEntries={[path]}>
-        <Tab>
-          <Ways notice={<OldWindow>{null}</OldWindow>} />
-          <Routes>
-            <Route path={RouteUrls.Onboarding} element={gated(<WelcomePage />)} />
-            <Route path={RouteUrls.BackUpSecretKey} element={gated(<BackUpSecretKeyPage />)} />
-            <Route path={RouteUrls.SetPassword} element={gated(<SetPasswordPage />, true)} />
-            <Route path={RouteUrls.SignIn} element={gated(<SignIn />)} />
-            <Route path={RouteUrls.ForgotPassword} element={<ForgotPassword />} />
-            <Route path={RouteUrls.Unlock} element={<p>asks for the password</p>} />
-            <Route path={RouteUrls.ViewSecretKey} element={<ViewSecretKey />} />
-            <Route
-              path={RouteUrls.Home}
-              element={
-                <AccountGate>
-                  <p>the wallet</p>
-                </AccountGate>
-              }
-            />
-          </Routes>
-        </Tab>
-      </MemoryRouter>
+      <StoredState>
+        <MemoryRouter initialEntries={[path]}>
+          <Tab>
+            <Ways notice={<OldWindow>{null}</OldWindow>} />
+            <Routes>
+              <Route path={RouteUrls.Onboarding} element={gated(<WelcomePage />)} />
+              <Route path={RouteUrls.BackUpSecretKey} element={gated(<BackUpSecretKeyPage />)} />
+              <Route path={RouteUrls.SetPassword} element={gated(<SetPasswordPage />, true)} />
+              <Route path={RouteUrls.SignIn} element={gated(<SignIn />)} />
+              <Route path={RouteUrls.ForgotPassword} element={<ForgotPassword />} />
+              <Route path={RouteUrls.Unlock} element={passwordPage} />
+              <Route path={RouteUrls.ViewSecretKey} element={<ViewSecretKey />} />
+              <Route
+                path={RouteUrls.Home}
+                element={
+                  <AccountGate>
+                    <p>the wallet</p>
+                    <Address />
+                  </AccountGate>
+                }
+              />
+            </Routes>
+          </Tab>
+        </MemoryRouter>
+      </StoredState>
     </Provider>
   );
   view = within(container);
@@ -1731,7 +1763,97 @@ describe('a password no key could be derived from', { timeout: 60_000 }, () => {
   );
 });
 
-describe('a stored Secret Key that is damaged', () => {
-  it.todo('and was cut leads from the password page to the same wallet by its words');
-  it.todo('and is missing leads from the page that says so to the same wallet by its words');
+describe('a stored Secret Key that is damaged', { timeout: 60_000 }, () => {
+  const rootSchema = z
+    .object({
+      softwareKeys: z
+        .object({
+          ids: z.array(z.string()),
+          entities: z.record(
+            z.string(),
+            z.object({ encryptedSecretKey: z.string() }).passthrough()
+          ),
+        })
+        .passthrough(),
+    })
+    .passthrough();
+  function addressShown() {
+    return view.getByTestId('address').textContent;
+  }
+  /** After a restart of the browser: a wallet as it was, but for what is left of its key. */
+  async function openDamaged(damage: (encryptedSecretKey: string) => string | undefined) {
+    const { words } = await twoTabsAndAWallet();
+    const address = addressShown();
+    expect(address).toMatch(/^bc1q/u);
+    await endTabs();
+    const root = rootSchema.parse(stored());
+    const [id] = root.softwareKeys.ids;
+    const key = root.softwareKeys.entities[id];
+    const entities = { [id]: { ...key, encryptedSecretKey: damage(key.encryptedSecretKey) } };
+    const softwareKeys = { ...root.softwareKeys, entities };
+    // As the browser stores it: without an entry that is undefined.
+    const damaged = JSON.parse(JSON.stringify({ ...root, softwareKeys }));
+    browser = browserStorage({ local: { ...browser.local.all(), 'persist:root': damaged } });
+    listeners = [];
+    await openWindow(RouteUrls.Home, { hasPasswordPage: true });
+    answerAtOnce();
+    return { words, address };
+  }
+  function enterPassword(password: string) {
+    fireEvent.change(view.getByTestId(SettingsSelectors.EnterPasswordInput), {
+      target: { value: password },
+    });
+    return clickUnlock();
+  }
+  /** The wallet of before, open now and with the new password after a restart. */
+  async function isBack({ words, address }: { words: string; address: string | null }) {
+    await arrivesAt('wallet');
+    expect(addressShown()).toBe(address);
+    await endTabs();
+    browser = browserStorage({ local: browser.local.all() });
+    listeners = [];
+    await openWindow(RouteUrls.Home, { hasPasswordPage: true });
+    answerAtOnce();
+    await arrivesAt('unlock page');
+    await enterPassword(second);
+    await arrivesAt('wallet');
+    expect(addressShown()).toBe(address);
+    expect(await opens(second)).toBe(words);
+  }
+
+  it('and was cut leads from the password page to the same wallet by its words', async () => {
+    const before = await openDamaged(key => key.slice(0, -2));
+    await arrivesAt('unlock page');
+    await enterPassword(first);
+    await view.findByText(
+      'Your wallet could not be read. We did not delete it. Close the browser completely and open it again. If this message stays, restore your wallet with your Secret Key.'
+    );
+    fireEvent.click(view.getByText('Forgot password?'));
+    await paste(before.words);
+    await submit(second);
+    await isBack(before);
+  });
+
+  it('and is missing leads from the page that says so to the same wallet by its words', async () => {
+    const before = await openDamaged(() => undefined);
+    expect(view.getByRole('alert').textContent).toContain('is damaged');
+    fireEvent.click(view.getByRole('button', { name: 'Sign out' }));
+    // The sheet stands outside the page.
+    const sheet = within(document.body);
+    fireEvent.click(sheet.getByTestId(SettingsSelectors.SignOutConfirmHasBackupCheckbox));
+    fireEvent.click(sheet.getByTestId(SettingsSelectors.SignOutConfirmPasswordDisable));
+    const confirm = sheet.getByTestId(SettingsSelectors.BtnSignOutActuallyDeleteWallet);
+    await waitFor(() => expect(confirm).toHaveProperty('disabled', false));
+    fireEvent.click(confirm);
+    await waitFor(() => expect(reloaded).toEqual([tab]));
+    await endTabs();
+    listeners = [];
+    await openWindow(RouteUrls.Home, { hasPasswordPage: true });
+    answerAtOnce();
+    await arrivesAt('start page');
+    fireEvent.click(view.getByTestId(OnboardingSelectors.SignInLink));
+    await paste(before.words);
+    await submit(second);
+    await isBack(before);
+  });
 });
