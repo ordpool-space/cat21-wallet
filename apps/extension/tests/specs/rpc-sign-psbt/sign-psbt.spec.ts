@@ -28,6 +28,7 @@ import {
 } from '@leather.io/bitcoin';
 import { RpcErrorCode, type RpcParams, type signPsbt } from '@leather.io/rpc';
 
+import { connectSite } from '../../fixtures/connected-site';
 import { test } from '../../fixtures/fixtures';
 import { takeUxPicture } from '../../fixtures/ux-picture';
 
@@ -92,9 +93,10 @@ test.describe('Sign PSBT', () => {
   test.setTimeout(60_000);
   let testnet: Awaited<ReturnType<typeof startLoopbackTestnet>> | undefined;
 
-  test.beforeEach(async ({ extensionId, globalPage, onboardingPage, page }) => {
+  test.beforeEach(async ({ context, extensionId, globalPage, onboardingPage, page }) => {
     await globalPage.setupAndUseApiCalls(extensionId);
     await onboardingPage.signInWithPublicTestWallet(extensionId);
+    await connectSite(context);
     testnet = await startLoopbackTestnet(page, extensionId);
     await page.goto('localhost:3000');
   });

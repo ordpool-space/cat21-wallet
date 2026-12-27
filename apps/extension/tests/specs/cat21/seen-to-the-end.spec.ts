@@ -19,6 +19,7 @@ import { EndOfRequestSelectors } from '@tests/selectors/requests.selectors';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 
+import { connectSite } from '../../fixtures/connected-site';
 import { test } from '../../fixtures/fixtures';
 import { takeUxPicture } from '../../fixtures/ux-picture';
 
@@ -147,6 +148,7 @@ async function openTransfer({ context, page }: Fixtures): Promise<Opened> {
 }
 
 async function openMessage({ context, page }: Fixtures): Promise<Opened> {
+  await connectSite(context);
   await openTestSite(page);
   const message = Array.from({ length: 40 }, (_, line) => `Line ${line + 1}`).join('\n');
   const popupOpens = context.waitForEvent('page');

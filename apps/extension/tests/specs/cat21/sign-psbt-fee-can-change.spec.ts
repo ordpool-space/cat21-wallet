@@ -15,6 +15,7 @@ import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { connectSite } from '../../fixtures/connected-site';
 import { test } from '../../fixtures/fixtures';
 
 const outDir =
@@ -33,6 +34,7 @@ test('a signPsbt request whose signature leaves the transaction open says so bes
   await mockPlainSendAccount(context, [coin]);
   await page.goto(`chrome-extension://${extensionId}/index.html`);
   await onboardingPage.signInWithTestAccount(extensionId);
+  await connectSite(context);
   await waitForOpenRequests(page, []);
   await openTestSite(page);
 

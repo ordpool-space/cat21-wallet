@@ -7,6 +7,7 @@ import { EndOfRequestSelectors } from '@tests/selectors/requests.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
+import { connectSite } from '../../fixtures/connected-site';
 import { test } from '../../fixtures/fixtures';
 import {
   fundCleanCoin,
@@ -78,6 +79,7 @@ test.describe('A site asks for a plain BTC send (regtest)', () => {
       await waitOutputIndexed(dirty.txid, dirty.vout);
       await waitOutpointClassifiedDirty(dirty.outpoint);
 
+      await connectSite(context, SITE);
       await page.goto(SITE);
       // The content script adds the provider after the page has loaded.
       await page.waitForFunction(`'LeatherProvider' in window`);

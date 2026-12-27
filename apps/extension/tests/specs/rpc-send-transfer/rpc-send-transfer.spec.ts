@@ -23,6 +23,7 @@ import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
 import type { RpcParams, sendTransfer } from '@leather.io/rpc';
 
+import { connectSite } from '../../fixtures/connected-site';
 import { test } from '../../fixtures/fixtures';
 import { takeUxPicture } from '../../fixtures/ux-picture';
 
@@ -95,6 +96,7 @@ test.describe('RPC: sendTransfer', () => {
     sent = await mockPlainSendAccount(context, [coin, taprootCoin]);
     await globalPage.gotoNakedRoot(extensionId);
     await onboardingPage.signInWithTestAccount(extensionId);
+    await connectSite(context);
     // HACK -- Cat21: ready once the wallet's provider is there. Upstream:
     // await page.goto('localhost:3000', { waitUntil: 'networkidle' });
     await openTestSite(page);

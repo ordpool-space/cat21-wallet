@@ -7,6 +7,7 @@ import { preciseFeesFixture } from 'ordpool-sdk/testing';
 import { type BitcoinTx, WalletDefaultNetworkConfigurationIds } from '@leather.io/models';
 
 import { closeOnceAnswered, followRequests } from '../fixtures/close-once-answered';
+import { connectSite } from '../fixtures/connected-site';
 import { seeToEnd } from '../fixtures/see-to-end';
 import { EndOfRequestSelectors } from '../selectors/requests.selectors';
 import { SendCryptoAssetSelectors } from '../selectors/send.selectors';
@@ -199,6 +200,7 @@ async function readAgainWhenUnrouted(popup: Page) {
  * makes the test fail, so every test ends with one that has arrived.
  */
 export async function openSendRequest(context: BrowserContext, site: Page, amountSats: number) {
+  await connectSite(context);
   await openTestSite(site);
   const popupOpened = context.waitForEvent('page');
   const request = JSON.stringify({

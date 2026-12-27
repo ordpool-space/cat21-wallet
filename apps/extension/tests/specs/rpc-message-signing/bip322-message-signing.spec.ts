@@ -8,6 +8,7 @@ import { seeToEnd } from '@tests/fixtures/see-to-end';
 import { openTestSite } from '@tests/fixtures/test-site';
 import { EndOfRequestSelectors } from '@tests/selectors/requests.selectors';
 
+import { connectSite } from '../../fixtures/connected-site';
 import { test } from '../../fixtures/fixtures';
 
 test.describe('Message signing', () =>
@@ -18,6 +19,7 @@ test.describe('Message signing', () =>
       followRequests(context);
       await globalPage.setupAndUseApiCalls(extensionId);
       await onboardingPage.signInWithTestAccount(extensionId);
+      await connectSite(context);
       await waitForOpenRequests(page, []);
       // HACK -- Cat21: ready once the wallet's provider is there. Upstream:
       // await page.goto('localhost:3000', { waitUntil: 'networkidle' });

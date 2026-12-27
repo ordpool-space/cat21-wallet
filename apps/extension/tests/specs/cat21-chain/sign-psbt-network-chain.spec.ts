@@ -24,6 +24,7 @@ import {
   confirmVeryHighFee,
   confirmWithAssetTick,
 } from '../../fixtures/confirm-signature';
+import { connectSite } from '../../fixtures/connected-site';
 import { test } from '../../fixtures/fixtures';
 import { startLoopbackBitcoinApi } from '../../fixtures/loopback-bitcoin-api';
 import {
@@ -90,6 +91,7 @@ async function openSite(context: BrowserContext): Promise<Page> {
   await context.route(siteUrl, route =>
     route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Site</title>' })
   );
+  await connectSite(context, siteUrl);
   const site = await context.newPage();
   await site.goto(siteUrl);
   // The content script adds the provider after the page has loaded.

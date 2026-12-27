@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { connectSite } from '../../fixtures/connected-site';
 import { test } from '../../fixtures/fixtures';
 
 /**
@@ -126,6 +127,7 @@ test.describe('a signPsbt request whose fee could not be checked', () => {
     });
     await page.goto(`chrome-extension://${extensionId}/index.html`);
     await signInWithTestAccount(extensionId);
+    await connectSite(context);
     await waitForOpenRequests(page, []);
     await openTestSite(page);
   }

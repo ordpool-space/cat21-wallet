@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { connectSite } from '../../fixtures/connected-site';
 import { test } from '../../fixtures/fixtures';
 
 /**
@@ -40,6 +41,7 @@ test.beforeEach(async ({ context, extensionId, onboardingPage, page }) => {
   await mockPlainSendAccount(context, [coin, funds]);
   await page.goto(`chrome-extension://${extensionId}/index.html`);
   await onboardingPage.signInWithTestAccount(extensionId);
+  await connectSite(context);
   await waitForOpenRequests(page, []);
   await openTestSite(page);
 });

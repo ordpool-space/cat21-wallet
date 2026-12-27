@@ -7,6 +7,7 @@ import {
   followRequests,
   waitForOpenRequests,
 } from '../../fixtures/close-once-answered';
+import { connectSite } from '../../fixtures/connected-site';
 import { test } from '../../fixtures/fixtures';
 import { takeUxPicture } from '../../fixtures/ux-picture';
 
@@ -65,6 +66,7 @@ test('a window without the stored state says so, stores nothing and opens again'
   await context.route(siteUrl, route =>
     route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Site</title>' })
   );
+  await connectSite(context, siteUrl);
   const site = await context.newPage();
   await site.goto(siteUrl);
   await site.waitForFunction(`'Cat21Provider' in window`);
