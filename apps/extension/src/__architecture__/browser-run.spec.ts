@@ -2,15 +2,10 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { slotEnv } from 'ordpool-sdk/e2e/stack';
+import { chainStack, slotEnv, stackUrl } from 'ordpool-sdk/e2e/stack';
 import { describe, expect, it } from 'vitest';
 
-import {
-  assertBrowserRunReleased,
-  assertStackNamed,
-  namedContainer,
-  stackAddress,
-} from '../../tests/browser-run';
+import { assertBrowserRunReleased, assertStackNamed } from '../../tests/browser-run';
 
 const EXTENSION = path.resolve(__dirname, '../..');
 const REPO = path.resolve(EXTENSION, '../..');
@@ -23,10 +18,10 @@ const stack = {
   REGTEST_BITCOIND_CONTAINER: 'own-bitcoind',
   REGTEST_ORD_CONTAINER: 'own-ord',
   REGTEST_ORD_STOCK_CONTAINER: 'own-ord-stock',
-  E2E_ELECTRS_HOST_PORT: '3010',
+  E2E_ESPLORA_HOST_PORT: '3011',
   E2E_ORD_HOST_PORT: '8080',
   E2E_ORD_STOCK_HOST_PORT: '8081',
-  E2E_ORDERBOOK_BACKEND_URL: 'http://127.0.0.1:3333',
+  E2E_APP_BACKEND_PORT: '3333',
 };
 
 /**
@@ -118,8 +113,7 @@ describe('the stack of a run', () => {
 
   it('is what a slot of the SDK names', () => {
     expect(() => {
-      const { E2E_ORDERBOOK_BACKEND_URL } = stack;
-      assertStackNamed({ ...slotEnv(0, 'consumer'), E2E_ORDERBOOK_BACKEND_URL }, ['test']);
+      assertStackNamed(slotEnv(0, 'consumer'), ['test']);
     }).not.toThrow();
   });
 
@@ -141,11 +135,19 @@ describe('the stack of a run', () => {
   });
 
   it('is taken as named, without a default', () => {
-    expect(namedContainer(stack, 'REGTEST_BITCOIND_CONTAINER')).toBe('own-bitcoind');
-    expect(() => namedContainer({}, 'REGTEST_BITCOIND_CONTAINER')).toThrow(
-      "REGTEST_BITCOIND_CONTAINER has to name a container of this run's own stack."
-    );
-    expect(stackAddress(stack, 'E2E_ORD_HOST_PORT')).toBe('http://localhost:8080');
-    expect(URL.canParse(stackAddress({}, 'E2E_ORD_HOST_PORT'))).toBe(false);
+    expect(chainStack(stack)).toEqual({
+      containers: { bitcoind: 'own-bitcoind', ord: 'own-ord', ordStock: 'own-ord-stock' },
+      urls: {
+        esplora: 'http://localhost:3011',
+        ord: 'http://localhost:8080',
+        ordStock: 'http://localhost:8081',
+      },
+    });
+    expect(stackUrl('appBackend', stack)).toBe('http://localhost:3333');
+    for (const name of Object.keys(stack).filter(name => name !== 'E2E_SLOT'))
+      expect(() => {
+        chainStack({ ...stack, [name]: undefined });
+        stackUrl('appBackend', { ...stack, [name]: undefined });
+      }).toThrow(`No regtest stack named: ${name}`);
   });
 });

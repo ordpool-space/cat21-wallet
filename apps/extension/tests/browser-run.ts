@@ -14,13 +14,13 @@ const STACK = [
   'REGTEST_BITCOIND_CONTAINER',
   'REGTEST_ORD_CONTAINER',
   'REGTEST_ORD_STOCK_CONTAINER',
-  'E2E_ELECTRS_HOST_PORT',
+  'E2E_ESPLORA_HOST_PORT',
   'E2E_ORD_HOST_PORT',
   'E2E_ORD_STOCK_HOST_PORT',
 ];
 
-/** The cat21-indexer backend started beside the stack, for bids and asks. */
-const ORDERBOOK = 'E2E_ORDERBOOK_BACKEND_URL';
+/** The port of the cat21-indexer backend started beside the stack, for bids and asks. */
+const ORDERBOOK = 'E2E_APP_BACKEND_PORT';
 
 /** `playwright test --list` only names the tests, and knip only reads the configs. */
 function runsNoTest(argv: string[]) {
@@ -41,7 +41,7 @@ export function assertBrowserRunReleased(env: Env, argv: string[]) {
 
 /**
  * Several stacks can run on one machine, so a run names its own. It is the one in slot 0:
- * the wallet's built-in regtest network has the electrs port of that slot.
+ * the wallet's built-in regtest network has the rbitcoin port of that slot.
  */
 export function assertStackNamed(env: Env, argv: string[]) {
   if (runsNoTest(argv)) return;
@@ -52,19 +52,4 @@ export function assertStackNamed(env: Env, argv: string[]) {
     );
   if (env[SLOT] !== '0')
     throw new Error(`The chain specs work only in the stack of slot 0, not in slot ${env[SLOT]}.`);
-}
-
-/** The container a variable names. There is no default: it could be the stack of another run. */
-export function namedContainer(env: Env, name: string): string {
-  const container = env[name];
-  if (!container) throw new Error(`${name} has to name a container of this run's own stack.`);
-  return container;
-}
-
-/**
- * The address of a service of the run's own stack, by the variable that has its port.
- * There is no default either: without the port it is no address at all.
- */
-export function stackAddress(env: Env, name: string): string {
-  return `http://localhost:${env[name] || `<${name}>`}`;
 }

@@ -1,16 +1,15 @@
 name: extension:cat21-chain-e2e
 
 # Chain-truth E2E for the CAT-21 wallet against a live regtest chain (bitcoind +
-# electrs + cat21-ord). SIX of the seven specs are REAL-BUTTON flows: they drive
-# the wallet's own popup UI (real clicks / Path-3 autoconfirm), build/sign/
-# broadcast real transactions, and assert on-chain + cat21-ord state — mint,
-# transfer, accept-bid, autonomous mint (chain stack only), plus create-ask
-# and buy, which additionally publish to / read from a real cat21-indexer backend
-# + MariaDB brought up here against the same regtest stack. The SEVENTH spec
-# (cat21-utxo-protection) is NOT a real-button flow: it drives no UI, calling the
-# wallet's real /output schema + fetchCatBearingUtxoIds directly against real
-# cat21-ord to prove the (mainnet-gated) cat-UTXO protection seam at the node
-# level.
+# rbitcoin + cat21-ord). Most specs are REAL-BUTTON flows: they drive the
+# wallet's own popup UI (real clicks / Path-3 autoconfirm), build/sign/broadcast
+# real transactions, and assert on-chain + cat21-ord state: mint, transfer,
+# accept-bid, autonomous mint (chain stack only), plus create-ask and buy, which
+# additionally publish to / read from a real cat21-indexer backend + MariaDB
+# brought up here against the same regtest stack. cat21-utxo-protection is NOT a
+# real-button flow: it drives no UI, calling the wallet's real /output schema +
+# fetchCatBearingUtxoIds directly against real cat21-ord to prove the
+# (mainnet-gated) cat-UTXO protection seam at the node level.
 
 on:
   workflow_dispatch:
@@ -82,7 +81,7 @@ jobs:
           echo "ORDPOOL_SDK_SHA=$sha" >> "$GITHUB_ENV"
 
       # ordpool-sdk ships the regtest consumer-environment (compose + bootstrap)
-      # + the electrs/cat21-ord build contexts. Check it out for those scripts.
+      # and names the builds it runs. Check it out for those scripts.
       - name: checkout-ordpool-sdk-bootstrap
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -94,7 +93,7 @@ jobs:
       - name: read-sdk-build-pins
         run: |
           grep -E '^[A-Z0-9_]+=' sdk/e2e/build-pins.env >> "$GITHUB_ENV"
-          for key in ORDPOOL_ELECTRS_SHA CAT21_ORD_SHA; do
+          for key in RBITCOIN_SHA CAT21_ORD_SHA; do
             value=$(grep -E "^${key}=" sdk/e2e/build-pins.env | cut -d= -f2)
             if ! [[ "$value" =~ ^[0-9a-f]{40}$ ]]; then
               echo "::error::sdk/e2e/build-pins.env has no full sha for $key"
@@ -102,17 +101,9 @@ jobs:
             fi
           done
 
-      # electrs is built from the ordpool-electrs fork (not upstream), and
-      # cat21-ord from its index-cat21 line, both at the SDK's pins and compiled
-      # by the consumer-environment compose from these checkouts.
-      - name: checkout-ordpool-electrs
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          repository: ordpool-space/ordpool-electrs
-          ref: ${{ env.ORDPOOL_ELECTRS_SHA }}
-          path: ordpool-electrs
-          persist-credentials: false
-
+      # cat21-ord is compiled from its index-cat21 line at the SDK's pin, from this
+      # checkout. The bootstrap downloads the pinned rbitcoin release itself and
+      # compares its sha256.
       - name: checkout-cat21-ord
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -129,7 +120,6 @@ jobs:
 
       - name: stabilise-build-contexts-for-layer-caching
         run: |
-          printf '.git\ntarget\n' > ordpool-electrs/.dockerignore
           printf '.git\ntarget\n' > cat21-ord/.dockerignore
 
       - name: make-bootstrap-executable
@@ -151,7 +141,6 @@ jobs:
 
       - name: bring-up-consumer-environment
         env:
-          ELECTRS_SRC: ${{ github.workspace }}/ordpool-electrs
           CAT21_ORD_SRC: ${{ github.workspace }}/cat21-ord
         run: |
           sdk/e2e/consumer-environment-bootstrap.sh \
@@ -160,50 +149,41 @@ jobs:
             --with-ord-stock \
             > stack.json
           cat stack.json
-          # Inherit the electrs host URL from the SDK bootstrap descriptor
-          # rather than hardcoding the port: the SDK owns the host-port mapping
-          # (E2E_ELECTRS_HOST_PORT, default 3010) and we consume whatever it
-          # publishes, so a future SDK port move never breaks this lane. The
-          # `//` fallback pins the current default so a missing field can't
-          # regress it.
-          electrs_url=$(jq -r '.electrs.httpUrl // "http://localhost:3010"' stack.json)
-          echo "E2E_ELECTRS_URL=$electrs_url" >> "$GITHUB_ENV"
-          echo "resolved electrs url: $electrs_url"
 
       - name: wait-for-cat21-ord-ready
         run: |
           for i in $(seq 1 120); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: application/json' http://localhost:8080/status 2>/dev/null || echo 000)
+            code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: application/json' "http://localhost:$E2E_ORD_HOST_PORT/status" 2>/dev/null || echo 000)
             if [ "$code" = "200" ]; then echo "cat21-ord up"; break; fi
             if [ "$i" = "120" ]; then
               echo "cat21-ord never came up (last HTTP $code)"
-              docker logs ordpool-e2e-consumer-cat21-ord --tail 100 || true
+              docker logs "$REGTEST_ORD_CONTAINER" --tail 100 || true
               exit 1
             fi
             sleep 2
           done
 
-      - name: wait-for-electrs-ready
+      - name: wait-for-esplora-ready
         run: |
           for i in $(seq 1 60); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' "$E2E_ELECTRS_URL/blocks/tip/height" 2>/dev/null || echo 000)
-            if [ "$code" = "200" ]; then echo "electrs up"; break; fi
-            if [ "$i" = "60" ]; then echo "electrs never came up (last HTTP $code)"; exit 1; fi
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$E2E_ESPLORA_HOST_PORT/blocks/tip/height" 2>/dev/null || echo 000)
+            if [ "$code" = "200" ]; then echo "esplora up"; break; fi
+            if [ "$i" = "60" ]; then echo "esplora never came up (last HTTP $code)"; exit 1; fi
             sleep 2
           done
 
-      # The full ord (:8081) backs the four-class funding-safety classify port,
+      # The full ord backs the four-class funding-safety classify port,
       # which every funding-selecting flow now reads (not just the dirty-coin
       # spec). It has no in-container healthcheck (slim image), so poll the
-      # host-exposed :8081/status here.
+      # host-exposed /status here.
       - name: wait-for-ord-stock-ready
         run: |
           for i in $(seq 1 120); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: application/json' http://localhost:8081/status 2>/dev/null || echo 000)
+            code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: application/json' "http://localhost:$E2E_ORD_STOCK_HOST_PORT/status" 2>/dev/null || echo 000)
             if [ "$code" = "200" ]; then echo "ord-stock up"; break; fi
             if [ "$i" = "120" ]; then
               echo "ord-stock never came up (last HTTP $code)"
-              docker logs ordpool-e2e-consumer-ord-stock --tail 100 || true
+              docker logs "$REGTEST_ORD_STOCK_CONTAINER" --tail 100 || true
               exit 1
             fi
             sleep 2
@@ -244,14 +224,14 @@ jobs:
       # build-pins.env: no SDK lane builds or boots the indexer (an SDK pin
       # would be unproven), and the indexer itself pins the SDK, so an SDK pin
       # would be circular. This lane is where the indexer is booted, so this is
-      # where its sha is proven. Initial value: the commit the last green run
-      # checked out (run 44313244659, `git log -1` after checkout). Bump only as
-      # a deliberate wallet change, after this lane boots the new sha green.
+      # where its sha is proven. It has to accept the sign-in text the wallet's SDK
+      # writes. Bump only as a deliberate wallet change, after this lane boots the
+      # new sha green.
       - name: checkout-cat21-indexer-backend
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           repository: ordpool-space/cat21-indexer
-          ref: 44f619c038658fa037fb6ee0b437087d12d55598
+          ref: 87a68d3bf0d4405c51cab590f3425d9eb88b9363
           path: cat21-indexer-src
           persist-credentials: false
 
@@ -268,18 +248,18 @@ jobs:
       - name: bring-up-cat21-indexer-backend
         working-directory: cat21-indexer-src/backend
         env:
-          PORT: '3333'
+          PORT: ${{ env.E2E_APP_BACKEND_PORT }}
           HOST: 127.0.0.1
           NODE_ENV: development
-          DATABASE_URL: mysql://cat21:cat21@127.0.0.1:3306/cat21
-          ORD_API_URL: http://localhost:8080
-          ELECTRS_API_URL: ${{ env.E2E_ELECTRS_URL }}
+          DATABASE_URL: mysql://cat21:cat21@127.0.0.1:${{ env.E2E_MARIADB_HOST_PORT }}/cat21
+          ORD_API_URL: http://localhost:${{ env.E2E_ORD_HOST_PORT }}
+          ELECTRS_API_URL: http://localhost:${{ env.E2E_ESPLORA_HOST_PORT }}
           BACKEND_NETWORK: regtest
         run: |
           nohup node dist/main.js > backend.log 2>&1 &
           echo $! > backend.pid
           for i in $(seq 1 60); do
-            if curl -fsS http://localhost:3333/api/health >/dev/null 2>&1; then
+            if curl -fsS "http://localhost:$PORT/api/health" >/dev/null 2>&1; then
               echo "backend up"; break
             fi
             if [ "$i" = "60" ]; then
@@ -291,8 +271,9 @@ jobs:
       - name: run-chain-truth-flows
         working-directory: apps/extension
         env:
-          # Container names and ports come from acquire-stack-slot.
-          E2E_ORDERBOOK_BACKEND_URL: http://127.0.0.1:3333
+          # Container names and ports come from acquire-stack-slot, and the harness and
+          # the SDK's helpers read them from there. REGTEST_WALLET defaults to
+          # ordpool-e2e, the wallet the bootstrap creates and funds.
           # Write the confirm-dialog capture PNGs (funding-safety states, the four
           # cat-touching dialogs) under test-results so they upload as artifacts
           # for review. Relative to this step's working-directory (apps/extension).
@@ -339,7 +320,7 @@ jobs:
         run: |
           mkdir -p stack-logs
           missing=0
-          for service in bitcoind electrs cat21-ord ord-stock; do
+          for service in bitcoind rbitcoin cat21-ord ord-stock; do
             docker logs --timestamps "${E2E_PREFIX}-consumer-${service}" > "stack-logs/${service}.log" 2>&1 || missing=1
           done
           ls -l stack-logs
@@ -360,6 +341,6 @@ jobs:
           if [ -f cat21-indexer-src/backend/backend.pid ]; then
             kill "$(cat cat21-indexer-src/backend/backend.pid)" 2>/dev/null || true
           fi
-          if [ -n "$E2E_SLOT" ]; then
+          if [ -n "${E2E_SLOT:-}" ]; then
             node sdk/scripts/e2e-slots.mjs down "$E2E_SLOT" --force
           fi
