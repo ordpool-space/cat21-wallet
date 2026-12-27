@@ -35,6 +35,19 @@ function followWorkerPosts(context: BrowserContext) {
   context.on('response', response => remove(response.request()));
 }
 
+/**
+ * What `read` finds on a page that may close itself at any moment, or undefined once it has.
+ * An error of a page that is still open stays one.
+ */
+export async function unlessClosed<T>(page: Page, read: () => Promise<T>) {
+  try {
+    return await read();
+  } catch (error) {
+    if (!page.isClosed()) throw error;
+    return undefined;
+  }
+}
+
 function follow(page: Page) {
   if (requestsOf.has(page)) return;
   const requests: OpenRequests = { open: new Set(), changedAt: Date.now() };
@@ -52,13 +65,9 @@ function follow(page: Page) {
   // one with `cache-control: no-store` only once the page has read its body,
   // which a page that needs the status alone never does.
   page.on('response', async response => {
-    // The live-net guard reads this too, and cannot once the page is closed.
-    try {
-      await response.serverAddr();
-    } catch (error) {
-      // A page that closed itself meanwhile has nothing left to wait for.
-      if (!page.isClosed()) throw error;
-    }
+    // The live-net guard reads this too, and cannot once the page is closed. A page that
+    // closed itself meanwhile has nothing left to wait for.
+    await unlessClosed(page, () => response.serverAddr());
     remove(response.request());
   });
 }

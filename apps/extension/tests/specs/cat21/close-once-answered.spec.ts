@@ -1,8 +1,9 @@
-import type { BrowserContext, Page } from '@playwright/test';
+import { type BrowserContext, type Page, expect } from '@playwright/test';
 
 import {
   closeOnceAnswered,
   followRequests,
+  unlessClosed,
   waitForOpenRequests,
 } from '../../fixtures/close-once-answered';
 import { test } from '../../fixtures/fixtures';
@@ -57,5 +58,19 @@ test.describe('the requests of a page that is about to close', () => {
     await waitForOpenRequests(page, ['POST']);
     await answer();
     await closeOnceAnswered(page);
+  });
+
+  test('tell an error of an open page from the end of a closed one', async ({ context }) => {
+    const page = await openPage(context);
+    function failingRead() {
+      return page.evaluate(`Promise.reject(new Error('the page fails'))`);
+    }
+    await expect(unlessClosed(page, failingRead)).rejects.toThrow('the page fails');
+    expect(await unlessClosed(page, () => page.title())).toBe('Page');
+
+    const underWay = unlessClosed(page, () => page.evaluate('new Promise(() => undefined)'));
+    await page.close();
+    expect(await underWay).toBeUndefined();
+    expect(await unlessClosed(page, () => page.title())).toBeUndefined();
   });
 });

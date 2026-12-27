@@ -16,6 +16,7 @@ import { walletIdOf } from '@shared/storage/wallet-of-window';
 import {
   closeOnceAnswered,
   followRequests,
+  unlessClosed,
   waitForOpenRequests,
 } from '../../fixtures/close-once-answered';
 import { test } from '../../fixtures/fixtures';
@@ -128,7 +129,10 @@ test.describe('a wallet that ends in another window', () => {
     await expect(second.page.getByTestId(OnboardingSelectors.SignUpBtn)).toBeVisible();
     // The browser closes the window, or the window shows no page of that wallet any more.
     await expect
-      .poll(async () => (page.isClosed() ? true : page.getByTestId('old-window').isVisible()))
+      .poll(
+        async () =>
+          (await unlessClosed(page, () => page.getByTestId('old-window').isVisible())) ?? true
+      )
       .toBe(true);
     const stored = await readStored(context);
     expect(stored.id).toBeNull();
