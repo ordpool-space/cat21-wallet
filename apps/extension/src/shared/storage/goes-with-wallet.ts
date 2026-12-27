@@ -5,12 +5,13 @@ import { OWN_SENDS_KEY, SEND_AGAIN_KEY } from './own-sends-keys';
 import { SENT_TRANSACTIONS_KEY } from './sent-transactions-key';
 import { SPEND_LEDGER_DAMAGED_KEY, SPEND_LEDGER_KEY } from './spend-ledger-key';
 import { UNLOCKED_KEY, UNLOCK_ID_KEY, isUnlockOf } from './unlocked-key';
+import { lookForSender } from './wallet-look';
 import { type DAMAGED, removeLeft, removeStoredWallet, storedWalletId } from './wallet-of-window';
 
 /**
  * Entries that name the wallet they are of: an unfinished send form and an agent's request
  * that is shown, one entry each, the transactions the wallet sent, all in one, and likewise
- * its payments whose outcome is not known.
+ * its payments whose outcome is not known, which count by the fingerprint of their account.
  */
 const sessionPrefixes = ['form-state-', 'cat21-request-', SENT_TRANSACTIONS_KEY, OWN_SENDS_KEY];
 const unlockKeys = ['encryptionKey', UNLOCKED_KEY, UNLOCK_ID_KEY];
@@ -67,13 +68,16 @@ export const unlockedSession = {
   },
 };
 
-/** When a window starts. */
+/** When a window starts, and where a wallet is stored that was not there before. It never rejects. */
 export function removeLeftOver(): Promise<void> {
-  return removeLeft((session, walletId) => {
+  return removeLeft((session, walletId, root) => {
     const isUnlocked = isUnlockOf(session[UNLOCK_ID_KEY], walletId);
     return Object.keys(session).filter(name => {
       if (sessionKeys.includes(name)) return !isUnlocked;
       const entry = session[name];
+      // The same words with a new password have another name, and a payment of theirs whose
+      // outcome is not known can still go through.
+      if (name === OWN_SENDS_KEY) return lookForSender(root, entry) === 'gone';
       return isWithPrefix(name) && isRecord(entry) && entry.walletId !== walletId;
     });
   }).catch(goesWithWallet.whenLeft);

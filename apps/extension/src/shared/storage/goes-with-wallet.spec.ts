@@ -170,8 +170,12 @@ describe('the session', () => {
     expect(browser.session.all()).toEqual({ ...own, ...now });
   });
 
+  const otherWords = storedRoot({ fingerprint: '11223344', wallet: 'two' });
+  const notKnownYet = storedRoot({ fingerprint: '00000000', wallet: 'two' });
   const again = { [SEND_AGAIN_KEY]: { txid: 'a txid', order: 'a signed transaction' } };
-  const payments = { [OWN_SENDS_KEY]: { walletId: WALLET_ID, sends: ['a payment'] } };
+  const payments = {
+    [OWN_SENDS_KEY]: { walletId: WALLET_ID, sends: [{ accountId: 'aabbccdd:0' }] },
+  };
   it('the payments nobody knows the outcome of go in one step with the wallet', async () => {
     const browser = start(root, { ...unlock, ...payments });
     await clearChromeStorage(WALLET_ID);
@@ -202,12 +206,23 @@ describe('the session', () => {
   });
 
   it.each([
-    ['go at the start of a window when they are of another wallet', another, false],
+    ['go at the start of a window when they are of another wallet', otherWords, false],
+    ['go when no wallet is stored', undefined, false],
     ['stay when they are of the stored one, also while it is locked', root, true],
+    ['stay when the same words have a new password', another, true],
+    ['stay when the fingerprint of the stored wallet is not known yet', notKnownYet, true],
+    ['stay when its state has no list of wallets', { ...root, wallets: 'text' }, true],
   ])('the payments nobody knows the outcome of %s', async (_label, stored, isKept) => {
     const browser = start(stored, payments);
     await removeLeftOver();
     expect(browser.session.all()).toEqual(isKept ? payments : {});
+  });
+
+  it('payments that name no account stay while a wallet is stored', async () => {
+    const unnamed = { [OWN_SENDS_KEY]: { walletId: WALLET_ID, sends: ['a payment'] } };
+    const browser = start(otherWords, unnamed);
+    await removeLeftOver();
+    expect(browser.session.all()).toEqual(unnamed);
   });
 
   it('the transactions a wallet sent go too with a session nobody can list', async () => {

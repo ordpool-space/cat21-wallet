@@ -338,17 +338,17 @@ async function readSession(): Promise<Record<string, unknown>> {
  * (`replaceStoredWallet`), and those `leftIn` finds in the session for the stored one.
  */
 export async function removeLeft(
-  leftIn: (session: Record<string, unknown>, walletId: string | null) => string[]
+  leftIn: (session: Record<string, unknown>, walletId: string | null, root: unknown) => string[]
 ): Promise<void> {
   // A session that does not answer takes no turn from the other windows. What it holds is
   // read again in the turn, together with the wallet it is compared with.
   await readSession();
   await inTurnWithin(CHANGE_LIMIT_MS, async begin => {
-    const { id } = await readStored();
+    const { root, id } = await readStored();
     if (id === undefined) return;
     const [local, session] = await Promise.all([chrome.storage.local.get(null), readSession()]);
     const empty = Object.keys(local).filter(name => local[name] === null);
-    const left = leftIn(session, id);
+    const left = leftIn(session, id, root);
     begin();
     if (left.length > 0) await chrome.storage.session.remove(left);
     if (empty.length > 0) await chrome.storage.local.remove(empty);

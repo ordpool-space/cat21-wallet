@@ -3,8 +3,8 @@
  * what became of them. Not in it: what a site or a seller gets signed, since somebody else
  * sends that. In `chrome.storage.session`, like the notes of the coins (`spent-coins.ts`)
  * and in the same queue: a record is written in the one call that writes those, before the
- * request leaves. They name the wallet they are of and go in the same step as it
- * (`goes-with-wallet.ts`).
+ * request leaves. They count for the wallet with the fingerprint of their account, whatever
+ * its password is, and go in the same step as it (`goes-with-wallet.ts`).
  *
  * One record has two readers. The line on Home is over once the network knows the
  * transaction, once a block holds one of its coins, or once its coins are free and the
@@ -38,6 +38,7 @@ import {
 } from '@shared/cat21/spent-outpoints';
 import { logger } from '@shared/logger';
 import { OWN_SENDS_KEY, SEND_AGAIN_KEY } from '@shared/storage/own-sends-keys';
+import { fingerprintOf } from '@shared/storage/wallet-look';
 
 import type { createOneAtATime } from './one-at-a-time';
 import type { TransactionQuestion, Whereabouts } from './outspend-read';
@@ -125,7 +126,7 @@ function isPayout(value: unknown): value is Payout {
 }
 
 interface SendsOfWallet {
-  /** The name of the wallet that sent them (`wallet-of-window.ts`). */
+  /** The name the wallet had at the last send. The accounts of `sends` tell whose they are. */
   walletId: string | null;
   sends: OwnSend[];
 }
@@ -428,8 +429,11 @@ export function createOwnSends(deps: OwnSendsDeps) {
       const { txid, network, sentOn, accountId, outpoints } = attempt;
       const { walletId } = order;
       const stored = await loadOfWallet();
-      // What another wallet left behind is not of this one.
-      const before = stored?.walletId === walletId ? stored.sends : [];
+      // What another wallet left behind is not of this one. The same words with a new password
+      // are the same wallet under another name, so the fingerprint decides.
+      const before = (stored?.sends ?? []).filter(
+        send => fingerprintOf(send.accountId) === fingerprintOf(accountId)
+      );
       const again = await loadSendAgain();
       const earlier = before.find(send => keyOf(send) === keyOf(attempt));
       function isSharing(coins: readonly string[]) {

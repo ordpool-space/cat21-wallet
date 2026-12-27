@@ -201,6 +201,7 @@ afterEach(() => {
 
 const passwords: [string, (page: Page) => Promise<void>][] = [
   ['with the password it had', () => Promise.resolve()],
+  ['after the same words got a new password', page => page.setNewPassword('second password')],
 ];
 const steps: [string, (page: Page, worker: Worker) => Promise<unknown>][] = [
   ['nothing else happened', () => Promise.resolve()],
@@ -244,15 +245,6 @@ describe.each(passwords)('an unclear payment, %s', { timeout: 60_000 }, (_passwo
   });
 });
 
-describe('an unclear payment, after the same words got a new password', () => {
-  describe.each(steps)('and %s', () => {
-    it.todo('is told before a second one to the same recipient');
-    it.todo('holds up a mint of an agent to the same recipient');
-    it.todo('has its line on Home');
-    it.todo('holds its coin');
-  });
-});
-
 it('a new password gives the wallet another name', { timeout: 60_000 }, async () => {
   const page = await openWindow();
   await page.makeWallet('first password');
@@ -263,7 +255,42 @@ it('a new password gives the wallet another name', { timeout: 60_000 }, async ()
   expect(page.walletId()).not.toBe(before);
 });
 
-it.todo('a new password is stored in one write, and a window that starts then keeps the payment');
+const ROOT = 'persist:root';
+
+it(
+  'a new password is stored in one write, and a window that starts then keeps the payment',
+  {
+    timeout: 60_000,
+  },
+  async () => {
+    const page = await openWindow();
+    await page.makeWallet('first password');
+    const { ownSends, sendUnclear } = serviceWorker();
+    const txid = await sendUnclear(page, TO_ALICE);
+    const { holdsWallet } = await import('@shared/storage/wallet-of-window');
+    const { removeLeftOver } = await import('@shared/storage/goes-with-wallet');
+    const states = new Array<unknown>();
+    browser.chromeStorage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && ROOT in changes) states.push(changes[ROOT].newValue);
+    });
+    const starts = new Array<Promise<void>>();
+    for (const step of ['get', 'set', 'remove'] as const) {
+      let isStarted = false;
+      browser.local.before.set(step, () => {
+        if (isStarted) return;
+        isStarted = true;
+        starts.push(removeLeftOver());
+      });
+    }
+    await page.setNewPassword('second password');
+    await Promise.all(starts);
+
+    expect(starts.length).toBeGreaterThan(1);
+    expect(states.length).toBeGreaterThan(0);
+    expect(states.map(holdsWallet)).toEqual(states.map(() => true));
+    expect((await ownSends.triesTo(OWNER, ALICE)).open).toEqual([txid]);
+  }
+);
 
 describe('an unclear payment, with other words in place of its own', { timeout: 60_000 }, () => {
   const OWN_SENDS = 'cat21:own-sends';
@@ -278,10 +305,43 @@ describe('an unclear payment, with other words in place of its own', { timeout: 
     expect((await coins.touchedAmong([coin])).held).toEqual(new Map([[coin, 'unclear']]));
   });
 
-  it.todo('goes also when it is the first one and is noted while the other words are stored');
+  it('goes also when it is the first one and is noted while the other words are stored', async () => {
+    const page = await openWindow();
+    await page.makeWallet('first password');
+    const { sendUnclear } = serviceWorker();
+    const before = page.walletId();
+    const { walletIdOf } = await import('@shared/storage/wallet-of-window');
+    let noted: unknown;
+    browser.local.before.set('set', async () => {
+      const root = browser.local.writes.at(-1)?.[ROOT];
+      if (noted !== undefined || root === undefined || walletIdOf(root) === before) return;
+      await sendUnclear(page, TO_ALICE);
+      noted = browser.session.all()[OWN_SENDS];
+    });
+    await page.setOtherWords('second password');
+    expect(noted).toMatchObject({ sends: [{ accountId: OWNER.accountId }] });
+    expect(Object.keys(browser.session.all())).not.toContain(OWN_SENDS);
+  });
 });
 
-it.todo('payments a removal left behind go before the same words are stored again');
+it(
+  'payments a removal left behind go before the same words are stored again',
+  {
+    timeout: 60_000,
+  },
+  async () => {
+    const page = await openWindow();
+    await page.makeWallet('first password');
+    const { ownSends, sendUnclear } = serviceWorker();
+    await sendUnclear(page, TO_ALICE);
+    browser.session.before.set('remove', () => Promise.reject(new Error('IO error')));
+    await page.remove();
+    browser.session.before.delete('remove');
+    expect((await ownSends.triesTo(OWNER, ALICE)).open).toHaveLength(1);
+    await page.makeWallet('first password');
+    expect((await ownSends.triesTo(OWNER, ALICE)).open).toEqual([]);
+  }
+);
 
 /** What goes with a removal is told in the privacy policy ("When you remove the wallet"). */
 describe.each([

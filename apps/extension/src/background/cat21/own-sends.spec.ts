@@ -199,14 +199,27 @@ describe('a record goes with the notes of the coins', () => {
     expect(items.has('cat21:spent-coins')).toBe(false);
   });
 
-  it('they are of one wallet: the first of another one begins them anew', async () => {
+  it('they are of one Secret Key: the first of another one begins them anew', async () => {
     const { ownSends, sendUnclear } = browserSession();
     const first = await sendUnclear(TO_ALICE);
     const second = await sendUnclear(TO_BOB);
     const lines = await ownSends.linesOf(OWNER);
     expect(new Set(lines.map(({ txid }) => txid))).toEqual(new Set([first, second]));
-    const next = await sendUnclear(rawTx(BOB, 900, '33'), { walletId: 'the next wallet' });
-    expect((await ownSends.linesOf(OWNER)).map(({ txid }) => txid)).toEqual([next]);
+    const other = { ...OWNER, accountId: 'bbccddee:0' };
+    const next = await sendUnclear(rawTx(BOB, 900, '33'), {
+      accountId: other.accountId,
+      walletId: 'the next wallet',
+    });
+    expect((await ownSends.linesOf(other)).map(({ txid }) => txid)).toEqual([next]);
+    expect(await ownSends.linesOf(OWNER)).toEqual([]);
+  });
+
+  it('they stay with the same Secret Key when a new password renames its wallet', async () => {
+    const { ownSends, sendUnclear } = browserSession();
+    const first = await sendUnclear(TO_ALICE);
+    const next = await sendUnclear(TO_BOB, { walletId: 'the name with the new password' });
+    const lines = await ownSends.linesOf(OWNER);
+    expect(new Set(lines.map(({ txid }) => txid))).toEqual(new Set([first, next]));
   });
 
   it('a wallet that went while the network was asked leaves nothing behind', async () => {
