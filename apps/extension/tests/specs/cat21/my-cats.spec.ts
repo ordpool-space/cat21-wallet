@@ -7,6 +7,8 @@ import { SharedComponentsSelectors } from '@tests/selectors/shared-component.sel
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import { sendAndReceiveTexts } from '@shared/send-and-receive-texts';
+
 import { test } from '../../fixtures/fixtures';
 import {
   TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
@@ -328,7 +330,10 @@ test('Receive says which address is for cats, and shows it', async ({
     // A narrow window asks first whether to send or to receive.
     if (view.width < 768) {
       const receive = sheet.getByRole('button', { name: /^Receive/u });
-      await expect(receive).toBeVisible();
+      await expect(receive).toContainText(sendAndReceiveTexts.receive);
+      await expect(sheet.getByRole('button', { name: /^Send/u })).toContainText(
+        sendAndReceiveTexts.send
+      );
       await takeUxPicture(page, `transfer-sheet-${view.name}`);
       await receive.click();
     }
@@ -356,8 +361,21 @@ test('Receive says which address is for cats, and shows it', async ({
       await expect(page.getByTestId(SharedComponentsSelectors.AddressDisplayer)).toHaveText(
         address
       );
+      await expect(page.getByText(sendAndReceiveTexts.paymentAddress)).toHaveCount(
+        path === 'btc' ? 1 : 0
+      );
+      await expect(page.getByText('This wallet only indexes cats')).toBeVisible();
       await expectNothingWider(page);
       await takeUxPicture(page, `receive-${path}-${view.name}`);
+      // The whole address can be scrolled above the button, which stays in the window.
+      const shown = page.getByTestId(SharedComponentsSelectors.AddressDisplayer);
+      await shown.scrollIntoViewIfNeeded();
+      const copy = page.getByRole('button', { name: 'Copy address' });
+      await expect(copy).toBeInViewport({ ratio: 1 });
+      const [addressBox, copyBox] = [await shown.boundingBox(), await copy.boundingBox()];
+      if (!addressBox || !copyBox) throw new Error('the address or its button is not laid out');
+      expect(addressBox.y + addressBox.height).toBeLessThanOrEqual(copyBox.y);
+      await takeUxPicture(page, `receive-${path}-end-${view.name}`);
     }
   }
 });
