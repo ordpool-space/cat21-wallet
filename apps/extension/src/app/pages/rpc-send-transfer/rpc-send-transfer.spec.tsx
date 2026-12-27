@@ -378,3 +378,5 @@ describe('RpcSendTransfer: the end of the page', () => {
     expect(keptOut()).not.toBe(before);
   });
 });
+
+it.todo('names the network of the request when it is not mainnet');

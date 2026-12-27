@@ -177,3 +177,5 @@ describe('useBitcoinBroadcastTransaction', () => {
     });
   });
 });
+
+it.todo('the sending without the taproot check reads no coin of the account');

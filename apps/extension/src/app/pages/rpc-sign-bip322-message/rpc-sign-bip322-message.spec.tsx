@@ -131,3 +131,5 @@ describe('the end of what is signed', () => {
     expect(end.compareDocumentPosition(sign())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 });
+
+it.todo('names the network of the request when it is not mainnet');
