@@ -632,6 +632,26 @@ Limits: a window that closes between storing and answering, or in which the pers
 while Confirm still stores, leaves the site connected although it hears a rejection; a request
 window that is open when its site is disconnected can still be approved.
 
+## 12. A request window names no address to a server before the approval
+
+The windows of `getAddresses`, `signMessage` and `signPsbt` show no balance and read no coin of
+the account, on no network, also with the account list open. `signPsbt` looks up what its inputs
+carry by their outpoints; when that fails the content counts as unknown (section 9). A test in
+the browser holds it (`tests/specs/cat21/request-windows-ask-nothing.spec.ts`).
+
+- `sendTransfer` needs the coins for its fee and for what it keeps out. It names addresses of
+  its own account only, and only a connected site gets its window (section 11).
+- The address monitor hears whom to follow from the wallet's own pages only
+  (`use-sync-address-monitor.ts`). The network of a request window is the one the request names,
+  so from there a site could choose the server that gets the addresses of all accounts. A
+  request window tells the monitor only that notifications were turned off.
+- After a sent `signPsbt` the stored coins count as old, and the next page that shows them reads
+  them again.
+
+Limits: the window of `open` is one of a site too. An account added, a network changed or
+notifications turned on in it reach the monitor with the next page the person opens. The windows
+of an agent's `cat21_*` calls read the coins they spend.
+
 ## Audit metadata
 
 - Performed: 2026-06-14.
