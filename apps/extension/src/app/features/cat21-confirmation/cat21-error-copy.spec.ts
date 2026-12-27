@@ -17,6 +17,7 @@ import { BID_IS_KEPT } from '@shared/cat21/kept-bids';
 import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
 import { SEND_REFUSALS, SendRefusedError } from '@shared/cat21/send-refusals';
 
+import { Cat21AskPublishError } from '@app/common/cat21-orderbook/cat21-orderbook.types';
 import { initialSearchParams } from '@app/common/initial-search-params';
 import {
   nothingSignedText,
@@ -300,6 +301,16 @@ describe('humanizeCat21Error', () => {
       humanizeCat21Error('broadcast-failed', 'ask-publish-failed: network-error: timeout')
     ).toBe(
       'Your ask could not be published to the orderbook. Nothing was sent. Try again in a moment.'
+    );
+  });
+
+  it('never says that an ask is not published when the orderbook did not confirm it', () => {
+    const { message } = new Cat21AskPublishError(
+      { code: 'network-error' },
+      { mayBePublished: true }
+    );
+    expect(humanizeCat21Error('broadcast-failed', `ask-publish-failed: ${message}`)).toBe(
+      'The orderbook did not confirm the ask, so it may or may not be published.'
     );
   });
 

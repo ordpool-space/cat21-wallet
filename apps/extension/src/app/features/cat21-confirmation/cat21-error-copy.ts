@@ -9,7 +9,7 @@ import {
 
 import { bidPostSentence } from '@shared/cat21/bid-refusals';
 import { agentWindowLockedSentence } from '@shared/cat21/damaged-spend-record';
-import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
+import { ASK_IS_OPEN, outcomeUnknownText } from '@shared/cat21/outcome-unknown';
 import { type SendRefusal, SendRefusedError } from '@shared/cat21/send-refusals';
 import {
   ACTION_NOT_ALLOWED_SENTENCE,
@@ -226,6 +226,7 @@ export function humanizeCat21Error(
     if (has('ask-cancelled')) {
       return 'The ask was not published. Start again when you are ready.';
     }
+    if (detail?.includes(ASK_IS_OPEN)) return ASK_IS_OPEN;
     if (has('ask-publish-failed')) {
       return 'Your ask could not be published to the orderbook. Nothing was sent. Try again in a moment.';
     }
