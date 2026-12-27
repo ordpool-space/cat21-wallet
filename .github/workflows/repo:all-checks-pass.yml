@@ -22,31 +22,46 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  all-checks:
-    name: all-checks
-    runs-on: ubuntu-latest
+  # The head itself, without this check commit. Each check is a step of its own, so one red one
+  # hides no other.
+  package-7b-checks:
+    name: package-7b-checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
     permissions:
-      checks: read # allcheckspassed polls check-run statuses
-      contents: read # actions/checkout baseline
-
+      contents: read
     steps:
-      - name: check-if-is-merge-queue
-        env:
-          REF: ${{ github.ref }}
-        run: |
-          if [[ "$REF" =~ ^refs/heads/gh-readonly-queue ]]; then
-            echo "IS_MERGE_QUEUE=true" >> "$GITHUB_ENV"
-          else
-            echo "IS_MERGE_QUEUE=false" >> "$GITHUB_ENV"
-          fi
-
-      - uses: wechuli/allcheckspassed@1d00cf0c34c4b0805db8866d8913f22e7125301e # v2.3.0
-        if: env.IS_MERGE_QUEUE != 'true'
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          polling_interval: 0.5
-          # HACK -- Cat21: the window covers the longest lane, extension:cat21-chain-e2e:
-          # its job timeout (60 min) plus the longest measured wait before its job
-          # starts (16.9 min), rounded up to 77 min = 154 polls of 0.5 min. The poll
-          # ends as soon as every check has finished. Upstream:
-          # retries: 50
-          retries: 154
+          fetch-depth: 2
+          persist-credentials: false
+      - name: take-the-head
+        run: git checkout --quiet HEAD^ && git log -1 --format='%H %s'
+      - uses: ./.github/actions/provision
+      # All of it, as knip reads what the builds write.
+      - name: build
+        run: pnpm build
+      - name: format
+        if: ${{ !cancelled() }}
+        run: pnpm format:check
+      - name: typecheck
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @leather.io/extension typecheck
+      - name: lint
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @leather.io/extension lint
+      - name: unused-exports
+        if: ${{ !cancelled() }}
+        run: pnpm --filter @leather.io/extension lint:unused-exports
+      - name: knip
+        if: ${{ !cancelled() }}
+        run: pnpm knip
+      - name: dependencies
+        if: ${{ !cancelled() }}
+        run: pnpm lint:deps
+      - name: filenames
+        if: ${{ !cancelled() }}
+        run: pnpm lint:filenames
+      - name: idle-specs
+        if: ${{ !cancelled() }}
+        run: node scripts/check-idle-specs.mjs

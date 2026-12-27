@@ -38,6 +38,171 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Each commit of a stack by itself: typecheck, the architecture spec and the specs of the commit.
+  single-commits:
+    name: single-commits-${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: 1
+            commits: b677b84d5158162088a104de665d8924e4e27338 39bab77c05c3573884690fea731ab88bf383657d 163ccc9408bb4b9152f8121e54fa9a222d34c111 86b25f915592fb193ac18d8ce23d0fe74bcdb4b5
+          - part: 2
+            commits: 2f4b72d8cf57c50f027c799ffa12bb3b73500c64 d97b3268e47fe073551f3d1645011dcc40413645 da811b824cf40e5a08863184933f96626d29988c 049c3554541d9c3fad0536e1714cd54e76c22ee9
+          - part: 3
+            commits: 57babfa2ee9450f95fa6bc36c67ff7a2584977a2 5dd02bc8dbfc031aaced6e0491249e80f12d91ac 6fbd5eb1d6696994167736d16bd6c10332775d79 27d3a6eac7f3b00e123c5c6eba47de38719270c3
+          - part: 4
+            commits: 9abee3e72c35fb9b874a70eafcf975c041a92e9b 50a0139b097e0ac0097356da56a41c6b4ddb5654 538739742ad9d1ba15dc2fe7f061ed55081cad99 3a2eaa5db27309b10d6d9bdfd703a6de67f07791
+          - part: 5
+            commits: 1c58a91f81f10722a1098e2a1d5c83b937b799e0 c749c127d85988265f1569f18c2e5aee1aa08ad2 22ab55de13d1127d32cf89d78fb382bbdde74979 dae64524cc81f7e9e42013c43e60cbcad5e28993
+          - part: 6
+            commits: 1b9f6e87d5f110ab85e137363d2b37197dd9c023 e23e59183955807c91dad08d5f961ae7b9f86198 88328cb7d54057850bbd75f04ee6d0d3878afae3
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/provision
+
+      - name: generate-styles
+        run: pnpm --filter @leather.io/extension prepare:build
+
+      - name: check-each-commit
+        env:
+          COMMITS: ${{ matrix.commits }}
+        run: |
+          set +e
+          reds=0
+          lockfile=$(git rev-parse HEAD:pnpm-lock.yaml)
+          root=$PWD
+          routes=src/app/routes
+          for commit in $COMMITS; do
+            cd "$root" || exit 1
+            echo "::group::$(git log -1 --format='%h %s' "$commit")"
+            git checkout --quiet --force --detach "$commit" || exit 1
+            [ "$(git rev-parse HEAD:pnpm-lock.yaml)" = "$lockfile" ] || exit 1
+
+            pnpm turbo run build --filter='./packages/*' --output-logs=errors-only
+            build=$?
+
+            changed=$(git diff --diff-filter=d --name-only HEAD~1 HEAD)
+            package_specs=0
+            for spec in $(echo "$changed" | grep -E '^packages/.*\.spec\.tsx?$'); do
+              folder=$(echo "$spec" | cut -d/ -f1,2)
+              (cd "$folder" && pnpm exec vitest run "${spec#"$folder"/}") || package_specs=1
+            done
+            # The host has no lane of its own here: its types and all its specs.
+            if echo "$changed" | grep -q '^tools/'; then
+              (cd tools && pnpm exec tsc --noEmit && pnpm exec vitest run) || package_specs=1
+            fi
+
+            cd apps/extension || exit 1
+            pnpm exec tsc --noEmit
+            tsc=$?
+
+            # The specs of the commit, those beside its files, and the whole-app ones it can reach.
+            source=$(echo "$changed" | sed -n 's#^apps/extension/src/#src/#p')
+            specs="src/__architecture__/architecture.spec.ts $(echo "$source" | grep -E '\.spec\.tsx?$')"
+            for file in $(echo "$source" | grep -E '\.tsx?$' | grep -vE '\.spec\.tsx?$'); do
+              for spec in "${file%.*}.spec.ts" "${file%.*}.spec.tsx"; do
+                [ -f "$spec" ] && specs="$specs $spec"
+              done
+            done
+            if echo "$source" | grep -E '^src/app/' | grep -qvE '\.spec\.tsx?$'; then
+              specs="$specs $routes/locked-window.spec.tsx"
+            fi
+            # The hook of the notice has its tests beside the notice and in the windows.
+            if echo "$source" | grep -q 'use-earlier-tries.ts'; then
+              specs="$specs src/app/components/earlier-try-notice.spec.tsx src/app/features/psbt-signer/closed-request.spec.tsx"
+            fi
+            if echo "$source" | grep -qE 'transaction-action-dialog/|pages/send/|shown-fee/'; then
+              specs="$specs $routes/sends-after-password.spec.tsx"
+            fi
+            if echo "$changed" | grep -qE '^apps/extension/(tests/unit/app-window.tsx$|src/app/routes/.*[^c]\.tsx?$|src/shared/storage/goes-with-wallet.ts$)'; then
+              specs="$specs $(echo $routes/{locked-window,sends-after-password,pages-after-password,unstored-words}.spec.tsx)"
+            fi
+            specs=$(echo "$specs" | tr ' ' '\n' | grep . | sort -u)
+            # shellcheck disable=SC2086
+            pnpm exec vitest run $specs
+            unit=$?
+
+            echo '::endgroup::'
+            word=green
+            if [ "$build$package_specs$tsc$unit" != 0000 ]; then
+              word=RED
+              reds=$((reds + 1))
+            fi
+            line="$word $(git log -1 --format='%h' "$commit") packages $build, their specs $package_specs, tsc $tsc, specs $unit ($(echo "$specs" | wc -l) files) $(git log -1 --format='%s' "$commit")"
+            echo "$line"
+            echo "$line" >> "$RUNNER_TEMP/result.txt"
+          done
+          echo '--- all commits of this job'
+          cat "$RUNNER_TEMP/result.txt"
+          sed 's/^/- /' "$RUNNER_TEMP/result.txt" >> "$GITHUB_STEP_SUMMARY"
+          [ "$reds" = 0 ]
+
+  # Each protection of the package taken out, one at a time: its specs have to go red. A text
+  # that is not found, a red base and a survivor all fail the job.
+  mutants:
+    name: mutants-${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      # The architecture spec reads the workflows: the ones of the head, not those of this check.
+      - name: put-the-shipped-workflows-back
+        run: git checkout --quiet HEAD^ -- .github/workflows
+      - uses: ./.github/actions/provision
+
+      - name: build-packages
+        run: pnpm turbo run build --filter='./packages/*' --output-logs=errors-only
+
+      - name: generate-styles
+        run: pnpm --filter @leather.io/extension prepare:build
+
+      - name: take-out-each-protection
+        working-directory: apps/extension
+        run: python3 ../../.github/package-7b-mutants.py ${{ matrix.part }} 11
+
+  # The head itself, without this check commit: every test. Its other checks are in repo:all-checks-pass.
+  head:
+    name: head-${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [tests-1, tests-2, tests-3]
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: take-the-head
+        run: git checkout --quiet HEAD^ && git log -1 --format='%H %s'
+      - uses: ./.github/actions/provision
+
+      - name: build-packages
+        run: pnpm turbo run build --filter='./packages/*' --output-logs=errors-only
+
+      - name: generate-styles
+        run: pnpm --filter @leather.io/extension prepare:build
+
+      - name: whole-suite
+        working-directory: apps/extension
+        env:
+          PART: ${{ matrix.part }}
+        run: pnpm exec vitest run --shard="${PART#tests-}/3"
+
   cat21-e2e:
     # Three parts of one lane, each a check of its own: a commit is green when all are.
     # scripts/check-idle-specs.mjs asks Playwright for the tests of each part.
@@ -54,7 +219,11 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          fetch-depth: 2
           persist-credentials: false
+      - name: take-the-head
+        working-directory: ./
+        run: git checkout --quiet HEAD^ && git log -1 --format='%H %s'
       - uses: ./.github/actions/provision
 
       - name: build-packages
@@ -124,6 +293,7 @@ jobs:
           # A Chrome net log per browser context (netLogArgs in
           # tests/fixtures/fixtures.ts), read by check-net-log below.
           ORDPOOL_E2E_NET_LOG_DIR: net-log
+          CAT21_UX_CAPTURE_DIR: ${{ github.workspace }}/apps/extension/pictures
 
       # Every host the lane tried must be in the versioned hosts file; a
       # request that left the machine fails too (the SDK's check-net-log.mjs).
@@ -148,3 +318,99 @@ jobs:
           path: apps/extension/test-results
           retention-days: 3
           if-no-files-found: ignore
+
+      - name: upload-pictures
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: package-7b-pictures-${{ matrix.shard }}
+          path: apps/extension/pictures
+          retention-days: 7
+          if-no-files-found: error
+
+  pages-beside-main:
+    name: pages-beside-main
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/extension
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: take-the-head
+        working-directory: ./
+        run: git checkout --quiet HEAD^ && git log -1 --format='%H %s'
+      - uses: ./.github/actions/provision
+
+      - name: build-packages
+        working-directory: ./
+        run: pnpm turbo build --filter=@leather.io/extension^...
+
+      - name: build-styles
+        run: pnpm run prepare:build
+
+      - name: build-main
+        run: |
+          git checkout --quiet 5ad8cea28ef93bfa47c27ebe77a26c0606ab0cec && git log -1 --format='%H %s'
+          pnpm build:test
+          mv dist dist-main
+        env:
+          WALLET_ENVIRONMENT: testing
+          BITFLOW_API_HOST: ${{ vars.PUBLIC_BITFLOW_API_HOST }}
+          BITFLOW_API_KEY: ${{ vars.PUBLIC_BITFLOW_API_KEY }}
+          BITFLOW_READONLY_CALL_API_HOST: ${{ vars.PUBLIC_BITFLOW_READONLY_CALL_API_HOST }}
+          BITFLOW_READONLY_CALL_API_KEY: ${{ vars.PUBLIC_BITFLOW_READONLY_CALL_API_KEY }}
+          BITFLOW_KEEPER_API_KEY: ${{ vars.PUBLIC_BITFLOW_KEEPER_API_KEY }}
+          BITFLOW_KEEPER_API_HOST: ${{ vars.PUBLIC_BITFLOW_KEEPER_API_HOST }}
+          BITFLOW_PROVIDER_ADDRESS: ${{ vars.PUBLIC_BITFLOW_PROVIDER_ADDRESS }}
+
+      - name: build-head
+        run: |
+          git checkout --quiet "$HEAD_COMMIT" && git log -1 --format='%H %s'
+          pnpm build:test
+          cp -R dist dist-head
+        env:
+          HEAD_COMMIT: dae64524cc81f7e9e42013c43e60cbcad5e28993
+          WALLET_ENVIRONMENT: testing
+          BITFLOW_API_HOST: ${{ vars.PUBLIC_BITFLOW_API_HOST }}
+          BITFLOW_API_KEY: ${{ vars.PUBLIC_BITFLOW_API_KEY }}
+          BITFLOW_READONLY_CALL_API_HOST: ${{ vars.PUBLIC_BITFLOW_READONLY_CALL_API_HOST }}
+          BITFLOW_READONLY_CALL_API_KEY: ${{ vars.PUBLIC_BITFLOW_READONLY_CALL_API_KEY }}
+          BITFLOW_KEEPER_API_KEY: ${{ vars.PUBLIC_BITFLOW_KEEPER_API_KEY }}
+          BITFLOW_KEEPER_API_HOST: ${{ vars.PUBLIC_BITFLOW_KEEPER_API_HOST }}
+          BITFLOW_PROVIDER_ADDRESS: ${{ vars.PUBLIC_BITFLOW_PROVIDER_ADDRESS }}
+
+      - name: get-installed-playwright-version
+        id: playwright-version
+        run: echo "PLAYWRIGHT_VERSION=$(node -e "console.log(require('./package.json').devDependencies['@playwright/test'])")" >> "$GITHUB_ENV"
+
+      - name: cache-playwright-binaries
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-cache-1-${{ env.PLAYWRIGHT_VERSION }}
+
+      - name: install-playwright-browsers
+        run: pnpm playwright install chromium --with-deps
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+
+      - name: take-both-pages
+        run: |
+          git show "$CHECK_COMMIT:.github/package-7b-pages.spec.ts" > tests/specs/cat21/pages-beside-main.spec.ts
+          xvfb-run pnpm playwright test tests/specs/cat21/pages-beside-main.spec.ts --workers=1
+        env:
+          CHECK_COMMIT: ${{ github.sha }}
+          CAT21_UX_CAPTURE_DIR: ${{ github.workspace }}/apps/extension/pictures
+
+      - name: upload-pictures
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: package-7b-pictures-beside-main
+          path: apps/extension/pictures
+          retention-days: 7
+          if-no-files-found: error
