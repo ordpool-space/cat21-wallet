@@ -380,6 +380,12 @@ describe(readTransaction.name, () => {
     });
   });
 
+  it('takes an address of the server that ends with a slash', async () => {
+    const fetched = answering(MINT_TX);
+    await readTransaction(`${API}/`, MINT);
+    expect(fetched.mock.calls.map(([url]) => url)).toEqual([`${API}/tx/${MINT}`]);
+  });
+
   const [input] = MINT_TX.vin;
   const [output] = MINT_TX.vout;
   it.each([

@@ -161,7 +161,13 @@ function attemptOf(
   spend: TransactionSpend,
   network: NetworkConfiguration
 ): SpendAttempt {
-  return { id: crypto.randomUUID(), network: fixedNetworkIdOf(network), accountId, ...spend };
+  return {
+    id: crypto.randomUUID(),
+    network: fixedNetworkIdOf(network),
+    sentOn: { networkId: network.id, bitcoinUrl: network.chain.bitcoin.bitcoinUrl },
+    accountId,
+    ...spend,
+  };
 }
 
 /**

@@ -1,3 +1,4 @@
+import { onBuiltIn } from '@tests/unit/sent-on';
 import { spendersNotAsked } from '@tests/unit/spenders-not-asked';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -64,7 +65,7 @@ function browserSession() {
     /** One try to send `txid`, which spends `outpoints`. */
     tryOf(txid: string, outpoints = [COIN], network = NetworkIds.mainnet): SpendAttempt {
       tries += 1;
-      return { id: `try-${tries}`, txid, accountId: ACCOUNT, outpoints, network };
+      return { id: `try-${tries}`, txid, accountId: ACCOUNT, outpoints, ...onBuiltIn(network) };
     },
   };
 }

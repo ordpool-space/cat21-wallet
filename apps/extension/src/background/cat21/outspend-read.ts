@@ -209,7 +209,7 @@ export async function readTransaction(
   bitcoinUrl: string,
   txid: string
 ): Promise<NetworkTransaction> {
-  const response = await fetch(`${bitcoinUrl}/tx/${txid}`, {
+  const response = await fetch(`${bitcoinUrl.replace(/\/+$/u, '')}/tx/${txid}`, {
     cache: 'no-store',
     credentials: 'omit',
     referrerPolicy: 'no-referrer',

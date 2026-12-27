@@ -62,6 +62,31 @@ export interface TransactionSpend {
   outpoints: string[];
 }
 
+/** The network a transaction was sent on, under the id the person has it, and its server then. */
+export interface SentOn {
+  networkId: string;
+  bitcoinUrl: string;
+}
+
+export function isSentOn(value: unknown): value is SentOn {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'networkId' in value &&
+    typeof value.networkId === 'string' &&
+    'bitcoinUrl' in value &&
+    typeof value.bitcoinUrl === 'string'
+  );
+}
+
+/** Both lists, each network with its server once. */
+export function withSentOn(before: readonly SentOn[], next: SentOn): SentOn[] {
+  const others = before.filter(
+    ({ networkId, bitcoinUrl }) => networkId !== next.networkId || bitcoinUrl !== next.bitcoinUrl
+  );
+  return [...others, { networkId: next.networkId, bitcoinUrl: next.bitcoinUrl }];
+}
+
 /**
  * One try to broadcast a transaction. The id tells it from another try with the
  * same coins, whose note a refusal of this one must not take away; the txid
@@ -69,7 +94,9 @@ export interface TransactionSpend {
  */
 export interface SpendAttempt extends TransactionSpend {
   id: string;
+  /** Which chain it is of (`fixedNetworkIdOf`). */
   network: NetworkIds;
+  sentOn: SentOn;
   /** The account it was signed with, `<fingerprint>:<accountIndex>`. */
   accountId: string;
 }
@@ -120,9 +147,9 @@ export function isFixedNetworkId(value: unknown): value is NetworkIds {
 }
 
 /**
- * The built-in network a coin belongs to, whose own bitcoin API is asked about
- * it later. A network the person added counts as the built-in one with the same
- * coins.
+ * The built-in network a coin belongs to. A network the person added counts as the
+ * built-in one with the same coins, so what is known of a coin or a payment counts on
+ * both. Which server is asked about it is another matter (`SentOn`).
  */
 export function fixedNetworkIdOf({ id, chain }: NetworkConfiguration): NetworkIds {
   if (isFixedNetworkId(id)) return id;

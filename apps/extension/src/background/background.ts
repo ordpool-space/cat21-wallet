@@ -62,15 +62,11 @@ import { makeReadOnlyProbeWires } from './cat21/make-read-only-probe-wires';
 import { answerCat21SpendPort } from './cat21/manual-spend-booking';
 import { createOneAtATime } from './cat21/one-at-a-time';
 import { assertOrderInUse } from './cat21/order-in-use';
-import {
-  readCoinSpend,
-  readCoinSpenders,
-  readTransaction,
-  readWhereabouts,
-} from './cat21/outspend-read';
+import { readCoinSpend, readCoinSpenders } from './cat21/outspend-read';
 import { createOwnSends } from './cat21/own-sends';
 import { fetchCat21Request } from './cat21/popup-bridge';
 import { postTransaction } from './cat21/post-transaction';
+import { readsWhereItWasSent } from './cat21/reads-where-sent';
 import { answerSendPort } from './cat21/send-port';
 import { createNoteTransaction, createSendTransaction } from './cat21/send-transaction';
 import { createSentTransactions } from './cat21/sent-transactions';
@@ -276,6 +272,8 @@ const spentCoins = createSpentCoins({
 });
 // HACK -- Cat21: key access on this worker's storage areas.
 const keyAccess = keyAccessOn({ session: unlockedSession, local: chrome.storage.local });
+// HACK -- Cat21: what became of a transaction is asked where it was sent.
+const { readWhereabouts, readTransaction } = readsWhereItWasSent(readStoredNetwork);
 // HACK -- Cat21: what this wallet sent itself and nobody knows the outcome of, in the same
 // queue as the notes of the coins, since both are written together.
 const ownSends = createOwnSends({
@@ -283,10 +281,8 @@ const ownSends = createOwnSends({
   inTurn: sessionRecordsInTurn,
   now: () => Date.now(),
   coins: spentCoins,
-  readWhereabouts: (network, question) =>
-    readWhereabouts(defaultNetworksKeyedById[network].chain.bitcoin.bitcoinUrl, question),
-  readTransaction: (network, txid) =>
-    readTransaction(defaultNetworksKeyedById[network].chain.bitcoin.bitcoinUrl, txid),
+  readWhereabouts,
+  readTransaction,
   readUnlockId: () => keyAccess.readUnlockId(),
 });
 // HACK -- Cat21: a session whose unlock has no id is locked once (`lockSessionWithoutId`).

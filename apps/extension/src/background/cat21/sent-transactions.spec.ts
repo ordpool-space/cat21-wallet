@@ -1,3 +1,4 @@
+import { onBuiltIn } from '@tests/unit/sent-on';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -25,7 +26,8 @@ function attemptOf(
   txid: string,
   { accountId = 'aabbccdd:0', network = NetworkIds.mainnet }: Partial<SpendAttempt> = {}
 ): SpendAttempt {
-  return { id: `try of ${txid}`, txid, accountId, network, outpoints: [`${'a1'.repeat(32)}:0`] };
+  const outpoints = [`${'a1'.repeat(32)}:0`];
+  return { id: `try of ${txid}`, txid, accountId, ...onBuiltIn(network), outpoints };
 }
 
 /** One browser session: its storage outlives the workers started on it. */

@@ -15,6 +15,7 @@ import {
 } from '@tests/unit/key-access-fixtures';
 import { limitsInStorage } from '@tests/unit/limits-in-storage';
 import { limitsOf } from '@tests/unit/limits-port';
+import { onBuiltIn } from '@tests/unit/sent-on';
 import { spendersNotAsked } from '@tests/unit/spenders-not-asked';
 import {
   type AgentActionKind,
@@ -1085,7 +1086,7 @@ describe('a bid, which the seller finishes and sends', () => {
             txid: 'cd'.repeat(32),
             accountId: ACCOUNT_ID,
             outpoints: [COIN],
-            network: WalletDefaultNetworkConfigurationIds.mainnet,
+            ...onBuiltIn(WalletDefaultNetworkConfigurationIds.mainnet),
           });
           return signer.signBidInputs(...asked);
         },
@@ -2212,7 +2213,7 @@ describe('a coin another transaction of this wallet holds', () => {
       txid: 'cc'.repeat(32),
       accountId: ACCOUNT_ID,
       outpoints: held,
-      network: WalletDefaultNetworkConfigurationIds.mainnet,
+      ...onBuiltIn(WalletDefaultNetworkConfigurationIds.mainnet),
     };
     if (held.length > 0) {
       await all.spentCoins.hold(other);
@@ -2301,7 +2302,7 @@ describe('a coin another transaction of this wallet holds', () => {
           txid: 'cd'.repeat(32),
           accountId: ACCOUNT_ID,
           outpoints: [outpoint],
-          network: WalletDefaultNetworkConfigurationIds.mainnet,
+          ...onBuiltIn(WalletDefaultNetworkConfigurationIds.mainnet),
         });
         return 'clean';
       },
@@ -2322,7 +2323,7 @@ describe('a coin another transaction of this wallet holds', () => {
       txid: 'cc'.repeat(32),
       accountId: ACCOUNT_ID,
       outpoints: [outpointOf(paid)],
-      network: WalletDefaultNetworkConfigurationIds.mainnet,
+      ...onBuiltIn(WalletDefaultNetworkConfigurationIds.mainnet),
     });
     clock.ms += RELEASE_MS;
     expect(await runAutonomousCat21Call(accept, wires)).toMatchObject({

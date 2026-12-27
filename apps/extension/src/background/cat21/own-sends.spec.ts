@@ -1,4 +1,5 @@
 import { hex } from '@scure/base';
+import { onBuiltIn } from '@tests/unit/sent-on';
 import { spendersNotAsked } from '@tests/unit/spenders-not-asked';
 import { BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,7 +12,7 @@ import {
 import type { TriesToScript } from '@shared/cat21/own-send-lines';
 import type { SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
-import { lockTimeOf, payoutsOf, spendOf } from '@shared/cat21/spent-outpoints';
+import { type SentOn, lockTimeOf, payoutsOf, spendOf } from '@shared/cat21/spent-outpoints';
 import { OWN_SENDS_KEY as KEY, SEND_AGAIN_KEY } from '@shared/storage/own-sends-keys';
 
 import { createOneAtATime } from './one-at-a-time';
@@ -89,10 +90,10 @@ function browserSession() {
     readSpend,
     ...spendersNotAsked,
   });
-  const readWhereabouts = vi.fn((_network: NetworkIds, _question: TransactionQuestion) =>
+  const readWhereabouts = vi.fn((_sentOn: SentOn, _question: TransactionQuestion) =>
     Promise.resolve<Whereabouts>({ is: 'unknown', isReplacedKnown: false })
   );
-  const readTransaction = vi.fn((_network: NetworkIds, _txid: string) =>
+  const readTransaction = vi.fn((_sentOn: SentOn, _txid: string) =>
     Promise.reject<NetworkTransaction>(new Error('tx: HTTP 404'))
   );
   const ownSends = createOwnSends({
@@ -524,7 +525,7 @@ describe('earlier sends to a script', () => {
       open: [],
       ended: [{ txid, became, by: OTHER_TXID }],
     });
-    expect(readTransaction).toHaveBeenCalledWith(NetworkIds.mainnet, OTHER_TXID);
+    expect(readTransaction).toHaveBeenCalledWith(onBuiltIn(NetworkIds.mainnet).sentOn, OTHER_TXID);
   });
 
   it('a block holds another one that cannot be read: it stays open, Home says nothing', async () => {
@@ -577,7 +578,7 @@ describe('earlier sends that hold up a mint of an agent', () => {
     vi.advanceTimersByTime(1);
     const next = await sendUnclear(NEXT, { knownTries: [first] });
     expect(await ownSends.holdingUpAgent(OWNER, ALICE)).toEqual([next, first]);
-    readWhereabouts.mockImplementation((_network, { txid }) =>
+    readWhereabouts.mockImplementation((_sentOn, { txid }) =>
       Promise.resolve(txid === next ? { is: 'known' } : { is: 'unknown', isReplacedKnown: false })
     );
     vi.advanceTimersByTime(60_000);

@@ -11,8 +11,12 @@
  * only when the outcome is known (`outcome`): free coins do not say that. A mint of an agent
  * waits for the same, or until the person has minted there again knowing of it (`isKnown`).
  *
- * The network is asked about a transaction and its coins in one question. That it does not
- * know the transaction frees nothing here; only the rule of `spent-coins.ts` does.
+ * The network is asked about a transaction and its coins in one question, at each server it
+ * was sent to (`SentOn`). That it does not know the transaction frees nothing here; only the
+ * rule of `spent-coins.ts` does.
+ *
+ * The records of a chain belong together, whichever of its networks they were sent on: a
+ * payment that may be out on an added mainnet is one on the built-in mainnet as well.
  */
 import type { WalletDefaultNetworkConfigurationIds as NetworkIds } from '@leather.io/models';
 
@@ -21,12 +25,15 @@ import type { OwnSendLine, SendOutcome, TriesToScript } from '@shared/cat21/own-
 import type { SendOrder } from '@shared/cat21/send-order';
 import {
   type Payout,
+  type SentOn,
   type SpendAttempt,
   isFixedNetworkId,
   isOutpoint,
+  isSentOn,
   isTxid,
   lockTimeOf,
   payoutsOf,
+  withSentOn,
 } from '@shared/cat21/spent-outpoints';
 import { logger } from '@shared/logger';
 import { OWN_SENDS_KEY, SEND_AGAIN_KEY } from '@shared/storage/own-sends-keys';
@@ -52,6 +59,8 @@ interface OwnSend {
   replacedTxid: string | null;
   accountId: string;
   network: NetworkIds;
+  /** Where it was sent: more than one when it was sent again over another network. */
+  sentOn: SentOn[];
   lockTime: number;
   outpoints: string[];
   payouts: Payout[];
@@ -73,6 +82,11 @@ interface SendAgain {
   order: SendOrder;
 }
 
+/** Where a transaction is, and which server said that another one overtook it. */
+type Found =
+  | Exclude<Whereabouts, { is: 'overtaken' }>
+  | (Extract<Whereabouts, { is: 'overtaken' }> & { saidBy: SentOn });
+
 interface AccountOnNetwork {
   accountId: string;
   network: NetworkIds;
@@ -86,10 +100,10 @@ interface OwnSendsDeps {
   inTurn: ReturnType<typeof createOneAtATime>;
   now(): number;
   coins: Pick<ReturnType<typeof createSpentCoins>, 'mayBeOut' | 'releaseOf' | 'touchedAmong'>;
-  /** Asks the fixed server of `network` where a transaction is; rejects when it cannot tell. */
-  readWhereabouts(network: NetworkIds, question: TransactionQuestion): Promise<Whereabouts>;
+  /** Asks the server it was sent to where a transaction is; rejects when it cannot tell. */
+  readWhereabouts(sentOn: SentOn, question: TransactionQuestion): Promise<Whereabouts>;
   /** What a transaction spends and pays; rejects when that cannot be read. */
-  readTransaction(network: NetworkIds, txid: string): Promise<NetworkTransaction>;
+  readTransaction(sentOn: SentOn, txid: string): Promise<NetworkTransaction>;
   readUnlockId(): Promise<string | null>;
 }
 
@@ -116,6 +130,8 @@ function isOwnSend(value: unknown): value is OwnSend {
     (value.replacedTxid === null || isTxid(value.replacedTxid)) &&
     typeof value.accountId === 'string' &&
     isFixedNetworkId(value.network) &&
+    Array.isArray(value.sentOn) &&
+    value.sentOn.every(isSentOn) &&
     Number.isSafeInteger(value.lockTime) &&
     Array.isArray(value.outpoints) &&
     value.outpoints.every(isOutpoint) &&
@@ -268,21 +284,41 @@ export function createOwnSends(deps: OwnSendsDeps) {
       .sort((a, b) => b.at - a.at);
   }
 
+  /**
+   * Where a transaction is by the word of every server it was sent to: one that knows it, or
+   * the block that overtook it, is enough. Only all of them together do not know it; null when
+   * one did not answer.
+   */
+  async function whereaboutsOf({
+    txid,
+    replacedTxid,
+    outpoints,
+    sentOn,
+  }: OwnSend): Promise<Found | null> {
+    let isOneSilent = false;
+    let isReplacedKnown = false;
+    for (const where of sentOn) {
+      try {
+        const found = await readWhereabouts(where, { txid, replacedTxid, outpoints });
+        if (found.is === 'known') return found;
+        if (found.is === 'overtaken') return { ...found, saidBy: where };
+        isReplacedKnown ||= found.isReplacedKnown;
+      } catch (err) {
+        isOneSilent = true;
+        logger.error('The network did not say whether it knows a transaction', err);
+      }
+    }
+    return isOneSilent ? null : { is: 'unknown', isReplacedKnown };
+  }
+
   /** Asks where one transaction is and keeps what is final; null when nobody could tell. */
   async function lookForOne(send: OwnSend): Promise<Whereabouts | null> {
-    const { txid, replacedTxid, outpoints, network } = send;
-    let found: Whereabouts;
-    try {
-      found = await readWhereabouts(network, { txid, replacedTxid, outpoints });
-    } catch (err) {
-      logger.error('The network did not say whether it knows a transaction', err);
-      return null;
-    }
-    if (found.is === 'known') {
+    const found = await whereaboutsOf(send);
+    if (found?.is === 'known') {
       await becomeSent(keyOf(send));
-    } else if (found.is === 'overtaken') {
-      const { by } = found;
-      const other = await readTransaction(network, by).catch((err: unknown) => {
+    } else if (found?.is === 'overtaken') {
+      const { by, saidBy } = found;
+      const other = await readTransaction(saidBy, by).catch((err: unknown) => {
         // It stays open for a new send to the same recipient, which is the safe side.
         logger.error('What another transaction pays could not be read', err);
         return null;
@@ -369,7 +405,7 @@ export function createOwnSends(deps: OwnSendsDeps) {
      * cannot be read: nothing is sent then.
      */
     async recordOf(attempt: SpendAttempt, order: SendOrder): Promise<AlsoStored> {
-      const { txid, network, accountId, outpoints } = attempt;
+      const { txid, network, sentOn, accountId, outpoints } = attempt;
       const before = await load();
       const again = await loadSendAgain();
       const earlier = before.find(send => keyOf(send) === keyOf(attempt));
@@ -389,6 +425,7 @@ export function createOwnSends(deps: OwnSendsDeps) {
         replacedTxid: order.replacedTxid,
         accountId,
         network,
+        sentOn: withSentOn(earlier?.sentOn ?? [], sentOn),
         lockTime: lockTimeOf(order.rawTx),
         outpoints,
         payouts: payoutsOf(order.rawTx),
