@@ -4546,6 +4546,10 @@ describe('a stored wallet stays until the person removes it or another one is st
   const owner = 'shared/storage/wallet-of-window.ts';
   const making = 'app/store/software-keys/software-key.actions.ts';
 
+  it('one file opens a database, for the second copy of the stored wallet', () => {
+    expect(filesWith(/\bindexedDB\b|\bIDBFactory\b/u)).toEqual(['shared/storage/wallet-copy.ts']);
+  });
+
   it('one file writes and removes the stored state, always inside its lock', () => {
     expect(filesWith(/['"`]cat21-stored-wallet['"`]/u)).toEqual([owner]);
     // The others write and remove entries of their own beside the wallet.

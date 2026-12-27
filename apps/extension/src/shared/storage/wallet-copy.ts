@@ -9,6 +9,9 @@
  * the wallet before is on the list of the copy only from the last step on: a list that names
  * the stored wallet would stop the next start.
  */
+import { isDeepEqual, unique } from 'remeda';
+
+import { walletIdOf } from './wallet-of-window';
 
 /** One encrypted Secret Key, as the slice `softwareKeys` holds it. */
 interface CopiedKey {
@@ -34,9 +37,11 @@ interface CopiedWallet {
  */
 export type GoneWallets = readonly string[];
 
+const RECORD_VERSION = 1;
+
 export interface CopyRecord {
   /** The layout of the record. A higher number is of a newer version of the wallet. */
-  version: 1;
+  version: typeof RECORD_VERSION;
   /** `null` once it is emptied. Its name is worked out from it and stored nowhere. */
   wallet: CopiedWallet | null;
   gone: GoneWallets;
@@ -60,14 +65,15 @@ interface MayTake {
 }
 
 /**
- * Every call ends in time. A write that does not is taken back, so it never lands later. Each
- * looks at what is there in its own transaction, which has the strictest durability there is.
- * A record of a newer version is never written over and never deleted.
+ * Every call ends in time. A write that does not is taken back, or, once the browser stores it,
+ * it lands before anybody can look again; so does a deletion. Each looks at what is there in its
+ * own transaction, which has the strictest durability there is. A record of a newer version is
+ * never written over and never deleted.
  */
 export interface WalletCopy {
   /** Fails when the database gives no answer. */
   read(): Promise<ReadCopy>;
-  /** Answers once the record was read back. */
+  /** Answers once the record was read back. The list that is there stays part of it. */
   write(record: CopyRecord, mayTake: MayTake): Promise<void>;
   /**
    * Answers once it read back that no wallet is there. When the wallet cannot be taken out,
@@ -75,3 +81,245 @@ export interface WalletCopy {
    */
   empty(gone: GoneWallets, mayTake: MayTake): Promise<void>;
 }
+
+const DATABASE = 'cat21-wallet-copy';
+/** The one store, and the one record in it. */
+const STORE = 'copy';
+const RECORD = 'wallet';
+
+/**
+ * How long one call may take. A window waits `READ_LIMIT_MS` for its start, and a database that
+ * never answers must leave it time to open the stored wallet.
+ */
+export const COPY_LIMIT_MS = 2_000;
+
+//
+// What is in the record
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isFilledText(value: unknown): value is string {
+  return typeof value === 'string' && value !== '';
+}
+
+/** `walletIdOf` of a state with this wallet in it. */
+export function idOfCopied({ salt, keys }: CopiedWallet) {
+  const entities = Object.fromEntries(keys.map(key => [key.id, key]));
+  return walletIdOf({ softwareKeys: { salt, entities } });
+}
+
+/** `undefined` when it is none. */
+function readWallet(value: unknown): CopiedWallet | undefined {
+  if (!isRecord(value) || !Array.isArray(value.keys) || value.keys.length === 0) return undefined;
+  const { salt } = value;
+  if (salt !== undefined && !isFilledText(salt)) return undefined;
+  const keys = value.keys.flatMap((key: unknown): CopiedKey[] => {
+    if (!isRecord(key) || !isFilledText(key.id) || !isFilledText(key.encryptedSecretKey)) return [];
+    return [{ id: key.id, encryptedSecretKey: key.encryptedSecretKey }];
+  });
+  if (keys.length !== value.keys.length) return undefined;
+  return salt === undefined ? { keys } : { salt, keys };
+}
+
+function readRecord(content: unknown): ReadCopy {
+  if (content === undefined) return { is: 'none' };
+  if (!isRecord(content)) return { is: 'unreadable', content, id: null };
+  const { version, gone } = content;
+  if (typeof version === 'number' && version > RECORD_VERSION) return { is: 'newer' };
+  const wallet = content.wallet === null ? null : readWallet(content.wallet);
+  const isListed = Array.isArray(gone) && gone.every(isFilledText);
+  if (version !== RECORD_VERSION || wallet === undefined || !isListed) {
+    return { is: 'unreadable', content, id: wallet ? idOfCopied(wallet) : null };
+  }
+  return { is: 'record', record: { version, wallet, gone } };
+}
+
+/**
+ * The wallet of a state in the layout of today, for its copy. `null` without a Secret Key, and
+ * also when the copy would have another name than the state: then they could not be compared.
+ */
+export function copiedWalletOf(root: unknown): CopiedWallet | null {
+  if (!isRecord(root) || !isRecord(root.softwareKeys)) return null;
+  const { salt, entities } = root.softwareKeys;
+  if (!isRecord(entities)) return null;
+  const keys = Object.entries(entities).flatMap(([id, key]): CopiedKey[] =>
+    isRecord(key) && isFilledText(key.encryptedSecretKey)
+      ? [{ id, encryptedSecretKey: key.encryptedSecretKey }]
+      : []
+  );
+  if (keys.length === 0) return null;
+  const wallet = isFilledText(salt) ? { salt, keys } : { keys };
+  return idOfCopied(wallet) === walletIdOf(root) ? wallet : null;
+}
+
+//
+// The database
+
+/** Something else is there than the caller may take out. Nothing was changed. */
+class OtherCopyError extends Error {
+  constructor() {
+    super('The copy holds something else');
+    this.name = 'OtherCopyError';
+  }
+}
+
+function assertMayTake(there: ReadCopy, { wallets, isUnreadableToo }: MayTake) {
+  switch (there.is) {
+    case 'none':
+      return;
+    case 'record': {
+      const { wallet } = there.record;
+      const id = wallet && idOfCopied(wallet);
+      if (id !== null && !wallets.includes(id)) throw new OtherCopyError();
+      return;
+    }
+    case 'unreadable':
+      if (!isUnreadableToo) throw new OtherCopyError();
+      return;
+    default:
+      throw new OtherCopyError();
+  }
+}
+
+function asError(cause: unknown) {
+  return cause instanceof Error ? cause : new Error('The copy failed', { cause });
+}
+
+/** Runs all steps of one call, which end when `limit` aborts. */
+async function inTime<T>(steps: (limit: AbortSignal) => Promise<T>): Promise<T> {
+  const limit = new AbortController();
+  const timer = setTimeout(
+    () => limit.abort(new Error(`The copy gave no answer in ${COPY_LIMIT_MS} ms`)),
+    COPY_LIMIT_MS
+  );
+  try {
+    return await steps(limit.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Opened and closed for each transaction, so nobody holds it open while it is deleted. */
+function openDatabase(limit: AbortSignal): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    limit.throwIfAborted();
+    limit.addEventListener('abort', () => reject(asError(limit.reason)));
+    // Without a version it opens whatever is there, also what a newer version of the wallet made.
+    const request = indexedDB.open(DATABASE);
+    request.onupgradeneeded = () => request.result.createObjectStore(STORE);
+    request.onerror = () => reject(asError(request.error));
+    request.onsuccess = () => {
+      const database = request.result;
+      database.onversionchange = () => database.close();
+      if (limit.aborted) database.close();
+      else resolve(database);
+    };
+  });
+}
+
+/**
+ * Reads the record, and with `change` writes the one it answers in the same transaction. When
+ * `change` throws, nothing is written.
+ */
+async function inTransaction(
+  limit: AbortSignal,
+  change?: (there: ReadCopy) => CopyRecord
+): Promise<ReadCopy> {
+  const database = await openDatabase(limit);
+  try {
+    return await new Promise((resolve, reject) => {
+      limit.throwIfAborted();
+      // "strict": the browser says complete only once the record is on the disk.
+      const transaction = database.transaction(STORE, change ? 'readwrite' : 'readonly', {
+        durability: 'strict',
+      });
+      const records = transaction.objectStore(STORE);
+      const request = records.get(RECORD);
+      let there: ReadCopy = { is: 'none' };
+      let failure: unknown = null;
+      let hasEnded = false;
+      request.onsuccess = () => {
+        try {
+          there = readRecord(request.result);
+          if (change) records.put(change(there), RECORD);
+        } catch (error) {
+          failure = error;
+          transaction.abort();
+        }
+      };
+      transaction.oncomplete = () => {
+        hasEnded = true;
+        resolve(there);
+      };
+      transaction.onabort = () => {
+        hasEnded = true;
+        reject(asError(failure ?? transaction.error));
+      };
+      limit.addEventListener('abort', () => {
+        if (hasEnded) return;
+        reject(asError(limit.reason));
+        try {
+          transaction.abort();
+        } catch (error) {
+          // It is being stored already. Whoever looks next waits for it in the browser.
+          if (!(error instanceof DOMException)) throw error;
+        }
+      });
+    });
+  } finally {
+    database.close();
+  }
+}
+
+/**
+ * Nobody can take it back. When it comes late, every call after it still waits for it in the
+ * browser, so it never takes a record that was written later.
+ */
+function deleteDatabase(limit: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    limit.throwIfAborted();
+    limit.addEventListener('abort', () => reject(asError(limit.reason)));
+    const request = indexedDB.deleteDatabase(DATABASE);
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(asError(request.error));
+  });
+}
+
+async function store(limit: AbortSignal, record: CopyRecord, mayTake: MayTake) {
+  let written = record;
+  await inTransaction(limit, there => {
+    assertMayTake(there, mayTake);
+    const listed = there.is === 'record' ? there.record.gone : [];
+    written = { ...record, gone: unique([...listed, ...record.gone]) };
+    return written;
+  });
+  const now = await inTransaction(limit);
+  if (now.is !== 'record' || !isDeepEqual(now.record, written)) {
+    throw new Error('The copy is not what was written');
+  }
+}
+
+export const walletCopy: WalletCopy = {
+  read: () => inTime(limit => inTransaction(limit)),
+
+  write: (record, mayTake) => inTime(limit => store(limit, record, mayTake)),
+
+  empty: (gone, mayTake) =>
+    inTime(async limit => {
+      try {
+        await store(limit, { version: RECORD_VERSION, wallet: null, gone }, mayTake);
+        return;
+      } catch (error) {
+        if (error instanceof OtherCopyError || limit.aborted) throw error;
+      }
+      // Only what the caller named is deleted, and a copy without a wallet stays as it is.
+      const there = await inTransaction(limit);
+      assertMayTake(there, mayTake);
+      if (there.is === 'none' || (there.is === 'record' && there.record.wallet === null)) return;
+      await deleteDatabase(limit);
+      const now = await inTransaction(limit);
+      if (now.is !== 'none') throw new Error('The copy is still there');
+    }),
+};
