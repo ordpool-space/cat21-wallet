@@ -25,6 +25,8 @@ const feeTooLow: BidRefusal = {
   person: `${FEE_TOO_LOW} Choose a higher fee rate, then try again.`,
   agent: `${FEE_TOO_LOW} The same request is refused again; one with a higher fee rate makes a new bid.`,
 };
+const UNCONFIRMED_FUNDING =
+  'The coins that pay for it come from unconfirmed transactions with too many inputs.';
 const signInRefused: BidRefusal = {
   status: 401,
   person: 'The orderbook did not accept your sign-in. Approve again to post the same bid.',
@@ -69,7 +71,7 @@ const signInRefusals: Record<`session-${VerifyBip322RejectionReason}`, BidRefusa
 
 /**
  * Every answer of the orderbook to a bid (`POST /api/v1/bids`) that comes surely before the
- * bid is stored, by its code: cat21-indexer 0bc71b2, `bids.service.ts`, `bids.controller.ts`,
+ * bid is stored, by its code: cat21-indexer 87a68d3, `bids.service.ts`, `bids.controller.ts`,
  * `cat21-session.guard.ts` and `orderbook-errors.ts`. A status alone proves nothing, since
  * `persist-race` is a 400 that comes after the bid was stored, so an answer that is not listed
  * leaves the outcome open.
@@ -92,6 +94,11 @@ export const refusals = {
     person:
       'A coin that pays for it is already spent, or the orderbook does not know it yet. Approve again to bid with another coin.',
     agent: 'The same request bids with another coin.',
+  },
+  'funding-too-many-inputs': {
+    status: 400,
+    person: `${UNCONFIRMED_FUNDING} Try again once they are confirmed.`,
+    agent: `${UNCONFIRMED_FUNDING} Send the same request again once they are confirmed.`,
   },
   'network-mismatch': { status: 400, person: OTHER_NETWORK, agent: OTHER_NETWORK },
   'ord-lookup-failed': {
