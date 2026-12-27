@@ -5,6 +5,7 @@ import { besideStoredWallet } from './beside-stored-wallet';
 import { SENT_TRANSACTIONS_KEY } from './sent-transactions-key';
 import { SPEND_LEDGER_DAMAGED_KEY, SPEND_LEDGER_KEY } from './spend-ledger-key';
 import { UNLOCKED_KEY, UNLOCK_ID_KEY, isUnlockOf } from './unlocked-key';
+import { WALLET_NOTES_KEY } from './wallet-notes';
 import { type DAMAGED, removeLeft, removeStoredWallet, storedWalletId } from './wallet-of-window';
 
 /**
@@ -24,14 +25,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * What goes in one step with the wallet. In the local storage that is everything but the
- * agent's spend ledger, and the spending limits begin anew: whatever the state holds of
- * others is not read (`AGENT_LIMITS_MOVED_KEY`). They begin anew with a new wallet too. In
- * the browser session the notes of spent coins stay, for the same wallet restored, and the
- * requests of sites end on their own (`dropUndelivered`), so that each site still hears an
- * answer.
+ * agent's spend ledger and the notes on what became of a wallet, and the spending limits begin
+ * anew: whatever the state holds of others is not read (`AGENT_LIMITS_MOVED_KEY`). They begin
+ * anew with a new wallet too. In the browser session the notes of spent coins stay, for the same
+ * wallet restored, and the requests of sites end on their own (`dropUndelivered`), so that each
+ * site still hears an answer.
  */
 export const goesWithWallet = {
-  keep: [SPEND_LEDGER_KEY, SPEND_LEDGER_DAMAGED_KEY],
+  keep: [SPEND_LEDGER_KEY, SPEND_LEDGER_DAMAGED_KEY, WALLET_NOTES_KEY],
   isOfSession: (name: string) =>
     sessionKeys.includes(name) || name === AGENT_MODE_OFF_KEY || isWithPrefix(name),
   fresh: noAgentLimits,
@@ -76,16 +77,18 @@ export function removeLeftOver(): Promise<void> {
   }).catch(goesWithWallet.whenLeft);
 }
 
+/** The same for a removal, also for one that a start finishes. */
+export const goesWithRemoval = {
+  ...goesWithWallet,
+  // The wallet goes all the same, with the key that unlocks it. What may stay names the
+  // wallet it is of, and is not used for another one.
+  ofUnreadableSession() {
+    logger.error('The session could not be listed');
+    return [...sessionKeys, AGENT_MODE_OFF_KEY];
+  },
+};
+
 /** Removes the wallet `which` names. Only the service worker calls it (`end-wallet.ts`). */
 export function clearChromeStorage(which: string | null | typeof DAMAGED) {
-  const removal = {
-    ...goesWithWallet,
-    // The wallet goes all the same, with the key that unlocks it. What may stay names the
-    // wallet it is of, and is not used for another one.
-    ofUnreadableSession() {
-      logger.error('The session could not be listed');
-      return [...sessionKeys, AGENT_MODE_OFF_KEY];
-    },
-  };
-  return removeStoredWallet(which, removal, besideStoredWallet);
+  return removeStoredWallet(which, goesWithRemoval, besideStoredWallet);
 }

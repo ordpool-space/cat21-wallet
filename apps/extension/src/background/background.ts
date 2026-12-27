@@ -26,8 +26,11 @@ import type { SendOrder } from '@shared/cat21/send-order';
 import { logger } from '@shared/logger';
 import { CONTENT_SCRIPT_PORT, type LegacyMessageFromContentScript } from '@shared/message-types';
 // HACK -- Cat21: see readPersistedRoot.
-import { unlockedSession } from '@shared/storage/goes-with-wallet';
-import { noteInstallation, startStoredWallet } from '@shared/storage/start-stored-wallet';
+import {
+  noteInstallation,
+  startStoredWallet,
+  unlockedSessionAfter,
+} from '@shared/storage/start-stored-wallet';
 import { storedWalletId } from '@shared/storage/wallet-of-window';
 import { warnUsersAboutDevToolsDangers } from '@shared/utils/dev-tools-warning-log';
 
@@ -200,7 +203,7 @@ chrome.runtime.onInstalled.addListener(async details => {
 });
 
 // HACK -- Cat21: also without a window, see `start-stored-wallet.ts`.
-void startStoredWallet();
+const storedWalletStarts = startStoredWallet();
 
 initContextMenuActions();
 warnUsersAboutDevToolsDangers();
@@ -273,7 +276,10 @@ const spentCoins = createSpentCoins({
   networkOf: readStoredNetwork,
 });
 // HACK -- Cat21: key access on this worker's storage areas.
-const keyAccess = keyAccessOn({ session: unlockedSession, local: chrome.storage.local });
+const keyAccess = keyAccessOn({
+  session: unlockedSessionAfter(storedWalletStarts),
+  local: chrome.storage.local,
+});
 // HACK -- Cat21: a session whose unlock has no id is locked once (`lockSessionWithoutId`).
 lockOldSession(chrome.storage.session).catch((err: unknown) => {
   logger.error('A session without an unlock id was not locked', err);
@@ -510,7 +516,8 @@ setTimeout(() => {
   });
 }, 0);
 
-initAddressMonitor().catch(e => {
+// HACK -- Cat21: after that start, which can finish the removal of the wallet it would watch.
+storedWalletStarts.then(initAddressMonitor).catch(e => {
   logger.error('Unable to Initialise Address Monitor: ', e);
 });
 

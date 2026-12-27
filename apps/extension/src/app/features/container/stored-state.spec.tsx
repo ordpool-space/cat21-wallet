@@ -270,6 +270,13 @@ describe('a state that is not read', () => {
 });
 
 describe('a wallet that comes back from its copy', () => {
+  beforeEach(() => {
+    vi.doMock('@shared/storage/second-copy-switch', () => ({ hasSecondCopy: true }));
+  });
+  afterEach(() => {
+    vi.doUnmock('@shared/storage/second-copy-switch');
+  });
+
   it('is in the store with its key, its name and its first account', async () => {
     start(settingsOnly);
     const copy = { version: 1, wallet: copiedWalletOf(today), gone: [] };

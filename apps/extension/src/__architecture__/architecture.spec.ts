@@ -4550,6 +4550,12 @@ describe('a stored wallet stays until the person removes it or another one is st
     expect(filesWith(/\bindexedDB\b|\bIDBFactory\b/u)).toEqual(['shared/storage/wallet-copy.ts']);
   });
 
+  it('the second copy is off, and one file says so', () => {
+    expect(filesWith(/\bhasSecondCopy\b.*=/u)).toEqual(['shared/storage/second-copy-switch.ts']);
+    const text = liveCode(read(join(SRC, 'shared/storage/second-copy-switch.ts')));
+    expect(text).toMatch(/hasSecondCopy = false;/u);
+  });
+
   it('one file writes and removes the stored state, always inside its lock', () => {
     expect(filesWith(/['"`]cat21-stored-wallet['"`]/u)).toEqual([owner]);
     // The others write and remove entries of their own beside the wallet.
@@ -4567,7 +4573,7 @@ describe('a stored wallet stays until the person removes it or another one is st
     // Each step that writes takes its turn, and every one of them ends in time but the one
     // that stores the state of the window.
     expect(code.match(/\binTurn\(async/gu)).toHaveLength(2);
-    expect(code.match(/\binTurnWithin\(CHANGE_LIMIT_MS, async/gu)).toHaveLength(7);
+    expect(code.match(/\binTurnWithin\(CHANGE_LIMIT_MS, async/gu)).toHaveLength(8);
   });
 
   it('every place that names the stored state is known, and only the owner writes it', () => {
@@ -4846,10 +4852,9 @@ describe('a window writes only the wallet it was opened with', () => {
     // persist:root: replaced, read here.
     'shared/storage/get-root-state.ts': 1,
     'shared/storage/migrations/migrate-0-1.ts': 1,
-    // cat21:wallet-notes: emptied, no wallet had a copy then.
-    'shared/storage/wallet-notes.ts': 1,
     // persist:root: replaced. The limits begin anew. cat21:put-aside:*: emptied.
-    [owner]: 13,
+    // cat21:wallet-notes: kept.
+    [owner]: 15,
   };
 
   it('one file has the lock of the stored wallet', () => {
@@ -4882,7 +4887,11 @@ describe('a window writes only the wallet it was opened with', () => {
         .filter(([, count]) => count > 0)
     );
     expect(accesses).toEqual(LOCAL_ACCESSES);
-    expect(goesWithWallet.keep).toEqual([SPEND_LEDGER_KEY, SPEND_LEDGER_DAMAGED_KEY]);
+    expect(goesWithWallet.keep).toEqual([
+      SPEND_LEDGER_KEY,
+      SPEND_LEDGER_DAMAGED_KEY,
+      'cat21:wallet-notes',
+    ]);
     expect(Object.keys(goesWithWallet.fresh())).toEqual([AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY]);
   });
 
@@ -4892,7 +4901,22 @@ describe('a window writes only the wallet it was opened with', () => {
     expect(Array.from(code.matchAll(/^import .* from '([^']+)'/gmu), m => m[1])).toEqual([
       '@noble/hashes/sha256',
       '@noble/hashes/utils',
+      './wallet-notes',
     ]);
+    // What it imports beside the hashes only computes.
+    const notes = liveCode(read(join(SRC, 'shared/storage/wallet-notes.ts')));
+    expect(notes).not.toMatch(/sendMessage|fetch\(|chrome\.|navigator|async|await/u);
+    expect(Array.from(notes.matchAll(/^import .* from '([^']+)'/gmu), m => m[1])).toEqual([
+      'remeda',
+    ]);
+  });
+
+  it('the one step that unlocks takes back a removal that has begun', () => {
+    expect(filesWith(/\bwhileUnlocking\(/u)).toEqual(['app/store/session-restore.ts']);
+    const session = liveCode(read(join(SRC, 'app/store/session-restore.ts')));
+    expect(session).toMatch(
+      /await whileUnlocking\(\(\) =>\s*chrome\.storage\.session\.set\(\{\s*encryptionKey,/u
+    );
   });
 
   it('no page answers for the service worker', () => {

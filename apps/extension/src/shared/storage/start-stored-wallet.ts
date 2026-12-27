@@ -8,71 +8,42 @@
  * unreadable or damaged, the window shows the page of that. For every other reason to stop it
  * opens what is stored, or offers to make a wallet.
  *
- * No copy is made: a wallet without one opens, and what lies in the copy beside it stays there.
- * No removal is noted as begun, so none is finished here.
+ * Nothing of it happens before the switch (`second-copy-switch.ts`). No copy is made: a wallet without one opens, and what lies in the copy beside it stays there.
  */
-import { isDeepEqual, unique } from 'remeda';
+import { isDeepEqual } from 'remeda';
 
 import { logger } from '@shared/logger';
 
-import { type WalletNotes, compareAtStart } from './compare-stored-wallet';
-import { goesWithWallet } from './goes-with-wallet';
+import { besideAtStart } from './beside-stored-wallet';
+import { compareAtStart } from './compare-stored-wallet';
+import { type FoundCopy, emptyCopy, readCopy } from './copy-place';
+import { goesWithRemoval, goesWithWallet, unlockedSession } from './goes-with-wallet';
 import { isPutAside, stateAside } from './put-aside';
-import { type CopyRecord, idOfCopied, walletCopy } from './wallet-copy';
-import { WALLET_NOTES_KEY, noNotes, storedNotes } from './wallet-notes';
+import { hasSecondCopy } from './second-copy-switch';
+import { WALLET_NOTES_KEY, noNotes, withGone } from './wallet-notes';
 import {
   BESIDE_LIMIT_MS,
   STATE_VERSION,
   type StartTurn,
   StoredWalletError,
+  ledgerId,
   startWithStored,
-  walletIdOf,
 } from './wallet-of-window';
 
 type Places = Parameters<typeof compareAtStart>[0];
-type CopiedWallet = NonNullable<CopyRecord['wallet']>;
+type CopiedWallet = NonNullable<FoundCopy['wallet']>;
 
-/** All of them share one name, as they have no Secret Key here. */
-const ledgerId = walletIdOf({ wallets: { ids: ['0'], entities: { 0: { type: 'ledger' } } } });
-
-function storedPlace(
-  { id, isDamaged, isNewer }: Awaited<ReturnType<StartTurn['read']>>,
-  notes: WalletNotes | undefined
-): Places['stored'] {
+function storedPlace({
+  id,
+  notes,
+  isDamaged,
+  isNewer,
+}: Awaited<ReturnType<StartTurn['read']>>): Places['stored'] {
   if (notes === undefined) return { is: 'unreadable' };
   if (isDamaged) return { is: 'damaged', notes };
   if (id === undefined) return { is: 'unreadable' };
   if (id === null) return { is: 'none', notes };
   return id === ledgerId ? { is: 'ledger', isNewer, notes } : { is: 'wallet', id, isNewer, notes };
-}
-
-interface FoundCopy {
-  place: Places['copy'];
-  wallet: CopiedWallet | null;
-}
-
-/** A database that fails says as little as one that does not answer. */
-async function readCopy(until: AbortSignal): Promise<FoundCopy> {
-  try {
-    const found = await walletCopy.read(until);
-    switch (found.is) {
-      case 'none':
-        return { place: { is: 'none', gone: [] }, wallet: null };
-      case 'newer':
-        return { place: found, wallet: null };
-      case 'unreadable':
-        return { place: { is: 'unreadable', id: found.id }, wallet: null };
-      default: {
-        const { wallet, gone } = found.record;
-        const id = wallet && idOfCopied(wallet);
-        if (id === null) return { place: { is: 'none', gone }, wallet: null };
-        return { place: { is: 'wallet', id, gone }, wallet };
-      }
-    }
-  } catch (error) {
-    logger.error('The second copy of the wallet could not be read', { error: String(error) });
-    return { place: { is: 'silent' }, wallet: null };
-  }
 }
 
 /** The state a wallet of the copy is stored in again: like a new one, with its first account. */
@@ -102,47 +73,23 @@ function stateOf({ salt, keys }: CopiedWallet) {
   };
 }
 
-/** The notes with the list of the copy in them. What `begun` names is not stored here, so it is gone. */
-function evenNotes(notes: WalletNotes, copy: Places['copy']): WalletNotes {
-  const { begun } = notes;
-  const listed = 'gone' in copy ? copy.gone : [];
-  const gone = unique([...notes.gone, ...listed, ...(begun === null ? [] : [begun])]);
-  return { ...notes, begun: null, gone };
-}
-
-async function emptyCopy(copy: Places['copy'], gone: WalletNotes['gone'], until: AbortSignal) {
-  const id = 'id' in copy ? copy.id : null;
-  try {
-    const mayTake = {
-      wallets: id === null ? [] : [id],
-      isUnreadableToo: copy.is === 'unreadable',
-    };
-    await walletCopy.empty(gone, mayTake, until);
-  } catch (error) {
-    // The next start tries it again.
-    logger.error('The copy of a removed wallet is still there', { error: String(error) });
-  }
-}
-
 async function compareAndAct(turn: StartTurn, until: AbortSignal) {
   // Together, so a copy that does not answer takes no time from the storage.
-  const [found, storedBefore, copy] = await Promise.all([
-    turn.read(),
-    storedNotes(),
-    readCopy(until),
-  ]);
-  const stored = storedPlace(found, storedBefore);
+  const [found, copy] = await Promise.all([turn.read(), readCopy(until)]);
+  const stored = storedPlace(found);
   const verdict = compareAtStart({ stored, copy: copy.place });
   if (verdict.do === 'stop' || verdict.do === 'open-as-it-is' || !('notes' in stored)) return;
-  if (verdict.do === 'finish-removal') return;
 
-  const notes = evenNotes(stored.notes, copy.place);
-  if (verdict.do === 'bring-back') {
+  const listed = 'gone' in copy.place ? copy.place.gone : [];
+  const isRemoved = verdict.do === 'finish-removal';
+  const notes = withGone(stored.notes, listed, isRemoved ? null : found.id);
+  if (isRemoved) await turn.remove(goesWithRemoval, besideAtStart({ copy, until }));
+  if (verdict.do === 'bring-back' || (isRemoved && verdict.then === 'bring-back')) {
     if (copy.wallet === null) return;
     await turn.bringBack(
       stateOf(copy.wallet),
       {
-        ...(verdict.putAside ? stateAside(found.root) : {}),
+        ...(verdict.do === 'bring-back' && verdict.putAside ? stateAside(found.root) : {}),
         [WALLET_NOTES_KEY]: { ...noNotes, gone: notes.gone },
       },
       // What was put aside before stays there: no person removed or replaced a wallet.
@@ -150,11 +97,18 @@ async function compareAndAct(turn: StartTurn, until: AbortSignal) {
     );
     return;
   }
+  if (isRemoved) return;
   const isOpened = verdict.do === 'open';
   const next = { ...notes, isEmptyOnPurpose: !isOpened && notes.isEmptyOnPurpose };
   if (!isDeepEqual(next, stored.notes)) await turn.note({ [WALLET_NOTES_KEY]: next });
   // The local storage has the whole list before anything of the copy goes.
-  if (verdict.copy === 'emptied' && !(isOpened && verdict.putAside)) {
+  const isEmptied = verdict.copy === 'emptied' && !(isOpened && verdict.putAside);
+  // Without a wallet in the copy only its list is stored, when a name is missing there.
+  const isListShort =
+    verdict.copy === 'stays' &&
+    copy.place.is === 'none' &&
+    next.gone.some(name => !listed.includes(name));
+  if (isEmptied || isListShort) {
     turn.begin();
     await emptyCopy(copy.place, next.gone, until);
   }
@@ -168,6 +122,7 @@ function kindOf(error: unknown) {
 
 /** Never fails, see above. */
 export async function startStoredWallet(): Promise<void> {
+  if (!hasSecondCopy) return;
   const limit = new AbortController();
   const timer = setTimeout(() => limit.abort(new StoredWalletError('silent')), BESIDE_LIMIT_MS);
   try {
@@ -184,13 +139,24 @@ export async function startStoredWallet(): Promise<void> {
 
 /** When the extension was just installed: nothing is stored, and that is on purpose. */
 export async function noteInstallation(): Promise<void> {
+  if (!hasSecondCopy) return;
   try {
     await startWithStored(async turn => {
-      const [{ id }, notes] = await Promise.all([turn.read(), storedNotes()]);
+      const { id, notes } = await turn.read();
       if (id !== null || !isDeepEqual(notes, noNotes)) return;
       await turn.note({ [WALLET_NOTES_KEY]: { ...noNotes, isEmptyOnPurpose: true } });
     });
   } catch (error) {
     logger.error('The installation was not noted', { error: kindOf(error) });
   }
+}
+
+/** The session for whoever signs in the service worker: nobody does before `start` has ended. */
+export function unlockedSessionAfter(start: Promise<void>): typeof unlockedSession {
+  return {
+    async get(key) {
+      await start;
+      return unlockedSession.get(key);
+    },
+  };
 }

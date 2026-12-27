@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, expect, test, vi } from 'vitest';
 
 import { CONTENT_SCRIPT_PORT } from '@shared/message-types';
+import type * as StartStoredWallet from '@shared/storage/start-stored-wallet';
 
 const answerReturnedDocument = vi.hoisted(() => vi.fn());
 vi.mock('./messaging/answer-closed-request', () => ({
@@ -14,8 +15,14 @@ vi.mock('./messaging/legacy/legacy-external-message-handler', () => ({
 }));
 vi.mock('./cat21/install-cat21-nmh-agent', () => ({ installCat21NmhAgent: () => undefined }));
 
-const start = vi.hoisted(() => ({ startStoredWallet: vi.fn(), noteInstallation: vi.fn() }));
-vi.mock('@shared/storage/start-stored-wallet', () => start);
+const start = vi.hoisted(() => ({
+  startStoredWallet: vi.fn(() => Promise.resolve()),
+  noteInstallation: vi.fn(),
+}));
+vi.mock('@shared/storage/start-stored-wallet', async load => ({
+  ...(await load<typeof StartStoredWallet>()),
+  ...start,
+}));
 
 const installs: ((details: { reason: string }) => void)[] = [];
 const connects: ((port: object) => void)[] = [];

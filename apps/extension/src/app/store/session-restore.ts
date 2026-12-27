@@ -10,7 +10,7 @@ import {
   ownWalletId,
   stateAtStart,
   subscribeToStart,
-  whileOwnWallet,
+  whileUnlocking,
 } from '@shared/storage/wallet-of-window';
 
 import { store } from '@app/store';
@@ -26,7 +26,7 @@ export async function initalizeWalletSession(encryptionKey: string) {
   */
   const unlockId = newUnlockId(ownWalletId() ?? '');
   keepUnlockId(unlockId);
-  await whileOwnWallet(() =>
+  await whileUnlocking(() =>
     chrome.storage.session.set({
       encryptionKey,
       [UNLOCKED_KEY]: true,

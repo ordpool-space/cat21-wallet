@@ -1,5 +1,43 @@
-import type { WalletNotes } from './compare-stored-wallet';
-import { StoredWalletError } from './wallet-of-window';
+/**
+ * The notes beside the stored wallet, and how they are read. Pure: only `wallet-of-window.ts`
+ * reads and writes the entry, in one step with the wallet.
+ */
+import { unique } from 'remeda';
+
+/**
+ * The names (`walletIdOf`) of the wallets that are gone: removed, replaced, or stored anew
+ * under another password. A name comes on the list in the write that puts another wallet in the
+ * place of that one, or, for a removal, in the write right after the deletion. So it never stands
+ * beside the stored wallet it names, and the list only grows. Never the name of a Ledger: all
+ * of them share one. The local storage has the list too, and both places get both lists at
+ * every start and before every emptying.
+ */
+export type GoneWallets = readonly string[];
+
+/** In one entry of the local storage, which outlives the wallet. */
+export interface WalletNotes {
+  /**
+   * The wallet whose removal a person confirmed and which is not finished yet. Written before
+   * the deletion, and the only note a start deletes a wallet for. It goes in the write that
+   * brings the name on the list. While it stands nobody signs, and with no wallet stored it
+   * counts like `isEmptyOnPurpose`. It is taken back only when the wallet surely stays.
+   */
+  begun: string | null;
+  gone: GoneWallets;
+  /**
+   * That no wallet is stored on purpose: it was removed, or the wallet was just installed. It
+   * counts only while the copy cannot be read, and goes in the write that stores a wallet. A
+   * removal notes it in the write right after the deletion.
+   */
+  isEmptyOnPurpose: boolean;
+  /**
+   * That the stored wallet was stored while nobody could read the copy: every such write notes
+   * it. A wallet that turns up in the copy later is then no reason to stop. A list goes before
+   * this note, and the note goes as soon as the wallet surely has its own copy, or, with a
+   * Ledger, the copy is empty.
+   */
+  isBesideUnknownCopy: boolean;
+}
 
 /** The one entry of the local storage the notes are in. */
 export const WALLET_NOTES_KEY = 'cat21:wallet-notes';
@@ -20,7 +58,7 @@ function isFilledText(value: unknown): value is string {
 }
 
 /** `undefined` when they cannot be read: they are never taken for none. */
-function readNotes(value: unknown): WalletNotes | undefined {
+export function readNotes(value: unknown): WalletNotes | undefined {
   if (value === undefined || value === null) return noNotes;
   if (!isRecord(value)) return undefined;
   const { begun, gone, isEmptyOnPurpose, isBesideUnknownCopy } = value;
@@ -31,12 +69,17 @@ function readNotes(value: unknown): WalletNotes | undefined {
   return { begun, gone, isEmptyOnPurpose, isBesideUnknownCopy };
 }
 
-/** Only inside a turn of `wallet-of-window.ts`, which also writes them. */
-export async function storedNotes(): Promise<WalletNotes | undefined> {
-  try {
-    const stored = await chrome.storage.local.get(WALLET_NOTES_KEY);
-    return readNotes(stored[WALLET_NOTES_KEY]);
-  } catch (cause) {
-    throw new StoredWalletError('unreadable', { cause });
-  }
+/**
+ * The notes with more names on the list. What `begun` names goes there too, unless it is the
+ * wallet that is `stored`: otherwise that one is gone already.
+ */
+export function withGone(
+  notes: WalletNotes,
+  names: GoneWallets,
+  stored: string | null | undefined
+): WalletNotes {
+  const { begun } = notes;
+  const isFinished = begun !== null && begun !== stored;
+  const gone = unique([...notes.gone, ...names, ...(isFinished ? [begun] : [])]);
+  return { ...notes, begun: isFinished ? null : begun, gone };
 }

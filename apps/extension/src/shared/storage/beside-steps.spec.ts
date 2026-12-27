@@ -221,15 +221,15 @@ describe.each(Object.entries(steps))('%s', (_name, step) => {
       start(step.stored);
       const page = await openWindow();
       expect(page.BESIDE_LIMIT_MS).toBeLessThan(page.READ_LIMIT_MS);
-      function untilTheEnd(...[limit]: [AbortSignal]) {
+      function untilTheEnd({ limit }: { limit: AbortSignal }) {
         return new Promise<never>((_, reject) =>
           limit.addEventListener('abort', () => reject(new Error('over')))
         );
       }
       const change = step.run(page, {
         ...beside,
-        beforeStoring: (_next, _before, limit) => untilTheEnd(limit),
-        beforeRemoval: (_stored, limit) => untilTheEnd(limit),
+        beforeStoring: (_next, _before, turn) => untilTheEnd(turn),
+        beforeRemoval: (_stored, turn) => untilTheEnd(turn),
       });
       const outcome = expect(change).rejects.toThrow('over');
       await vi.advanceTimersByTimeAsync(page.BESIDE_LIMIT_MS);

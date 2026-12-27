@@ -11,32 +11,7 @@
  * own wallet or puts another one in its place. With a new password only what holds no readable
  * wallet, or the same one, goes. When it cannot be kept, nothing takes its place.
  */
-import type { GoneWallets } from './wallet-copy';
-
-/** Beside the stored wallet, in one entry of the local storage. */
-export interface WalletNotes {
-  /**
-   * The wallet whose removal a person confirmed and which is not finished yet. Written before
-   * the deletion, and the only note a start deletes a wallet for. It goes in the write that
-   * brings the name on the list. While it stands nobody signs, and with no wallet stored it
-   * counts like `isEmptyOnPurpose`. It is taken back only when the wallet surely stays.
-   */
-  begun: string | null;
-  gone: GoneWallets;
-  /**
-   * That no wallet is stored on purpose: it was removed, or the wallet was just installed. It
-   * counts only while the copy cannot be read, and goes in the write that stores a wallet. A
-   * removal notes it in the write right after the deletion.
-   */
-  isEmptyOnPurpose: boolean;
-  /**
-   * That the stored wallet was stored while nobody could read the copy: every such write notes
-   * it. A wallet that turns up in the copy later is then no reason to stop. A list goes before
-   * this note, and the note goes as soon as the wallet surely has its own copy, or, with a
-   * Ledger, the copy is empty.
-   */
-  isBesideUnknownCopy: boolean;
-}
+import type { GoneWallets, WalletNotes } from './wallet-notes';
 
 type StoredPlace =
   /** The local storage gave no answer in time, so the notes are not known either. */

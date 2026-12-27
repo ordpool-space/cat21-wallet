@@ -11,6 +11,7 @@
  */
 import { isDeepEqual, unique } from 'remeda';
 
+import type { GoneWallets } from './wallet-notes';
 import { walletIdOf } from './wallet-of-window';
 
 /** One encrypted Secret Key, as the slice `softwareKeys` holds it. */
@@ -26,16 +27,6 @@ interface CopiedWallet {
   salt?: string;
   keys: readonly CopiedKey[];
 }
-
-/**
- * The names (`walletIdOf`) of the wallets that are gone: removed, replaced, or stored anew
- * under another password. A name comes on the list in the write that puts another wallet in the
- * place of that one, or, for a removal, in the write right after the deletion. So it never stands
- * beside the stored wallet it names, and the list only grows. Never the name of a Ledger: all
- * of them share one. The local storage has the list too, and both places get both lists at
- * every start and before every emptying.
- */
-export type GoneWallets = readonly string[];
 
 const RECORD_VERSION = 1;
 

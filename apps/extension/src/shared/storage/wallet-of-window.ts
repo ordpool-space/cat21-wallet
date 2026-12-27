@@ -13,6 +13,8 @@
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 
+import { WALLET_NOTES_KEY, type WalletNotes, readNotes } from './wallet-notes';
+
 /** The state redux-persist stores (`persistConfig`). */
 const ROOT_KEY = 'persist:root';
 const LOCK_NAME = 'cat21-stored-wallet';
@@ -64,6 +66,12 @@ interface StoredWallet {
   root: unknown;
   /** `null` without a wallet, `undefined` when nobody can say which one it is. */
   id: string | null | undefined;
+}
+
+/** What is stored, with the notes beside it. */
+interface StoredNow extends StoredWallet {
+  /** `undefined` when they cannot be read. */
+  notes: WalletNotes | undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -133,6 +141,11 @@ export function walletIdOf(stored: unknown): string | null {
   return bytesToHex(sha256(utf8ToBytes(JSON.stringify(secretsIn(slices).sort()))));
 }
 
+/** The one name of every wallet on a Ledger. */
+export const ledgerId = walletIdOf({
+  wallets: { ids: ['0'], entities: { 0: { type: 'ledger' } } },
+});
+
 /**
  * Whether a slice holds an encrypted Secret Key that is no text, or its salt is none. The
  * salt stands beside the keys, in older layouts in the key itself, where a Ledger is a key
@@ -188,15 +201,23 @@ function isNamed({ id }: StoredWallet, name: string | null) {
   return id !== undefined && id === name;
 }
 
-async function readStored(): Promise<StoredWallet> {
+/**
+ * Whether the removal of the stored wallet has begun, or nobody can say that it has not. The
+ * wallet opens nothing and signs nothing then.
+ */
+function isGoing({ id, notes }: StoredNow) {
+  return notes === undefined || (notes.begun !== null && notes.begun === id);
+}
+
+async function readStored(): Promise<StoredNow> {
   let stored: Record<string, unknown>;
   try {
-    stored = await chrome.storage.local.get(ROOT_KEY);
+    stored = await chrome.storage.local.get([ROOT_KEY, WALLET_NOTES_KEY]);
   } catch (cause) {
     throw new StoredWalletError('unreadable', { cause });
   }
   const root = stored[ROOT_KEY];
-  return { root, id: idIn(root) };
+  return { root, id: idIn(root), notes: readNotes(stored[WALLET_NOTES_KEY]) };
 }
 
 async function inTurn<T>(step: () => Promise<T>): Promise<T> {
@@ -238,9 +259,13 @@ async function inTurnWithin<T>(
   }
 }
 
-/** The name of the stored wallet, for the service worker; null without one or when nobody can say it. */
+/**
+ * The name of the stored wallet, for the service worker; null without one or when nobody can say
+ * it, and also once its removal has begun.
+ */
 export async function storedWalletId(): Promise<string | null> {
-  return (await readStored()).id ?? null;
+  const stored = await readStored();
+  return isGoing(stored) ? null : (stored.id ?? null);
 }
 
 /** Runs a step that writes something of the wallet `id` names, while that wallet is stored. */
@@ -256,11 +281,19 @@ export function whileWalletIs<T>(id: string | null, step: () => Promise<T>): Pro
  * What lies beside the stored wallet: its second copy, and the notes that say what became of a
  * wallet. It is handed in, and each step here calls it inside its turn of the lock.
  *
- * Every call ends once `limit` aborts, after `BESIDE_LIMIT_MS`, and begins no write from then
- * on. The two that come before a write are waited for, so nothing of them lands after the turn.
- * The others only follow what is known already: when one fails or takes longer, `whenNotDone`
- * hears it and the step goes on.
+ * Every call ends once the `limit` of its turn aborts, after `BESIDE_LIMIT_MS`, and begins no
+ * write from then on. The two that come before a write are waited for. The others only follow
+ * what is known already: when one fails or takes longer, `whenNotDone` hears it and the step goes
+ * on. A write of a note that has begun is always waited for, so none lands after the turn.
  */
+interface BesideTurn {
+  limit: AbortSignal;
+  /** Stores entries beside the wallet. It fails once the limit is over. */
+  note(entries: Record<string, unknown>): Promise<void>;
+  /** The notes as they are stored now. */
+  notes(): Promise<WalletNotes | undefined>;
+}
+
 export interface Beside {
   /**
    * Before `next` is stored, where `before` is. It answers what goes into the same write. When it
@@ -268,64 +301,91 @@ export interface Beside {
    */
   beforeStoring(
     next: StoredWallet,
-    before: StoredWallet,
-    limit: AbortSignal
+    before: StoredNow,
+    turn: BesideTurn
   ): Promise<Record<string, unknown>>;
   /** Once `next` is stored. */
-  afterStoring(next: StoredWallet, before: StoredWallet, limit: AbortSignal): Promise<void>;
+  afterStoring(next: StoredWallet, before: StoredNow, turn: BesideTurn): Promise<void>;
   /**
    * After `beforeStoring`, also when that failed: `next` was not stored, and `before` was read
    * again and is still there. Without that nobody knows what is stored, and nothing is called.
    */
-  notStored(next: StoredWallet, before: StoredWallet, limit: AbortSignal): Promise<void>;
-  /** Before anything of the wallet goes. When it fails, nothing is removed. */
-  beforeRemoval(stored: StoredWallet, limit: AbortSignal): Promise<void>;
-  /** Once the wallet is surely gone. */
-  afterRemoval(stored: StoredWallet, limit: AbortSignal): Promise<void>;
+  notStored(next: StoredWallet, before: StoredNow, turn: BesideTurn): Promise<void>;
+  /**
+   * Before anything of the wallet goes. When it fails, nothing is removed. `endUnlock` ends the
+   * unlock already here; without it, it ends right after the wallet is gone.
+   */
+  beforeRemoval(stored: StoredNow, turn: BesideTurn, endUnlock: () => Promise<void>): Promise<void>;
+  /**
+   * Once the wallet is surely gone. `unwritten` is what should have begun anew before and could not
+   * be stored: it goes into the same write as the notes.
+   */
+  afterRemoval(
+    stored: StoredNow,
+    turn: BesideTurn,
+    unwritten: Record<string, unknown>
+  ): Promise<void>;
   /** After `beforeRemoval`, like `notStored`: the wallet was read again and is still there. */
-  notRemoved(stored: StoredWallet, limit: AbortSignal): Promise<void>;
+  notRemoved(stored: StoredNow, turn: BesideTurn): Promise<void>;
   /** Hears why a call after the outcome was not carried out. */
   whenNotDone(cause: unknown): void;
 }
 
-async function withLimit<T>(call: (limit: AbortSignal) => Promise<T>): Promise<T> {
+async function withLimit<T>(call: (turn: BesideTurn) => Promise<T>): Promise<T> {
   const limit = new AbortController();
   const timer = setTimeout(() => limit.abort(new StoredWalletError('silent')), BESIDE_LIMIT_MS);
+  const writes = new Array<Promise<unknown>>();
   try {
-    return await call(limit.signal);
+    return await call({
+      limit: limit.signal,
+      async note(entries) {
+        limit.signal.throwIfAborted();
+        const write = chrome.storage.local.set(entries);
+        writes.push(write);
+        await write;
+      },
+      notes: async () => (await readStored()).notes,
+    });
   } finally {
     clearTimeout(timer);
+    await Promise.allSettled(writes);
   }
 }
 
-/** A call that follows an outcome. It never fails and never holds the step up for longer. */
-async function follows(beside: Beside, call: (limit: AbortSignal) => Promise<void>) {
+/** A call that follows an outcome. It never fails, and answers whether it was carried out. */
+async function follows(beside: Beside, call: (turn: BesideTurn) => Promise<void>) {
   try {
-    await withLimit(async limit => {
+    await withLimit(async turn => {
       const timeUp = Promise.withResolvers<never>();
-      limit.addEventListener('abort', () => timeUp.reject(new StoredWalletError('silent')));
-      await Promise.race([call(limit), timeUp.promise]);
+      turn.limit.addEventListener('abort', () => timeUp.reject(new StoredWalletError('silent')));
+      await Promise.race([call(turn), timeUp.promise]);
     });
+    return true;
   } catch (cause) {
     beside.whenNotDone(cause);
+    return false;
   }
 }
 
 /**
  * Calls `notStored` or `notRemoved`, when the wallet of `before` is surely still stored. `now` is
- * what is stored, `null` when the step has not read it again.
+ * what is stored, `null` when the step has not read it again. Answers whether that wallet is
+ * there and the call was carried out.
  */
-function followsWhenStill(
+async function followsWhenStill(
   before: StoredWallet,
   now: StoredWallet | null,
   beside: Beside,
-  call: (limit: AbortSignal) => Promise<void>
+  call: (turn: BesideTurn) => Promise<void>
 ) {
-  return follows(beside, async limit => {
+  let isStill = false;
+  const isDone = await follows(beside, async turn => {
     // A damaged wallet has no name, before and after.
     const { id } = now ?? (await readStored());
-    if (id === before.id) await call(limit);
+    isStill = id === before.id;
+    if (isStill) await call(turn);
   });
+  return isDone && isStill;
 }
 
 interface Removal {
@@ -388,20 +448,37 @@ export function removeStoredWallet(
     const stored = await readStored();
     const isMeant = which === DAMAGED ? isDamaged(stored) : isNamed(stored, which);
     if (!isMeant) throw new StoredWalletError('changed');
-    const names = await entriesOf(removal);
-    const fresh = removal.fresh();
-    function isStillThere(now: StoredWallet | null) {
-      return followsWhenStill(stored, now, beside, limit => beside.notRemoved(stored, limit));
-    }
+    await removeInTurn(stored, removal, beside, begin);
+  });
+}
+
+/** The steps of a removal, also of one that a start finishes: then no wallet may be left to delete. */
+async function removeInTurn(
+  stored: StoredNow,
+  removal: Removal,
+  beside: Beside,
+  begin: () => void
+) {
+  const names = await entriesOf(removal);
+  const fresh = removal.fresh();
+  async function endUnlock() {
+    await chrome.storage.session.remove(names.session).catch(removal.whenLeft);
+  }
+  function isStillThere(now: StoredWallet | null) {
+    return followsWhenStill(stored, now, beside, turn => beside.notRemoved(stored, turn));
+  }
+  begin();
+  try {
+    await withLimit(turn => beside.beforeRemoval(stored, turn, endUnlock));
+    // It may have taken long, and nothing is removed once the time is over.
     begin();
-    try {
-      await withLimit(limit => beside.beforeRemoval(stored, limit));
-      // It may have taken long, and nothing is removed once the time is over.
-      begin();
-    } catch (error) {
-      await isStillThere(null);
-      throw error;
-    }
+  } catch (error) {
+    if (await isStillThere(null)) throw error;
+    // A note that has begun may stand, and the next start finishes the removal then.
+    throw new StoredWalletError('unknown', { cause: error });
+  }
+  let unwritten = fresh;
+  if (stored.id !== null) {
     const hasBegunAnew = await chrome.storage.local.set(fresh).then(
       () => true,
       (cause: unknown) => {
@@ -410,6 +487,7 @@ export function removeStoredWallet(
       }
     );
     const gone = names.local.filter(name => !hasBegunAnew || !Object.hasOwn(fresh, name));
+    if (hasBegunAnew) unwritten = {};
     let now: StoredWallet;
     try {
       await chrome.storage.local.remove(gone);
@@ -422,9 +500,9 @@ export function removeStoredWallet(
       await isStillThere(now);
       throw new StoredWalletError('unknown');
     }
-    await follows(beside, limit => beside.afterRemoval(stored, limit));
-    await chrome.storage.session.remove(names.session).catch(removal.whenLeft);
-  });
+  }
+  await endUnlock();
+  await follows(beside, turn => beside.afterRemoval(stored, turn, unwritten));
 }
 
 /** What is in the session. It fails when the session does not answer in time. */
@@ -572,12 +650,18 @@ export function ownWalletId() {
   return old === null ? own : undefined;
 }
 
-function assertOwn(stored: StoredWallet) {
+function assertShown(stored: StoredNow) {
   if (old !== null) throw new StoredWalletError('changed');
-  if (own === undefined || stored.id === undefined) throw new StoredWalletError('unreadable');
+  if (own === undefined || stored.id === undefined || stored.notes === undefined)
+    throw new StoredWalletError('unreadable');
   if (stored.id === own) return;
   becomeOld(stored.id === null ? 'removed' : 'changed');
   throw new StoredWalletError('changed');
+}
+
+function assertOwn(stored: StoredNow) {
+  assertShown(stored);
+  if (isGoing(stored)) throw new StoredWalletError('unreadable');
 }
 
 /**
@@ -603,11 +687,13 @@ export function whileOwnWallet<T>(step: () => Promise<T>): Promise<T> {
 /** What a start may do in its turn, before the window opens what is stored. */
 export interface StartTurn {
   /** `isNewer`: the state is of a newer version of the wallet. */
-  read(): Promise<StoredWallet & { isDamaged: boolean; isNewer: boolean }>;
+  read(): Promise<StoredNow & { isDamaged: boolean; isNewer: boolean }>;
   /** Before a write beside the wallet. It fails once the time is over. */
   begin(): void;
   /** Stores entries beside the wallet, which stays as it is. */
   note(entries: Record<string, unknown>): Promise<void>;
+  /** Removes the stored wallet, if there is one, and what belongs to it. */
+  remove(removal: Removal, beside: Beside): Promise<void>;
   /**
    * Stores a wallet that was not removed, with `alongside`, and empties in the same write what
    * another one left. The unlock goes before that; when it cannot, nothing is stored.
@@ -635,6 +721,7 @@ export function startWithStored(step: (turn: StartTurn) => Promise<void>): Promi
         begin();
         await chrome.storage.local.set(entries);
       },
+      remove: async (removal, beside) => removeInTurn(await readStored(), removal, beside, begin),
       async bringBack(root, alongside, removal) {
         const names = await entriesOf(removal);
         const left = names.local.filter(name => !removal.isKept(name));
@@ -654,6 +741,26 @@ export function startWithStored(step: (turn: StartTurn) => Promise<void>): Promi
   );
 }
 
+/**
+ * Runs the step that unlocks the window's own wallet. The person has just given its password, so a
+ * removal that has begun and is not finished is taken back first; when that cannot be
+ * stored, nothing is unlocked.
+ */
+export function whileUnlocking<T>(step: () => Promise<T>): Promise<T> {
+  return inTurnWithin(CHANGE_LIMIT_MS, async begin => {
+    const stored = await readStored();
+    assertShown(stored);
+    begin();
+    if (isGoing(stored)) {
+      const notes = { ...stored.notes, begun: null };
+      await chrome.storage.local.set({ [WALLET_NOTES_KEY]: notes });
+      assertOwn(await readStored());
+      begin();
+    }
+    return step();
+  });
+}
+
 /** Opens the stored wallet in this window: the state, and the name of its wallet, in one read. */
 export async function openStoredWallet(): Promise<unknown> {
   if (!isFollowing) {
@@ -662,6 +769,7 @@ export async function openStoredWallet(): Promise<unknown> {
   }
   return inTurnWithin(READ_LIMIT_MS, async begin => {
     const stored = await readStored();
+    if (stored.notes === undefined) throw new StoredWalletError('unreadable');
     if (isDamaged(stored)) throw new DamagedWalletError();
     const { root, id } = stored;
     if (id === undefined) throw new StoredWalletError('unreadable');
@@ -710,18 +818,18 @@ export async function writeOwnState(root: unknown, beside: Beside): Promise<void
     if (own !== null) throw new StoredWalletError('changed');
     const next = { root, id };
     try {
-      const alongside = await withLimit(limit => beside.beforeStoring(next, stored, limit));
+      const alongside = await withLimit(turn => beside.beforeStoring(next, stored, turn));
       nameBefore = own;
       own = id;
       await chrome.storage.local.set({ ...alongside, [ROOT_KEY]: root });
     } catch (error) {
       own = null;
       nameBefore = undefined;
-      await followsWhenStill(stored, null, beside, limit => beside.notStored(next, stored, limit));
+      await followsWhenStill(stored, null, beside, turn => beside.notStored(next, stored, turn));
       throw error;
     }
     nameBefore = undefined;
-    await follows(beside, limit => beside.afterStoring(next, stored, limit));
+    await follows(beside, turn => beside.afterStoring(next, stored, turn));
   });
 }
 
@@ -748,7 +856,7 @@ async function changing<T>(change: () => Promise<T>): Promise<T> {
 
 interface NewOwn {
   /** What is stored now. */
-  stored: StoredWallet;
+  stored: StoredNow;
   /** As in `createStoredWallet`. */
   beforeWrite(): void;
   /** The other entries that are written in the same step. */
@@ -772,14 +880,14 @@ async function storeNewOwn(
   if (!id || id === before) throw new StoredWalletError('unreadable');
   const next = { root, id };
   function isStillBefore(now: StoredWallet | null) {
-    return followsWhenStill(stored, now, beside, limit => beside.notStored(next, stored, limit));
+    return followsWhenStill(stored, now, beside, turn => beside.notStored(next, stored, turn));
   }
   assertInTime();
   // Asked here too, so that nothing beside the wallet changes for a page that was left.
   beforeWrite();
   let written: Record<string, unknown>;
   try {
-    const alongside = await withLimit(limit => beside.beforeStoring(next, stored, limit));
+    const alongside = await withLimit(turn => beside.beforeStoring(next, stored, turn));
     // It may have taken long, and nothing is stored once the time is over.
     begin();
     beforeWrite();
@@ -805,7 +913,7 @@ async function storeNewOwn(
     nameBefore = undefined;
   }
   if (now.id === id) {
-    await follows(beside, limit => beside.afterStoring(next, stored, limit));
+    await follows(beside, turn => beside.afterStoring(next, stored, turn));
     return;
   }
   if (own === id) own = before;

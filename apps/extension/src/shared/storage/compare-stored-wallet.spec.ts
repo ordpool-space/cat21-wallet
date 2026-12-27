@@ -6,7 +6,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { type WalletNotes, compareAtStart, compareBeforeEmptying } from './compare-stored-wallet';
+import { compareAtStart, compareBeforeEmptying } from './compare-stored-wallet';
+import type { WalletNotes } from './wallet-notes';
 
 type Places = Parameters<typeof compareAtStart>[0];
 type Stored = Places['stored'];
