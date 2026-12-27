@@ -1262,6 +1262,42 @@ describe('the time and the turn', () => {
       }
     }
   );
+  it.each(['open', 'get', 'put', 'store'] as const)(
+    'a copy whose "%s" never answers holds nobody up longer than another window waits',
+    async step => {
+      vi.useFakeTimers();
+      /** How long `run` takes. */
+      async function timeOf(run: () => Promise<unknown>) {
+        const began = Date.now();
+        let isOver = false;
+        void run().then(() => (isOver = true));
+        while (!isOver && Date.now() - began < 60_000) await vi.advanceTimersByTimeAsync(50);
+        return Date.now() - began;
+      }
+      try {
+        const { BESIDE_LIMIT_MS, READ_LIMIT_MS } = await import('./wallet-of-window');
+        const { COPY_LIMIT_MS } = await import('./wallet-copy');
+        // One call that ends without an answer leaves its step the time to write what follows.
+        expect(COPY_LIMIT_MS).toBeLessThan(BESIDE_LIMIT_MS);
+        expect(BESIDE_LIMIT_MS).toBeLessThan(READ_LIMIT_MS);
+
+        start({ [ROOT]: A, [NOTES]: begunA }, copyOf(A));
+        database.before.set(step, never);
+        vi.resetModules();
+        const { startStoredWallet } = await import('./start-stored-wallet');
+        expect(await timeOf(startStoredWallet)).toBeLessThanOrEqual(BESIDE_LIMIT_MS);
+
+        // Before the change and after it, both together.
+        start({ [ROOT]: A }, copyOf(A));
+        database.before.set(step, never);
+        const { remove } = await worker();
+        expect(await timeOf(() => remove(A))).toBeLessThanOrEqual(READ_LIMIT_MS);
+        expect(browser.local.all()).toEqual(afterRemovalOf(A));
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
   it.todo('every read and write of the copy is inside the one lock');
   it('the service worker signs for nobody before its start has compared', async () => {
     start({ [ROOT]: A }, copyOf(A));

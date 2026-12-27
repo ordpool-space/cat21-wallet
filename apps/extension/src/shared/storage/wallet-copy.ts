@@ -84,8 +84,9 @@ const STORE = 'copy';
 const RECORD = 'wallet';
 
 /**
- * How long one call may take. A window waits `READ_LIMIT_MS` for its start, and a database that
- * never answers must leave it time to open the stored wallet.
+ * How long one call may take. It is less than `BESIDE_LIMIT_MS`, so a step whose first call gets
+ * no answer can still write what follows from that. Two of them, one before a change and one
+ * after it, take no longer than `READ_LIMIT_MS`, which another window waits for its start.
  */
 export const COPY_LIMIT_MS = 2_000;
 
