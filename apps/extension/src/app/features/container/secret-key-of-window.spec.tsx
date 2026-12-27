@@ -459,6 +459,9 @@ describe('the password of an old window', { timeout: 60_000 }, () => {
   });
 });
 
+it.todo('no sentence about an unreadable Secret Key sends a person out of an old window');
+it.todo('and none sends them out of the page after a crash');
+
 it('a window with the stored wallet closes with a lock', async () => {
   await (await openWindow()).make(FIRST, 'first password');
   const window = await openWindow();

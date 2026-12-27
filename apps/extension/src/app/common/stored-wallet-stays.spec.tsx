@@ -1730,3 +1730,8 @@ describe('a password no key could be derived from', { timeout: 60_000 }, () => {
     }
   );
 });
+
+describe('a stored Secret Key that is damaged', () => {
+  it.todo('and was cut leads from the password page to the same wallet by its words');
+  it.todo('and is missing leads from the page that says so to the same wallet by its words');
+});

@@ -430,3 +430,6 @@ describe.each(['Unlock', 'View Secret Key'])('the page "%s"', name => {
     }
   );
 });
+
+it.todo('only the page with "Forgot password?" says to restore a wallet that cannot be read');
+it.todo('and not even that page with two wallets in one state');
