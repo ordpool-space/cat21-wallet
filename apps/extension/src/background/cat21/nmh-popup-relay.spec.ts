@@ -388,8 +388,7 @@ describe("the end of an agent's request", () => {
       const { port, relayed } = await waiting({ storage });
       if (way === 'the request is gone') await storage.remove(Object.keys(storage.state));
       else storage.get = () => Promise.reject(new Error('The storage failed'));
-      await vi.advanceTimersByTimeAsync(50_001);
-      await relayed;
+      await vi.advanceTimersByTimeAsync(60_000);
       expect(port.postMessage.mock.calls).toEqual([
         [
           answerOf(
@@ -398,6 +397,7 @@ describe("the end of an agent's request", () => {
           ),
         ],
       ]);
+      await relayed;
     }
   );
 

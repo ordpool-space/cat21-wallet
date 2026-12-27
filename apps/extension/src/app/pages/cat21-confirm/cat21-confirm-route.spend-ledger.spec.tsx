@@ -4416,6 +4416,26 @@ describe('an action an agent asks for and a person confirms', () => {
         ]);
       }, 40_000);
 
+      if (type === 'cat21_place_bid') {
+        it('signed in past it: nothing is published, and its coins stay free', async () => {
+          window.localStorage.clear();
+          const past = Promise.withResolvers<string>();
+          const { agent, open, button, until } = await openAtArrival();
+          await until(49_000);
+          mocks.signSession.mockReturnValue(past.promise);
+          fireEvent.click(button);
+          await waitFor(() => expect(mocks.signSession).toHaveBeenCalledTimes(1), SETTLED);
+          await until(50_100);
+          past.resolve('signature');
+          await expectToldOver(open);
+          expect(mocks.note).not.toHaveBeenCalled();
+          expect(leaves()).not.toHaveBeenCalled();
+          expect(agent.answered.mock.calls).toEqual([
+            [resultFor(type, { reason: 'broadcast-failed', detail: NOT_ANSWERED })],
+          ]);
+        }, 40_000);
+      }
+
       it('about to leave right before it: it leaves, and the agent hears so', async () => {
         const way = Promise.withResolvers<unknown>();
         leaves().mockReturnValue(way.promise);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -154,11 +154,6 @@ const LIMITS_MISSING = {
 
 /** How long the window waits until the service worker has the answer for the agent. */
 const ANSWER_TIMEOUT_MS = 3_000;
-
-/** Whether the time of the request is up and surely nothing left. No answer says neither. */
-function isSurelyOver(requestId: string): Promise<boolean> {
-  return endOverdueCat21Request(requestStorage(), requestId).catch(() => false);
-}
 
 /** Whether this page is in a window of its own, as the service worker opens it, and in no tab. */
 async function isWindowOfRequest(): Promise<boolean> {
@@ -747,15 +742,17 @@ function Cat21ConfirmRoute() {
   }
 
   // Says that the agent no longer waits, only where the storage holds that nothing left.
-  async function showIfOver(): Promise<boolean> {
+  const showIfOver = useCallback(async () => {
     if (urlRequest.status !== 'ready' || !isAgentRequestOver(urlRequest.stashedAt)) return false;
-    const isOver = await isSurelyOver(urlRequest.requestId);
+    const { requestId } = urlRequest;
+    // No answer says neither.
+    const isOver = await endOverdueCat21Request(requestStorage(), requestId).catch(() => false);
     if (isOver) {
       setIsRequestOver(true);
       setIsAgentAnswered(true);
     }
     return isOver;
-  }
+  }, [urlRequest]);
 
   // The time of the request ends while the window is open.
   const awaited =
@@ -767,14 +764,10 @@ function Cat21ConfirmRoute() {
   useEffect(() => {
     if (awaitedId === null || arrivedAt === null) return;
     const timer = setTimeout(() => {
-      void isSurelyOver(awaitedId).then(isOver => {
-        if (!isOver) return;
-        setIsRequestOver(true);
-        setIsAgentAnswered(true);
-      });
+      void showIfOver();
     }, msToEndOfAgentRequest(arrivedAt));
     return () => clearTimeout(timer);
-  }, [awaitedId, arrivedAt]);
+  }, [awaitedId, arrivedAt, showIfOver]);
 
   async function showRequestEnd(end: 'already-out' | 'ended') {
     if (end === 'ended' && (await showIfOver())) return;

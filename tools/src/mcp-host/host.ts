@@ -453,8 +453,8 @@ async function handleMutatingToolCall(
   // carries only the id, so a reused one would settle the wrong call.
   if (idInUse(corrId)) return idInUseError(id, corrId);
 
-  // A timeout is not a failure: the request is out, and the wallet's popup can
-  // still sign and broadcast it after the host stopped waiting. The agent gets
+  // A timeout is not a failure: the request is out, and what is on its way when
+  // the wallet ends it can still go out after the host stopped waiting. The agent gets
   // `result-unknown` so it checks before retrying, never a failure it would
   // retry into a second mint, transfer or bid. A request that never left the
   // host (it cannot be encoded, over Chrome's message ceiling) is a failure,
