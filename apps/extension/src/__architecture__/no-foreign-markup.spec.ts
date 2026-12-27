@@ -41,12 +41,6 @@ const markupNames = new Set([
 
 const frameTags = new Set(['iframe', 'frame', 'object', 'embed']);
 
-/** The pages that show a frame. The list may only get shorter. */
-const pagesWithFrame = [
-  'apps/extension/src/app/pages/fund/fund.tsx',
-  'apps/extension/src/app/pages/sell/sell.tsx',
-];
-
 /** The one place that adds a script element: the content script adds the provider. */
 const providerScript = 'apps/extension/src/content-scripts/content-script.ts';
 
@@ -119,14 +113,6 @@ const uncheckedAddresses: Record<string, { addresses: string[]; from: string }> 
   'apps/extension/src/app/pages/cat21-list/cat21-list.tsx': {
     addresses: ['imageSrc'],
     from: 'the picture of a cat the wallet draws',
-  },
-  'apps/extension/src/app/pages/fund/fund.tsx': {
-    addresses: ['`${ONRAMPER_WIDGET_HOST}?${params.toString()}`'],
-    from: 'the host of the frame, set by the build; the policy lets a frame show Onramper only',
-  },
-  'apps/extension/src/app/pages/sell/sell.tsx': {
-    addresses: ['`${ONRAMPER_WIDGET_HOST}?${params.toString()}`'],
-    from: 'as fund.tsx',
   },
   'packages/ui/src/components/avatar/avatar.web.tsx': {
     addresses: ['image'],
@@ -524,9 +510,8 @@ describe('markup, code, frames and addresses', () => {
     expect(placesOf(rule => !ownTests.test(rule))).toEqual([]);
   });
 
-  it('only the listed pages show a frame, and each of them still does', () => {
-    const found = placesOf(rule => rule === 'frame').map(place => place.replace(/:.*$/u, ''));
-    expect(found).toEqual(pagesWithFrame);
+  it('no page shows a frame', () => {
+    expect(placesOf(rule => rule === 'frame')).toEqual([]);
   });
 
   it('the only script element is the provider, from the extension itself', () => {
@@ -634,8 +619,8 @@ describe('the scan finds', () => {
     ['unchecked address `${a}/x`', '<a href={`${a}/x`} />'],
     ['unchecked address `https://${a}`', '<a href={`https://${a}`} />'],
     [
-      'unchecked address ONRAMPER_WIDGET_HOST',
-      "import { ONRAMPER_WIDGET_HOST } from '@shared/environment';\n<a href={ONRAMPER_WIDGET_HOST} />;",
+      'unchecked address COMMIT_SHA',
+      "import { COMMIT_SHA } from '@shared/environment';\n<a href={COMMIT_SHA} />;",
     ],
     ['address in code', 'window.open(a);'],
     ['address in code', 'open(a);'],
@@ -706,6 +691,6 @@ describe('the policy the released extension runs under', () => {
     expect(scriptDirectives).toEqual([['script-src', "'self'", "'wasm-unsafe-eval'"]]);
     expect(directives).toContainEqual(['default-src', "'none'"]);
     expect(directives).toContainEqual(['object-src', "'none'"]);
-    expect(directives).toContainEqual(['frame-src', 'https://*.onramper.com']);
+    expect(directives).toContainEqual(['frame-src', "'none'"]);
   });
 });

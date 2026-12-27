@@ -27,7 +27,7 @@ export function Tokens() {
       <AeusdcRetirementCallout />
       {/* HACK -- Cat21: an account without activity shows its balance like any other. */}
       <TokensTabHeader />
-      <TokenList filter="enabled" onSelectAsset={handleSelectAsset} showDepositButtons />
+      <TokenList filter="enabled" onSelectAsset={handleSelectAsset} />
       {releaseTrendingTokens && <TrendingTokens onSelectAsset={handleSelectAsset} />}
       {/* HACK -- Cat21: the token list carries no learn section. */}
       <Outlet />

@@ -42,7 +42,6 @@ interface TokenDetailsLayoutProps {
   activity: ActivityView[];
   */
   activity: ActivityView[] | { unavailable: string };
-  isBuyEnabled?: boolean;
 }
 
 export function TokenDetailsLayout({
@@ -61,7 +60,6 @@ export function TokenDetailsLayout({
   descriptionText,
   balancesContent,
   activity,
-  isBuyEnabled = true,
 }: TokenDetailsLayoutProps) {
   return (
     <TokenDetailsScreen
@@ -72,7 +70,7 @@ export function TokenDetailsLayout({
           availableBalance={availableBalance}
           symbol={symbol}
           fiatBalance={fiatBalance}
-          actions={<TokenDetailsActionsRow receivePath={receivePath} isBuyEnabled={isBuyEnabled} />}
+          actions={<TokenDetailsActionsRow receivePath={receivePath} />}
         />
       }
     >

@@ -33,8 +33,6 @@ export enum RouteUrls {
   SelectNetwork = '/select-network',
   SelectTheme = '/select-theme',
   ManageTokens = '/manage-tokens',
-  Fund = '/fund/:chain?',
-  Sell = '/sell',
   IncreaseStacksFee = '/increase-fee/stacks/:txid',
   IncreaseBtcFee = '/increase-fee/btc',
   CancelStacksTransaction = '/cancel-transaction/stacks/:txid',
