@@ -7,8 +7,11 @@ type Replacement = Parameters<Page['replaceStoredWallet']>[1];
 const nothingBeside: WalletOfWindow.Beside = {
   beforeStoring: () => Promise.resolve({}),
   afterStoring: () => Promise.resolve(),
+  notStored: () => Promise.resolve(),
   beforeRemoval: () => Promise.resolve(),
   afterRemoval: () => Promise.resolve(),
+  notRemoved: () => Promise.resolve(),
+  whenNotDone: () => undefined,
 };
 
 /** The module of one window, whose steps know of nothing beside the stored wallet. */

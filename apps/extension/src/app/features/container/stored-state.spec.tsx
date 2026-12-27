@@ -267,6 +267,45 @@ describe('a state that is not read', () => {
   });
 });
 
+describe('a Ledger that is not stored for what lies beside it', () => {
+  async function connectRefused() {
+    start(settingsOnly);
+    const page = await openWindow();
+    await page.persistor.flush();
+    const was = stored();
+    const { besideStoredWallet } = await import('@shared/storage/beside-stored-wallet');
+    vi.spyOn(besideStoredWallet, 'beforeStoring').mockRejectedValueOnce(new Error('refused'));
+    page.addLedger();
+    await page.persistor.flush();
+    await pass(0);
+    expect(stored()).toBe(was);
+    // The window goes on with it, and no page says that it is not stored.
+    expectOpen(page);
+    expect(page.store.getState().wallets.ids).toEqual(['deadbeef']);
+    expect(mocks.logged.mock.calls).toEqual([
+      ['The state of this window was not stored', { error: 'Error: refused' }],
+    ]);
+    return page;
+  }
+
+  it('is stored with the next change of the window', async () => {
+    const page = await connectRefused();
+    page.changeSettings();
+    await page.persistor.flush();
+    await pass(0);
+    const next = await openWindow();
+    expectOpen(next);
+    expect(next.store.getState().wallets.ids).toEqual(['deadbeef']);
+  });
+
+  it('is not there any more in a window that opens before', async () => {
+    await connectRefused();
+    const next = await openWindow();
+    expectOpen(next);
+    expect(next.store.getState().wallets.ids).toEqual([]);
+  });
+});
+
 describe('a state that is not migrated', () => {
   const faults: [string, (state: unknown, real: Migration) => unknown][] = [
     [

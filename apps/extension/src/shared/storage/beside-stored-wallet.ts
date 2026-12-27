@@ -1,3 +1,5 @@
+import { logger } from '@shared/logger';
+
 import type { Beside } from './wallet-of-window';
 
 /**
@@ -7,6 +9,13 @@ import type { Beside } from './wallet-of-window';
 export const besideStoredWallet: Beside = {
   beforeStoring: () => Promise.resolve({}),
   afterStoring: () => Promise.resolve(),
+  notStored: () => Promise.resolve(),
   beforeRemoval: () => Promise.resolve(),
   afterRemoval: () => Promise.resolve(),
+  notRemoved: () => Promise.resolve(),
+  whenNotDone(cause) {
+    logger.error('What lies beside the wallet was not brought up to date', {
+      error: String(cause),
+    });
+  },
 };
