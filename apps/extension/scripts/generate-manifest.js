@@ -2,6 +2,8 @@ import deepMerge from 'deepmerge';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { ownComputerHosts, walletServers } from '@leather.io/models';
+
 /* HACK -- Cat21: dev extension public key pinned for stable chrome-extension://<id>/
  * The matching private key lives in .keys/cat21-wallet-dev.pem (gitignored).
  * Stable ID lets ADR-5 Native Messaging Host manifests hardcode allowed_origins.
@@ -17,15 +19,23 @@ function loadDevExtensionKey() {
 }
 const DEV_EXTENSION_KEY = loadDevExtensionKey();
 
-// Manifest can only be prod or dev
+/* HACK -- Cat21: which build it is, read from the environment. The manifest of
+   any other build comes from `finishedManifest` too, so the names and icons of
+   a build are in `devManifest` and `prodManifest`. Upstream:
 const WALLET_ENVIRONMENT =
   process.env.WALLET_ENVIRONMENT === 'production' ? 'production' : 'development';
-
 const IS_DEV = WALLET_ENVIRONMENT === 'development';
-
 const PREVIEW_RELEASE = process.env.PREVIEW_RELEASE;
-
 const TARGET_BROWSER = process.env.TARGET_BROWSER ?? 'chromium';
+const environmentIcons = { development: { icons }, production: { icons } };
+const defaultIconEnvironment = { development: icon, production: icon };
+*/
+const buildOfEnvironment = {
+  // Manifest can only be prod or dev
+  environment: process.env.WALLET_ENVIRONMENT === 'production' ? 'production' : 'development',
+  isPreview: Boolean(process.env.PREVIEW_RELEASE),
+  browser: process.env.TARGET_BROWSER ?? 'chromium',
+};
 
 function generateImageAssetUrlsWithSuffix(suffix = '') {
   return {
@@ -35,30 +45,49 @@ function generateImageAssetUrlsWithSuffix(suffix = '') {
   };
 }
 
-const environmentIcons = {
-  development: {
-    icons: generateImageAssetUrlsWithSuffix('-dev'),
-  },
-  production: {
-    icons: generateImageAssetUrlsWithSuffix(PREVIEW_RELEASE ? '-preview' : ''),
-  },
-};
+/* HACK -- Cat21: `connect-src` and the host permissions come from the one table
+   of servers (`packages/models/src/network/wallet-servers.ts`). A price and the
+   socket of the transactions are one path; every other row is a path and what
+   lies below it. The servers on this computer are allowed on every port,
+   because a person can enter one. */
+const purposesOfOnePath = ['price', 'price-history', 'transaction-socket'];
+const remoteServers = walletServers
+  .map(server => ({ server, address: new URL(server.url) }))
+  .filter(({ address }) => !ownComputerHosts.includes(address.hostname));
 
-const devCsp =
-  "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; frame-src 'none'; frame-ancestors 'none';";
+const listedAddresses = remoteServers.map(({ server, address }) => {
+  return purposesOfOnePath.includes(server.purpose)
+    ? address.href
+    : `${address.href.replace(/\/$/u, '')}/`;
+});
 
-const prodCsp = `default-src 'none'; connect-src *; style-src 'unsafe-inline'; img-src 'self' data: https:; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; frame-src 'none'; frame-ancestors 'none';`;
+const ownComputerAddresses = ownComputerHosts.flatMap(host => [
+  `http://${host}:*`,
+  `ws://${host}:*`,
+]);
 
-const contentSecurityPolicyEnvironment = {
-  testing: prodCsp,
-  development: devCsp,
-  production: prodCsp,
-};
-
-const defaultIconEnvironment = {
-  development: 'assets/icons/cat21-icon-128-dev.png',
-  production: 'assets/icons/cat21-icon-128.png',
-};
+/* HACK -- Cat21: one policy for every build and browser. Each kind of request
+   the wallet makes is named, everything else is refused. Firefox adds
+   `upgrade-insecure-requests` to an extension without a policy of its own, which
+   would turn the requests to this computer into https; this policy leaves it
+   out. */
+const contentSecurityPolicy = Object.entries({
+  'default-src': ["'none'"],
+  'connect-src': ["'self'", ...listedAddresses, ...ownComputerAddresses],
+  'script-src': ["'self'", "'wasm-unsafe-eval'"],
+  'style-src': ["'self'", "'unsafe-inline'"],
+  'img-src': ["'self'", 'data:'],
+  'font-src': ["'self'"],
+  'worker-src': ["'self'"],
+  'object-src': ["'none'"],
+  'frame-src': ["'none'"],
+  'manifest-src': ["'none'"],
+  'form-action': ["'none'"],
+  'base-uri': ["'none'"],
+  'frame-ancestors': ["'none'"],
+})
+  .map(([directive, sources]) => `${directive} ${sources.join(' ')};`)
+  .join(' ');
 
 const browserSpecificConfig = {
   firefox: {
@@ -100,61 +129,19 @@ const manifest = {
       description: 'Opens CAT-21 wallet',
     },
   },
-  /* HACK -- Cat21: narrowed host_permissions per SECURITY-REVIEW.md section 6
-   * ("Chrome extension manifest permissions are minimal").
-   * Each pattern is justified below. Anything we missed manifests as a
-   * blocked fetch in DevTools - easier to discover than an undetected
-   * outbound call. Leather upstream uses an open host pattern because it
-   * talks to a broad set of Stacks + Bitcoin + DEX hosts; we cut the
-   * surface to the Cat21-essential hosts. */
+  /* HACK -- Cat21: the hosts of the table and this computer. With the
+     permission the wallet reads an answer whose server does not name the
+     extension in its CORS headers. Paths and ports do not count here; the
+     policy above is what narrows a host. */
   host_permissions: [
-    // Cat-data backbone (our infrastructure).
-    'https://ord.cat21.space/*',
-    'https://*.ordpool.space/*',
-    // CAT-21 Orderbook (cat orderbook). The in-wallet sell flow POSTs
-    // asks here with session-token auth. This host permission is
-    // what lets the extension bypass the backend's browser-origin
-    // CORS allowlist (which only names cat21.space / ordpool.space).
-    'https://backend2.cat21.space/*',
-    // ord proxy + content (cat content bytes; recursive inscriptions).
-    'https://ord.io/*',
-    'https://ordinals.com/*',
-    /* HACK -- Cat21: Stacks off in cat21-wallet; every hiro.so host is refused
-       (src/shared/stacks-switched-off.ts), so the wallet asks for no Hiro
-       permission.
-    'https://ordinals.hiro.so/*',
-    */
-    // Bitcoin mempool + broadcast.
-    'https://mempool.space/*',
-    /* HACK -- Cat21: no wildcard; it also covers Leather's enterprise mempool
-       instance, which the wallet never contacts (HQ CLAUDE.md). The test
-       networks need mempool's own host only. Upstream:
-    'https://*.mempool.space/*',
-    */
-    'https://blockstream.info/*',
-    /* HACK -- Cat21: Leather's API is switched off; every api.leather.io host
-       is refused (src/shared/stacks-switched-off.ts) and the coins and history
-       come from the network's own bitcoin API, so the wallet asks for no
-       leather.io permission. Stacks off in cat21-wallet (see ordinals.hiro.so
-       above).
-    'https://api.hiro.so/*',
-    */
-    // The inpage script is injected into every page; the content-script
-    // injection itself is governed by the content_scripts.matches field
-    // and not by host_permissions, but dapps that talk back to their own
-    // origin need a permissive origin grant for the postMessage pipe to
-    // work. Local dev hosts:
-    'http://localhost/*',
-    'http://127.0.0.1/*',
+    ...new Set(remoteServers.map(({ address }) => `https://${address.host}/*`)),
+    ...ownComputerHosts.map(host => `http://${host}/*`),
   ],
-  content_security_policy: {
-    extension_pages: contentSecurityPolicyEnvironment[WALLET_ENVIRONMENT],
-  },
+  content_security_policy: { extension_pages: contentSecurityPolicy },
   web_accessible_resources: [{ resources: ['inpage.js'], matches: ['*://*/*'] }],
   action: {
     default_title: 'CAT-21 wallet',
     default_popup: 'action-popup.html',
-    default_icon: defaultIconEnvironment[WALLET_ENVIRONMENT],
   },
   options_ui: {
     page: 'index.html',
@@ -173,33 +160,36 @@ const manifest = {
 const devManifest = {
   name: 'CAT-21 wallet Dev',
   ...(DEV_EXTENSION_KEY ? { key: DEV_EXTENSION_KEY } : {}),
+  icons: generateImageAssetUrlsWithSuffix('-dev'),
+  action: { default_icon: 'assets/icons/cat21-icon-128-dev.png' },
 };
 
-const name = PREVIEW_RELEASE ? 'CAT-21 wallet Preview' : 'CAT-21 wallet';
+function prodManifest(isPreview) {
+  const suffix = isPreview ? '-preview' : '';
+  return {
+    name: isPreview ? 'CAT-21 wallet Preview' : 'CAT-21 wallet',
+    icons: generateImageAssetUrlsWithSuffix(suffix),
+    action: { default_icon: `assets/icons/cat21-icon-128${suffix}.png` },
+  };
+}
 
-const prodManifest = {
-  name,
-  icons: generateImageAssetUrlsWithSuffix(PREVIEW_RELEASE ? '-preview' : ''),
-  action: {
-    default_icon: `assets/icons/cat21-icon-128${PREVIEW_RELEASE ? '-preview' : ''}.png`,
-  },
-};
-
-export default function generateManifest(packageVersion) {
+/* HACK -- Cat21: the finished manifest of a build, as webpack writes it: nothing
+   is added to it or changed in it afterwards (`architecture.spec.ts`), and
+   `check-built-extension.js` compares the written file with it. */
+export function finishedManifest(packageVersion, { browser, environment, isPreview }) {
   if (!packageVersion)
     throw new Error('Version number must be passed to `generateManifest` function');
 
   const version = packageVersion.includes('-') ? packageVersion.split('-')[0] : packageVersion;
 
-  const releaseEnvironmentConfig = IS_DEV ? devManifest : prodManifest;
-
-  const browserConfig = browserSpecificConfig[TARGET_BROWSER];
-
   return deepMerge.all([
     { version },
     manifest,
-    releaseEnvironmentConfig,
-    browserConfig,
-    environmentIcons[WALLET_ENVIRONMENT],
+    environment === 'development' ? devManifest : prodManifest(isPreview),
+    browserSpecificConfig[browser],
   ]);
+}
+
+export default function generateManifest(packageVersion) {
+  return finishedManifest(packageVersion, buildOfEnvironment);
 }

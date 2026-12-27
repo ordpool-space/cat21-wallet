@@ -291,14 +291,14 @@ describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', (
     ]);
   });
 
-  it('the orderbook POST targets backend2.cat21.space and that host is in the manifest', () => {
+  it('the orderbook POST targets backend2.cat21.space and that host is in the manifest', async () => {
     const client = read(
       join(EXTENSION_ROOT, 'src/app/common/cat21-orderbook/cat21-orderbook-client.ts')
     );
     expect(client.match(/erverFor\('orderbook', args\.network\)/gu)).toHaveLength(4);
     expect(serverFor('orderbook', 'mainnet')).toBe('https://backend2.cat21.space');
-    const manifest = read(join(EXTENSION_ROOT, 'scripts/generate-manifest.js'));
-    expect(manifest).toContain("'https://backend2.cat21.space/*'");
+    const { default: generateManifest } = await import('../../scripts/generate-manifest.js');
+    expect(generateManifest('0.0.0').host_permissions).toContain('https://backend2.cat21.space/*');
   });
 });
 
@@ -3229,13 +3229,11 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
   it('the manifest asks for no Hiro host permission', async () => {
     const { default: generateManifest } = await import('../../scripts/generate-manifest.js');
     expect(generateManifest('0.0.0').host_permissions).toEqual([
+      'https://api.ordpool.space/*',
+      'https://ord.ordpool.space/*',
       'https://ord.cat21.space/*',
-      'https://*.ordpool.space/*',
       'https://backend2.cat21.space/*',
-      'https://ord.io/*',
-      'https://ordinals.com/*',
       'https://mempool.space/*',
-      'https://blockstream.info/*',
       'http://localhost/*',
       'http://127.0.0.1/*',
     ]);
