@@ -4,7 +4,8 @@ import { BackgroundMessages } from '@shared/messages';
 
 import { syncAddressMonitor } from '@background/monitors/address-monitor';
 
-// HACK -- Cat21: see the three methods below.
+// HACK -- Cat21: see the five methods below.
+import { connectSite, disconnectSite } from './connect-site';
 import { endWalletUse, removeDamagedWallet, removeWallet } from './end-wallet';
 
 function validateMessagesAreFromExtension(sender: chrome.runtime.MessageSender) {
@@ -63,6 +64,13 @@ export async function internalBackgroundMessageHandler(
       return;
     case InternalMethods.EndWalletUse:
       sendResponse(await endWalletUse(message.payload.walletId));
+      return;
+    // HACK -- Cat21: the answer says whether it is stored.
+    case InternalMethods.ConnectSite:
+      sendResponse(await connectSite(message.payload.walletId, message.payload.site));
+      return;
+    case InternalMethods.DisconnectSite:
+      sendResponse(await disconnectSite(message.payload.walletId, message.payload.origin));
       return;
     default:
       break;
