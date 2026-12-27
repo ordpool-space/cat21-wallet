@@ -64,12 +64,15 @@ async function openWindow() {
   const { persistor, store } = await import('@app/store');
   const { keyActions } = await import('@app/store/software-keys/software-key.actions');
   const { inMemoryKeyActions } = await import('@app/store/in-memory-key/in-memory-key.actions');
+  const { keepMade } = await import('@app/common/backed-up-key');
   const wallet = await import('@shared/storage/wallet-of-window');
   const { leaveAfterRemoval, lockWindow } = await import('@app/common/after-other-window');
   const { OldWindow } = await import('./old-window');
   await vi.waitFor(() => expect(persistor.getState().bootstrapped).toBe(true));
   async function make(phrase: string, password: string) {
     const { bitcoinClient, bnsV2Client, stacksClient } = await import('@leather.io/query');
+    // As the app notes the words it makes.
+    keepMade(phrase);
     store.dispatch(inMemoryKeyActions.generateWalletKey(phrase));
     await store.dispatch(
       keyActions.setWalletEncryptionPassword({

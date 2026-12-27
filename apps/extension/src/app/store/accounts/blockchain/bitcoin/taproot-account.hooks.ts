@@ -62,7 +62,13 @@ const selectCurrentTaprootAccount = createSelector(
    account that only ever held them is found. The root keychain (a PBKDF2
    stretch of the mnemonic) is derived once per call, not once per account. */
 export function getTaprootMainnetAddressFromMnemonic(secretKey: string) {
-  const rootNode = deriveRootKeychainFromMnemonicSync(secretKey);
+  return getTaprootMainnetAddress(deriveRootKeychainFromMnemonicSync(secretKey));
+}
+
+// HACK -- Cat21: the same for an unlocked wallet, which has its root keychain.
+export function getTaprootMainnetAddress(
+  rootNode: ReturnType<typeof deriveRootKeychainFromMnemonicSync>
+) {
   return (accountIndex: number) => {
     const account = deriveTaprootAccount(rootNode, 'mainnet')(accountIndex);
     return getTaprootPaymentFromAddressIndex(

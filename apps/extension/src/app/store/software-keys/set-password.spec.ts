@@ -39,6 +39,8 @@ async function openPage(entered = secretKey) {
   const { keyActions } = await import('./software-key.actions');
   const btcClient = bitcoinClient({ networkName: 'mainnet', basePath: 'http://localhost' });
   vi.spyOn(btcClient.addressApi, 'getAddressTransactionCount').mockResolvedValue(0);
+  // As the app notes the words it makes.
+  (await import('@app/common/backed-up-key')).keepMade(entered);
   store.dispatch(inMemoryKeyActions.generateWalletKey(entered));
 
   return {

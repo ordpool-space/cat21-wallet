@@ -1,11 +1,15 @@
+import type { BitcoinClient } from '@leather.io/query';
 import { stacksRootKeychainToAccountDescriptorV2 } from '@leather.io/stacks';
 
 import { logger } from '@shared/logger';
 
 import { AppThunk, type RootState } from '@app/store';
 
+import { getNativeSegwitMainnetAddress } from '../accounts/blockchain/bitcoin/native-segwit-account.hooks';
+import { getTaprootMainnetAddress } from '../accounts/blockchain/bitcoin/taproot-account.hooks';
 import { userSwitchesAccount } from '../active/active.slice';
 import { selectRootKeychains } from '../in-memory-key/in-memory-key.selectors';
+import { mayBeginAccountSearch, searchForAccounts } from '../software-keys/software-key.actions';
 import { selectStacksChain } from './stx-chain.selectors';
 import { stxChainSlice } from './stx-chain.slice';
 
@@ -63,5 +67,29 @@ export function takeBackNewAccount(before: Pick<RootState, 'active' | 'chains'>)
       stxChainSlice.actions.restoreAccountIndex({ fingerprint: account.fingerprint, accountIndex })
     );
     dispatch(userSwitchesAccount(account));
+  };
+}
+
+/**
+ * HACK -- Cat21: makes up for a search that did not end (`isSearchOpen`), once in a window. When
+ * this one does not end either, the next window searches.
+ */
+export function finishAccountSearch(btcClient: BitcoinClient): AppThunk {
+  return (dispatch, getState) => {
+    const state = getState();
+    const [fingerprint] =
+      Object.entries(selectStacksChain(state)).find(([, chain]) => chain.isSearchOpen) ?? [];
+    const keychain = fingerprint && selectRootKeychains(state)[fingerprint];
+    if (!keychain || !mayBeginAccountSearch()) return;
+    void dispatch(
+      searchForAccounts({
+        fingerprint,
+        btcClient,
+        addressesOf: () => ({
+          nativeSegwitAddressOf: getNativeSegwitMainnetAddress(keychain),
+          taprootAddressOf: getTaprootMainnetAddress(keychain),
+        }),
+      })
+    );
   };
 }

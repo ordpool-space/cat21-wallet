@@ -9,6 +9,8 @@ import { assumedZeroFingerprint } from '@shared/utils';
 interface StxChainKeyState {
   highestAccountIndex: number;
   currentAccountStacksDescriptor: string;
+  /** HACK -- Cat21: this wallet was restored, and no search for its accounts has ended yet. */
+  isSearchOpen?: boolean;
 }
 
 const initialState: Record<string, StxChainKeyState> = {};
@@ -41,6 +43,20 @@ export const stxChainSlice = createSlice({
       } else {
         state[fingerprint].highestAccountIndex = action.payload.accountIndex;
       }
+    },
+
+    // HACK -- Cat21: see `isSearchOpen`.
+    openAccountSearch(state, action: PayloadAction<string>) {
+      const fingerprint = action.payload;
+      if (!state[fingerprint]) {
+        state[fingerprint] = { highestAccountIndex: 0, currentAccountStacksDescriptor: '' };
+      }
+      state[fingerprint].isSearchOpen = true;
+    },
+
+    // HACK -- Cat21: see `isSearchOpen`.
+    endAccountSearch(state, action: PayloadAction<string>) {
+      delete state[action.payload]?.isSearchOpen;
     },
   },
 
