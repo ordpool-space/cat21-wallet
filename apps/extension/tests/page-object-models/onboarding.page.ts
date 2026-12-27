@@ -90,6 +90,15 @@ export function getTestSoftwareAccountDefaultWalletState(fingerprint = testFinge
   };
 }
 
+/** HACK -- Cat21: the stored state of the wallet of `TEST_ACCOUNT_SECRET_KEY`. */
+export async function getPublicTestWalletState() {
+  const encrypted = await encryptMnemonic(TEST_ACCOUNT_SECRET_KEY, testAccountSessionKey);
+  const state = getTestSoftwareAccountDefaultWalletState(publicTestFingerprint);
+  state.softwareKeys.entities[publicTestFingerprint].encryptedSecretKey =
+    Buffer.from(encrypted).toString('hex');
+  return state;
+}
+
 const ledgerBitcoinKeysState = {
   entities: {
     "e87a850b/84'/0'/0'": {
@@ -430,11 +439,7 @@ export class OnboardingPage {
    * for a test that compares what the wallet signs with its own signature.
    */
   async signInWithPublicTestWallet(id: string) {
-    const encrypted = await encryptMnemonic(TEST_ACCOUNT_SECRET_KEY, testAccountSessionKey);
-    const state = getTestSoftwareAccountDefaultWalletState(publicTestFingerprint);
-    state.softwareKeys.entities[publicTestFingerprint].encryptedSecretKey =
-      Buffer.from(encrypted).toString('hex');
-    await this.signInWithTestAccount(id, state);
+    await this.signInWithTestAccount(id, await getPublicTestWalletState());
   }
 
   /**

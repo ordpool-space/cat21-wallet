@@ -593,7 +593,10 @@ describe('a removal of a wallet that can be read, beside notes that cannot', () 
         const { local } = both();
         if (nameOfStored() !== null)
           expect(local).toEqual({ ...others, [ROOT]: A, [NOTES]: notes });
-        else expect(local[NOTES]).toEqual({ ...onPurpose, gone: ['one', idOf(A)] });
+        else {
+          expect(local[NOTES]).toEqual({ ...onPurpose, gone: ['one', idOf(A)] });
+          expect(local).toMatchObject(freshLimits);
+        }
         names.push(await opened());
         if (!isBrokenOff) break;
       }
@@ -637,6 +640,8 @@ describe('two wallets, and the person removes the stored one', () => {
     expect(await workerStarts()).toMatchObject({ stop: null, hasComeBack: true });
     expect(await opened()).toBe(idOf(B));
     expect(browser.session.all()).toEqual({});
+    // With its own password: the key and the salt are the ones of the copy.
+    expect(copiedWalletOf(browser.local.all()[ROOT])).toEqual(copiedWalletOf(B));
     expect(database.all()?.wallet).toMatchObject({ wallet: copiedWalletOf(B) });
   });
   it('has the other one back also when the removal and the start after it are broken off', async () => {
@@ -1147,6 +1152,18 @@ describe('a start that stops writes nothing in either place', () => {
     expect(database.durabilities).toEqual([]);
   });
 
+  it.each(unreadableNotes)(
+    'the notes can no longer be read when the window opens the wallet: %j',
+    async notes => {
+      start({ [ROOT]: A }, copyOf(A));
+      expect(await workerStarts()).toMatchObject({ stop: null });
+      await browser.local.put({ [NOTES]: notes });
+      const { openStoredWallet, ownWalletId } = await import('./wallet-of-window');
+      await expect(openStoredWallet()).rejects.toMatchObject({ refusal: 'unreadable' });
+      expect(ownWalletId()).toBeUndefined();
+    }
+  );
+
   it('the storage is silent, also when it answers later', async () => {
     vi.useFakeTimers();
     try {
@@ -1168,12 +1185,7 @@ describe('a start that stops writes nothing in either place', () => {
   });
 });
 
-// These two hold up in the browser only when it runs the calls in order, so they run there.
-describe('in real Chromium, with a window and the service worker, before any copy is made', () => {
-  it.todo('a deletion that comes late takes no record that was written after it');
-  it.todo('a write that comes late is what the next read finds');
-});
-
+// What a call that ends late leaves is up to the browser: tests/specs/cat21/second-copy.spec.ts.
 describe('the lists', () => {
   it('of the local storage holds every name either had after a start', async () => {
     start({ [ROOT]: B, [NOTES]: { ...nothingNoted, gone: ['one'] } }, copyOf(B, ['two', 'one']));
@@ -1435,6 +1447,15 @@ describe('a new password for the words of the stored wallet, beside a copy nobod
     expect(await opened()).toBe(idOf(A2));
     expect(database.all()).toEqual({ wallet: copyOf(A2, [idOf(A)]) });
     expect(asides()).toEqual([]);
+  });
+  it('leaves a copy that answers right after it and cannot be read to the next start', async () => {
+    const window = await openedBeside(unreadableCopy, silent);
+    browser.local.before.set('set', () => database.before.clear());
+    await window.replace(A2, true);
+    expect(both()).toEqual({ local: stored, copy: { wallet: unreadableCopy } });
+    expect(await opened()).toBe(idOf(A2));
+    expect(asides()).toEqual([{ fingerprints: [], content: unreadableCopy }]);
+    expect(database.all()).toEqual({ wallet: copyOf(A2, [idOf(A)]) });
   });
   it('stops later for another wallet the copy answers with, and both are still there', async () => {
     const window = await openedBeside(copyOf(B), silent);
@@ -1942,6 +1963,18 @@ describe('a copy that cannot be read', () => {
       expect(database.all()).toEqual({ wallet: copyOf(A) });
     }
   );
+  it('gives way to a new one once it is put aside, also when nothing more can be stored', async () => {
+    start({ [ROOT]: A }, unreadableCopy);
+    database.before.set('put', failing);
+    expect(await opened()).toBe(idOf(A));
+    const before = browser.local.all();
+    expect(asides()).toEqual([{ fingerprints: [], content: unreadableCopy }]);
+    expect(database.all()).toEqual({ wallet: unreadableCopy });
+    database.before.clear();
+    browser.local.before.set('set', failing);
+    expect(await opened()).toBe(idOf(A));
+    expect(both()).toEqual({ local: before, copy: { wallet: copyOf(A) } });
+  });
   it('stays, and the wallet opens, when it cannot be put aside whole', async () => {
     start({ [ROOT]: A }, unreadableWithB);
     const { local } = browser.chromeStorage;
@@ -2095,6 +2128,11 @@ describe('the service worker beside a stored wallet it stopped for', () => {
     expect(await unlockedSession.get('encryptionKey')).toEqual({ encryptionKey: 'of the unlock' });
     browser.local.before.set('get', failing);
     expect(await keyNow()).toEqual({});
+    // Also when only the question which wallet is stored failed, and the next read answers.
+    const answers = [failing];
+    browser.local.before.set('get', () => answers.pop()?.());
+    expect(await keyNow()).toEqual({});
+    expect(answers).toEqual([]);
   });
   it('signs for the wallet that is stored after it', async () => {
     start({ [ROOT]: A }, copyOf(B));
@@ -2143,9 +2181,12 @@ describe('a start whose storage fails before the wallet was compared', () => {
     start({ [ROOT]: A }, copyOf(null));
     await browser.session.put(unlockOf(A));
     const keyNow = await signingAfterNoAnswer();
+    const locks = lockManager();
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: locks });
     const key = { encryptionKey: 'of the unlock' };
     expect(await Promise.all([keyNow(), keyNow()])).toEqual([key, key]);
     expect(await keyNow()).toEqual(key);
+    expect(locks.asked).toHaveLength(1);
     // The comparison made the copy, once.
     expect(database.all()).toEqual({ wallet: copyOf(A) });
     expect(database.durabilities).toEqual(['strict']);
@@ -2158,6 +2199,15 @@ describe('a start whose storage fails before the wallet was compared', () => {
     expect(await keyNow()).toEqual({});
     browser.local.before.clear();
     expect(await keyNow()).toEqual({ encryptionKey: 'of the unlock' });
+  });
+  it('signs for nobody when the second comparison fails too and the storage answers after it', async () => {
+    start({ [ROOT]: A }, copyOf(B));
+    await browser.session.put(unlockOf(A));
+    const keyNow = await signingAfterNoAnswer();
+    const answers = [failing];
+    browser.local.before.set('get', () => answers.pop()?.());
+    expect(await keyNow()).toEqual({});
+    expect(answers).toEqual([]);
   });
   it('opens no window, also when the storage answers right after it', async () => {
     start({ [ROOT]: A }, copyOf(B));

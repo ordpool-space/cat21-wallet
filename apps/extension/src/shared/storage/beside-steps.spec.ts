@@ -179,6 +179,19 @@ describe.each(Object.entries(steps))('%s', (_name, step) => {
     expect(browser.local.all()).toEqual(before);
   });
 
+  it('is told as neither when it fails and another wallet is stored by then', async () => {
+    start(step.stored);
+    const page = await openWindow();
+    for (const call of ['set', 'remove'] as const) {
+      browser.local.before.set(call, async () => {
+        await browser.local.put({ [ROOT]: walletRoot('C') });
+        throw new Error('IO error');
+      });
+    }
+    await expect(step.run(page, beside)).rejects.toThrow();
+    expect(calls).toEqual(step.calls.slice(0, 1));
+  });
+
   it('is told as neither when nobody can say what is stored', async () => {
     start(step.stored);
     const page = await openWindow();
