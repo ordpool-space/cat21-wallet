@@ -2,9 +2,10 @@ import { z } from 'zod';
 
 import { delay } from '@leather.io/utils';
 
+import type { ConnectedSite } from '@shared/connected-sites';
 import { InternalMethods } from '@shared/message-types';
 import { type BackgroundMessages, sendMessage } from '@shared/messages';
-import { CHANGE_LIMIT_MS, StoredWalletError } from '@shared/storage/wallet-of-window';
+import { CHANGE_LIMIT_MS, StoredWalletError, ownWalletId } from '@shared/storage/wallet-of-window';
 
 /** The worker ends its own wait first, and its answer still arrives. */
 const ANSWER_LIMIT_MS = CHANGE_LIMIT_MS + 2_000;
@@ -44,4 +45,21 @@ export function askToRemoveDamagedWallet() {
 /** Has the service worker end what is under way for the wallet, before another takes its place. */
 export function askToEndWalletUse(walletId: string | null) {
   return ask({ method: InternalMethods.EndWalletUse, payload: { walletId } });
+}
+
+/** The connections a window changes are those of its own wallet. */
+function ownId() {
+  const walletId = ownWalletId();
+  if (walletId === undefined) throw new StoredWalletError('changed');
+  return walletId;
+}
+
+/** Has the service worker store that a site is connected, and waits until it says so. */
+export async function askToConnectSite(site: Omit<ConnectedSite, 'lastConnected'>) {
+  await ask({ method: InternalMethods.ConnectSite, payload: { walletId: ownId(), site } });
+}
+
+/** Has the service worker disconnect a site, and waits until it says so. */
+export async function askToDisconnectSite(origin: string) {
+  await ask({ method: InternalMethods.DisconnectSite, payload: { walletId: ownId(), origin } });
 }

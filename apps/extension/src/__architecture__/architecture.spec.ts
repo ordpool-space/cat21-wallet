@@ -4713,6 +4713,7 @@ describe('a stored wallet stays until the person removes it or another one is st
     // The others write and remove entries of their own beside the wallet.
     expect(filesWith(/storage\s*\.local\s*\.(?:set|remove|clear)\(/u)).toEqual([
       'app/common/persistence.ts',
+      'background/messaging/internal-methods/connect-site.ts',
       'background/monitors/address-monitor.ts',
       'shared/storage/appended-lists.ts',
       owner,
@@ -4999,10 +5000,13 @@ describe('a window writes only the wallet it was opened with', () => {
     'app/common/persistence.ts': 3,
     // cat21:spend-ledger: kept. The limits begin anew. persist:root: replaced, read three times.
     'background/background.ts': 6,
+    // cat21:connected-sites: emptied, read in `shared/connected-sites.ts`.
+    'background/messaging/internal-methods/connect-site.ts': 1,
     // addressMonitorStore: emptied.
     'background/monitors/address-monitor.ts': 2,
     // cat21LeatherNoticeHidden: emptied.
     'content-scripts/content-script.ts': 1,
+    'shared/connected-sites.ts': 1,
     // logs: emptied.
     'shared/logger-storage.ts': 1,
     // logs, backgroundAnalyticsRequests: emptied.
@@ -5024,6 +5028,7 @@ describe('a window writes only the wallet it was opened with', () => {
     // Whoever writes under another key does it beside the wallet, or in turn (see each file).
     expect(filesWith(/storage\.local\.(?:set|remove|clear)\(/u)).toEqual([
       'app/common/persistence.ts',
+      'background/messaging/internal-methods/connect-site.ts',
       'background/monitors/address-monitor.ts',
       'shared/storage/appended-lists.ts',
       owner,

@@ -1,5 +1,5 @@
 import { logger } from '@shared/logger';
-import type { EndWalletAnswer } from '@shared/messages';
+import type { WorkerAnswer } from '@shared/messages';
 import { removeAppendedLists } from '@shared/storage/appended-lists';
 import { clearChromeStorage } from '@shared/storage/goes-with-wallet';
 import { DAMAGED, StoredWalletError, whileWalletIs } from '@shared/storage/wallet-of-window';
@@ -7,6 +7,7 @@ import { DAMAGED, StoredWalletError, whileWalletIs } from '@shared/storage/walle
 import { dropUndelivered } from '@background/messaging/undelivered-answers';
 import { forgetMonitoredAddresses } from '@background/monitors/address-monitor';
 
+const notEnded = 'The stored wallet was not ended';
 const forgetting = new Set<() => void>();
 
 /** What `background.ts` itself holds of a wallet goes with it. */
@@ -24,12 +25,12 @@ function logged(step: Promise<unknown>) {
   );
 }
 
-async function answering(step: () => Promise<void>): Promise<EndWalletAnswer> {
+export async function answering(failure: string, step: () => Promise<void>): Promise<WorkerAnswer> {
   try {
     await step();
     return { result: 'done' };
   } catch (error) {
-    logger.error('The stored wallet was not ended', { error: String(error) });
+    logger.error(failure, { error: String(error) });
     return {
       result: 'refused',
       refusal: error instanceof StoredWalletError ? error.refusal : 'unknown',
@@ -37,8 +38,8 @@ async function answering(step: () => Promise<void>): Promise<EndWalletAnswer> {
   }
 }
 
-function remove(which: string | null | typeof DAMAGED): Promise<EndWalletAnswer> {
-  return answering(async () => {
+function remove(which: string | null | typeof DAMAGED): Promise<WorkerAnswer> {
+  return answering(notEnded, async () => {
     await clearChromeStorage(which);
     forgetMonitoredAddresses();
     for (const forget of forgetting) forget();
@@ -52,7 +53,7 @@ function remove(which: string | null | typeof DAMAGED): Promise<EndWalletAnswer>
  * it, so the wallet is gone also when that window closes in the same moment. The answer
  * waits for the storage alone: a site whose page was left takes its last answer when it can.
  */
-export function removeWallet(walletId: string | null): Promise<EndWalletAnswer> {
+export function removeWallet(walletId: string | null): Promise<WorkerAnswer> {
   return remove(walletId);
 }
 
@@ -60,7 +61,7 @@ export function removeWallet(walletId: string | null): Promise<EndWalletAnswer> 
  * Removes the stored wallet if it is damaged. A window that asks has no name for it, and what
  * the window saw does not count: the storage is read again in the step that removes.
  */
-export function removeDamagedWallet(): Promise<EndWalletAnswer> {
+export function removeDamagedWallet(): Promise<WorkerAnswer> {
   return remove(DAMAGED);
 }
 
@@ -68,8 +69,8 @@ export function removeDamagedWallet(): Promise<EndWalletAnswer> {
  * For a window that is about to store another wallet in place of the one it names: the
  * open requests, the watched addresses and the orderbook sessions of that one end first.
  */
-export function endWalletUse(walletId: string | null): Promise<EndWalletAnswer> {
-  return answering(async () => {
+export function endWalletUse(walletId: string | null): Promise<WorkerAnswer> {
+  return answering(notEnded, async () => {
     await whileWalletIs(walletId, () => Promise.resolve());
     forgetMonitoredAddresses();
     for (const forget of forgetting) forget();

@@ -29,6 +29,9 @@ export enum InternalMethods {
   RemoveWallet = 'RemoveWallet',
   RemoveDamagedWallet = 'RemoveDamagedWallet',
   EndWalletUse = 'EndWalletUse',
+  // HACK -- Cat21: see `connect-site.ts`.
+  ConnectSite = 'ConnectSite',
+  DisconnectSite = 'DisconnectSite',
 }
 
 export type ExtensionMethods = ExternalMethods | InternalMethods;

@@ -1,5 +1,7 @@
 import type { AccountId } from '@leather.io/models';
 
+// HACK -- Cat21: see ConnectSite.
+import type { ConnectedSite } from '@shared/connected-sites';
 import { ExtensionMethods, InternalMethods, Message } from '@shared/message-types';
 
 import type { MonitoredAddress } from '@background/monitors/address-monitor';
@@ -33,8 +35,18 @@ type RemoveWallet = BackgroundMessage<InternalMethods.RemoveWallet, { walletId: 
 type RemoveDamagedWallet = BackgroundMessage<InternalMethods.RemoveDamagedWallet>;
 type EndWalletUse = BackgroundMessage<InternalMethods.EndWalletUse, { walletId: string | null }>;
 
-/** HACK -- Cat21: what the service worker answers to the three. */
-export type EndWalletAnswer = { result: 'done' } | { result: 'refused'; refusal: string };
+/** HACK -- Cat21: from a window of the wallet `walletId` names. */
+type ConnectSite = BackgroundMessage<
+  InternalMethods.ConnectSite,
+  { walletId: string | null; site: Omit<ConnectedSite, 'lastConnected'> }
+>;
+type DisconnectSite = BackgroundMessage<
+  InternalMethods.DisconnectSite,
+  { walletId: string | null; origin: string }
+>;
+
+/** HACK -- Cat21: what the service worker answers to the five. */
+export type WorkerAnswer = { result: 'done' } | { result: 'refused'; refusal: string };
 
 export type BackgroundMessages =
   | OriginatingTabClosed
@@ -42,7 +54,9 @@ export type BackgroundMessages =
   | AddressMonitorUpdated
   | RemoveWallet
   | RemoveDamagedWallet
-  | EndWalletUse;
+  | EndWalletUse
+  | ConnectSite
+  | DisconnectSite;
 
 export function sendMessage(message: BackgroundMessages) {
   return chrome.runtime.sendMessage(message);
