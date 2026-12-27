@@ -4,11 +4,11 @@
  * Faked:  nothing
  * Proves: what follows from the stored wallet and its copy, for every combination
  */
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import type { CompareAtStart, CompareBeforeEmptying, WalletNotes } from './compare-stored-wallet';
+import { type WalletNotes, compareAtStart, compareBeforeEmptying } from './compare-stored-wallet';
 
-type Places = Parameters<CompareAtStart>[0];
+type Places = Parameters<typeof compareAtStart>[0];
 type Stored = Places['stored'];
 type Copy = Places['copy'];
 
@@ -60,10 +60,10 @@ interface Case {
   says: string;
   /** Examples; each of them has the same answer. */
   places: Places[];
-  answer: ReturnType<CompareAtStart>;
+  answer: ReturnType<typeof compareAtStart>;
 }
 
-/** The wallets are A and B. Together the cases cover every combination, and each once. */
+/** The wallets are A and B. Together the cases have every answer there is. */
 const cases: Case[] = [
   {
     says: 'a removal had begun: finishes it, and empties the copy of that wallet or of a gone one',
@@ -295,7 +295,7 @@ const cases: Case[] = [
 interface EmptyingCase {
   says: string;
   copies: Copy[];
-  answer: ReturnType<CompareBeforeEmptying>;
+  answer: ReturnType<typeof compareBeforeEmptying>;
 }
 
 /** A changes, and B is gone. */
@@ -323,28 +323,272 @@ const emptyingCases: EmptyingCase[] = [
   { says: 'has nothing to take', copies: [noCopy(), noCopy('A')], answer: 'nothing-there' },
 ];
 
+type Verdict = ReturnType<typeof compareAtStart>;
+
+function union(...lists: (readonly string[])[]) {
+  return [...new Set(lists.flat())].sort();
+}
+const lists = [[], ['A'], ['B'], ['A', 'B']];
+const everyStored: Stored[] = [
+  { is: 'silent' },
+  { is: 'unreadable' },
+  ...[null, 'A', 'B'].flatMap(begun =>
+    lists.flatMap((gone): Stored[] => [
+      stored('A', { begun, gone }),
+      stored('A', { begun, gone, ...besideUnknown }),
+      newer('A', { begun, gone }),
+      noneStored({ begun, gone }),
+      noneStored({ begun, gone, isEmptyOnPurpose: true }),
+      damaged({ begun, gone }),
+      ledger({ begun, gone }),
+      ledger({ begun, gone, ...besideUnknown }),
+      { is: 'ledger', isNewer: true, notes: noted({ begun, gone }) },
+    ])
+  ),
+];
+const everyPlaceOfACopy: Copy[] = [
+  ...notKnown,
+  ...lists.flatMap(gone => [noCopy(...gone), copyOf('A', ...gone), copyOf('B', ...gone)]),
+];
+
+/** What lies in both places, and what was put aside. */
+interface Stage extends Places {
+  aside: (Stored | Copy)[];
+}
+
+/** Does what the answer says, on plain values. */
+function carryOut(stage: Stage, verdict: Verdict): Stage {
+  const { stored: place, copy, aside } = stage;
+  if (verdict.do === 'stop' || verdict.do === 'open-as-it-is' || !('notes' in place)) return stage;
+  const isFinished = verdict.do === 'finish-removal';
+  const isBack = verdict.do === 'bring-back' || (isFinished && verdict.then === 'bring-back');
+  const { begun } = place.notes;
+  const gone = union(
+    place.notes.gone,
+    'gone' in copy ? copy.gone : [],
+    isFinished && begun !== null ? [begun] : []
+  );
+  const isAside = 'putAside' in verdict && verdict.putAside;
+  const kept = isAside ? [...aside, isBack ? place : copy] : aside;
+
+  if (isBack) {
+    if (copy.is !== 'wallet') throw new Error('Nothing to bring back');
+    return { stored: stored(copy.id, { gone }), copy: copyOf(copy.id, ...gone), aside: kept };
+  }
+  const change = 'copy' in verdict ? verdict.copy : 'stays';
+  function nextCopy(): Copy {
+    if (change === 'emptied') return noCopy(...gone);
+    if (change === 'stays') return 'gone' in copy ? { ...copy, gone } : copy;
+    if (place.is !== 'wallet') throw new Error('Nothing to copy');
+    return copyOf(place.id, ...gone);
+  }
+  const next = nextCopy();
+  if (isFinished) {
+    return { stored: noneStored({ gone, isEmptyOnPurpose: true }), copy: next, aside: kept };
+  }
+  const isOwnThere = place.is === 'wallet' && next.is === 'wallet' && next.id === place.id;
+  const isSettled = isOwnThere || (place.is === 'ledger' && next.is === 'none');
+  const isBesideUnknownCopy = place.notes.isBesideUnknownCopy && !isSettled;
+  const notes = { ...place.notes, gone, begun: null, isBesideUnknownCopy };
+  return { stored: { ...place, notes }, copy: next, aside: kept };
+}
+
+const every = everyStored.flatMap(place =>
+  everyPlaceOfACopy.map(copy => {
+    const before: Stage = { stored: place, copy, aside: [] };
+    const verdict = compareAtStart(before);
+    return { before, verdict, after: carryOut(before, verdict) };
+  })
+);
+type Combination = (typeof every)[number];
+
+function notesOf(place: Stored) {
+  return 'notes' in place ? place.notes : noNotes;
+}
+function goneIn({ stored: place, copy }: Places) {
+  return union(notesOf(place).gone, 'gone' in copy ? copy.gone : []);
+}
+function idsIn(...places: (Stored | Copy)[]) {
+  return places.flatMap(place => ('id' in place && place.id !== null ? [place.id] : []));
+}
+/** That a note says of it that it goes. */
+function isNamed(id: string, { stored: place, copy }: Places) {
+  return goneIn({ stored: place, copy }).includes(id) || notesOf(place).begun === id;
+}
+function hasOpened({ verdict }: Combination) {
+  if (verdict.do === 'finish-removal') return verdict.then === 'bring-back';
+  return ['open', 'open-as-it-is', 'bring-back'].includes(verdict.do);
+}
+/** Those a rule is broken for. It has to be about some, or it says nothing. */
+function brokenBy(rule: {
+  isAbout(one: Combination): boolean;
+  isKept(one: Combination): boolean;
+}): Combination[] {
+  const about = every.filter(one => rule.isAbout(one));
+  expect(about.length).toBeGreaterThan(0);
+  return about.filter(one => !rule.isKept(one));
+}
+
 describe('what the stored wallet and its copy say together', () => {
   // Every place, every note and both lists are combined, and the answer is carried out. The
-  // rules are read from what is stored afterwards, not from the answer.
-  describe('over every combination, by what is stored afterwards', () => {
-    it.todo('has exactly one of the cases below for each');
-    it.todo('still holds each wallet that no note names');
-    it.todo('has deleted a wallet only for the note of its own removal, or one that is gone');
-    it.todo('has opened and brought back none that a note names in a place that could be read');
-    it.todo('still holds what nobody could read, in its place or put aside, but for a removal');
-    it.todo('has touched no copy that was silent or of a newer version');
-    it.todo('has changed nothing beside a state of a newer version it opened');
-    it.todo('has locked out no wallet that was made beside a copy nobody could read');
-    it.todo('has no note of an unknown copy beside the own copy');
-    it.todo('is as it was after a stop');
-    it.todo('has the name of a removal it finished on the list, and "on purpose" noted');
-    it.todo('has no list that got shorter, and both lists in both places that could be read');
-    it.todo('stays the same at a second start');
+  // rules are read from what is stored afterwards.
+  describe('over every combination', () => {
+    it('has only answers the cases below have, and each of them', () => {
+      function answers(verdicts: Verdict[]) {
+        return union(verdicts.map(verdict => JSON.stringify(Object.entries(verdict).sort())));
+      }
+      expect(answers(every.map(({ verdict }) => verdict))).toEqual(
+        answers(cases.map(({ answer }) => answer))
+      );
+    });
+
+    it('still holds each wallet that no note names', () => {
+      const broken = brokenBy({
+        isAbout: ({ before }) => idsIn(before.stored, before.copy).some(id => !isNamed(id, before)),
+        isKept: ({ before, after }) => {
+          const held = idsIn(after.stored, after.copy, ...after.aside);
+          return idsIn(before.stored, before.copy).every(
+            id => isNamed(id, before) || held.includes(id)
+          );
+        },
+      });
+      expect(broken).toEqual([]);
+    });
+
+    it('still holds the wallet whose removal is noted beside another stored one', () => {
+      const broken = brokenBy({
+        isAbout: ({ before }) =>
+          before.stored.is !== 'none' &&
+          before.copy.is === 'wallet' &&
+          before.copy.id === notesOf(before.stored).begun &&
+          !idsIn(before.stored).includes(before.copy.id) &&
+          !goneIn(before).includes(before.copy.id),
+        isKept: ({ before, after }) =>
+          idsIn(before.copy).every(id => idsIn(after.copy, ...after.aside).includes(id)),
+      });
+      expect(broken).toEqual([]);
+    });
+
+    it('has deleted a stored wallet only for the note of its own removal, or one that is gone', () => {
+      const broken = brokenBy({
+        isAbout: ({ before, after }) =>
+          before.stored.is === 'wallet' && idsIn(after.stored).join() !== before.stored.id,
+        isKept: ({ before }) => idsIn(before.stored).every(id => isNamed(id, before)),
+      });
+      expect(broken).toEqual([]);
+    });
+
+    it('has lost no Ledger', () => {
+      const broken = brokenBy({
+        isAbout: ({ before }) => before.stored.is === 'ledger',
+        isKept: ({ after }) => after.stored.is === 'ledger',
+      });
+      expect(broken).toEqual([]);
+    });
+
+    it('has opened and brought back none that a note names in a place that could be read', () => {
+      const broken = brokenBy({
+        isAbout: one => hasOpened(one) && one.after.stored.is === 'wallet',
+        isKept: ({ before, after }) => idsIn(after.stored).every(id => !isNamed(id, before)),
+      });
+      expect(broken).toEqual([]);
+    });
+
+    it('still holds what nobody could read, in its place or put aside, but for a removal', () => {
+      const broken = brokenBy({
+        isAbout: ({ before, verdict }) =>
+          verdict.do !== 'finish-removal' &&
+          !notesOf(before.stored).isEmptyOnPurpose &&
+          (before.stored.is === 'damaged' || before.copy.is === 'unreadable'),
+        isKept: ({ before, after }) => {
+          const held = [after.stored, after.copy, ...after.aside];
+          return [before.stored, before.copy]
+            .filter(({ is }) => is === 'damaged' || is === 'unreadable')
+            .every(({ is }) => held.some(place => place.is === is));
+        },
+      });
+      expect(broken).toEqual([]);
+    });
+
+    it('has touched no copy that was silent or of a newer version', () => {
+      const broken = brokenBy({
+        isAbout: ({ before }) => before.copy.is === 'silent' || before.copy.is === 'newer',
+        isKept: ({ before, after }) => before.copy.is === after.copy.is,
+      });
+      expect(broken).toEqual([]);
+    });
+
+    it('writes nothing beside a state of a newer version it opens', () => {
+      const broken = brokenBy({
+        isAbout: one =>
+          'isNewer' in one.before.stored && one.before.stored.isNewer && hasOpened(one),
+        isKept: ({ verdict }) =>
+          verdict.do === 'open-as-it-is' ||
+          (verdict.do === 'finish-removal' && verdict.then === 'bring-back'),
+      });
+      expect(broken).toEqual([]);
+    });
+
+    it('locks out no wallet that was made beside a copy nobody could read', () => {
+      const broken = brokenBy({
+        isAbout: ({ before }) =>
+          notesOf(before.stored).isBesideUnknownCopy &&
+          idsIn(before.stored).every(id => !isNamed(id, before)),
+        isKept: hasOpened,
+      });
+      expect(broken).toEqual([]);
+    });
+
+    it('stops at none that is stored on purpose, or while a removal is to be finished', () => {
+      const broken = brokenBy({
+        isAbout: ({ before }) =>
+          before.stored.is === 'none' &&
+          (before.stored.notes.isEmptyOnPurpose || before.stored.notes.begun !== null),
+        isKept: ({ verdict }) => verdict.do !== 'stop',
+      });
+      expect(broken).toEqual([]);
+    });
+
+    it('lets nobody make a wallet while the copy may hold one, unless none is there on purpose', () => {
+      const broken = brokenBy({
+        isAbout: ({ before, verdict }) =>
+          verdict.do === 'no-wallet' && !notesOf(before.stored).isEmptyOnPurpose,
+        isKept: ({ before }) => 'gone' in before.copy,
+      });
+      expect(broken).toEqual([]);
+    });
+
+    it('finishes every removal of the stored wallet, and one whose wallet is deleted already', () => {
+      const broken = brokenBy({
+        isAbout: ({ before }) => {
+          const { begun } = notesOf(before.stored);
+          if (begun === null) return false;
+          return before.stored.is === 'none' || idsIn(before.stored).includes(begun);
+        },
+        isKept: ({ verdict }) => verdict.do === 'finish-removal',
+      });
+      expect(broken).toEqual([]);
+    });
+
+    it('says the same at a second start, and still opens', () => {
+      const broken = brokenBy({
+        isAbout: hasOpened,
+        isKept: ({ after }) => compareAtStart(after).do.startsWith('open'),
+      });
+      expect(broken).toEqual([]);
+      const settled = every.map(({ after }) => carryOut(after, compareAtStart(after)));
+      expect(settled).toEqual(every.map(({ after }) => after));
+    });
   });
 
-  for (const { says } of cases) it.todo(says);
+  it.each(cases)('$says', ({ places, answer }) => {
+    expect(places.map(compareAtStart)).toEqual(places.map(() => answer));
+  });
 });
 
 describe('directly before the copy is emptied', () => {
-  for (const { says } of emptyingCases) it.todo(says);
+  it.each(emptyingCases)('$says', ({ copies, answer }) => {
+    const answers = copies.map(copy => compareBeforeEmptying(copy, 'A', noted({ gone: ['B'] })));
+    expect(answers).toEqual(copies.map(() => answer));
+  });
 });
