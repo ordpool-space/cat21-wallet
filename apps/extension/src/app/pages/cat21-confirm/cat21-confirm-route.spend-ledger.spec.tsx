@@ -3209,7 +3209,8 @@ describe('an action an agent asks for and a person confirms', () => {
   const WINDOW = 5;
   const MAY_HAVE_BEEN_SENT =
     'The transaction may have been sent. Check your activity before you try again.';
-  const MAY_BE_POSTED = 'The orderbook did not confirm the bid, so it may or may not be posted.';
+  const MAY_BE_POSTED =
+    "The orderbook did not confirm the bid, so it may or may not be posted. Do not bid on this cat again on your own: orderbook_bids does not show bids you placed. Ask the person to check the open bids on the cat's page on cat21.space first.";
   const MAY_BE_PUBLISHED =
     'The orderbook did not confirm the ask, so it may or may not be published.';
 
@@ -4535,7 +4536,7 @@ describe('an action an agent asks for and a person confirms', () => {
       return { agent, open };
     }
 
-    it('that does not confirm it: the agent hears that nobody knows the outcome', async () => {
+    it('that does not confirm it: the agent hears that, and not to bid again by itself', async () => {
       const { agent, open } = await bidWith({ ok: false, error: { code: 'network-error' } });
       expect(agent.answered).toHaveBeenCalledWith(
         resultFor('cat21_place_bid', {
