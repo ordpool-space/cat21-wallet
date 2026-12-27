@@ -1693,9 +1693,6 @@ importers:
       '@stacks/connect':
         specifier: 7.4.0
         version: 7.4.0(encoding@0.1.13)
-      '@stacks/connect-jwt':
-        specifier: npm:@stacks/connect@7.4.0
-        version: '@stacks/connect@7.4.0(encoding@0.1.13)'
     devDependencies:
       '@leather.io/prettier-config':
         specifier: workspace:*

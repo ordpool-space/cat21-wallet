@@ -1,21 +1,9 @@
-import { assertUnreachable, isObject } from '@leather.io/utils';
+import { RpcErrorCode } from '@leather.io/rpc';
 
-import { formatAuthResponse } from '@shared/actions/finalize-auth-reaponse-format';
-import { formatMessageSigningResponse } from '@shared/actions/finalize-message-signature-format';
-import { formatPsbtResponse } from '@shared/actions/finalize-psbt';
-import { formatTxSignatureResponse } from '@shared/actions/finalize-tx-signature-format';
-import { ExternalMethods, LegacyMessageFromContentScript } from '@shared/message-types';
-import { RouteUrls } from '@shared/route-urls';
-import { getLegacyTransactionPayloadFromToken } from '@shared/utils/legacy-requests';
+import { LegacyMessageFromContentScript } from '@shared/message-types';
+import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 
-import { queueAnalyticsRequest } from '@background/background-analytics';
-import {
-  createConnectingAppSearchParamsWithLastKnownAccount,
-  getOriginFromPort,
-  listenForOriginTabClose,
-  listenForPopupClose,
-  triggerRequestPopupWindowOpen,
-} from '@background/messaging/rpc-request-utils';
+import { getOriginatingFrameFromPort } from '@background/messaging/rpc-request-utils';
 
 export function isLegacyMessage(message: any): message is LegacyMessageFromContentScript {
   // Now that we use a RPC communication style, we can infer
@@ -24,158 +12,13 @@ export function isLegacyMessage(message: any): message is LegacyMessageFromConte
   return !hasIdProp;
 }
 
-// We need this function because the latest changes
-// to `@stacks/network` had some undesired consequence.
-// As `StacksNetwork` is a class instance, this is auto
-// serialized when being passed across `postMessage`,
-// from the developer's app, to Leather.
-// `coreApiUrl` now uses a getter, rather than a prop,
-// and `_coreApiUrl` is a private value.
-// To support both `@stacks/network` versions a dev may be using
-// we look for both possible networks defined
-function getLegacyStacksNetworkCoreApiUrl(network: any): string {
-  if ('coreApiUrl' in network) return network.coreApiUrl;
-  if (network._coreApiUrl) return network._coreApiUrl;
-  return '';
-}
-
-function getNetworkParamsFromPayload(payload: string): [string, string][] {
-  const { network } = getLegacyTransactionPayloadFromToken(payload);
-  if (!network || !isObject(network)) return [];
-  const developerDefinedApiUrl = getLegacyStacksNetworkCoreApiUrl(network);
-  return [
-    ['coreApiUrl', 'coreApiUrl' in network ? developerDefinedApiUrl : ''],
-    ['networkChainId', 'chainId' in network ? network.chainId.toString() : ''],
-  ];
-}
-
-interface TrackLegacyRequestInitiatedArgs {
-  method: ExternalMethods;
-  origin?: string;
-}
-async function trackLegacyRequestInitiated(args: TrackLegacyRequestInitiatedArgs) {
-  return queueAnalyticsRequest('legacy_request_initiated', { ...args });
-}
-
-/* HACK -- Cat21: carries the requesting document's documentId (upstream 2fd3af365 carries the
- * frameId) so the answer reaches only that document, not every frame of the tab. */
-export async function handleLegacyExternalMethodFormat(
-  message: LegacyMessageFromContentScript,
-  port: chrome.runtime.Port
-) {
-  const { payload } = message;
-  const origin = getOriginFromPort(port);
-
-  const messageMethod = message.method;
-  switch (messageMethod) {
-    case ExternalMethods.authenticationRequest: {
-      void trackLegacyRequestInitiated({ method: ExternalMethods.authenticationRequest, origin });
-
-      const { documentId, urlParams, tabId } =
-        await createConnectingAppSearchParamsWithLastKnownAccount(port, [
-          ['authRequest', payload],
-          ['flow', ExternalMethods.authenticationRequest],
-        ]);
-
-      const { id } = await triggerRequestPopupWindowOpen(RouteUrls.ChooseAccount, urlParams);
-      listenForPopupClose({
-        documentId,
-        id,
-        tabId,
-        response: formatAuthResponse({ request: payload, response: 'cancel' }),
-      });
-      listenForOriginTabClose({ tabId });
-      break;
-    }
-
-    case ExternalMethods.transactionRequest: {
-      void trackLegacyRequestInitiated({ method: ExternalMethods.transactionRequest, origin });
-
-      const { documentId, urlParams, tabId } =
-        await createConnectingAppSearchParamsWithLastKnownAccount(port, [
-          ['request', payload],
-          ['flow', ExternalMethods.transactionRequest],
-          ...getNetworkParamsFromPayload(payload),
-        ]);
-
-      const { id } = await triggerRequestPopupWindowOpen(RouteUrls.TransactionRequest, urlParams);
-      listenForPopupClose({
-        documentId,
-        id,
-        tabId,
-        response: formatTxSignatureResponse({ payload, response: 'cancel' }),
-      });
-      listenForOriginTabClose({ tabId });
-      break;
-    }
-
-    case ExternalMethods.signatureRequest: {
-      void trackLegacyRequestInitiated({ method: ExternalMethods.signatureRequest, origin });
-
-      const { documentId, urlParams, tabId } =
-        await createConnectingAppSearchParamsWithLastKnownAccount(port, [
-          ['request', payload],
-          ['messageType', 'utf8'],
-          ['flow', ExternalMethods.signatureRequest],
-          ...getNetworkParamsFromPayload(payload),
-        ]);
-
-      const { id } = await triggerRequestPopupWindowOpen(RouteUrls.SignatureRequest, urlParams);
-      listenForPopupClose({
-        documentId,
-        id,
-        tabId,
-        response: formatMessageSigningResponse({ request: payload, response: 'cancel' }),
-      });
-      listenForOriginTabClose({ tabId });
-      break;
-    }
-
-    case ExternalMethods.structuredDataSignatureRequest: {
-      void trackLegacyRequestInitiated({
-        method: ExternalMethods.structuredDataSignatureRequest,
-        origin,
-      });
-
-      const { documentId, urlParams, tabId } =
-        await createConnectingAppSearchParamsWithLastKnownAccount(port, [
-          ['request', payload],
-          ['messageType', 'structured'],
-          ['flow', ExternalMethods.structuredDataSignatureRequest],
-          ...getNetworkParamsFromPayload(payload),
-        ]);
-
-      const { id } = await triggerRequestPopupWindowOpen(RouteUrls.SignatureRequest, urlParams);
-      listenForPopupClose({
-        documentId,
-        id,
-        tabId,
-        response: formatMessageSigningResponse({ request: payload, response: 'cancel' }),
-      });
-      listenForOriginTabClose({ tabId });
-      break;
-    }
-
-    case ExternalMethods.psbtRequest: {
-      void trackLegacyRequestInitiated({ method: ExternalMethods.psbtRequest, origin });
-
-      const { documentId, urlParams, tabId } =
-        await createConnectingAppSearchParamsWithLastKnownAccount(port, [
-          ['request', payload],
-          ['flow', ExternalMethods.psbtRequest],
-        ]);
-
-      const { id } = await triggerRequestPopupWindowOpen(RouteUrls.PsbtRequest, urlParams);
-      listenForPopupClose({
-        documentId,
-        id,
-        tabId,
-        response: formatPsbtResponse({ request: payload, response: 'cancel' }),
-      });
-      listenForOriginTabClose({ tabId });
-      break;
-    }
-    default:
-      assertUnreachable(messageMethod);
-  }
+/* HACK -- Cat21: no message of the old format opens a window. An answer finds its request by the
+ * id, so a message without one is refused, with the `null` id JSON-RPC 2.0 names for it, and only
+ * to the requesting document (documentId). Upstream opens a window for each of the five. */
+export function handleLegacyExternalMethodFormat(port: chrome.runtime.Port) {
+  return sendMessageToOriginatingFrame(getOriginatingFrameFromPort(port), {
+    jsonrpc: '2.0',
+    id: null,
+    error: { code: RpcErrorCode.INVALID_REQUEST, message: 'A request needs an id.' },
+  });
 }

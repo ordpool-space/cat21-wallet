@@ -127,7 +127,7 @@ chrome.runtime.onConnect.addListener(port => {
 
     // Legacy JWT format messages
     if (isLegacyMessage(message)) {
-      void handleLegacyExternalMethodFormat(message, port);
+      void handleLegacyExternalMethodFormat(port);
       return;
     }
 

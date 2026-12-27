@@ -12,7 +12,7 @@ import { addLeatherToProviders } from './add-leather-to-providers';
 
 import './crypto-random-uuid-polyfill';
 
-import { getLegacyRequests } from './legacy-requests';
+import { getLegacyRequests, unsupportedRequests } from './legacy-requests';
 import { Platform } from './types';
 
 interface initInpageProviderArgs {
@@ -86,33 +86,14 @@ export function initInpageProvider({ onDispatch, env }: initInpageProviderArgs) 
   function warnAboutDeprecatedProvider(legacyProvider: object) {
     return Object.fromEntries(
       Object.entries(legacyProvider).map(([key, value]) => {
-        if (typeof value === 'function') {
+        // HACK -- Cat21: what these reject with says what to use.
+        if (typeof value === 'function' && !(key in unsupportedRequests)) {
           return [
             key,
             (...args: any[]) => {
-              // HACK -- Cat21: the notices lead to this wallet's own document.
-              switch (key) {
-                case 'authenticationRequest':
-                  consoleDeprecationNotice(
-                    `Use LeatherProvider.request('getAddresses') instead, see docs https://github.com/ordpool-space/cat21-wallet/blob/main/INTEGRATION-ORDPOOL-SDK.md`
-                  );
-                  break;
-                case 'psbtRequest':
-                  consoleDeprecationNotice(
-                    `Use LeatherProvider.request('signPsbt') instead, see docs https://github.com/ordpool-space/cat21-wallet/blob/main/INTEGRATION-ORDPOOL-SDK.md`
-                  );
-                  break;
-                case 'structuredDataSignatureRequest':
-                case 'signatureRequest':
-                  consoleDeprecationNotice(
-                    `Use LeatherProvider.request('stx_signMessage') instead`
-                  );
-                  break;
-                default:
-                  consoleDeprecationNotice(
-                    'The provider object is deprecated. Use `LeatherProvider` instead'
-                  );
-              }
+              consoleDeprecationNotice(
+                'The provider object is deprecated. Use `LeatherProvider` instead'
+              );
 
               return value(...args);
             },

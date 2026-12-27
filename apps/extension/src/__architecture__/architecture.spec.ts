@@ -130,7 +130,40 @@ describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', (
     ]);
   });
 
-  it.todo('the windows a request of a site or an agent may open are on this list');
+  it('the windows a request of a site or an agent may open are on this list', () => {
+    const BACKGROUND = join(EXTENSION_ROOT, 'src/background');
+    const handlers = liveCode(read(join(BACKGROUND, 'messaging/rpc-message-handler.ts')));
+    const routes = findFiles([BACKGROUND], SOURCE_EXTS)
+      .filter(file => !/\.spec\.tsx?$/u.test(file))
+      // The file of a method counts when the handler imports it.
+      .filter(file => {
+        const method = /rpc-methods\/([\w-]+)\.ts$/u.exec(file)?.[1];
+        return method === undefined || handlers.includes(`'./rpc-methods/${method}'`);
+      })
+      .flatMap(file => {
+        const source = liveCode(read(file));
+        // One place builds the address of a window, from a route with a name.
+        if (!file.endsWith('messaging/rpc-request-utils.ts')) {
+          expect(source, file).not.toMatch(/(?:index|popup)\.html#/u);
+        }
+        return Array.from(
+          source.matchAll(/\bRouteUrls\s*(?:\.\s*(\w+)|\[)/gu),
+          m => `${relative(BACKGROUND, file)} ${m[1] ?? '[computed]'}`
+        );
+      });
+    expect([...new Set(routes)].sort()).toEqual([
+      'cat21/popup-bridge.ts Cat21AcceptBidConfirm',
+      'cat21/popup-bridge.ts Cat21BuyConfirm',
+      'cat21/popup-bridge.ts Cat21CreateAskConfirm',
+      'cat21/popup-bridge.ts Cat21MintConfirm',
+      'cat21/popup-bridge.ts Cat21TransferConfirm',
+      'messaging/rpc-methods/get-addresses.ts RpcGetAddresses',
+      'messaging/rpc-methods/open.ts Home',
+      'messaging/rpc-methods/send-transfer.ts RpcSendTransfer',
+      'messaging/rpc-methods/sign-message.ts RpcSignBip322Message',
+      'messaging/rpc-methods/sign-psbt.ts RpcSignPsbt',
+    ]);
+  });
 
   // The wallet has no swap: no swap route, and openSwap is neither registered
   // nor advertised to websites.
@@ -390,12 +423,12 @@ describe("the wallet's request channels are its own, not Leather's", () => {
       read(join(EXTENSION_ROOT, 'src/shared/inpage-types.ts')),
       'export enum DomEventName {'
     );
-    const provider = enumValues(
-      read(join(REPO_ROOT, 'packages/provider/src/legacy-requests.ts')),
-      'enum DomEventName {'
-    );
     expect(Object.keys(content)).toHaveLength(6);
-    expect(provider).toEqual(content);
+    // The inpage script fires `request` alone; the provider it adds fires none itself.
+    const provider = findFiles([join(REPO_ROOT, 'packages/provider/src')], SOURCE_EXTS).filter(
+      file => !/\.spec\.ts$/u.test(file)
+    );
+    for (const file of provider) expect(liveCode(read(file)), file).not.toMatch(/dispatchEvent/u);
     for (const value of Object.values(content)) expect(LEATHER_DOM_EVENTS).not.toContain(value);
   });
 

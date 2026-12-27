@@ -24,8 +24,7 @@
   },
   "dependencies": {
     "@leather.io/rpc": "workspace:*",
-    "@stacks/connect": "7.4.0",
-    "@stacks/connect-jwt": "npm:@stacks/connect@7.4.0"
+    "@stacks/connect": "7.4.0"
   },
   "devDependencies": {
     "@leather.io/prettier-config": "workspace:*",

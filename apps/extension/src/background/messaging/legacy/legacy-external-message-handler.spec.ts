@@ -1,37 +1,27 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import {
-  ExternalMethods,
-  type LegacyMessageFromContentScript,
-  MESSAGE_SOURCE,
-} from '@shared/message-types';
+import { RpcErrorCode } from '@leather.io/rpc';
 
-import { handleLegacyExternalMethodFormat } from './legacy-external-message-handler';
+import { ExternalMethods, MESSAGE_SOURCE } from '@shared/message-types';
+
+import {
+  handleLegacyExternalMethodFormat,
+  isLegacyMessage,
+} from './legacy-external-message-handler';
 
 const mocks = vi.hoisted(() => ({
-  addTabRemovedListener: vi.fn(),
   addWindowRemovedListener: vi.fn(),
   popup: vi.fn(),
   sendMessage: vi.fn(),
-}));
-
-vi.mock('@background/background-analytics', () => ({
-  queueAnalyticsRequest: vi.fn(),
 }));
 
 vi.mock('@background/popup', () => ({
   popup: mocks.popup,
 }));
 
-vi.mock('@shared/permissions/permission.helpers', () => ({
-  getPermissionsByOrigin: vi.fn().mockResolvedValue(undefined),
-}));
-
 const frameId = 42;
 const documentId = 'DOC-4F2A';
 const tabId = 7;
-const popupWindowId = 99;
-const payload = 'request-token';
 
 function buildTab(id: number): chrome.tabs.Tab {
   return {
@@ -78,22 +68,12 @@ function buildPort(): chrome.runtime.Port {
   };
 }
 
-const psbtRequest: LegacyMessageFromContentScript = {
-  method: ExternalMethods.psbtRequest,
-  payload,
-  source: MESSAGE_SOURCE,
-};
-
 describe(handleLegacyExternalMethodFormat.name, () => {
   beforeEach(() => {
     vi.stubGlobal('chrome', {
-      tabs: {
-        sendMessage: mocks.sendMessage,
-        onRemoved: { addListener: mocks.addTabRemovedListener },
-      },
+      tabs: { sendMessage: mocks.sendMessage },
       windows: { onRemoved: { addListener: mocks.addWindowRemovedListener } },
     });
-    mocks.popup.mockResolvedValue({ id: popupWindowId });
   });
 
   afterEach(() => {
@@ -101,27 +81,36 @@ describe(handleLegacyExternalMethodFormat.name, () => {
     vi.unstubAllGlobals();
   });
 
-  test('passes the requesting frame to the approval popup', async () => {
-    await handleLegacyExternalMethodFormat(psbtRequest, buildPort());
+  test.each([
+    ExternalMethods.psbtRequest,
+    ExternalMethods.authenticationRequest,
+    ExternalMethods.transactionRequest,
+    ExternalMethods.signatureRequest,
+    ExternalMethods.structuredDataSignatureRequest,
+    // A method of `request()`, sent without its id.
+    'signPsbt',
+    undefined,
+  ])(
+    'answers a %s message without an id once, to its page only, and opens no window',
+    async method => {
+      expect(isLegacyMessage({ method, payload: 'request-token', source: MESSAGE_SOURCE })).toBe(
+        true
+      );
+      await handleLegacyExternalMethodFormat(buildPort());
 
-    const [{ url }] = mocks.popup.mock.calls[0];
-    const urlParams = new URLSearchParams(String(url).split('?')[1]);
-    expect(urlParams.get('documentId')).toBe(documentId);
-    expect(urlParams.has('frameId')).toBe(false);
-  });
-
-  test('a closed popup cancels to the requesting frame only', async () => {
-    await handleLegacyExternalMethodFormat(psbtRequest, buildPort());
-
-    const [onWindowRemoved] = mocks.addWindowRemovedListener.mock.calls[0];
-    onWindowRemoved(popupWindowId);
-
-    expect(mocks.sendMessage).toHaveBeenCalledWith(
-      tabId,
-      expect.objectContaining({ method: ExternalMethods.psbtResponse, source: MESSAGE_SOURCE }),
-      { documentId }
-    );
-  });
-
-  test.todo('answers a message without an id once, to its page only, and opens no window');
+      expect(mocks.sendMessage.mock.calls).toEqual([
+        [
+          tabId,
+          {
+            jsonrpc: '2.0',
+            id: null,
+            error: { code: RpcErrorCode.INVALID_REQUEST, message: 'A request needs an id.' },
+          },
+          { documentId },
+        ],
+      ]);
+      expect(mocks.popup).not.toHaveBeenCalled();
+      expect(mocks.addWindowRemovedListener).not.toHaveBeenCalled();
+    }
+  );
 });

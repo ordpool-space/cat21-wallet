@@ -5,8 +5,7 @@ export enum DomEventName {
   /* HACK -- Cat21: request channels of its own. Leather's inpage script fires
      these DOM events and its content script listens on them; with both
      wallets installed, a page's request would reach both, and a request
-     approved in each would be carried out twice. The values must match
-     `packages/provider/src/legacy-requests.ts`. Upstream:
+     approved in each would be carried out twice. Upstream:
   request = 'request',
   authenticationRequest = 'hiroWalletStacksAuthenticationRequest',
   signatureRequest = 'hiroWalletSignatureRequest',
