@@ -44,14 +44,6 @@ const refusedByNode = {
   body: 'sendrawtransaction RPC error: {"code":-26,"message":"min relay fee not met"}',
 };
 
-// HACK -- Cat21: the transaction whose post fails below and the two its coins come from. The
-// testnet server knew none of them (curl, 2026-12-26T21:22:24Z): `[[],[],[]]`.
-const unknownTestnetTxids = [
-  '385ba3b8ad1e640e6012722d568d81c1896ae23dc20d094568b842a5948b47ee',
-  '5b9f84536e11c71aea75b34aed896baf4474b9f85a2e182061a27c330978458a',
-  '8d968bcba8e4923675ad53b42f89223abd6dbea9f8a393f35eff0b725ffd50e8',
-];
-
 interface SpentCoin {
   txid: string;
   index: number;
@@ -463,13 +455,6 @@ test.describe('Sign PSBT', () => {
   test('that an unknown outcome is told as unknown', async ({ page, context }) => {
     // A fee as high as this one is compared with the present rates.
     const ratesRead = await answerTestnetFeeRates(context);
-    // The wallet asks the built-in testnet server where the transaction is.
-    await context.route(
-      url =>
-        url.pathname === '/testnet/api/txs/outspends' &&
-        url.searchParams.get('txids') === unknownTestnetTxids.join(','),
-      route => route.fulfill({ contentType: 'application/json', body: '[[],[],[]]' })
-    );
     const psbt = createTestPsbt();
     const requestPromise = interceptBroadcastRequest(context, route =>
       route.fulfill({ status: 502, body: 'an error, it failed' })
