@@ -510,3 +510,7 @@ describe('checkBump: a fee bump needs clean inputs of its own and its change las
     ).resolves.toMatchObject({ status: 'allowed' });
   });
 });
+
+describe('an input of the pending transaction that somebody else spends', () => {
+  it.todo('stops the bump and says whether it confirmed or was replaced');
+});

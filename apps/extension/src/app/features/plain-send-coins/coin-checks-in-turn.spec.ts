@@ -729,3 +729,7 @@ describe('coins that hang do not keep the others from their check', () => {
     expect([...open.values()]).toEqual([0, 0]);
   });
 });
+
+describe('a list that is handed over five coins at a time', () => {
+  it.todo('ends after 70 seconds when the index is silent, and a new try checks every coin');
+});

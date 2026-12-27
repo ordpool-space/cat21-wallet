@@ -694,3 +694,8 @@ describe('ordContentPorts: the content scan of the given network', () => {
     ).rejects.toThrow(/no content index for signet/);
   });
 });
+
+describe('the read of a cat’s coin', () => {
+  it.todo('asks the bitcoin API of the network whether the coin is spent');
+  it.todo('ends with the SDK’s own error, unwrapped, when a source never answers');
+});
