@@ -146,7 +146,14 @@ export function RequestPassword({ onSuccess, showForgotPassword = false }: Reque
               Forgot password?
             </Link>
           )}
-          {error && <ErrorLabel width="100%">{error}</ErrorLabel>}
+          {/* HACK -- Cat21: the fade of the button bar reaches 56px up (`contentOverflowFade`), and
+              the room below keeps it off the last line. Upstream:
+          {error && <ErrorLabel width="100%">{error}</ErrorLabel>} */}
+          {error && (
+            <ErrorLabel width="100%" pb="space.09">
+              {error}
+            </ErrorLabel>
+          )}
         </Stack>
       </Card>
     </Page>
