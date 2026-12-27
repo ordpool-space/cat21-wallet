@@ -94,6 +94,8 @@ test('a cat21 action is not approved by a double click before its second has pas
   await page.getByTestId('cat21-agent-policy-form').waitFor();
   await page.locator('[name="maxSpendPerActionSats"]').fill('200');
   await page.getByTestId('cat21-agent-policy-save').click();
+  // Saving goes back a page once it is stored, away from what was opened meanwhile.
+  await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'detached' });
   await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-mint`);
   await page.getByTestId('cat21-mint-form').waitFor();
   await page.locator('[name="recipient"]').fill(RECIPIENT);
