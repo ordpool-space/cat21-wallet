@@ -99,6 +99,8 @@ interface Cat21StashedRequest {
  */
 interface UnsentRequest {
   isUnsent: true;
+  /** The stored wallet the request came for: with another one it goes (`removeLeftOver`). */
+  walletId: string | null;
 }
 
 /**
@@ -305,13 +307,17 @@ export function endUnsentCat21Request(
     if (!found) return { state: 'gone' };
     if ('isUnsent' in found) return { state: 'unsent' };
     if (found.outgoingTxid !== undefined) return { state: 'out', txid: found.outgoingTxid };
-    await markUnsent(storage, requestId);
+    await markUnsent(storage, requestId, found);
     return { state: 'ended' };
   });
 }
 
-async function markUnsent(storage: SessionStorageLike, requestId: string): Promise<void> {
-  const unsent: UnsentRequest = { isUnsent: true };
+async function markUnsent(
+  storage: SessionStorageLike,
+  requestId: string,
+  { walletId }: Cat21StashedRequest
+): Promise<void> {
+  const unsent: UnsentRequest = { isUnsent: true, walletId };
   // A full storage still removes, and that ends the request as well.
   await storage
     .set({ [cat21RequestStorageKey(requestId)]: unsent })
@@ -331,7 +337,7 @@ export function endOverdueCat21Request(
     if (!found) return false;
     if ('isUnsent' in found) return true;
     if (!isTimeUp(found)) return false;
-    await markUnsent(storage, requestId);
+    await markUnsent(storage, requestId, found);
     return true;
   });
 }

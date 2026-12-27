@@ -253,7 +253,9 @@ describe('what a request sends', () => {
     expect(await endUnsentCat21Request(storage, REQUEST_ID)).toEqual({ state: 'ended' });
     expect(await claimCat21Outgoing(storage, REQUEST_ID, TXID)).toBe('ended');
     expect(await fetchCat21Request(storage, REQUEST_ID)).toBeNull();
-    expect(storage.state).toEqual({ [cat21RequestStorageKey(REQUEST_ID)]: { isUnsent: true } });
+    expect(storage.state).toEqual({
+      [cat21RequestStorageKey(REQUEST_ID)]: { isUnsent: true, walletId: null },
+    });
     expect(await endUnsentCat21Request(storage, REQUEST_ID)).toEqual({ state: 'unsent' });
     await clearCat21Request(storage, REQUEST_ID);
     expect(await endUnsentCat21Request(storage, REQUEST_ID)).toEqual({ state: 'gone' });
@@ -379,7 +381,7 @@ describe("the end of an agent's request", () => {
     const storage = await stashed();
     vi.setSystemTime(ARRIVED + 50_000);
     expect(await endOverdueCat21Request(storage, ID)).toBe(true);
-    expect(storage.state).toEqual({ [KEY]: { isUnsent: true } });
+    expect(storage.state).toEqual({ [KEY]: { isUnsent: true, walletId: null } });
     expect(await endOverdueCat21Request(storage, ID)).toBe(true);
   });
 

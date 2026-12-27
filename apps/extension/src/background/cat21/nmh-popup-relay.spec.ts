@@ -173,7 +173,9 @@ describe('relayNmhMessageThroughPopup', () => {
       },
     });
     expect(storedAtAnswer).toEqual([
-      isStorageBroken ? expect.objectContaining({ intent: mintIntent }) : { isUnsent: true },
+      isStorageBroken
+        ? expect.objectContaining({ intent: mintIntent })
+        : { isUnsent: true, walletId: null },
     ]);
     expect(storage.state).toEqual({});
   });
@@ -428,7 +430,9 @@ describe("the end of an agent's request", () => {
     const { port, storage, requestId, closed, relayed } = await waiting();
     await vi.advanceTimersByTimeAsync(500_000);
     expect(port.postMessage).toHaveBeenCalledTimes(1);
-    expect(storage.state).toEqual({ [cat21RequestStorageKey(requestId)]: { isUnsent: true } });
+    expect(storage.state).toEqual({
+      [cat21RequestStorageKey(requestId)]: { isUnsent: true, walletId: null },
+    });
     closed.resolve();
     await relayed;
     expect(storage.state).toEqual({});
