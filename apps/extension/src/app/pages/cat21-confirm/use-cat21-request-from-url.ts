@@ -2,7 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router';
 
 import type { Cat21Transport } from '@background/cat21/mode-resolver';
-import { type SessionStorageLike, fetchCat21Request } from '@background/cat21/popup-bridge';
+import {
+  RequestStorageTimeoutError,
+  type SessionStorageLike,
+  fetchCat21Request,
+} from '@background/cat21/popup-bridge';
 import type { Cat21Intent } from '@background/cat21/types';
 
 /**
@@ -46,7 +50,8 @@ type Cat21RequestFromUrlState =
       isMaybeOut: boolean;
     }
   | { status: 'expired'; requestId: string }
-  | { status: 'error'; requestId: string; message: string };
+  /** `message` is what the storage said, null when it said nothing in time. */
+  | { status: 'error'; requestId: string; message: string | null };
 
 /**
  * Default storage shim: reads from `chrome.storage.session` in
@@ -126,6 +131,10 @@ export function useCat21RequestFromUrl(
         });
       } catch (err) {
         if (cancelled) return;
+        if (err instanceof RequestStorageTimeoutError) {
+          setState({ status: 'error', requestId, message: null });
+          return;
+        }
         setState({
           status: 'error',
           requestId,

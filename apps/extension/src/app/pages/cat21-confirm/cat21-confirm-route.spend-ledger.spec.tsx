@@ -2886,6 +2886,9 @@ describe('an action an agent asks for and a person confirms', () => {
   const MAY_BE_PUBLISHED =
     'The orderbook did not confirm the ask, so it may or may not be published.';
 
+  /** The wallet's own note of a storage that took too long: no text for a person or an agent. */
+  const TIMEOUT_TEXT = 'the storage of the requests did not answer';
+
   type StorageStep = 'read' | 'note' | 'wallet';
 
   /** What the window had booked on the day's limit, in turn. */
@@ -3802,6 +3805,8 @@ describe('an action an agent asks for and a person confirms', () => {
       holdStorage = () => undefined;
       late.resolve();
       await new Promise(resolve => setTimeout(resolve, 0));
+      expect(document.body.textContent).not.toContain(TIMEOUT_TEXT);
+      expect(JSON.stringify(agent.answered.mock.calls)).not.toContain(TIMEOUT_TEXT);
     }
 
     /** Picks the given one of these steps, counted from the click. */
@@ -3973,6 +3978,27 @@ describe('an action an agent asks for and a person confirms', () => {
       );
     },
     40_000
+  );
+
+  it.each([
+    ['never answers', () => new Promise<void>(() => undefined), ''],
+    ['refuses', () => Promise.reject(new Error('quota exceeded')), ': quota exceeded'],
+  ])(
+    'a window whose request the storage %s: it says so, and the agent hears that nobody knows',
+    async (_way, failure, reason) => {
+      const mint = { recipient: RECIPIENT, feeRate: 2, mode: 'manual' };
+      const agent = await agentAsks('cat21_mint', mint);
+      holdStorage = step => (step === 'read' ? failure() : undefined);
+      const open = await openWindow(agent.address, { isAlone: true });
+      const page = await open.page.findByTestId('cat21-confirm-storage-error', undefined, SETTLED);
+      expect(page.textContent).toBe(`Could not read request from storage${reason}`);
+      [...closeListeners].forEach(listener => listener(WINDOW));
+      await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+      expect(agent.answered).toHaveBeenCalledWith(
+        resultFor('cat21_mint', { reason: 'result-unknown', detail: MAY_HAVE_BEEN_SENT })
+      );
+    },
+    30_000
   );
 
   it('a tab with the request, and no page behind it, is not closed', async () => {

@@ -979,7 +979,9 @@ function Cat21ConfirmRoute() {
   if (urlRequest.status === 'error') {
     return (
       <div data-testid="cat21-confirm-storage-error">
-        Could not read request from storage: {urlRequest.message}
+        {urlRequest.message === null
+          ? 'Could not read request from storage'
+          : `Could not read request from storage: ${urlRequest.message}`}
       </div>
     );
   }

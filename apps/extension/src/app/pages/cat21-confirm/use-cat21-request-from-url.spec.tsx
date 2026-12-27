@@ -26,6 +26,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import {
+  REQUEST_STORAGE_TIMEOUT_MS,
   type SessionStorageLike,
   cat21RequestStorageKey,
   stashCat21Request,
@@ -133,6 +134,25 @@ describe('useCat21RequestFromUrl', () => {
     });
     if (result.current.status !== 'error') throw new Error('narrowing');
     expect(result.current.message).toBe('quota exceeded');
+  });
+
+  it('transitions to error without a message when storage.get never answers', async () => {
+    const storage: SessionStorageLike = {
+      set: () => Promise.resolve(),
+      get: () => new Promise(() => undefined),
+      remove: () => Promise.resolve(),
+    };
+
+    const { result } = renderHook(() => useCat21RequestFromUrl(storage), {
+      wrapper: wrapWithRouter(['/cat21-mint-confirm?cat21RequestId=any']),
+    });
+
+    await waitFor(
+      () => {
+        expect(result.current).toEqual({ status: 'error', requestId: 'any', message: null });
+      },
+      { timeout: REQUEST_STORAGE_TIMEOUT_MS + 2_000 }
+    );
   });
 
   it('stashes round-trip through cat21RequestStorageKey (sanity check on the storage shape)', async () => {

@@ -168,6 +168,14 @@ export async function stashCat21Request(
  */
 export const REQUEST_STORAGE_TIMEOUT_MS = 3_000;
 
+/** The storage took too long. A person and an agent are told that it was not read, not this. */
+export class RequestStorageTimeoutError extends Error {
+  constructor() {
+    super('the storage of the requests did not answer');
+    this.name = 'RequestStorageTimeoutError';
+  }
+}
+
 /**
  * The answer of the storage, the one of the wallet included, or an error once it takes too
  * long: an agent and a person wait for it. What the storage still does after that changes
@@ -176,7 +184,7 @@ export const REQUEST_STORAGE_TIMEOUT_MS = 3_000;
 export function inTime<T>(answer: Promise<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(
-      () => reject(new Error('the storage of the requests did not answer')),
+      () => reject(new RequestStorageTimeoutError()),
       REQUEST_STORAGE_TIMEOUT_MS
     );
     answer.then(resolve, reject).finally(() => clearTimeout(timer));
