@@ -542,6 +542,28 @@ describe('the page with the Secret Key', { timeout: 60_000 }, () => {
     expect(copies).toEqual([]);
   });
 
+  it.each([
+    ['show', pressShow],
+    ['copy', pressCopy],
+  ])('keeps words that appear while it still asks whether it may %s them', async (_, press) => {
+    await openKeyPage();
+    const { session } = browser.chromeStorage;
+    const { get } = session;
+    let looks = 0;
+    // The first look is answered, and the storage is silent from the second on.
+    session.get = (...parts: Parameters<typeof get>) => {
+      if (parts[0] === UNLOCK_ID_KEY) looks += 1;
+      return looks > 1 && parts[0] === UNLOCK_ID_KEY ? new Promise(() => undefined) : get(...parts);
+    };
+    pressShow();
+    press();
+    await waitFor(() => expect(wordsOnPage()).toBe(words));
+    expect(looks).toBe(2);
+    await pastTheLimit();
+    expectWordsStay();
+    expect(copies).toEqual([]);
+  });
+
   it('keeps the words that are shown when the session tells of the lock too late', async () => {
     await showWords();
     await lockUnheard();

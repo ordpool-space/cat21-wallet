@@ -56,10 +56,10 @@ function lockOfWindow(): Promise<'open' | 'locked' | 'unsure'> {
  * stays on the page: the password page could leave no way back to them, and its notice asks for
  * the password of that wallet itself.
  */
-export async function mayShowStoredKey(areShown: boolean) {
+export async function mayShowStoredKey(areShown: () => boolean) {
   const lock = await lockOfWindow();
   if (lock === 'open') return true;
-  if (lock === 'locked' || (!areShown && oldWindow() === null)) askForPassword();
+  if (lock === 'locked' || (!areShown() && oldWindow() === null)) askForPassword();
   return false;
 }
 
