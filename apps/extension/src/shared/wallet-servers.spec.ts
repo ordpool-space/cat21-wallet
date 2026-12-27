@@ -122,7 +122,6 @@ const leftoversTheGuardRefuses = [
   'packages/models/src/network/network.model.ts https://sbtc-emily.com',
   'packages/models/src/network/network.model.ts https://beta.sbtc-emily.com',
   'packages/query/src/bitcoin/clients/bitcoin-client.ts https://api.blockcypher.com/v1/btc/',
-  'packages/query/src/common/market-data/vendors/coingecko-market-data.query.ts https://api.coingecko.com/api/v3/simple/price?ids=',
   'packages/services/src/infrastructure/api/bitflow/bitflow-bff-api.client.ts https://bff.bitflowapis.finance',
   'packages/services/src/infrastructure/api/bns-v2/bns-v2-api.client.ts https://api.bnsv2.com',
 ];
