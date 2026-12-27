@@ -130,6 +130,8 @@ describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', (
     ]);
   });
 
+  it.todo('the windows a request of a site or an agent may open are on this list');
+
   // The wallet has no swap: no swap route, and openSwap is neither registered
   // nor advertised to websites.
   it('the app routes render no swap route and the route table has none', () => {

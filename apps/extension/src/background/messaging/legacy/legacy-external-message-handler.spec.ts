@@ -122,4 +122,6 @@ describe(handleLegacyExternalMethodFormat.name, () => {
       { documentId }
     );
   });
+
+  test.todo('answers a message without an id once, to its page only, and opens no window');
 });

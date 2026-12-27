@@ -1,7 +1,7 @@
 import { bytesToHex } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
 import { requestWindow } from '@tests/unit/request-window';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
 
 import { RpcErrorCode } from '@leather.io/rpc';
 
@@ -167,4 +167,10 @@ describe.each(Object.entries(sites))('a %s request', (method, ask) => {
     ]);
     expect(browser.stored()).toEqual([]);
   });
+});
+
+describe('the page that asked', () => {
+  it.todo('is named to the window of each method that opens one');
+  it.todo('alone hears that its window was closed');
+  it.todo('alone hears the answer of a method that needs no window');
 });
