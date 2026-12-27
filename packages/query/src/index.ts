@@ -1,6 +1,5 @@
 export * from './bitcoin/address/address.utils';
 export * from './bitcoin/address/transactions-by-address.query';
-export * from './bitcoin/balance/btc-blockbook-utxos';
 export * from './bitcoin/clients/bitcoin-client';
 export * from './bitcoin/fees/fee-estimates.query';
 export * from './common/compliance-checker/compliance-checker';

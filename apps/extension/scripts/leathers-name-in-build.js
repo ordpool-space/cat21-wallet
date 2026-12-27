@@ -60,7 +60,6 @@ const exceptions = [
   [/^https:\/\/leather\.io\/(?:contact|learn)$/u, host, { pages: 2, background: 2 }],
   ['https://leather.gitbook.io/developers', host, { pages: 1, background: 1 }],
   [/^https:\/\/chromewebstore\.google\.com\/detail\/leather\//u, host, { pages: 1, background: 1 }],
-  [/^https:\/\/leather-bitcoin-balances\.wallet-6d1\.workers\.dev\//u, host, { pages: 1 }],
   ['https://leather.quicknode-ipfs.com/ipfs/', host, { pages: 1, background: 1 }],
   [
     /^https:\/\/leather\.gitbook\.io\/guides(?:\/transactions\/(?:fees|nonces))?$/u,
