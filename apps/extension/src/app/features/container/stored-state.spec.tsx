@@ -474,3 +474,19 @@ it('the page takes the place of the splash screen', async () => {
   await openWindow();
   expect(document.getElementById('splash-screen')).toBeNull();
 });
+
+describe('a window whose answer comes late', () => {
+  it.todo('says so and writes nothing, and opens by itself once the state is there');
+  it.todo('stays at its page when there is never an answer');
+  it.todo(
+    'stays at its page when the wallet was removed, replaced or given a new password meanwhile'
+  );
+  it.todo('opens with what is stored when it was changed before the read had its turn');
+  it.todo('stays at its page when nobody says what is stored now');
+  it.todo('stays at its page when the answer is an error, or nobody can read it');
+  it.todo(
+    'ends as damaged when the wallet is, and stays so with the sheet open or a removal under way'
+  );
+  it.todo('stays closed after "Reload", whichever comes first');
+  it.todo('opens once a late migration ended');
+});

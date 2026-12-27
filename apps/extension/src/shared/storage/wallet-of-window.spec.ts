@@ -1118,3 +1118,8 @@ it('asks for one lock only, and runs every step whole inside it', async () => {
   expect(browser.local.all()).toEqual({});
   expect(new Set(locks.asked)).toEqual(new Set(['cat21-stored-wallet']));
 });
+
+describe('the late start of a window', () => {
+  it.todo('refuses every write until it is opened');
+  it.todo('reads what is stored once, in its turn, however late that is');
+});

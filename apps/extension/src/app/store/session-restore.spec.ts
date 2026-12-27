@@ -181,3 +181,8 @@ describe('restoreWalletSession', () => {
     expect(store.getState().inMemoryKeys.keys).toEqual({});
   });
 });
+
+describe('the keys of a window that opens late', () => {
+  it.todo('are read when it opens, and not kept from before');
+  it.todo('are not there when the wallet was locked meanwhile, so the password is asked');
+});
