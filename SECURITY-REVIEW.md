@@ -645,12 +645,26 @@ the browser holds it (`tests/specs/cat21/request-windows-ask-nothing.spec.ts`).
   (`use-sync-address-monitor.ts`). The network of a request window is the one the request names,
   so from there a site could choose the server that gets the addresses of all accounts. A
   request window tells the monitor only that notifications were turned off.
-- After a sent `signPsbt` the stored coins count as old, and the next page that shows them reads
-  them again.
+- After a sent `signPsbt` the coins in the window count as old, and the next page that shows them
+  reads them again. When the window closes right after sending, that mark may not be stored, and a
+  page opened within 10 seconds can still show the list from before.
 
 Limits: the window of `open` is one of a site too. An account added, a network changed or
 notifications turned on in it reach the monitor with the next page the person opens. The windows
 of an agent's `cat21_*` calls read the coins they spend.
+
+The window of a site keeps the network its request names for as long as it is open, and pages
+other than the request can open in it:
+
+- The wallet is locked: a click on the logo of the password page leads to Home once the password
+  is entered. Home reads the balance of the current account, at the server of that network.
+- "Forgot password?" on that page restores a wallet in the same window. The search for used
+  accounts then asks for the mainnet addresses of that wallet at the server of that network
+  (`software-key.actions.ts`). When it fails for another wallet than the stored one, only the
+  first account comes back, and the person adds the others by hand.
+
+Without a wallet, the start page in such a window opens a tab for a new or restored wallet and
+closes. The tab has the network of the wallet.
 
 ## Audit metadata
 
