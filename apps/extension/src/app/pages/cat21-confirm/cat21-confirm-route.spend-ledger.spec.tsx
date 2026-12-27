@@ -3118,6 +3118,9 @@ describe('an action an agent asks for and a person confirms', () => {
   const MAY_BE_PUBLISHED =
     'The orderbook did not confirm the ask, so it may or may not be published.';
 
+  const LOCKED_AFTER =
+    'The wallet was locked or reloaded after this was signed, so nothing was sent. Start again.';
+
   /** The wallet's own note of a storage that took too long: no text for a person or an agent. */
   const TIMEOUT_TEXT = 'the storage of the requests did not answer';
 
@@ -3201,7 +3204,17 @@ describe('an action an agent asks for and a person confirms', () => {
     // Its keys come from the unlock the session names while it starts.
     const { keepUnlockId: keepInWindow } = await import('@app/store/unlock-id');
     keepInWindow(stored.get('walletUnlockId'));
-    const { Cat21ConfirmDialogRoute: Page } = await import('./cat21-confirm-route');
+    const { endMissedLock: endInWindow, ...missedLock } = await import('@app/common/missed-lock');
+    const { signWhileUnlocked } = await import('@app/common/assert-signing-own-wallet');
+    const { Cat21ConfirmDialogRoute: ConfirmRoute } = await import('./cat21-confirm-route');
+    /** The password page takes the place of the route after a lock, as `AccountGate` does it. */
+    function Page() {
+      const reason = useSyncExternalStore(
+        missedLock.subscribeToMissedLock,
+        missedLock.missedLockReason
+      );
+      return reason === null ? <ConfirmRoute /> : <p>{reason}</p>;
+    }
     // How often the agent was told something when the person was back, counted before the
     // page they are back on shows.
     let toldWhenLeft: number | null = null;
@@ -3227,6 +3240,12 @@ describe('an action an agent asks for and a person confirms', () => {
     const page = within(container);
     return {
       page,
+      signWhileUnlocked,
+      /** The password was right: the keys come from the unlock of this moment. */
+      unlocked() {
+        keepInWindow(stored.get('walletUnlockId'));
+        act(endInWindow);
+      },
       async approvable() {
         const button = await page.findByTestId('cat21-confirmation-approve', undefined, SETTLED);
         await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false), SETTLED);
@@ -4188,7 +4207,7 @@ describe('an action an agent asks for and a person confirms', () => {
   });
 
   it.each(windows)(
-    '%s, locked while it signs: after the password it is approved once more, and one leaves',
+    '%s, loaded again while it signs: it is approved once more, and one leaves',
     async (_name, { type, payload, leaves, taken }) => {
       const signature = Promise.withResolvers<btc.Transaction>();
       const signNow = mocks.sign.getMockImplementation();
@@ -4214,6 +4233,85 @@ describe('an action an agent asks for and a person confirms', () => {
     },
     40_000
   );
+
+  describe('locked while it signs, and unlocked elsewhere', () => {
+    const dialogs: Record<string, string> = {
+      cat21_mint: RouteUrls.Cat21MintConfirm,
+      cat21_transfer: RouteUrls.Cat21TransferConfirm,
+      cat21_accept_bid: RouteUrls.Cat21AcceptBidConfirm,
+      cat21_place_bid: RouteUrls.Cat21BuyConfirm,
+    };
+
+    /** The first signature is made in one unlock and ends in the next one. */
+    async function approveAndLock(open: Awaited<ReturnType<typeof openWindow>>) {
+      const hasBegun = Promise.withResolvers<void>();
+      const device = Promise.withResolvers<void>();
+      const signNow = mocks.sign.getMockImplementation();
+      // As the real signer: it looks at the lock right before the signature and right after it.
+      mocks.sign.mockImplementation((psbt: Uint8Array, indexes?: number[]) =>
+        open.signWhileUnlocked(
+          { ...MADE_FOR, isAccountNamedByRequest: false, isNetworkNamedBySite: false },
+          async () => {
+            hasBegun.resolve();
+            await device.promise;
+            return signNow?.(psbt, indexes);
+          }
+        )
+      );
+      fireEvent.click(await open.approvable());
+      await hasBegun.promise;
+      stored.set('walletUnlockId', `${walletIdOf(storedRoot())}:the next unlock`);
+      device.resolve();
+      await open.page.findByText(LOCKED_AFTER, undefined, SETTLED);
+    }
+
+    it.each(windows)(
+      '%s of an agent: nothing leaves, it hears so once, and the password brings no second try',
+      async (_name, { type, payload, leaves, taken }) => {
+        leaves().mockImplementation(() => Promise.resolve(taken()));
+        const agent = await agentAsks(type, payload());
+        const open = await openWindow(agent.address);
+        await approveAndLock(open);
+        await waitFor(() => expect(agent.answered).toHaveBeenCalledTimes(1), SETTLED);
+        expect(agent.answered).toHaveBeenCalledWith(
+          resultFor(type, { reason: 'broadcast-failed', detail: `sign-failed: ${LOCKED_AFTER}` })
+        );
+        // The booking comes before the signature, and stays.
+        expect(booked).toHaveLength(1);
+
+        open.unlocked();
+        await open.page.findByTestId('cat21-confirm-expired', undefined, SETTLED);
+        expect(open.page.queryByTestId('cat21-confirmation-approve')).toBeNull();
+        expect(mocks.sign).toHaveBeenCalledTimes(1);
+        expect(leaves()).not.toHaveBeenCalled();
+        expect(toAgent()).toHaveLength(1);
+      },
+      40_000
+    );
+
+    it.each(windows)(
+      '%s by hand: nothing leaves, and approved once more after the password, one leaves',
+      async (_name, { type, payload, leaves, taken }) => {
+        leaves().mockImplementation(() => Promise.resolve(taken()));
+        const open = await openWindow({
+          pathname: dialogs[type],
+          state: { intent: payload(), madeFor: MADE_FOR },
+        });
+        await approveAndLock(open);
+        expect(leaves()).not.toHaveBeenCalled();
+        expect(booked).toHaveLength(1);
+
+        open.unlocked();
+        fireEvent.click(await open.approvable());
+        await waitFor(() => expect(leaves()).toHaveBeenCalledTimes(1), SETTLED);
+        expect(mocks.sign).toHaveBeenCalledTimes(2);
+        // What the first try booked is not taken back.
+        expect(booked).toHaveLength(2);
+        expect(toAgent()).toEqual([]);
+      },
+      40_000
+    );
+  });
 
   it.each([
     ['never answers', () => new Promise<void>(() => undefined), ''],
