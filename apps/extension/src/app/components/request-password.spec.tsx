@@ -81,6 +81,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** The pages with modules of their own, over a new password worker. */
+async function loadPages() {
+  const { workers } = await loadPasswordWorker();
+  return {
+    workers,
+    ...(await import('@app/store/software-keys/software-key.actions')),
+    ...(await import('@app/store/software-keys/software-key.slice')),
+    ...(await import('@app/pages/unlock')),
+    ...(await import('@app/pages/view-secret-key/view-secret-key')),
+    ...(await import('react-redux')),
+    ...(await import('@reduxjs/toolkit')),
+  };
+}
+// The first load compiles them all, which can take longer than a test may. Here no limit runs.
+await loadPages();
+vi.unstubAllGlobals();
+
 interface Stored {
   salt?: string;
   encryptedSecretKey?: string;
@@ -90,13 +107,8 @@ interface Stored {
   secondEntry?: object;
 }
 async function openPage(name: string, stored: Stored) {
-  const { workers } = await loadPasswordWorker();
-  const { keyActions } = await import('@app/store/software-keys/software-key.actions');
-  const { keySlice } = await import('@app/store/software-keys/software-key.slice');
-  const { Unlock } = await import('@app/pages/unlock');
-  const { ViewSecretKey } = await import('@app/pages/view-secret-key/view-secret-key');
-  const { Provider } = await import('react-redux');
-  const { configureStore } = await import('@reduxjs/toolkit');
+  const { workers, keyActions, keySlice, Unlock, ViewSecretKey, Provider, configureStore } =
+    await loadPages();
   const { secondEntry } = stored;
   const storedIds = secondEntry ? [fingerprint, 'ffffffff'] : [fingerprint];
   // As it comes back from the storage.
