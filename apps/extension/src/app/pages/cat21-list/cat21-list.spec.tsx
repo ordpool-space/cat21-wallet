@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
+import '@tests/unit/jsdom-bytes';
+
 import { MemoryRouter } from 'react-router';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import capturedAnswer from '../../../../../../packages/services/src/infrastructure/api/cat21-ord/__fixtures__/address-with-cats.json';
 import { Cat21List } from './cat21-list';
 
 /** The states of the list of cats, which the page and the home tab show. */
@@ -96,6 +99,27 @@ describe(Cat21List, () => {
     const name = await screen.findByTestId(`cat21-list-cat-name-${catId}`);
     await vi.waitFor(() => expect(name.textContent).toBe('Cat\u00a0#7'));
     expect(askedAddresses()).toEqual([ordinalsAddress, paymentAddress]);
+  });
+
+  // ord.cat21.space's answer to GET /address/bc1p85ra9kv6a48yvk4mq4hx08wxk6t32tdjw9ylahergexkymsc3uwsdrx6sh,
+  // in the repo since 2026-07-20. The schema and the reading are the wallet's own.
+  it('lists exactly the cats that a captured answer of cat21-ord names, in its order', async () => {
+    const { ordAddressCat21sSchema } =
+      await vi.importActual<typeof import('@leather.io/services')>('@leather.io/services');
+    const { fetchCatIdsAtAddress } = await vi.importActual<
+      typeof import('@shared/cat21/cat21-ord-cats')
+    >('@shared/cat21/cat21-ord-cats');
+    const client = {
+      fetchAddressCat21s: () => Promise.resolve(ordAddressCat21sSchema.parse(capturedAnswer)),
+    };
+    mocks.idsAt.mockImplementation((_, address) =>
+      address === ordinalsAddress ? fetchCatIdsAtAddress(client, address) : Promise.resolve([])
+    );
+    show();
+    const cards = await screen.findAllByTestId(/^cat21-list-card-/);
+    expect(cards.map(card => card.dataset.testid)).toEqual(
+      capturedAnswer.cats.map(key => `cat21-list-card-${key.slice(0, 64)}`)
+    );
   });
 
   it.each(['testnet', 'signet'])('asks for nothing on %s and says why', mode => {
