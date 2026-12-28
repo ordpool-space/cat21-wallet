@@ -3080,8 +3080,6 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
   const stacksScreensWithGuide = [
     'src/app/components/fees-row/components/fees-row.layout.tsx',
     'src/app/features/dialogs/edit-nonce-dialog/edit-nonce-dialog.tsx',
-    'src/app/features/rpc-stacks-transaction-request/rpc-transaction-request.layout.tsx',
-    'src/app/pages/rpc-stx-transfer-stx/rpc-stx-transfer-stx.tsx',
   ];
 
   it('no screen leads to a guide of Leather, except the listed Stacks screens', () => {
@@ -3946,14 +3944,9 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
       // The Stacks method of the same name (@stacks/transactions), here and below.
       { file: 'app/common/hooks/use-submit-stx-transaction.ts', ways: ['client'] },
       {
-        file: 'app/common/transactions/stacks/stacks-broadcast-transaction.ts',
-        ways: ['client'],
-      },
-      {
         file: 'app/features/stacks-transaction-request/hooks/use-legacy-stacks-broadcast-transaction.tsx',
         ways: ['client'],
       },
-      { file: 'app/query/sbtc/sponsored-transactions.query.ts', ways: ['request'] },
       { file: 'background/background.ts', ways: ['post', 'module'] },
       { file: 'background/cat21/post-transaction.ts', ways: ['post', 'url', 'request'] },
       { file: 'shared/cat21/send-messages.ts', ways: ['port'] },
@@ -5425,7 +5418,6 @@ describe('a window writes only the wallet it was opened with', () => {
     ]);
     // Each file that signs with a key of a window goes through the check before and after.
     expect(filesWith(/\bsignWhileUnlocked\(signedFor, /u)).toEqual([
-      'app/features/stacks-message-signer/use-sign-stacks-message.ts',
       'app/store/transactions/transaction.hooks.ts',
     ]);
   });
@@ -5436,23 +5428,17 @@ describe('a window writes only the wallet it was opened with', () => {
       'app/store/accounts/blockchain/bitcoin/bitcoin-keychain.ts',
       'app/store/accounts/blockchain/bitcoin/bitcoin.hooks.ts',
     ]);
-    expect(filesWith(/\buseMessageSignerStacksSoftwareWallet\b/u)).toEqual([
-      'app/features/stacks-message-signer/stacks-message-signing.utils.ts',
-      'app/features/stacks-message-signer/use-sign-stacks-message.ts',
-    ]);
+    expect(filesWith(/\buseMessageSignerStacksSoftwareWallet\b/u)).toEqual([]);
     expect(filesWith(/\bmakeAuthResponse\b/u)).toEqual([]);
     expect(filesWith(/\b(?:stxPrivateKey|dataPrivateKey|appsKey)\b/u)).toEqual([
-      'app/features/stacks-message-signer/stacks-message-signing.utils.ts',
       'app/store/accounts/blockchain/stacks/stacks-account.models.ts',
       'app/store/accounts/blockchain/stacks/stacks-account.selectors.ts',
       'app/store/transactions/transaction.hooks.ts',
     ]);
     expect(filesWith(/\bprivateKey\b/u)).toEqual([
-      'app/features/stacks-message-signer/stacks-message-signing.utils.ts',
       'app/store/accounts/blockchain/bitcoin/bitcoin-keychain.ts',
       'app/store/accounts/blockchain/stacks/stacks-account.selectors.ts',
       'background/cat21/key-access.ts',
-      'shared/crypto/sign-message.ts',
     ]);
     expect(filesWith(/\bselectRootKeychains?\b/u)).toEqual([
       'app/store/accounts/blockchain/bitcoin/bitcoin-keychain.ts',

@@ -1,28 +1,11 @@
-import type { AccountId, StxBalance } from '@leather.io/models';
+import type { AccountId } from '@leather.io/models';
 import type { AddressQuotedStxBalance } from '@leather.io/services';
 import { StxAvatarIcon } from '@leather.io/ui';
 
-import {
-  useStxAccountBalance,
-  useStxAddressBalance,
-} from '@app/query/stacks/balance/stx-balance.hooks';
+import { useStxAccountBalance } from '@app/query/stacks/balance/stx-balance.hooks';
 
 import { CryptoAssetItemError } from '../crypto-asset-item/crypto-asset-item-error';
 import { CryptoAssetItemPlaceholder } from '../crypto-asset-item/crypto-asset-item-placeholder';
-
-interface StxBalanceLoaderProps {
-  address: string;
-  children(
-    balance: StxBalance,
-    isLoading: boolean,
-    isLoadingAdditionalData: boolean
-  ): React.ReactNode;
-}
-export function StxBalanceLoader({ address, children }: StxBalanceLoaderProps) {
-  const balance = useStxAddressBalance(address);
-  if (!balance.value) return;
-  return children(balance.value.stx, balance.state !== 'success', balance.state !== 'success');
-}
 
 interface StxAssetItemBalanceLoaderProps {
   accountId: AccountId;

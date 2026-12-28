@@ -1,23 +1,20 @@
 // @vitest-environment jsdom
 /**
  * @test-kind integration
- * Real:   the hooks that sign a Stacks transaction and message, the check of the stored wallet and its unlock
- * Faked:  chrome.storage, the lock manager, the account, the makers of the signatures, the way back to the site
+ * Real:   the hook that signs a Stacks transaction, the check of the stored wallet and its unlock
+ * Faked:  chrome.storage, the lock manager, the account, the way back to the site
  * Proves: a site gets no Stacks signature of a wallet that is locked or was locked meanwhile
  */
 import '@tests/unit/jsdom-bytes';
 
 import { deserializeTransaction, makeUnsignedSTXTokenTransfer } from '@stacks/transactions';
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { cleanup, renderHook } from '@testing-library/react';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
 import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const ID = 'walletUnlockId';
 const mocks = vi.hoisted(() => ({
-  /** Runs as the signature is made. */
-  whileSigning: () => undefined,
-  signed: vi.fn<() => void>(),
   toSite: vi.fn<(signature: unknown) => void>(),
   error: vi.fn<(message: string) => void>(),
 }));
@@ -25,17 +22,11 @@ const account = {
   type: 'software',
   stxPrivateKey: `${'01'.repeat(32)}01`,
 };
-function sign<T>(signature: T) {
-  mocks.signed();
-  mocks.whileSigning();
-  return signature;
-}
 vi.mock('@shared/utils', async importOriginal => ({
   ...(await importOriginal<object>()),
   createDelay: () => () => Promise.resolve(),
 }));
 vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => undefined } }));
-vi.mock('@shared/crypto/sign-message', () => ({ signMessage: () => sign('a signature') }));
 vi.mock('react-redux', async importOriginal => ({
   ...(await importOriginal<object>()),
   useSelector: () => ({ fingerprint: 'aabbccdd', accountIndex: 0 }),
@@ -84,7 +75,6 @@ let browser: ReturnType<typeof browserStorage>;
 beforeEach(async () => {
   vi.resetModules();
   vi.clearAllMocks();
-  mocks.whileSigning = () => undefined;
   Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
   browser = browserStorage({
     local: { 'persist:root': storedRoot() },
@@ -117,23 +107,9 @@ const requests: Record<string, () => Promise<void>> = {
     const signed = await result.current(deserializeTransaction(unsigned.serialize()));
     mocks.toSite(signed);
   },
-  async 'a message'() {
-    const { useSignStacksMessage } = await import(
-      '@app/features/stacks-message-signer/use-sign-stacks-message'
-    );
-    const { result } = renderHook(() =>
-      useSignStacksMessage({
-        onSignMessageCompleted: mocks.toSite,
-        onSignMessageCancelled: () => undefined,
-      })
-    );
-    await act(async () => {
-      await result.current.signMessage({ messageType: 'utf8', message: 'I am here' });
-    });
-  },
 };
 
-describe.each(Object.entries(requests))('%s for Stacks', (what, approve) => {
+describe.each(Object.entries(requests))('%s for Stacks', (_name, approve) => {
   it('goes to the site from an open wallet', async () => {
     await approve();
     expect(mocks.toSite).toHaveBeenCalledTimes(1);
@@ -145,7 +121,6 @@ describe.each(Object.entries(requests))('%s for Stacks', (what, approve) => {
   ])('is not signed once the wallet %s', async (_, unlockId) => {
     await browser.session.put({ [ID]: unlockId });
     await approve().catch(() => undefined);
-    expect(mocks.signed).not.toHaveBeenCalled();
     expect(mocks.toSite).not.toHaveBeenCalled();
   });
 
@@ -160,6 +135,5 @@ describe.each(Object.entries(requests))('%s for Stacks', (what, approve) => {
     await approve().catch(() => undefined);
     expect(looks).toBe(2);
     expect(mocks.toSite).not.toHaveBeenCalled();
-    expect(mocks.signed).toHaveBeenCalledTimes(what === 'a transaction' ? 0 : 1);
   });
 });

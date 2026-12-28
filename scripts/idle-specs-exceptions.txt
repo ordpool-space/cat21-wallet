@@ -22,13 +22,6 @@ apps/extension/tests/specs/manage-tokens/manage-tokens.spec.ts|*|stacks
 apps/extension/tests/specs/manage-transaction/manage-transaction.spec.ts|*|stacks
 apps/extension/tests/specs/network/add-network.spec.ts|*|feature removed
 apps/extension/tests/specs/onboarding/onboarding.spec.ts|Onboarding an existing user > Address generation > Stacks > that restoring a wallet generates the correct stacks address|stacks
-apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-call-contract.spec.ts|*|stacks
-apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-deploy-contract.spec.ts|*|stacks
-apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-message-signing.spec.ts|*|stacks
-apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-sign-transaction.spec.ts|*|stacks
-apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-transfer-sip10-ft.spec.ts|*|stacks
-apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-transfer-sip9-nft.spec.ts|*|stacks
-apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-transfer-stx.spec.tsx|*|stacks
 apps/extension/tests/specs/send/send-sip10.spec.ts|*|stacks
 apps/extension/tests/specs/send/send-stx.spec.ts|*|stacks
 apps/extension/tests/specs/token-details/token-details.spec.ts|*|red, needs repair

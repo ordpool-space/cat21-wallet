@@ -108,8 +108,6 @@ const uncheckedAddresses: Record<string, { addresses: string[]; from: string }> 
     addresses: ['img'],
     from: 'the picture of a message in the bundled config',
   },
-  'apps/extension/src/app/features/rpc-stacks-transaction-request/rpc-transaction-request.layout.tsx':
-    { addresses: ['helpUrl'], from: 'a fixed address of each caller' },
   'apps/extension/src/app/pages/cat21-list/cat21-list.tsx': {
     addresses: ['imageSrc'],
     from: 'the picture of a cat the wallet draws',

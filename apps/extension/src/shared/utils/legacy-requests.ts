@@ -50,7 +50,7 @@ export type CommonSignaturePayload = ReplaceTypes<
     network: StacksNetwork;
   }
 >;
-export type TransactionPayload = ContractCallPayload | ContractDeployPayload | STXTransferPayload;
+type TransactionPayload = ContractCallPayload | ContractDeployPayload | STXTransferPayload;
 
 export function getLegacyTransactionPayloadFromToken(requestToken: string) {
   const token = decodeToken(requestToken);

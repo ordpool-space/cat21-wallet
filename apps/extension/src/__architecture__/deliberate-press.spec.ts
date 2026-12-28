@@ -30,13 +30,6 @@ const windows: Record<string, string> = {
   RpcSendTransfer: 'pages/rpc-send-transfer/rpc-send-transfer.routes.tsx',
   RpcSignBip322Message: 'pages/rpc-sign-bip322-message/rpc-sign-bip322-message.tsx',
   RpcSignPsbt: 'pages/rpc-sign-psbt/rpc-sign-psbt.tsx',
-  RpcStacksSignature: 'pages/rpc-sign-stacks-message/rpc-sign-stacks-message.tsx',
-  RpcStxCallContract: 'pages/rpc-stx-call-contract/rpc-stx-call-contract.routes.tsx',
-  RpcStxDeployContract: 'pages/rpc-stx-deploy-contract/rpc-stx-deploy-contract.routes.tsx',
-  RpcStxSignTransaction: 'pages/rpc-stx-sign-transaction/rpc-stx-sign-transaction.routes.tsx',
-  RpcStxTransferSip10Ft: 'pages/rpc-stx-transfer-sip10-ft/rpc-stx-transfer-sip10-ft.routes.tsx',
-  RpcStxTransferSip9Nft: 'pages/rpc-stx-transfer-sip9-nft/rpc-stx-transfer-sip9-nft.routes.tsx',
-  RpcStxTransferStx: 'pages/rpc-stx-transfer-stx/rpc-stx-transfer-stx.routes.tsx',
 };
 /** `open` shows the wallet's home page to a site that asks for it, and approves nothing. */
 const windowsWithoutApproval = ['Home'];
@@ -44,20 +37,9 @@ const windowsWithoutApproval = ['Home'];
 /** What the background opens a window from. */
 const openers = [
   'background/cat21/popup-bridge.ts',
-  ...[
-    'get-addresses',
-    'open',
-    'send-transfer',
-    'sign-message',
-    'sign-psbt',
-    'sign-stacks-message',
-    'stx-call-contract',
-    'stx-deploy-contract',
-    'stx-sign-transaction',
-    'stx-transfer-sip10-ft',
-    'stx-transfer-sip9-nft',
-    'stx-transfer-stx',
-  ].map(name => `background/messaging/rpc-methods/${name}.ts`),
+  ...['get-addresses', 'open', 'send-transfer', 'sign-message', 'sign-psbt'].map(
+    name => `background/messaging/rpc-methods/${name}.ts`
+  ),
 ];
 
 /**
@@ -102,11 +84,9 @@ const notApproving: Record<string, Record<string, string[]>> = {
   },
   'refuses, goes back or closes': {
     'components/balance/btc-balance-not-known.tsx': ['() => onReject()'],
-    'components/broadcast-error-dialog/broadcast-error-dialog.tsx': ["() => navigate('..')"],
     'components/connect-account/connect-account.layout.tsx': ['() => void userDenies()'],
     'components/rpc-transaction-request/get-transaction-actions.tsx': ['onCancel'],
     'features/cat21-confirmation/cat21-confirmation-dialog.tsx': ['onReject'],
-    'features/dialogs/edit-nonce-dialog/components/edit-nonce-form.tsx': ['onClose'],
     'features/dialogs/taproot-utxo-warning-dialog/taproot-utxo-warning-dialog.tsx': [
       '() => call.end({ userAcceptedRisk: false })',
     ],
@@ -119,7 +99,6 @@ const notApproving: Record<string, Record<string, string[]>> = {
       ["() => navigate('../../')"],
     'features/ledger/generic-steps/public-key-mismatch/public-key-mismatch.layout.tsx': ['onClose'],
     'features/message-signer/stacks-sign-message-action.tsx': ['onSignMessageCancel'],
-    'features/nonce-editor/nonce-editor.tsx': ['onCancel'],
     'features/plain-send-coins/plain-send-coins-notice.tsx': ['() => onReject()'],
     'features/psbt-signer/psbt-signer.tsx': ['onCancelClick'],
     'pages/cat21-confirm/cat21-confirm-route.tsx': ['() => void leave()'],
@@ -129,7 +108,6 @@ const notApproving: Record<string, Record<string, string[]>> = {
     'components/balance/balance-not-known-line.tsx': ['() => onRetry()'],
     'components/balance/btc-balance-not-known.tsx': ['() => balance.retry()'],
     'components/balance/unchecked-coins-line.tsx': ['() => retry()'],
-    'components/crypto-asset-item/crypto-asset-item-error.tsx': ['onRefetch'],
     'features/cat21-confirmation/cat21-cat-unit-notice.tsx': ['onTryAgain'],
     'features/cat21-confirmation/cat21-confirmation-dialog.tsx': ['onTryAgain'],
     'features/cat21-confirmation/cat21-funding-notice.tsx': ['onTryAgain'],
@@ -169,18 +147,8 @@ const notApproving: Record<string, Record<string, string[]>> = {
     'features/cat21-confirmation/cat21-cat-unit-notice.tsx': ['() => openInNewTab(href)'],
     'features/cat21-confirmation/cat21-coin-content-line.tsx': ['() => openInNewTab(href)'],
     'features/cat21-confirmation/cat21-counted-list.tsx': ['() => openInNewTab(href)'],
-    'features/dialogs/edit-nonce-dialog/edit-nonce-dialog.tsx': ['() => openInNewTab(url)'],
     'features/psbt-signer/components/psbt-inputs-and-outputs/components/psbt-input-output-item.layout.tsx':
       ["() => handleOpenTxLink({ txid: txIdHoverLabel ?? '', })"],
-    'features/rpc-stacks-transaction-request/rpc-transaction-request.layout.tsx': [
-      'e => { e.preventDefault(); onClickRequestedByLink(method); }',
-    ],
-    'features/rpc-stacks-transaction-request/stacks/contract-call/contract-call-details.layout.tsx':
-      ['onClickContractAddress'],
-    'features/rpc-stacks-transaction-request/stacks/contract-call/function-arguments/function-argument-item.tsx':
-      [
-        "() => openInNewTab( getStacksExplorerLink({ mode: networkMode, type: 'address', value, isNakamoto: isNakamotoTestnet, }) )",
-      ],
     'pages/rpc-get-addresses/rpc-get-addresses.tsx': ['focusInitiatingTab'],
     'pages/rpc-send-transfer/rpc-send-transfer.tsx': [
       "e => { e.preventDefault(); analytics.track('user_clicked_requested_by_link', { endpoint: 'sendTransfer', }); focusTabAndWindow(tabId); }",
@@ -205,13 +173,10 @@ const notApproving: Record<string, Record<string, string[]>> = {
     'features/message-signer/hash-drawer.tsx': [
       "() => { setDisplayHash(showHash ? '' : hash); setShowHash(!showHash); }",
     ],
-    'features/nonce-editor/nonce-item.tsx': ['onEditNonce'],
     'features/psbt-signer/components/psbt-request-details-section-header.tsx': [
       '() => onSetShowDetails(!showDetails)',
     ],
     'features/psbt-signer/components/shortened-text.tsx': ['() => setIsOpen(!isOpen)'],
-    'features/rpc-stacks-transaction-request/stacks/contract-call/function-arguments/function-argument-item.tsx':
-      ['() => setIsExpanded(!isExpanded)'],
     'pages/cat21-confirm/cat21-confirm-route.tsx': ['() => setPickerOpen(true)'],
   },
   'changes what is asked for, which the approval then shows': {
@@ -219,15 +184,12 @@ const notApproving: Record<string, Record<string, string[]>> = {
       '() => onSelectAccount({ fingerprint, accountIndex })',
     ],
     'features/cat21-confirmation/cat21-funding-picker.tsx': ['() => onPick(card.outpoint)'],
-    'features/dialogs/edit-nonce-dialog/components/edit-nonce-form.tsx': ['onSubmit'],
-    'features/dialogs/edit-nonce-dialog/edit-nonce-dialog.tsx': ['onSubmit'],
     'features/dialogs/switch-account-sheet/switch-account-sheet.tsx': ['onCreateAccount'],
     'features/fee-editor/components/custom-fee-item.tsx': ['() => onSetSelectedFee(fee)'],
     'features/fee-editor/components/fee-item.tsx': [
       '() => { setIsTouched(true); onSetSelectedFee(fee); }',
     ],
     'features/fee-editor/fee-editor.tsx': ['onSave'],
-    'features/nonce-editor/nonce-editor.tsx': ['onSave'],
   },
 };
 

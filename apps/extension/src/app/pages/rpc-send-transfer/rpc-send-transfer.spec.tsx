@@ -40,14 +40,11 @@ vi.mock('@app/features/plain-send-coins/use-plain-send-coins', () => ({
 vi.mock('@app/features/plain-send-coins/plain-send-coins-notice', () => ({
   PlainSendCoinsNotice: () => null,
 }));
-vi.mock(
-  '@app/features/rpc-stacks-transaction-request/signing-account-card/signing-account-card',
-  () => ({
-    SigningAccountCard: ({ unchecked: given }: { unchecked?: unknown }) => (
-      <pre data-testid="card-unchecked">{JSON.stringify(given)}</pre>
-    ),
-  })
-);
+vi.mock('@app/components/rpc-transaction-request/signing-account-card', () => ({
+  SigningAccountCard: ({ unchecked: given }: { unchecked?: unknown }) => (
+    <pre data-testid="card-unchecked">{JSON.stringify(given)}</pre>
+  ),
+}));
 vi.mock('@app/features/fee-editor/fee-editor.context', () => ({
   useFeeEditorContext: () => ({
     availableBalance: createMoney(7_000, 'BTC'),

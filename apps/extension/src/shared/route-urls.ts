@@ -117,22 +117,12 @@ export enum RouteUrls {
   RpcSendTransferConfirmation = '/send-transfer/confirm',
   RpcSendTransferSummary = '/send-transfer/summary',
   RpcSignBip322Message = '/sign-bip322-message',
-  RpcStacksSignature = '/sign-stacks-message',
 
   // Shared legacy and rpc request routes
   RequestError = '/request-error',
   UnauthorizedRequest = '/unauthorized-request',
 
-  // Request routes stacks
-  RpcStxSignTransaction = '/stx-sign-transaction',
-  RpcStxCallContract = '/stx-call-contract',
-  RpcStxDeployContract = '/stx-deploy-contract',
-  RpcStxTransferStx = '/stx-transfer-stx',
-  RpcStxTransferSip9Nft = '/stx-transfer-sip9-nft',
-  RpcStxTransferSip10Ft = '/stx-transfer-sip10-ft',
-
   // New rpc routes for Approver UX
   FeeEditor = 'edit-fee',
-  NonceEditor = 'edit-nonce',
   BroadcastError = 'broadcast-error',
 }

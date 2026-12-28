@@ -46,16 +46,6 @@ const exceptions: [string, string, string][] = [
   ],
   ['apps/extension/src/app/query/stacks/stacks-client.ts', 'Leather', stacksReason],
   [
-    'apps/extension/src/app/features/rpc-stacks-transaction-request/rpc-transaction-request.layout.tsx',
-    'https://leather.io/guides',
-    stacksReason,
-  ],
-  [
-    'apps/extension/src/app/pages/rpc-stx-transfer-stx/rpc-stx-transfer-stx.tsx',
-    'https://leather.io/guides/send-stacks-from-app',
-    stacksReason,
-  ],
-  [
     'apps/extension/src/app/components/fees-row/components/fees-row.layout.tsx',
     'https://leather.gitbook.io/guides/transactions/fees',
     stacksReason,

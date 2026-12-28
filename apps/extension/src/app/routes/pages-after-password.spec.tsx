@@ -138,47 +138,12 @@ const outcomes: Record<string, Outcome> = {
     '/set-password',
     '/sign-in',
     '/cat21-accept-bid-confirm',
-    '/stx-call-contract/edit-nonce',
-    '/stx-call-contract/broadcast-error',
-    '/stx-deploy-contract/edit-nonce',
-    '/stx-deploy-contract/broadcast-error',
-    '/stx-sign-transaction/edit-nonce',
-    '/stx-sign-transaction/broadcast-error',
-    '/stx-transfer-sip9-nft/edit-nonce',
-    '/stx-transfer-sip9-nft/broadcast-error',
-    '/stx-transfer-sip10-ft/edit-nonce',
-    '/stx-transfer-sip10-ft/broadcast-error',
-    '/stx-transfer-stx/edit-nonce',
-    '/stx-transfer-stx/broadcast-error',
     '/sign-psbt/summary',
     '/no-such-page'
   ),
   // The wallet opens these with a request in the address. Without one they have nothing to show.
-  ...each(
-    'the error page',
-    '/get-addresses',
-    '/sign-bip322-message',
-    '/sign-psbt',
-    '/sign-stacks-message',
-    '/stx-sign-transaction/edit-tx-nonce'
-  ),
-  ...each(
-    'the error page, and closes',
-    '/send-transfer',
-    '/send-transfer/edit-fee',
-    '/stx-call-contract',
-    '/stx-call-contract/edit-fee',
-    '/stx-deploy-contract',
-    '/stx-deploy-contract/edit-fee',
-    '/stx-sign-transaction',
-    '/stx-sign-transaction/edit-fee',
-    '/stx-transfer-sip9-nft',
-    '/stx-transfer-sip9-nft/edit-fee',
-    '/stx-transfer-sip10-ft',
-    '/stx-transfer-sip10-ft/edit-fee',
-    '/stx-transfer-stx',
-    '/stx-transfer-stx/edit-fee'
-  ),
+  ...each('the error page', '/get-addresses', '/sign-bip322-message', '/sign-psbt'),
+  ...each('the error page, and closes', '/send-transfer', '/send-transfer/edit-fee'),
 };
 
 const stepsOfMessage = [
@@ -201,7 +166,6 @@ const stepsOfTransaction = [
 ];
 /** The steps with a Ledger, at each page that signs. */
 const signing = [
-  { address: '/sign-stacks-message', steps: stepsOfMessage },
   ...[
     '/send/btc',
     '/send/btc/choose-fee',
@@ -210,12 +174,6 @@ const signing = [
     '/send-transfer',
     '/sign-bip322-message',
     '/sign-psbt',
-    '/stx-call-contract',
-    '/stx-deploy-contract',
-    '/stx-sign-transaction',
-    '/stx-transfer-sip9-nft',
-    '/stx-transfer-sip10-ft',
-    '/stx-transfer-stx',
   ].map(address => ({ address, steps: stepsOfTransaction })),
 ];
 

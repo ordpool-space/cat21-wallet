@@ -19,16 +19,6 @@ import { openHandler } from './rpc-methods/open';
 import { sendTransferHandler } from './rpc-methods/send-transfer';
 import { signMessageHandler } from './rpc-methods/sign-message';
 import { signPsbtHandler } from './rpc-methods/sign-psbt';
-/* HACK -- Cat21: Stacks RPC handler imports dropped per ADR-1 + ADR-7. Source files
- * remain in ./rpc-methods/ for upstream-merge sanity; only the imports + registrations
- * are removed. Methods reaching the message handler will return METHOD_NOT_FOUND.
- * import { stxSignMessageHandler, stxSignStructuredMessageHandler } from './rpc-methods/sign-stacks-message';
- * import { stxCallContractHandler } from './rpc-methods/stx-call-contract';
- * import { stxDeployContractHandler } from './rpc-methods/stx-deploy-contract';
- * import { stxSignTransactionHandler } from './rpc-methods/stx-sign-transaction';
- * import { stxTransferSip9NftHandler } from './rpc-methods/stx-transfer-sip9-nft';
- * import { stxTransferSip10FtHandler } from './rpc-methods/stx-transfer-sip10-ft';
- * import { stxTransferStxHandler } from './rpc-methods/stx-transfer-stx'; */
 import { supportedMethodsHandler } from './rpc-methods/supported-methods';
 /* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Original:
  * `import { getTabIdFromPort, listenForOriginTabClose } from './rpc-request-utils';`
@@ -112,17 +102,4 @@ registerRpcRequestHandler(...openHandler);
 registerRpcRequestHandler(...sendTransferHandler);
 registerRpcRequestHandler(...signMessageHandler);
 registerRpcRequestHandler(...signPsbtHandler);
-/* HACK -- Cat21: Stacks RPC handler registrations dropped per ADR-1 + ADR-7. The
- * imports above are also commented out; both must move together. If upstream adds a
- * new stx* method, this block conflicts on merge — that's intentional, the resolver
- * leaves the new handler unregistered.
- * registerRpcRequestHandler(...stxCallContractHandler);
- * registerRpcRequestHandler(...stxDeployContractHandler);
- * registerRpcRequestHandler(...stxGetAddressesHandler);
- * registerRpcRequestHandler(...stxSignMessageHandler);
- * registerRpcRequestHandler(...stxSignStructuredMessageHandler);
- * registerRpcRequestHandler(...stxSignTransactionHandler);
- * registerRpcRequestHandler(...stxTransferSip9NftHandler);
- * registerRpcRequestHandler(...stxTransferSip10FtHandler);
- * registerRpcRequestHandler(...stxTransferStxHandler); */
 registerRpcRequestHandler(...supportedMethodsHandler);

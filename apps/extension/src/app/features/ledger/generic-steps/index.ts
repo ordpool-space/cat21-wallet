@@ -1,4 +1,3 @@
-export * from './approve-ledger-operation/approve-ledger-operation.layout';
 export * from './checking-app-version/checking-app-version';
 export * from './connect-device/connect-ledger-error';
 export * from './connect-device/connect-ledger-error.layout';

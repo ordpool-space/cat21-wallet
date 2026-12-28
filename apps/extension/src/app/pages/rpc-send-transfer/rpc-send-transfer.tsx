@@ -26,6 +26,7 @@ import { DroppedChangeLine } from '@app/components/dropped-change-line';
 import { EarlierTryNotice } from '@app/components/earlier-try-notice';
 import { FormError } from '@app/components/form-error';
 import { BackgroundOverlay } from '@app/components/loading-overlay';
+import { SigningAccountCard } from '@app/components/rpc-transaction-request/signing-account-card';
 import { TransactionActionsTitle } from '@app/components/rpc-transaction-request/transaction-actions-title';
 import { TransactionError } from '@app/components/rpc-transaction-request/transaction-error';
 import { TransactionHeader } from '@app/components/rpc-transaction-request/transaction-header';
@@ -47,7 +48,6 @@ import { heldForShortfall } from '@app/features/plain-send-coins/plain-send-fees
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 // HACK -- Cat21: says that the request ended, and names the network when it is not mainnet.
 import { PsbtRefusal, PsbtRequestNetwork } from '@app/features/psbt-signer/psbt-request-network';
-import { SigningAccountCard } from '@app/features/rpc-stacks-transaction-request/signing-account-card/signing-account-card';
 // HACK -- Cat21: why "Approve" has to be clicked again, and for which fee.
 import { ChangedFee } from '@app/features/shown-fee/changed-fee';
 // HACK -- Cat21: "Approve" waits until the end of the page was in the window.

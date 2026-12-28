@@ -79,17 +79,10 @@ const requestPages: string[] = [
   RouteUrls.RpcSignPsbt,
   RouteUrls.RpcSendTransfer,
   RouteUrls.RpcSignBip322Message,
-  RouteUrls.RpcStacksSignature,
-  RouteUrls.RpcStxSignTransaction,
-  RouteUrls.RpcStxCallContract,
-  RouteUrls.RpcStxDeployContract,
-  RouteUrls.RpcStxTransferStx,
-  RouteUrls.RpcStxTransferSip9Nft,
-  RouteUrls.RpcStxTransferSip10Ft,
 ];
 
 /** The parts of an address that open over its page. */
-const sheetsOverPage: string[] = [RouteUrls.FeeEditor, RouteUrls.EditNonce];
+const sheetsOverPage: string[] = [RouteUrls.FeeEditor];
 
 /** The form each of these confirmations comes from. */
 const formOfConfirmation: Record<string, RouteUrls> = {

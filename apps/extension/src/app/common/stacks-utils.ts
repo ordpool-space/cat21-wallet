@@ -34,14 +34,6 @@ export function stacksValue({
   }${withTicker ? ' STX' : ''}`;
 }
 
-export function ftDecimals(value: number | string | BigNumber, decimals: number) {
-  const amount = initBigNumber(value);
-  return amount
-    .shiftedBy(-decimals)
-    .toNumber()
-    .toLocaleString('en-US', { maximumFractionDigits: decimals });
-}
-
 export function ftUnshiftDecimals(value: number | string | BigNumber, decimals: number) {
   const amount = initBigNumber(value);
   return amount.shiftedBy(decimals).toString(10);

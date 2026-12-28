@@ -163,7 +163,6 @@ const withoutAsTyped: Record<string, [names: string[], reason: string]> = {
     ['Input.Field'],
     fee,
   ],
-  'apps/extension/src/app/features/nonce-editor/nonce-input.tsx': [['Input.Field'], nonce],
   'apps/extension/src/app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.tsx': [
     ['Cat21FormField'],
     'cat21-form-field.tsx gives them to its text area',

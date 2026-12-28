@@ -7,10 +7,6 @@ import type { SupportedBlockchains } from '@leather.io/models';
 
 import { BitcoinInputSigningConfig } from '@shared/crypto/bitcoin/signer-config';
 import { RouteUrls } from '@shared/route-urls';
-import {
-  type UnsignedMessage,
-  toSerializableUnsignedMessage,
-} from '@shared/signature/signature-types';
 
 import { immediatelyAttemptLedgerConnection } from './use-when-reattempt-ledger-connection';
 
@@ -51,14 +47,6 @@ export function useLedgerNavigate() {
             backgroundLocation: { pathname: RouteUrls.Home },
             fromLocation,
           },
-        });
-      },
-
-      toConnectAndSignMessageStep(message: UnsignedMessage) {
-        return navigate(RouteUrls.ConnectLedger, {
-          replace: true,
-          // Unsigned messages may contain unserializable data, such as bigint
-          state: { ...toSerializableUnsignedMessage(message) },
         });
       },
 

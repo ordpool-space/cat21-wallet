@@ -27,8 +27,8 @@ interface SigningAccountCardProps {
   fiatBalance: Money | null;
   isLoadingBalance: boolean;
   /* HACK -- Cat21: the BTC coins the cat probe could not check; while there
-     are any, the card reads "Unknown" with why. Required, so a BTC caller
-     cannot forget it; the Stacks cards pass none. */
+     are any, the card reads "Unknown" with why. Required, so a caller
+     cannot forget it. */
   unchecked: readonly { cause: string }[];
 }
 export function SigningAccountCard({
