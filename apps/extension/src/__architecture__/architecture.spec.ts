@@ -3090,6 +3090,26 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     ).toEqual(stacksScreensWithGuide);
   });
 
+  it('nothing new of the app asks whether Stacks is switched off', () => {
+    // Each switch hides a piece of Stacks that is still there and goes with it, so the list
+    // only shrinks. The import counts too.
+    const app = findFiles([join(EXTENSION_ROOT, 'src/app')], SOURCE_EXTS)
+      .filter(file => !/\.spec\.tsx?$/u.test(file))
+      .map(file => relative(EXTENSION_ROOT, file));
+    const mentions = app
+      .map(file => [file, code(file).match(/\bstacksSwitchedOff\b/gu)?.length ?? 0] as const)
+      .filter(([, count]) => count > 0);
+    expect(Object.fromEntries(mentions)).toEqual({
+      'src/app/components/generic-error/generic-error.layout.tsx': 2,
+      'src/app/features/activity-list/activity-list-legacy.tsx': 2,
+      'src/app/features/asset-list/token-list.tsx': 4,
+      'src/app/features/collectibles/components/collectibles-empty.tsx': 2,
+      'src/app/pages/receive/components/receive-collectibles.tsx': 2,
+      'src/app/pages/receive/components/receive-tokens.tsx': 2,
+      'src/app/query/sbtc/sbtc-deposits.query.ts': 2,
+    });
+  });
+
   it('no screen carries an sBTC or Stacking guide', () => {
     expect(
       surfaceFilesWith(
