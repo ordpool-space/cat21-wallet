@@ -4,8 +4,6 @@ import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { createTestSelector } from '@tests/utils';
 
-import { delay } from '@leather.io/utils';
-
 export class HomePage {
   readonly page: Page;
   readonly availableBalance: Locator;
@@ -62,18 +60,6 @@ export class HomePage {
   async getReceiveNativeSegwitAddress() {
     await this.goToReceiveDialog();
     await this.page.getByTestId(HomePageSelectors.ReceiveBtcNativeSegwitQrCodeBtn).click();
-    const displayerAddress = await this.page
-      .getByTestId(SharedComponentsSelectors.AddressDisplayer)
-      .innerText();
-    return displayerAddress.replaceAll('\n', '');
-  }
-
-  async getReceiveStxAddress() {
-    await this.goToReceiveDialog();
-    // In Ledger mode, this element isn't visible, so clicking is conditional
-    const qrCodeBtn = this.page.getByTestId(HomePageSelectors.ReceiveStxQrCodeBtn);
-    await delay(1000);
-    if (await qrCodeBtn.isVisible()) await qrCodeBtn.click({ force: true });
     const displayerAddress = await this.page
       .getByTestId(SharedComponentsSelectors.AddressDisplayer)
       .innerText();

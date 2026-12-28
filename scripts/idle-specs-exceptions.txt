@@ -19,7 +19,6 @@ apps/extension/tests/specs/cat21-chain/cat21-two-agent-trade-chain.spec.ts|*|pla
 apps/extension/tests/specs/fund/fund.spec.ts|*|red, needs repair
 apps/extension/tests/specs/ledger/ledger.spec.ts|*|red, needs repair
 apps/extension/tests/specs/network/add-network.spec.ts|*|feature removed
-apps/extension/tests/specs/onboarding/onboarding.spec.ts|Onboarding an existing user > Address generation > Stacks > that restoring a wallet generates the correct stacks address|stacks
 apps/extension/tests/specs/send/send-stx.spec.ts|*|stacks
 apps/extension/tests/specs/token-details/token-details.spec.ts|*|red, needs repair
 apps/extension/tests/specs/tokens/tokens-tab.spec.ts|*|red, needs repair

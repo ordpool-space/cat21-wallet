@@ -70,10 +70,18 @@ export function networkOf(mode: BitcoinNetworkModes): BtcSignerNetwork {
 interface WalletStateArgs {
   type?: 'software' | 'ledger';
   networkId?: string;
+  /** What a Ledger keeps: its bitcoin keys, or its Stacks key alone. */
+  ledgerKeys?: 'bitcoin' | 'stacks';
 }
 
 /** The descriptors a Ledger wallet keeps in the store in place of a key. */
-function ledgerKeychains() {
+function ledgerKeychains(chain: 'bitcoin' | 'stacks') {
+  if (chain === 'stacks') {
+    const id = `${fingerprint}/44'/5757'/0'/0/0`;
+    const publicKey = requireKey(root.derive("m/44'/5757'/0'/0/0")).publicKey;
+    const descriptor = `[${id}]${bytesToHex(publicKey)}`;
+    return { ids: [descriptor], entities: { [descriptor]: { chain, descriptor } } };
+  }
   const descriptors = [
     `[${fingerprint}/84'/0'/0']${segwitAccount.publicExtendedKey}`,
     `[${fingerprint}/86'/0'/0']${taprootAccount.publicExtendedKey}`,
@@ -92,14 +100,18 @@ export const switchToSecondAccount = { type: 'test/switch-to-second-account' };
 export const switchToTestnet4 = { type: 'test/switch-to-testnet4' };
 export const switchBack = { type: 'test/switch-back' };
 
-export function walletStore({ type = 'software', networkId = 'mainnet' }: WalletStateArgs = {}) {
+export function walletStore({
+  type = 'software',
+  networkId = 'mainnet',
+  ledgerKeys = 'bitcoin',
+}: WalletStateArgs = {}) {
   const state = {
     active: { account: { fingerprint, accountIndex: 0 } },
     chains: {
       stx: { [fingerprint]: { highestAccountIndex: 1, currentAccountStacksDescriptor: '' } },
     },
     inMemoryKeys: { keys: type === 'ledger' ? {} : { [fingerprint]: encodeText(mnemonic) } },
-    keychains: type === 'ledger' ? ledgerKeychains() : { ids: [], entities: {} },
+    keychains: type === 'ledger' ? ledgerKeychains(ledgerKeys) : { ids: [], entities: {} },
     networks: { ids: [], entities: {}, currentNetworkId: networkId },
     softwareKeys: { ids: [fingerprint], entities: { [fingerprint]: { id: fingerprint } } },
     ui: { hasSwitched: false },

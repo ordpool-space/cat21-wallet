@@ -63,7 +63,6 @@ const svgNamespace = 'http://www.w3.org/2000/svg';
 
 /** Pages a click opens in a tab, or a link a site is told about. The wallet asks none of them. */
 const linksThatOpenATab = [
-  'apps/extension/src/app/components/generic-error/generic-error.layout.tsx https://wallet.hiro.so/wallet-faq/where-can-i-find-support-for-the-stacks-wallet',
   'apps/extension/src/app/features/dialogs/taproot-utxo-warning-dialog/taproot-utxo-warning-dialog.tsx https://github.com/ordpool-space/cat21-wallet/issues',
   'apps/extension/src/app/features/ledger/generic-steps/unsupported-browser/unsupported-browser.layout.tsx https://www.google.com/chrome/',
   'apps/extension/src/app/features/ledger/generic-steps/unsupported-browser/unsupported-browser.layout.tsx https://brave.com/download/',

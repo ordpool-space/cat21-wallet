@@ -84,7 +84,6 @@ const outcomes: Record<string, Outcome> = {
     'the page',
     '/',
     '/receive',
-    '/receive/stx',
     '/receive/btc',
     '/receive/btc-taproot',
     '/receive/collectible',

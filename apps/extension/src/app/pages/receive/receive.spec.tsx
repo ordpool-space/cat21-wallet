@@ -35,9 +35,9 @@ const toast = {
   closeKept: vi.fn(),
   kept: [],
 };
-function show(page: React.JSX.Element) {
+function show(page: React.JSX.Element, wallet?: Parameters<typeof walletWrapper>[0]) {
   render(<ToastContext.Provider value={toast}>{page}</ToastContext.Provider>, {
-    wrapper: walletWrapper(),
+    wrapper: walletWrapper(wallet),
   });
 }
 const catAddress = taprootPayment().address;
@@ -105,4 +105,14 @@ it('the page of the payment address says first that it is for bitcoin only, and 
   show(<ReceiveBtcModal type="btc-taproot" />);
   expect(screen.queryByText(/For bitcoin only/u)).toBeNull();
   expect(screen.getByText('This wallet only indexes cats')).toBeTruthy();
+});
+
+it('a Ledger without bitcoin keys opens Receive and finds no address there', () => {
+  show(<ReceiveSheet />, { type: 'ledger', ledgerKeys: 'stacks' });
+  expect(screen.getByTestId(HomePageSelectors.ReceiveAssetsTab)).toBeTruthy();
+  expect(screen.queryByText('Bitcoin (BTC)')).toBeNull();
+  expect(screen.queryByText('CAT-21 cats')).toBeNull();
+  cleanup();
+  show(<ReceiveSheet />, { type: 'ledger' });
+  expect(screen.getByText('Bitcoin (BTC)')).toBeTruthy();
 });

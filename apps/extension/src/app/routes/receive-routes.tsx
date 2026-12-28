@@ -4,7 +4,6 @@ import { RouteUrls } from '@shared/route-urls';
 
 import { ReceiveBtcModal } from '@app/pages/receive/receive-btc';
 import { ReceiveSheet } from '@app/pages/receive/receive-dialog';
-import { ReceiveStxModal } from '@app/pages/receive/receive-stx';
 // HACK -- Cat21: see its use below.
 import { AccountGate } from '@app/routes/account-gate';
 
@@ -21,7 +20,6 @@ export const receiveRoutes = (
     }
   >
     <Route path={RouteUrls.Receive} element={<ReceiveSheet />} />
-    <Route path={RouteUrls.ReceiveStx} element={<ReceiveStxModal />} />
     <Route path={RouteUrls.ReceiveBtc} element={<ReceiveBtcModal />} />
     <Route path={RouteUrls.ReceiveBtcTaproot} element={<ReceiveBtcModal type="btc-taproot" />} />
     <Route path={RouteUrls.ReceiveCollectible} element={<ReceiveSheet type="collectible" />} />

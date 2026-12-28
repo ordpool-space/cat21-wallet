@@ -1,7 +1,8 @@
 import { useNavigate } from 'react-router';
 
 import { HomePageSelectors } from '@tests/selectors/home.selectors';
-import { Box } from 'leather-styles/jsx';
+import { css } from 'leather-styles/css';
+import { Box, Stack } from 'leather-styles/jsx';
 
 import { Sheet, SheetHeader, Tabs } from '@leather.io/ui';
 
@@ -9,11 +10,8 @@ import { RouteUrls } from '@shared/route-urls';
 
 import { useLocationState } from '@app/common/hooks/use-location-state';
 import { useBackgroundLocationRedirect } from '@app/routes/hooks/use-background-location-redirect';
-import { useZeroIndexTaprootAddress } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
-import { useCurrentAccountNativeSegwitAddressIndexZero } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
-import { useCurrentStacksAccountAddress } from '@app/store/accounts/blockchain/stacks/stacks-account.hooks';
+import { useHasCurrentBitcoinAccount } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 
-import { ReceiveCollectibles } from './components/receive-collectibles';
 import { ReceiveTokens } from './components/receive-tokens';
 
 type ReceiveSheet = 'full' | 'collectible';
@@ -34,9 +32,7 @@ export function ReceiveSheet({ type = 'full' }: ReceiveSheetProps) {
 
   const backgroundLocation = useLocationState<Location>('backgroundLocation');
   const navigate = useNavigate();
-  const btcAddressNativeSegwit = useCurrentAccountNativeSegwitAddressIndexZero();
-  const btcAddressTaproot = useZeroIndexTaprootAddress();
-  const stxAddress = useCurrentStacksAccountAddress();
+  const hasBitcoinKeys = useHasCurrentBitcoinAccount();
 
   const title =
     type === 'full' ? (
@@ -49,18 +45,9 @@ export function ReceiveSheet({ type = 'full' }: ReceiveSheetProps) {
       </>
     );
 
-  function Collectibles() {
-    return (
-      <ReceiveCollectibles
-        stxAddress={stxAddress}
-        onClickQrStacksNft={() =>
-          navigate(`${RouteUrls.Home}${RouteUrls.ReceiveStx}`, {
-            state: { backgroundLocation },
-          })
-        }
-      />
-    );
-  }
+  // HACK -- Cat21: the part of the collectibles lists no address, a cat goes to the Taproot
+  // address under "Tokens". A Ledger without bitcoin keys has no address to list at all.
+  const noAddress = <Stack className={css(receiveTabStyle)} />;
 
   return (
     <Sheet
@@ -74,7 +61,7 @@ export function ReceiveSheet({ type = 'full' }: ReceiveSheetProps) {
       onClose={() => navigate(backgroundLocation ?? '..')}
       isShowing
     >
-      {type === 'collectible' && <Collectibles />}
+      {type === 'collectible' && noAddress}
       {type === 'full' && (
         <Tabs.Root defaultValue="tokens">
           <Tabs.List>
@@ -91,31 +78,25 @@ export function ReceiveSheet({ type = 'full' }: ReceiveSheetProps) {
           <Tabs.Content value="tokens">
             {/* FIXME 96px should be sizes.footerHeight */}
             <Box mb={{ base: '96px', md: 'unset' }}>
-              <ReceiveTokens
-                btcAddressNativeSegwit={btcAddressNativeSegwit}
-                btcAddressTaproot={btcAddressTaproot}
-                stxAddress={stxAddress}
-                onClickQrBtc={() =>
-                  navigate(`${RouteUrls.Home}${RouteUrls.ReceiveBtc}`, {
-                    state: { backgroundLocation },
-                  })
-                }
-                onClickQrBtcTaproot={() =>
-                  navigate(`${RouteUrls.Home}${RouteUrls.ReceiveBtcTaproot}`, {
-                    state: { backgroundLocation },
-                  })
-                }
-                onClickQrStx={() =>
-                  navigate(`${RouteUrls.Home}${RouteUrls.ReceiveStx}`, {
-                    state: { backgroundLocation },
-                  })
-                }
-              />
+              {hasBitcoinKeys ? (
+                <ReceiveTokens
+                  onClickQrBtc={() =>
+                    navigate(`${RouteUrls.Home}${RouteUrls.ReceiveBtc}`, {
+                      state: { backgroundLocation },
+                    })
+                  }
+                  onClickQrBtcTaproot={() =>
+                    navigate(`${RouteUrls.Home}${RouteUrls.ReceiveBtcTaproot}`, {
+                      state: { backgroundLocation },
+                    })
+                  }
+                />
+              ) : (
+                noAddress
+              )}
             </Box>
           </Tabs.Content>
-          <Tabs.Content value="collectibles">
-            <Collectibles />
-          </Tabs.Content>
+          <Tabs.Content value="collectibles">{noAddress}</Tabs.Content>
         </Tabs.Root>
       )}
     </Sheet>

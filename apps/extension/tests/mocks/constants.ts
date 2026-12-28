@@ -2,6 +2,7 @@ export const STANDARD_BIP_FAKE_MNEMONIC =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon cactus';
 
 export const TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS = 'bc1q530dz4h80kwlzywlhx2qn0k6vdtftd93c499yq';
+export const TEST_ACCOUNT_2_NATIVE_SEGWIT_ADDRESS = 'bc1qr9wmz342txkcmxxq5ysmfqrd5rvmxtu6nldjgp';
 export const TEST_ACCOUNT_1_TAPROOT_ADDRESS =
   'bc1putuzj9lyfcm8fef9jpy85nmh33cxuq9u6wyuk536t9kemdk37yjqmkc0pg';
 export const TEST_ACCOUNT_2_TAPROOT_ADDRESS =
@@ -17,7 +18,6 @@ export const TEST_TESTNET_ACCOUNT_2_TAPROOT_ADDRESS =
 
 // Stacks test addresses
 export const TEST_ACCOUNT_1_STX_ADDRESS = 'SPS8CKF63P16J28AYF7PXW9E5AACH0NZNTEFWSFE';
-export const TEST_ACCOUNT_2_STX_ADDRESS = 'SPXH3HNBPM5YP15VH16ZXZ9AX6CK289K3MCXRKCB';
 
 export const TEST_BNS_NAME = 'test-hiro-wallet.btc';
 export const TEST_BNS_RESOLVED_ADDRESS = 'SP12YQ0M2KFT7YMJKVGP71B874YF055F77PFPH9KM';

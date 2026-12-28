@@ -1,8 +1,4 @@
-import {
-  TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
-  TEST_ACCOUNT_1_STX_ADDRESS,
-  TEST_PASSWORD,
-} from '@tests/mocks/constants';
+import { TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS, TEST_PASSWORD } from '@tests/mocks/constants';
 import {
   getTestSoftwareAccountDefaultWalletState,
   // HACK -- Cat21: the typed key is a public one (onboarding.page.ts). Upstream: testFingerprint,
@@ -158,13 +154,6 @@ test.describe('Onboarding an existing user', () => {
       test('that the wallet generates the correct Native Segwit address', async ({ homePage }) => {
         const nativeSegwitAddress = await homePage.getReceiveNativeSegwitAddress();
         test.expect(nativeSegwitAddress).toEqual(TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS);
-      });
-    });
-
-    test.describe('Stacks', () => {
-      test('that restoring a wallet generates the correct stacks address', async ({ homePage }) => {
-        const stacksAddress = await homePage.getReceiveStxAddress();
-        test.expect(stacksAddress).toEqual(TEST_ACCOUNT_1_STX_ADDRESS);
       });
     });
   });

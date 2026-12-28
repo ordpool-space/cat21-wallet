@@ -8,14 +8,13 @@
  * At the source, marked `HACK -- Cat21: Stacks off in cat21-wallet`: no Stacks
  * address in the account addresses or the activity list, the BNS name and
  * sBTC-deposit queries disabled, the restore lookup BTC-only, and the Stacks
- * rows, buttons and links of the rendered screens (home tokens, Receive, empty
- * collectibles, the error support link) gated on `stacksSwitchedOff`. So the
- * screens stay deterministic and no Stacks number is shown.
+ * card of the empty collectibles gated on `stacksSwitchedOff`. So the screens
+ * stay deterministic and no Stacks number is shown.
  *
  * What the upstream Stacks code in the bundle would still ask, `server-guard.ts`
  * and the policy of the extension refuse: none of these servers is on the
  * wallet's list.
  */
 
-/** The central switch the rendered Stacks surfaces are gated on. */
+/** The central switch the Stacks code that is still there is gated on. */
 export const stacksSwitchedOff = true;

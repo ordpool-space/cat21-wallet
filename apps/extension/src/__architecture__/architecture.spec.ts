@@ -3094,11 +3094,8 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
       .map(file => [file, code(file).match(/\bstacksSwitchedOff\b/gu)?.length ?? 0] as const)
       .filter(([, count]) => count > 0);
     expect(Object.fromEntries(mentions)).toEqual({
-      'src/app/components/generic-error/generic-error.layout.tsx': 2,
       'src/app/features/activity-list/activity-list-legacy.tsx': 2,
       'src/app/features/collectibles/components/collectibles-empty.tsx': 2,
-      'src/app/pages/receive/components/receive-collectibles.tsx': 2,
-      'src/app/pages/receive/components/receive-tokens.tsx': 2,
       'src/app/query/sbtc/sbtc-deposits.query.ts': 2,
     });
   });
@@ -3130,9 +3127,6 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
   it.each([
     // [file, how many Stacks surfaces it gates]
     ['src/app/features/collectibles/components/collectibles-empty.tsx', 1],
-    ['src/app/components/generic-error/generic-error.layout.tsx', 1],
-    ['src/app/pages/receive/components/receive-tokens.tsx', 1],
-    ['src/app/pages/receive/components/receive-collectibles.tsx', 1],
   ])('%s gates its Stacks surfaces on the switch', (path, count) => {
     expect(code(path).match(/\{!stacksSwitchedOff &&/g)).toHaveLength(count);
   });

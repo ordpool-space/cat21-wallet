@@ -2,33 +2,24 @@ import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { css } from 'leather-styles/css';
 import { Stack } from 'leather-styles/jsx';
 
-import { BtcAvatarIcon, StxAvatarIcon } from '@leather.io/ui';
-
-import { stacksSwitchedOff } from '@shared/stacks-switched-off';
+import { BtcAvatarIcon } from '@leather.io/ui';
 
 import { copyToClipboard } from '@app/common/utils/copy-to-clipboard';
 import { useToast } from '@app/features/toasts/use-toast';
+import { useZeroIndexTaprootAddress } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
+import { useCurrentAccountNativeSegwitAddressIndexZero } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 
 import { receiveTabStyle } from '../receive-dialog';
 import { ReceiveItem } from './receive-item';
 
 interface ReceiveTokensProps {
-  btcAddressNativeSegwit: string;
-  btcAddressTaproot: string;
-  stxAddress: string;
   onClickQrBtc(): void;
   onClickQrBtcTaproot(): void;
-  onClickQrStx(): void;
 }
-export function ReceiveTokens({
-  btcAddressNativeSegwit,
-  btcAddressTaproot,
-  stxAddress,
-  onClickQrBtc,
-  onClickQrBtcTaproot,
-  onClickQrStx,
-}: ReceiveTokensProps) {
+export function ReceiveTokens({ onClickQrBtc, onClickQrBtcTaproot }: ReceiveTokensProps) {
   const toast = useToast();
+  const btcAddressNativeSegwit = useCurrentAccountNativeSegwitAddressIndexZero();
+  const btcAddressTaproot = useZeroIndexTaprootAddress();
 
   return (
     <Stack className={css(receiveTabStyle)}>
@@ -59,21 +50,6 @@ export function ReceiveTokens({
         title="CAT-21 cats"
         note="Taproot address"
       />
-      {/* HACK -- Cat21: Stacks off in cat21-wallet. No Stacks address to
-          receive on, and no SIP-10 rows: nothing here asks ALEX for tokens. */}
-      {!stacksSwitchedOff && (
-        <ReceiveItem
-          address={stxAddress}
-          icon={<StxAvatarIcon size="xl" />}
-          dataTestId={HomePageSelectors.ReceiveStxQrCodeBtn}
-          onCopyAddress={async () => {
-            await copyToClipboard(stxAddress);
-            toast.success('Copied to clipboard!');
-          }}
-          onClickQrCode={onClickQrStx}
-          title="Stacks (STX)"
-        />
-      )}
     </Stack>
   );
 }

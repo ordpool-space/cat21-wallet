@@ -8,7 +8,6 @@ export enum HomePageSelectors {
   ReceiveBtcTaprootQrCodeBtn = 'receive-taproot-qr-code-btn',
   ReceiveAssetsTab = 'receive-assets-tab',
   ReceiveCollectiblesTab = 'receive-collectibles-tab',
-  ReceiveStxQrCodeBtn = 'receive-stx-qr-code-btn',
   SendCryptoAssetBtn = 'send-crypto-asset-btn',
   TokensTabBtn = 'tab-tokens',
   CollectiblesTabBtn = 'tab-collectibles',
