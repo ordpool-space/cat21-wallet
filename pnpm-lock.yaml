@@ -158,9 +158,6 @@ importers:
       '@blockstack/stacks-transactions':
         specifier: 0.7.0
         version: 0.7.0(encoding@0.1.13)
-      '@hookform/resolvers':
-        specifier: 5.2.1
-        version: 5.2.1(react-hook-form@7.62.0(react@19.1.0))
       '@leather.io/analytics':
         specifier: workspace:*
         version: link:../../packages/analytics
@@ -398,9 +395,6 @@ importers:
       react-head:
         specifier: 3.4.2
         version: 3.4.2(react-dom@19.1.0(react@19.1.0))(react@19.1.0)
-      react-hook-form:
-        specifier: 7.62.0
-        version: 7.62.0(react@19.1.0)
       react-intersection-observer:
         specifier: 9.5.2
         version: 9.5.2(react@19.1.0)
@@ -600,9 +594,6 @@ importers:
       jsdom:
         specifier: 26.1.0
         version: 26.1.0
-      jsontokens:
-        specifier: 4.0.1
-        version: 4.0.1
       postcss:
         specifier: 8.4.47
         version: 8.4.47

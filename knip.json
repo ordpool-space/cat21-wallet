@@ -146,16 +146,11 @@
         "buffer",
         "base64url",
         "ecdsa-sig-formatter",
-        "react-hook-form",
-        "@hookform/resolvers",
         // HACK -- Cat21 (audit C1): inherited test code imports
         // `mixpanel-browser` (`tests/mocks/mock-mixpanel.ts`); the
         // bundle never carries it (webpack `resolve.alias` swaps the
         // import to the no-op stub under `src/shared/telemetry-stubs/`).
-        "mixpanel-browser",
-        // HACK -- Cat21: read only by generate-unsigned-txs.spec.ts (spec files
-        // are ignored above), so knip sees no importer.
-        "jsontokens"
+        "mixpanel-browser"
       ],
       "ignore": [
         "src/shared/global-types.ts",
