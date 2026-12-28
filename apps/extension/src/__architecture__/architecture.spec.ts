@@ -4551,6 +4551,13 @@ describe('the recipient list shows what BTC the active account can pay only on t
     expect(src).toMatch(
       /const recipientAccountsSheetRoute = \([\s\S]{0,120}<RecipientAccountsSheet \/>/u
     );
+    const mounting = findFiles([join(EXTENSION_ROOT, 'src')], ['.ts', '.tsx'])
+      .filter(file => !/\.spec\.tsx?$/u.test(file))
+      .filter(file => /<RecipientAccountsSheet\b/u.test(liveCode(read(file))))
+      .map(file => relative(EXTENSION_ROOT, file));
+    expect(mounting).toEqual([
+      'src/app/pages/send/send-crypto-asset-form/send-crypto-asset-form.routes.tsx',
+    ]);
   });
 });
 
