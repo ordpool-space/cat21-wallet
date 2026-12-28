@@ -9,7 +9,7 @@ import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as RadixTooltip from '@radix-ui/react-tooltip';
 import * as btc from '@scure/btc-signer';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PsbtSelectors } from '@tests/selectors/requests.selectors';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
@@ -3013,6 +3013,35 @@ describe('where the assets of a request go', () => {
       fireEvent.click(id);
       expect(id.textContent).toBe(catId);
     }
+  });
+
+  it('lists every cat behind a count between the sentence and the tick', async () => {
+    const cats = Array.from({ length: 12 }, (_, index) => ({
+      catId: parseCatId(`${index}`.padStart(64, 'c')),
+      number: index < 11 ? index + 1 : null,
+      sat: 1234,
+    }));
+    const carried = { ...assetDetails.cat, catIds: cats.map(({ catId }) => catId), cats };
+    scanFindsOnOrdinals(hasAssets(carried));
+    serveCoins([ordinalsInput]);
+    openTyped({ inputs: [ordinalsInput], outputs: [all] });
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+    expect(warning()).toMatch(
+      /^12 cats go to .+I give away 12 cats and the 0\.00005 BTC they sit/u
+    );
+    const box = within(screen.getByTestId(SendCryptoAssetSelectors.PsbtCanChange));
+    const list = box.getByTestId<HTMLDetailsElement>(SendCryptoAssetSelectors.PsbtCountedAssets);
+    const { DOCUMENT_POSITION_FOLLOWING: isBehind } = Node;
+    expect(list.compareDocumentPosition(assetBox()) & isBehind).toBe(isBehind);
+    expect(list.previousElementSibling?.textContent).toMatch(/^12\u00a0cats go to/u);
+    expect(list.open).toBe(false);
+    fireEvent.click(within(list).getByText('12 cats'));
+    expect(list.open).toBe(true);
+    const rows = within(list).getAllByTestId(`${SendCryptoAssetSelectors.PsbtCountedAssets}-row`);
+    expect(rows.map(row => row.textContent?.replaceAll('\u00a0', ' '))).toEqual([
+      ...Array.from({ length: 11 }, (_, index) => `Cat #${index + 1}`),
+      `The cat minted in ${cats[11].catId}`,
+    ]);
   });
 
   it('names no price in a sale beside a coin with its own spending rules', async () => {

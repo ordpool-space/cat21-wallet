@@ -50,6 +50,7 @@ function follow(coins: Coin[], outputs: Paid[]) {
       const named = assets.map(([name, asset]) => ({
         ...{ name, fullName: name, asset },
         ...{ inSentence: name, isSeveral: false, namedKind: 'other' as const },
+        behindCount: null,
       }));
       return [
         {

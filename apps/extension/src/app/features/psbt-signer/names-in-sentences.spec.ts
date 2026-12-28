@@ -1,8 +1,11 @@
 import { SigHash } from '@scure/btc-signer';
+import { type OutputAnswers, mainnetIndexes, ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import { type UtxoAssetDetail, parseCatId, shortenIdentifier } from 'ordpool-sdk/core';
 
+import { classifyOutpointAt } from '@app/features/plain-send-coins/classify-coin';
 import {
   assetDetails,
+  ordAnswers,
   unnamedAssetDetail,
 } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 
@@ -10,6 +13,8 @@ import { type TextPart, assetsText, infoText } from './asset-texts';
 import { assetsOnTheWay } from './assets-on-the-way';
 import { signatureScopeOf } from './signature-scope';
 import { assetsCarried } from './what-can-change';
+
+vi.mock('@leather.io/services', () => ({}));
 
 /* What a person must not miss in the sentences about a coin: content nobody could name, more
    rare sats than the scan lists, and cats never stand behind "1 more". One row per sentence,
@@ -43,11 +48,11 @@ const unread = { incomplete: true };
 function inscriptions(count: number) {
   return { inscriptionIds: ids.slice(0, count) };
 }
-/** Cats #1 to #`count`, all on one sat. */
-function cats(count: number) {
+/** Cats #1 to #`count`, all on one sat, the last `unnumbered` of them without a number. */
+function cats(count: number, unnumbered = 0) {
   const records = Array.from({ length: count }, (_, index) => ({
     catId: parseCatId(`${index}`.padStart(64, 'c')),
-    number: index + 1,
+    number: index < count - unnumbered ? index + 1 : null,
     sat: 1234,
   }));
   return { catIds: records.map(({ catId }) => catId), cats: records, catSat: 1234 };
@@ -290,7 +295,7 @@ describe('more rare sats than the scan lists are one entry, never behind a count
         `Part of this coin goes to the miner as fee. ${atStart} may be on that part.`,
         `Part of this coin goes to an output nobody can spend. ${atStart} may be on that part.`,
         `Part of this coin goes ${toAlien} ${atStart} may be on that part.`,
-        `I know that ${many} may go to the miner as fee and be lost, that ${many} may go to an output nobody can spend, and be lost, and that ${many} may go to ${alien}.`,
+        `I know that this coin carries ${many}, and that any of them may go to the miner as fee and be lost, go to an output nobody can spend and be lost, or go to ${alien}.`,
       ],
     ],
     [
@@ -314,6 +319,31 @@ describe('more rare sats than the scan lists are one entry, never behind a count
     );
     expect(said({ ...manyRareSats, ...unread }, wholeCoin)[1]).toBe(
       `I give away ${many} and whatever else is on this coin and the 5000 sats they sit on to ${alien}.`
+    );
+  });
+
+  it('stand with what the coin carries before the places they may go to', () => {
+    const carries = `this coin carries ${many}`;
+    const toTwo: Request = {
+      outputs: [
+        [home, 1_000n],
+        [foreign, 2_000n],
+      ],
+    };
+    const anyToTwo = `any of them may go to the miner as fee and be lost, or go to ${alien}`;
+    const toMiner = 'may go to the miner as fee and be lost';
+    expect(said(manyRareSats, split).at(-1)).toBe(
+      `I know that ${carries}, and that any of them may go to ${alien}.`
+    );
+    expect(said(manyRareSats, toTwo).at(-1)).toBe(`I know that ${carries}, and that ${anyToTwo}.`);
+    expect(said({ ...inscriptions(1), ...manyRareSats }, toTwo).at(-1)).toBe(
+      `I know that ${a} ${toMiner}, that ${carries}, and that ${anyToTwo}.`
+    );
+    expect(said({ ...inscriptions(1), ...manyRareSats, ...unread }, toTwo).at(-1)).toBe(
+      `I know that ${a} and whatever else is on this coin ${toMiner}, that ${carries}, and that ${anyToTwo}.`
+    );
+    expect(said({ ...manyRareSats, ...unread }, toTwo).at(-1)).toBe(
+      `I know that ${carries}, that ${anyToTwo}, and that whatever else is on this coin ${toMiner}.`
     );
   });
 
@@ -345,6 +375,53 @@ describe('more rare sats than the scan lists are one entry, never behind a count
   });
 });
 
+describe('a tick for runes falls away only where the answer about runes was read', () => {
+  const outpoint = `${'7'.repeat(64)}:0`;
+  const { ord, cat21Ord } = ordAnswers.manyRareSats;
+  const { runeNames } = assetDetails.rune;
+  const rune = { [runeNames[0]]: { amount: 1, divisibility: 0, symbol: '⧉' } };
+  // The coin comes back whole, and the first output takes its runes.
+  const runesWouldLeave: Request = {
+    before: 1_000n,
+    outputs: [
+      [foreign, 1_000n],
+      [home, 5_000n],
+    ],
+  };
+  const maybeRunes = [
+    `If runes are on this coin, they go ${toAlien}`,
+    `I know that whatever is on this coin may go to ${alien}.`,
+  ];
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each<[string, OutputAnswers, string[]]>([
+    ['every answer is there', { ord, cat21Ord }, []],
+    ['ord has no answer about runes', { ord: { ...ord, runes: null }, cat21Ord }, maybeRunes],
+    ['ord has not indexed the coin', { ord: { ...ord, indexed: false }, cat21Ord }, maybeRunes],
+    [
+      'cat21-ord has not indexed the coin',
+      { ord, cat21Ord: { ...cat21Ord, indexed: false } },
+      maybeRunes,
+    ],
+    [
+      'one rune is on it',
+      { ord: { ...ord, runes: rune }, cat21Ord },
+      [
+        `Rune ${runeNames[0]} 1 ⧉ goes ${toAlien}`,
+        `I know that Rune ${runeNames[0]} 1 ⧉ goes to ${alien}.`,
+      ],
+    ],
+  ])('a long list of rare sats, and %s', async (_, answers, sentences) => {
+    vi.stubGlobal('fetch', ordOutputFetch({ [outpoint]: answers }));
+    const scan = await classifyOutpointAt(outpoint, mainnetIndexes);
+    if (typeof scan === 'string' || !scan.assets) throw new Error('nothing was found');
+    expect(scan.assets.moreRareSats).toBe(true);
+    expect(said(scan.assets, runesWouldLeave)).toEqual(sentences);
+  });
+});
+
 describe('a cat never stands behind a count', () => {
   it('stands first where the sentence counts, and takes one of the three names', () => {
     expect(said({ ...inscriptions(3), ...cats(1) }, wholeCoin)).toEqual([
@@ -365,6 +442,35 @@ describe('a cat never stands behind a count', () => {
     );
   });
 
+  it('is named up to ten, and from eleven on all of them are one entry that stands first', () => {
+    const ten = Array.from({ length: 10 }, (_, index) => `Cat #${index + 1}`);
+    expect(said(cats(10), wholeCoin)[0]).toBe(
+      `${ten.slice(0, 9).join(', ')} and Cat #10 go ${toAlien}`
+    );
+    expect(said(cats(11), wholeCoin)[0]).toBe(`11 cats go ${toAlien}`);
+    expect(said(cats(12), wholeCoin)).toEqual([
+      `12 cats go ${toAlien}`,
+      `I give away 12 cats and the 5000 sats they sit on to ${alien}.`,
+    ]);
+    expect(said({ ...inscriptions(1), ...cats(12) }, wholeCoin)[0]).toBe(
+      `12 cats and ${a} go ${toAlien}`
+    );
+    expect(said({ ...inscriptions(4), ...cats(11), ...unread }, wholeCoin)[0]).toBe(
+      `11 cats, ${a}, ${b}, 2 more and whatever else is on this coin go ${toAlien}`
+    );
+  });
+
+  it('counts with the others when its number is not known, and has its id in the list', () => {
+    expect(said(cats(11, 2), wholeCoin)[0]).toBe(`11 cats go ${toAlien}`);
+    const [{ assets }] = onTheWay(cats(11, 2), wholeCoin).assets;
+    expect(assets.map(({ behindCount }) => read([behindCount ?? '']))).toEqual([
+      ...Array.from({ length: 9 }, (_, index) => `Cat #${index + 1}`),
+      `The cat minted in ${'9'.padStart(64, 'c')}`,
+      `The cat minted in ${'10'.padStart(64, 'c')}`,
+    ]);
+    expect(onTheWay(cats(10), wholeCoin).assets[0].assets[0].behindCount).toBeNull();
+  });
+
   it('stands before the rare sats and the content nobody could name', () => {
     expect(said({ ...inscriptions(4), ...cats(1), ...manyRareSats, ...unread }, wholeCoin)[0]).toBe(
       `Cat #1, ${many}, ${a}, ${b}, 2 more and whatever else is on this coin go ${toAlien}`
@@ -382,5 +488,17 @@ describe('a sentence without a count', () => {
 
   it('counts more than three names that are none of these', () => {
     expect(said(inscriptions(4), wholeCoin)[0]).toBe(`${abc} and 1 more go ${toAlien}`);
+  });
+});
+
+describe('the part of a statement with content nobody could name', () => {
+  it('stands last, behind the names that "else" refers to', () => {
+    // Its rare sat has a place of its own, the rest may be on the part for the miner.
+    const placed = { ...firstRareSat, block: 9, offset: 0 };
+    const carried = { rareSats: [placed], ...unread };
+    const request: Request = { outputs: [[foreign, 4_000n]] };
+    expect(said(carried, request).at(-1)).toBe(
+      `I know that the uncommon sat from block 9 goes to ${alien}, and that whatever else is on this coin may go to the miner as fee and be lost.`
+    );
   });
 });

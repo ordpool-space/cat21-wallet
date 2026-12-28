@@ -136,6 +136,14 @@ export const ordAnswers = {
     [5_000_000_000, 5_000_000_001],
     [10_000_000_000, 10_000_000_001],
   ]),
+  // The first sats of 1 001 blocks, one more than the scan lists, and 3 999 plain ones.
+  manyRareSats: plainAnswer(paymentAddress, [
+    ...Array.from({ length: 1_001 }, (_, index): [number, number] => [
+      (index + 1) * 5_000_000_000,
+      (index + 1) * 5_000_000_000 + 1,
+    ]),
+    [50_100_010_000, 50_100_013_999],
+  ]),
   palindromeMainnet: plainAnswer(paymentAddress, [[50_100_000_105, 50_100_000_108]]),
   withoutAddress: {
     ord: {

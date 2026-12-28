@@ -1043,7 +1043,9 @@ describe('whatever the wallet signs is shown', () => {
       const box = {
         position,
         outpoint,
-        assets: [{ name: 'A', kind: 'other' as const, isSeveral: false, targets: [] }],
+        assets: [
+          { name: 'A', kind: 'other' as const, behindCount: null, isSeveral: false, targets: [] },
+        ],
         value: 1n,
         isWholeCoin: false,
         price: null,

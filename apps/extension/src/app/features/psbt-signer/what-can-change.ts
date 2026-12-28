@@ -111,6 +111,8 @@ interface NamedAsset {
   /** Whether `inSentence` names more than one thing. */
   isSeveral: boolean;
   namedKind: NamedKind;
+  /** The asset by its own name where `inSentence` is a count of several, or `null`. */
+  behindCount: string | null;
   /** What `name` shortens, or `null` when it is complete. */
   fullName: string | null;
   asset: PlacedAsset;
@@ -121,6 +123,7 @@ const unknownContent: NamedAsset = {
   inSentence: unknownAsset,
   isSeveral: false,
   namedKind: 'unknown',
+  behindCount: null,
   fullName: null,
   asset: { kind: 'unknown' },
 };
@@ -129,7 +132,8 @@ const unknownContent: NamedAsset = {
 function manyRareSats(line: string): NamedAsset {
   const name = `${line.charAt(0).toLowerCase()}${line.slice(1)}`;
   return {
-    ...{ name, inSentence: name, isSeveral: true, namedKind: 'many-rare-sats', fullName: null },
+    ...{ name, inSentence: name, isSeveral: true, fullName: null },
+    ...{ namedKind: 'many-rare-sats', behindCount: null },
     asset: { kind: 'sat', offset: null },
   };
 }
@@ -157,7 +161,9 @@ function unnumberedCats(count: number): string {
  * Each named asset with its place, those behind a counted line one by one. The lines of
  * the rare sats stand in the order of `rareSats`: one for each entry, behind a count one for
  * each sat. More rare sats than the scan lists are one entry: the coin was read, so
- * they are no unknown content, and the ones it lists are not all of them.
+ * they are no unknown content, and the ones it lists are not all of them. Cats
+ * behind a count are placed one by one, and the sentences name them by the count,
+ * with or without a number.
  */
 function placedAssets(assets: UtxoAssetDetail): NamedAsset[] {
   const shown = coinAssetLines(assets);
@@ -166,6 +172,7 @@ function placedAssets(assets: UtxoAssetDetail): NamedAsset[] {
     return isMany ? [line] : (line.items ?? [line]);
   });
   const rareSats = rareSatsOf(assets);
+  const catCount = shown.find(({ items, parts }) => items && parts?.kind === 'cat')?.text;
   const isCounted = shown.some(({ items, parts }) => items && parts?.kind === 'rare-sat');
   const rareSatLines = isCounted ? uniqueBy(rareSats, ({ sat }) => sat) : rareSats;
   const numbered = assets.cats.filter(({ number }) => number !== null).length;
@@ -175,6 +182,14 @@ function placedAssets(assets: UtxoAssetDetail): NamedAsset[] {
   const named = lines.map(({ parts, text, title }, index): NamedAsset => {
     const kind = parts?.kind;
     if (kind === 'rare-sat' && assets.moreRareSats) return manyRareSats(text);
+    if (kind === 'cat' && catCount !== undefined) {
+      return {
+        ...{ name: text, fullName: title, asset: placeOf(kind, undefined) },
+        ...{ inSentence: catCount, isSeveral: true, namedKind: 'many-cats' },
+        // The title of a cat without a number says its whole id.
+        behindCount: title ?? text,
+      };
+    }
     const rareSat = kind === 'rare-sat' ? rareSatLines[index - firstRareSat] : undefined;
     // The cats without a number stand behind the numbered ones, and one phrase names them all.
     const isUnnumbered = kind === 'cat' && index >= firstCat + numbered;
@@ -187,6 +202,7 @@ function placedAssets(assets: UtxoAssetDetail): NamedAsset[] {
       inSentence: inSentence(),
       isSeveral: isUnnumbered && unnumbered > 1,
       namedKind: kind === 'cat' ? 'cat' : 'other',
+      behindCount: null,
       fullName: title,
       asset: placeOf(kind, rareSat?.offset),
     };

@@ -1,5 +1,8 @@
-import { contentScanVerdictOf, parseCatId } from 'ordpool-sdk/core';
+import { type OutputAnswers, mainnetIndexes, ordOutputFetch } from '@tests/unit/ord-output-fetch';
+import { classifyOutpoint, contentScanVerdictOf, parseCatId } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
+
+import { ordAnswers } from './plain-send-coins.fixtures';
 
 /**
  * `contentScanVerdictOf` is the funding guard's decision boundary, the rule the
@@ -138,5 +141,31 @@ describe('contentScanVerdictOf, the rule of the port', () => {
       })
     );
     expect(result).toMatchObject({ assets: { cats: [resolved, unresolved] } });
+  });
+});
+
+describe('a coin with more rare sats than the scan lists, from the answers of both indexes', () => {
+  const outpoint = `${'7'.repeat(64)}:0`;
+  const { ord, cat21Ord } = ordAnswers.manyRareSats;
+
+  async function scanned(answers: OutputAnswers) {
+    const fetch = ordOutputFetch({ [outpoint]: answers });
+    const verdict = contentScanVerdictOf(
+      await classifyOutpoint(outpoint, { ...mainnetIndexes, fetch })
+    );
+    if (typeof verdict === 'string' || !verdict.assets) throw new Error('nothing was found');
+    const { incomplete, moreRareSats, rareSats } = verdict.assets;
+    return { incomplete, moreRareSats, listed: rareSats.length };
+  }
+
+  it.each<[string, OutputAnswers, boolean]>([
+    ['both answered in full', { ord, cat21Ord }, false],
+    ['ord has not indexed it', { ord: { ...ord, indexed: false }, cat21Ord }, true],
+    ['ord has no rune index', { ord: { ...ord, runes: null }, cat21Ord }, true],
+    ['ord has no inscription index', { ord: { ...ord, inscriptions: null }, cat21Ord }, true],
+    ['cat21-ord has not indexed it', { ord, cat21Ord: { ...cat21Ord, indexed: false } }, true],
+    ['cat21-ord gave no sat ranges', { ord, cat21Ord: { ...cat21Ord, sat_ranges: [] } }, true],
+  ])('is read in full only when each part was: %s', async (_, answers, incomplete) => {
+    expect(await scanned(answers)).toEqual({ incomplete, moreRareSats: true, listed: 1_000 });
   });
 });

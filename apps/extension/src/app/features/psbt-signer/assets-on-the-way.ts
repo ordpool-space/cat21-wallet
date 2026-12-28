@@ -11,17 +11,20 @@ import type { CoinContents } from './what-can-change';
 export const unknownAsset = 'whatever is on this coin';
 
 /**
- * How a sentence may name an asset. `unknown` is content nobody could name, and
- * `many-rare-sats` one entry for more of them than the scan lists. Neither of
- * them nor a `cat` ever stands behind "2 more", as `other` ones do.
+ * How a sentence may name an asset. `unknown` is content nobody could name,
+ * `many-rare-sats` one entry for more of them than the scan lists, and
+ * `many-cats` one entry for more cats than the SDK names one by one ("12 cats").
+ * None of them nor a `cat` ever stands behind "2 more", as `other` ones do.
  */
-export type NamedKind = 'cat' | 'many-rare-sats' | 'unknown' | 'other';
+export type NamedKind = 'cat' | 'many-cats' | 'many-rare-sats' | 'unknown' | 'other';
 
 /** An asset of a coin with the places it goes to, the heaviest reason first. */
 export interface AssetOnTheWay {
   /** As a sentence names it. */
   name: string;
   kind: NamedKind;
+  /** The asset by its own name where `name` is a count of several, or `null`. */
+  behindCount: string | null;
   /** Whether `name` names more than one thing. */
   isSeveral: boolean;
   targets: AssetTarget[];
@@ -107,12 +110,14 @@ export function assetsOnTheWay({ tx, coins, proven, wallet }: AssetsOnTheWayArgs
         inSentence: unknownAsset,
         isSeveral: false,
         namedKind: 'unknown' as const,
+        behindCount: null,
         asset: { kind: 'unknown' as const },
       };
       const named = [...assets, ...(isComplete ? [] : [unknown])];
-      const onTheWay = named.map(({ inSentence, isSeveral, namedKind, asset }) => ({
+      const onTheWay = named.map(({ inSentence, isSeveral, namedKind, behindCount, asset }) => ({
         name: inSentence,
         kind: namedKind,
+        behindCount,
         isSeveral,
         targets: targetsAt(coin, asset),
       }));

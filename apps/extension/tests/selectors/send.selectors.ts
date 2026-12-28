@@ -44,6 +44,7 @@ export enum SendCryptoAssetSelectors {
   PsbtAmountsCount = 'psbt-amounts-count',
   PsbtProtected = 'psbt-protected',
   PsbtCanChange = 'psbt-can-change',
+  PsbtCountedAssets = 'psbt-counted-assets',
   PsbtAssetsInfo = 'psbt-assets-info',
   PsbtReadContentAgain = 'psbt-read-content-again',
   PsbtToRead = 'psbt-to-read',

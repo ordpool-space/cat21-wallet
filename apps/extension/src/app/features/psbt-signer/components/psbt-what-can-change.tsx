@@ -6,15 +6,32 @@ import { Button, Callout } from '@leather.io/ui';
 import { createMoney } from '@leather.io/utils';
 
 import { formatCurrency } from '@app/common/currency-formatter';
+import { Cat21CountedList } from '@app/features/cat21-confirmation/cat21-counted-list';
 import { ConsentBox } from '@app/features/cat21-confirmation/consent-box';
 
 import { assetsText, infoText } from '../asset-texts';
+import type { AssetOnTheWay } from '../assets-on-the-way';
 import { useAmountText } from '../hooks/use-amount-text';
 import { type WhatCanChange, openText } from '../what-can-change';
 import { PsbtAssetLine } from './psbt-asset-line';
 
 function outputAmountText(amount: bigint): string {
   return formatCurrency(createMoney(Number(amount), 'BTC'));
+}
+
+/** Every asset that the sentences of a box name by a count, closed until it is opened. */
+function CountedAssets({ assets }: { assets: AssetOnTheWay[] }) {
+  const counted = assets.filter(({ behindCount }) => behindCount !== null);
+  if (counted.length === 0) return null;
+  return (
+    <Cat21CountedList
+      label={counted[0].name}
+      lines={counted.map(({ behindCount, name }) => ({
+        ...{ text: behindCount ?? name, title: null, href: null },
+      }))}
+      testId={SendCryptoAssetSelectors.PsbtCountedAssets}
+    />
+  );
 }
 
 interface PsbtWhatCanChangeProps {
@@ -33,6 +50,7 @@ interface PsbtWhatCanChangeProps {
  * Where the assets of the coins go, and what others can change after signing:
  * one checkbox per coin whose assets leave the account or may leave it, and in a
  * neutral tone what goes to another account or sits on a coin that is not signed.
+ * The list behind a count of cats stands between the lines and the tick.
  */
 export function PsbtWhatCanChange({
   change: { assets, info, open },
@@ -62,6 +80,7 @@ export function PsbtWhatCanChange({
                   {lines.map((parts, index) => (
                     <PsbtAssetLine key={index} parts={parts} />
                   ))}
+                  <CountedAssets assets={risk.assets} />
                   <ConsentBox
                     request={request}
                     consents={given}

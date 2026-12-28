@@ -23,17 +23,20 @@ function isUnknown({ kind }: Named): boolean {
 /**
  * "A", "A and B", "A, B and C", "A, B, C and 4 more". Where it counts, what may not stand
  * behind the count comes first: every cat, which takes one of the three places, and the one
- * entry for many rare sats. Content nobody could name always stands at the end, with "else"
+ * entry for many rare sats. "12 cats" take one place and always come first. Content nobody could name always stands at the end, with "else"
  * beside a name, also one in another part of the sentence (`isBesideNames`).
  */
 function listOf(assets: Named[], isBesideNames = false): string {
   const known = assets.filter(asset => !isUnknown(asset));
-  const cats = known.filter(({ kind }) => kind === 'cat');
+  const cats = known.filter(({ kind }) => kind === 'cat' || kind === 'many-cats');
+  const isCatsFirst = known.some(({ kind }) => kind === 'many-cats');
   const many = known.filter(({ kind }) => kind === 'many-rare-sats');
   const countable = known.filter(({ kind }) => kind === 'other');
   const places = Math.max(0, maxNamedAssets - cats.length);
   const rest = countable.length - places;
-  const inOrder = rest > 0 ? [...cats, ...many, ...countable.slice(0, places)] : known;
+  const others = known.filter(asset => !cats.includes(asset));
+  const whole = isCatsFirst ? [...cats, ...others] : known;
+  const inOrder = rest > 0 ? [...cats, ...many, ...countable.slice(0, places)] : whole;
   const hasNames = isBesideNames || known.length > 0;
   const shown = [
     ...inOrder.map(({ name }) => name),
@@ -171,29 +174,58 @@ interface StatementArgs {
   shorten: Shorten;
 }
 
-/**
- * Where the statement says an asset goes: its heaviest reason. Many rare sats of a coin that
- * is split go to several places at once, so each of these is said.
- */
-function targetsToTick({ kind, targets }: AssetOnTheWay): AssetTarget[] {
-  const isSpread = kind === 'many-rare-sats' && !targets[0].isCertain;
-  return isSpread ? targets.filter(({ isCertain }) => !isCertain) : targets.slice(0, 1);
+/** Many rare sats of a coin that is split: they go to several places at once. */
+function isSpread({ kind, targets }: AssetOnTheWay): boolean {
+  return kind === 'many-rare-sats' && !targets[0].isCertain;
 }
 
-/** What the person ticks: every asset of the coin, with its heaviest reason. */
+/**
+ * The places a part of the coin goes to, for one thing after "may": "go to the miner as fee
+ * and be lost, or go to <address>". That others can change the transaction is no such place,
+ * and only the lines say it.
+ */
+function placesOf(targets: AssetTarget[], shorten: Shorten): string {
+  const places = targets
+    .filter(({ isCertain }) => !isCertain)
+    .map(target => {
+      if (target.reason === 'fee') return 'go to the miner as fee and be lost';
+      if (target.reason === 'unspendable') return 'go to an output nobody can spend and be lost';
+      return `go to ${placeIn(addressOf(target), shorten)}`;
+    });
+  const each = [...new Set(places)];
+  return each.length === 1 ? each[0] : `${each.slice(0, -1).join(', ')}, or ${each.at(-1)}`;
+}
+
+/**
+ * What the person ticks: every asset of the coin, with its heaviest reason. Many rare sats of
+ * a coin that is split are told as what the coin carries, with every place they may go to.
+ * Content nobody could name comes last where it has a part of its own, since "else" needs
+ * the names before it.
+ */
 function statementOf(
   { assets, exchange, isWholeCoin, price, value }: AssetsAtRisk,
   { formatAmount, shorten }: StatementArgs
 ): string {
-  const groups = together(assets, targetsToTick);
-  const [{ address, isOne, names, reason }] = groups;
-  if (groups.length > 1) {
-    const known = groups.map(group => {
-      const others = groups.filter(other => other !== group).flatMap(other => other.names);
-      return `that ${knownOf(group, shorten, !others.every(isUnknown))}`;
-    });
-    return `I know ${known.slice(0, -1).join(', ')}, and ${known[known.length - 1]}.`;
+  const spread = assets.filter(isSpread);
+  const groups = together(
+    assets.filter(asset => !isSpread(asset)),
+    ({ targets }) => targets.slice(0, 1)
+  );
+  if (groups.length > 1 || spread.length > 0) {
+    const named = groups.filter(({ names }) => !names.every(isUnknown));
+    const unnamed = groups.filter(({ names }) => names.every(isUnknown));
+    const isBesideNames = named.length > 0 || spread.length > 0;
+    const parts = [
+      ...named.map(group => knownOf(group, shorten)),
+      ...spread.flatMap(({ name, targets }) => [
+        `this coin carries ${name}`,
+        `any of them may ${placesOf(targets, shorten)}`,
+      ]),
+      ...unnamed.map(group => knownOf(group, shorten, isBesideNames)),
+    ].map(part => `that ${part}`);
+    return `I know ${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}.`;
   }
+  const [{ address, isOne, names, reason }] = groups;
   const sits = isOne ? 'it sits' : 'they sit';
   const given = `I give away ${listOf(names)} and the ${formatAmount(value)} ${sits} on`;
   if (exchange) return `${given} for ${formatAmount(exchange.amount)}.`;
