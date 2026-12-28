@@ -2595,18 +2595,21 @@ describe('a rare sat on the cat’s coin, by hand', () => {
     coinOf([[start, start + COIN_SATS]]);
   }
   /** They answer with the first sats of 1,100 blocks from `first`, more than a scan lists, behind 100 common ones. */
-  function moreThanAScanLists(first = 2) {
-    coinOf([
-      [FIRST_OF_BLOCK + 1_000, FIRST_OF_BLOCK + 1_100],
-      ...Array.from({ length: 1_100 }, (_, i): [number, number] => {
-        const sat = (i + first) * 5_000_000_000;
-        return [sat, sat + 9];
-      }),
-    ]);
+  function moreThanAScanLists(first = 2, runes: string[] = []) {
+    coinOf(
+      [
+        [FIRST_OF_BLOCK + 1_000, FIRST_OF_BLOCK + 1_100],
+        ...Array.from({ length: 1_100 }, (_, i): [number, number] => {
+          const sat = (i + first) * 5_000_000_000;
+          return [sat, sat + 9];
+        }),
+      ],
+      runes
+    );
   }
   /** The indexes answer for the cat's coin with these sats on it. */
-  function coinOf(sat_ranges: [number, number][]) {
-    const { ord, cat21Ord } = answersFor(COIN_SATS, ORDINALS, [], [`${CAT_ID}i0`]);
+  function coinOf(sat_ranges: [number, number][], runes: string[] = []) {
+    const { ord, cat21Ord } = answersFor(COIN_SATS, ORDINALS, [], [`${CAT_ID}i0`], runes);
     const outputs = ordOutputFetch({
       [`${CLEAN.txid}:0`]: answersFor(CLEAN.value, PAYMENT, [], []),
       [`${CAT_ID}:0`]: { ord: { ...ord, sat_ranges }, cat21Ord: { ...cat21Ord, sat_ranges } },
@@ -2804,7 +2807,89 @@ describe('a rare sat on the cat’s coin, by hand', () => {
     30_000
   );
 
-  // An accept of a coin nobody could read is confirmed as such, by a box of its own.
+  /** The request as the agent sends it, and what the window shows when it carries a tick. */
+  const byAnAgent: [
+    string,
+    string,
+    (over: Record<string, unknown>) => Record<string, unknown>,
+    () => void,
+  ][] = [
+    [
+      'a transfer',
+      RouteUrls.Cat21TransferConfirm,
+      over => ({ catId: CAT_ID, recipient: RECIPIENT, feeRate: 5, ...over }),
+      // The box is there for the person, and still empty.
+      () =>
+        expect(screen.getByTestId('cat21-asset-consent-checkbox')).toHaveProperty('checked', false),
+    ],
+    [
+      'an accepted bid',
+      RouteUrls.Cat21AcceptBidConfirm,
+      over => bidToAccept(over, COIN_SATS),
+      // The request is refused as a whole.
+      () =>
+        expect(document.body.textContent).toContain(
+          'This could not be completed. Refresh and try again.'
+        ),
+    ],
+  ];
+  it.each(byAnAgent)(
+    '%s an agent asks for with the tick it was told of: the window takes none of it',
+    async (_name, path, payload, expectNotTaken) => {
+      moreThanAScanLists();
+      // On its own the agent is refused, and told what has to be confirmed, with its token.
+      await open({ path, transport: 'mcp-nmh', bid: payload({ mode: 'autonomous' }) });
+      await waitFor(() => expect(answers()).toHaveLength(1), SETTLED);
+      const [{ result: refused }] = answers();
+      expect(refused).toMatchObject({ ok: false, value: { reason: 'cat-utxo-refused' } });
+      const [{ token }] = refused.value.consentFacts.requests;
+      expect(token).toMatch(/^[0-9a-f]{64}$/u);
+      cleanup();
+      mocks.ledger = null;
+      mocks.connects = 0;
+
+      // The person's window: the same request with that token.
+      await open({ path, transport: 'mcp-nmh', bid: payload({ assetConsents: [{ token }] }) });
+      await everythingButTheLedgerIn();
+      expect(isHeld()).toBe(true);
+      fireEvent.click(approve());
+      await everythingButTheLedgerIn();
+      expectNotTaken();
+      expect(mocks.ledger).toMatchObject({ request: { kind: 'spent-today' } });
+      expect(mocks.sign).not.toHaveBeenCalled();
+    },
+    30_000
+  );
+
+  it.each(leaving)(
+    '%s of more rare sats than a scan lists and a rune: one box, a statement for each',
+    async (_name, request, where) => {
+      moreThanAScanLists(2, ['UNCOMMON•GOODS']);
+      await open(request());
+      const box = await screen.findByTestId('cat21-asset-consent-checkbox', undefined, SETTLED);
+      expect(
+        screen.getAllByTestId('cat21-asset-consent-statement').map(({ textContent }) => textContent)
+      ).toEqual(
+        [
+          `I know that Rune UNCOMMON•GOODS 2500\u00a0¤ goes to ${where}.`,
+          `I know that this coin carries more than 1 000 rare sats, and whatever of them leaves goes to ${where}.`,
+        ].map(keepNumbersOnOneLine)
+      );
+      await everythingButTheLedgerIn();
+      expect(isHeld()).toBe(true);
+      fireEvent.click(approve());
+      await everythingButTheLedgerIn();
+      expect(mocks.ledger?.request).toMatchObject({ kind: 'spent-today' });
+      expect(mocks.sign).not.toHaveBeenCalled();
+      fireEvent.click(box);
+      await waitFor(() => expect(isHeld()).toBe(false), SETTLED);
+      await signsOnClick();
+    },
+    30_000
+  );
+
+  // Without any index a transfer has no coin that pays either, so only the accept shows
+  // its box for contents that could not be checked.
   const unread: [string, () => Partial<RouteMocks['request']>, string, string[]][] = [
     [
       'a transfer',

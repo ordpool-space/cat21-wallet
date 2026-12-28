@@ -259,6 +259,31 @@ describe('what the dialog lists on a coin that needs a confirmation', () => {
     }
   );
 
+  it('more rare sats than the scan lists beside an inscription: each has its own statement', async () => {
+    await openDialog({
+      satRanges: firstSatsOf(1_001),
+      inscriptions: [{ id: INSCRIPTION_ID, offset: 0 }],
+    });
+    expect(textsOf('cat21-asset-consent-statement')).toEqual([
+      goesToBuyer(`Inscription ${INSCRIPTION_ID} goes to the buyer`),
+      MORE_THAN_LISTED_GO,
+    ]);
+    expect(screen.getAllByTestId(BOX)).toHaveLength(1);
+    expect(isApproveHeld()).toBe(true);
+    fireEvent.click(screen.getByTestId(BOX));
+    expect(isApproveHeld()).toBe(false);
+  });
+
+  it('more rare sats than the scan lists, and a part of the coin stays with the seller: whatever leaves goes to the buyer', async () => {
+    await openDialog({ satRanges: firstSatsOf(1_100) }, { buyerSats: 546 });
+    expect(textsOf('cat21-asset-consent-statement')).toEqual([MORE_THAN_LISTED_GO]);
+    // Which of them stay is not known, so none is told as staying.
+    expect(textsOf('cat21-cat-unit-stays-line')).toEqual([]);
+    expect(isApproveHeld()).toBe(true);
+    fireEvent.click(screen.getByTestId(BOX));
+    expect(isApproveHeld()).toBe(false);
+  });
+
   it('more rare sats than the scan lists beside a rune: the box names both', async () => {
     await openDialog({
       satRanges: firstSatsOf(1_001),

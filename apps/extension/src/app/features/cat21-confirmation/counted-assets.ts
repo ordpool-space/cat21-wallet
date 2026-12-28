@@ -15,6 +15,8 @@ export function countsEverything(sentences: readonly ToldSentence[]): boolean {
  * Whether a person can confirm what leaves with the cat's coin. Every count comes with
  * its whole list, or the coin was read and carries more rare sats than the scan lists:
  * then the statement says "more than" the ones listed, and where the rest goes too.
+ * A request that counts nothing passes as well, also one for a coin nobody could read,
+ * whose statement says that: a yes here is no proof that the coin was read.
  */
 export function canBeConfirmed({
   statementDetails,

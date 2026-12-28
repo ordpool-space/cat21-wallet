@@ -3952,6 +3952,24 @@ describe('an autonomous call for a cat whose coin carries a rare sat', () => {
     }
   );
 
+  it.each(calls)(
+    '%s of more rare sats than a scan lists: no field of the request confirms it',
+    async (_name, call) => {
+      const { type, payload } = call(MORE_THAN_LISTED.value);
+      const { consentFacts } = await refusalOf({ type, payload }, MORE_THAN_LISTED);
+      const [request] = consentFacts?.requests ?? [];
+      if (!request) throw new Error('expected the refusal to carry what has to be confirmed');
+      expect(request.moreRareSats).not.toBeNull();
+      for (const field of ['assetConsents', 'consents', 'assetConsentRequests', 'requests']) {
+        const refusal = await refusalOf(
+          { type, payload: { ...payload, [field]: [{ token: request.token }] } },
+          MORE_THAN_LISTED
+        );
+        expect(refusal.detail).toContain(field);
+      }
+    }
+  );
+
   it.each(calls)('%s: no field of the request confirms it', async (_name, call) => {
     const { type, payload } = call();
     const { consentFacts } = await refusalOf({ type, payload });

@@ -3338,16 +3338,16 @@ describe('Cat21RpcService.acceptBid', () => {
       service = new Cat21RpcService(deps);
     }
     /** A bid for the coin whose buyer takes its first 546 sats; the rest comes back with the price. */
-    function bidOnTheCoin(overrides: Partial<Cat21AcceptBidIntent> = {}) {
+    function bidOnTheCoin(overrides: Partial<Cat21AcceptBidIntent> = {}, buyer = BUYER_ADDRESS) {
       const tx = new btc.Transaction({ allowUnknownInputs: true });
-      const { txid, vout } = makeAcceptBidIntent().expectedSellerUtxo;
+      const { txid, vout } = makeAcceptBidIntent(overrides).expectedSellerUtxo;
       tx.addInput({
         txid,
         index: vout,
         witnessUtxo: { script: p2trOrdinals.script, amount: BigInt(COIN_SATS) },
         sighashType: btc.SigHash.ALL,
       });
-      tx.addOutputAddress(BUYER_ADDRESS, 546n, btc.NETWORK);
+      tx.addOutputAddress(buyer, 546n, btc.NETWORK);
       tx.addOutputAddress(ACCOUNT_PAYMENT_ADDR, BigInt(100_000 + COIN_SATS), btc.NETWORK);
       return makeAcceptBidIntent({ bidPsbt: hex.encode(tx.toPSBT()), ...overrides });
     }
@@ -3393,6 +3393,117 @@ describe('Cat21RpcService.acceptBid', () => {
       });
       const accepted = await service.acceptBid(bidOnTheCoin(), 'popup');
       expect(accepted).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
+    });
+
+    describe('the tick for more rare sats than the scan lists', () => {
+      const HERE = {
+        txid: defaultCatUtxo().txid,
+        vout: 0,
+        to: BUYER_ADDRESS,
+      };
+      /** A transfer and an accepted bid of the cat on `coin`, all else the same. */
+      const actions = {
+        async transfer({ txid, vout, to }: typeof HERE, consents?: { token: string }[]) {
+          depsWith({ rareSats: [rareSatAt(300)], moreRareSats: true });
+          deps.resolveCatUtxo.mockReturnValue({
+            ...defaultCatUtxo(),
+            txid,
+            vout,
+            value: COIN_SATS,
+          });
+          deps.catUtxoContent.inspectCatUtxo = vi.fn((outpoint: string) =>
+            Promise.resolve(
+              outpoint === `${txid}:${vout}`
+                ? {
+                    ...catAt(outpoint),
+                    valueSats: COIN_SATS,
+                    rareSats: [rareSatAt(300)],
+                    moreRareSats: true,
+                  }
+                : NOTHING_PLACED
+            )
+          );
+          const intent = makeTransferIntent({ recipient: to });
+          const state = await simulateFundingPreview(intent, deps, null);
+          if (!('picker' in state)) throw new Error(`expected a preview, got ${state.status}`);
+          return {
+            token: state.assetConsentRequest?.token,
+            result:
+              consents &&
+              (await service.transfer(intent, 'popup', fundingPreviewCoin(state), consents)),
+          };
+        },
+        async accept({ txid, vout, to }: typeof HERE, consents?: { token: string }[]) {
+          depsWith({ rareSats: [rareSatAt(300)], moreRareSats: true });
+          deps.resolveCatUtxo.mockReturnValue({
+            ...defaultCatUtxo(),
+            txid,
+            vout,
+            value: COIN_SATS,
+          });
+          deps.validateBidPsbt.mockReturnValue({
+            ok: true,
+            pricePaidSats: 100_000,
+            postageSats: 546,
+            sellerInputValueSats: COIN_SATS,
+            buyerAddresses: [to],
+          });
+          const intent = bidOnTheCoin({ expectedSellerUtxo: { txid, vout } }, to);
+          return {
+            token: (await service.acceptBidConsent(intent))?.request?.token,
+            result: consents && (await service.acceptBid(intent, 'popup', consents)),
+          };
+        },
+      };
+      const OTHER_ADDRESS =
+        btc.p2wpkh(
+          hex.decode('02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5'),
+          btc.NETWORK
+        ).address ?? 'no address';
+      const elsewhere: [string, Partial<typeof HERE>][] = [
+        ['another transaction', { txid: 'ad'.repeat(32) }],
+        ['another output of the same transaction', { vout: 1 }],
+        ['another destination', { to: OTHER_ADDRESS }],
+      ];
+      const both = ['transfer', 'accept'] as const;
+
+      /** Neither the signer, which books before it signs, nor the network was asked. */
+      function expectNothingDone(result: Cat21RpcResult | undefined) {
+        expect(result).toMatchObject({ ok: false, value: { reason: 'cat-utxo-refused' } });
+        expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+        expect(deps.signSilently).not.toHaveBeenCalled();
+        expect(deps.broadcast).not.toHaveBeenCalled();
+      }
+
+      it.each(both)('%s: counts for the coin and the destination it was given for', async kind => {
+        const { token } = await actions[kind](HERE);
+        if (!token) throw new Error('expected something to confirm');
+        const { result } = await actions[kind](HERE, [{ token }]);
+        expect(result).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
+      });
+
+      it.each(both.flatMap(kind => elsewhere.map(([name, over]) => [kind, name, over] as const)))(
+        '%s: does not count for %s',
+        async (kind, _name, over) => {
+          const { token } = await actions[kind](HERE);
+          if (!token) throw new Error('expected something to confirm');
+          const other = await actions[kind]({ ...HERE, ...over }, [{ token }]);
+          expect(other.token).toMatch(/^[0-9a-f]{64}$/u);
+          expect(other.token).not.toBe(token);
+          expectNothingDone(other.result);
+        }
+      );
+
+      it.each([
+        ['transfer', 'accept'],
+        ['accept', 'transfer'],
+      ] as const)('given for %s: does not count for %s of the same coin', async (given, asked) => {
+        const { token } = await actions[given](HERE);
+        if (!token) throw new Error('expected something to confirm');
+        const other = await actions[asked](HERE, [{ token }]);
+        expect(other.token).not.toBe(token);
+        expectNothingDone(other.result);
+      });
     });
 
     it('an agent’s refusal lists the rare sats, and says when there are more', async () => {
