@@ -343,7 +343,7 @@ it(
   }
 );
 
-/** What goes with a removal is told in the privacy policy ("When you remove the wallet"). */
+/** What goes with a removal is in `goesWithWallet`. */
 describe.each([
   ['the password it had', 'first password'],
   ['a new password', 'second password'],

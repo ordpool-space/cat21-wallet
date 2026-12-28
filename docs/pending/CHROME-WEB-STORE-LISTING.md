@@ -86,8 +86,8 @@ When the Chrome Web Store reviewer asks "why do you need each
 permission?":
 
 - `contextMenus` — wallet right-click menu (inherited from Leather)
-- `storage` + `unlimitedStorage` — encrypted wallet state and cached
-  cat21-ord query responses
+- `storage` + `unlimitedStorage`: the encrypted seed phrase, and the wallet's
+  settings and cached balances and activity, which are not encrypted
 - `notifications` — alert the user on cat-received events
 - `nativeMessaging` — bridge to the optional MCP host binary for
   Claude Desktop / Cursor integration. Allowed_origins on the host

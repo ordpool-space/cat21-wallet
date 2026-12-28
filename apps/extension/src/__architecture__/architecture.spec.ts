@@ -2714,9 +2714,8 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
 describe('audit H4: cat21-ord query cache keys are NOT persisted to disk', () => {
   // Without this filter the wallet writes a permanent on-disk log of
   // which BTC addresses the user has viewed and which cats live
-  // there (cache key starts with the address). PRIVACY-POLICY claims
-  // "nothing identifies users by address", and the
-  // shouldDehydrateQuery predicate is where that promise lives.
+  // there (cache key starts with the address). The
+  // shouldDehydrateQuery predicate is what keeps them out.
   const PERSISTENCE = 'apps/extension/src/app/common/persistence.ts';
 
   it('persistQueryClient passes dehydrateOptions.shouldDehydrateQuery', () => {
@@ -3505,7 +3504,7 @@ describe('the coins of this wallet’s transactions have one keeper, the service
       .sort((a, b) => (a.file < b.file ? -1 : 1));
     expect(
       uses.map(({ file, count }) => [file, count]),
-      'chrome.storage.session is used in a new place. If something new is stored there, name it in PRIVACY-POLICY.md ("Kept in memory only") and in session-notes.spec.ts, then count the place here.'
+      'chrome.storage.session is used in a new place. If something new is stored there, check that PRIVACY-POLICY.md ("What stays on your computer") is still true with it, name it in session-notes.spec.ts, then count the place here.'
     ).toEqual([
       ['app/debug.ts', 1],
       ['app/features/popup-send-form-restoration/use-restore-form-state.ts', 3],

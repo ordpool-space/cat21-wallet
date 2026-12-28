@@ -112,9 +112,8 @@ export const queryClient = new QueryClient({
 // queries from the persisted react-query cache. Without this filter
 // the wallet writes a permanent on-disk log of which BTC addresses
 // the user has viewed and which cats live there (cache key starts
-// with the address). PRIVACY-POLICY.md claims "nothing identifies
-// users by address" — `dehydrateOptions.shouldDehydrateQuery` is
-// the single place that promise is enforced for the cache layer.
+// with the address). `dehydrateOptions.shouldDehydrateQuery` is the
+// single place that keeps them out of the stored cache.
 //
 // Anything starting with `cat21-ord-` or `http-cat21-ord-` is the
 // cat-ownership graph; `bitcoin-address-*` and `mempool-*` carry

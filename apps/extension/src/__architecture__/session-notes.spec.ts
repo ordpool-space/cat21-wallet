@@ -5,7 +5,7 @@
  * Faked:  chrome.storage, the lock manager, the windows and tabs, the network, and what the send
  *         form reads of the store
  * Proves: no note the wallet keeps in memory has an entry or a field that is not listed here,
- *         and so none that PRIVACY-POLICY.md ("Kept in memory only") was not held against
+ *         and so none that PRIVACY-POLICY.md ("What stays on your computer") was not held against
  */
 import { act, renderHook } from '@testing-library/react';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
@@ -62,7 +62,7 @@ vi.mock('@shared/utils/get-active-tab', () => ({
 }));
 
 const NOT_LISTED =
-  'A note in chrome.storage.session has a new entry or field. Name it in PRIVACY-POLICY.md ("Kept in memory only"), which the maintainer approves, and then here.';
+  'A note in chrome.storage.session has a new entry or field. Check that PRIVACY-POLICY.md ("What stays on your computer") is still true with it; a change there needs the maintainer\'s yes. Then name it here.';
 
 /** What a site or an agent wrote: its fields are not the wallet's. */
 const OF_OTHERS = ['intent', 'response', 'ifUnreadable', 'found', 'unknown'];
