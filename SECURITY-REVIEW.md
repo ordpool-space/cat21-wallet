@@ -293,7 +293,8 @@ HTTP (all I/O is stdio framing).
   than the scan lists, the confirmation says "more than" the listed ones and
   where whatever leaves goes. A coin that was not read never gets this
   confirmation; a transfer and an accept have one of their own for contents
-  that could not be checked. A rare sat
+  that could not be checked, except where an asset on it cannot be placed:
+  that stays refused. A rare sat
   that stays with the wallet is told in one line and refuses nothing; a buy
   and an ask do not name it.
 
