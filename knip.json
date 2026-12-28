@@ -152,7 +152,10 @@
         // `mixpanel-browser` (`tests/mocks/mock-mixpanel.ts`); the
         // bundle never carries it (webpack `resolve.alias` swaps the
         // import to the no-op stub under `src/shared/telemetry-stubs/`).
-        "mixpanel-browser"
+        "mixpanel-browser",
+        // HACK -- Cat21: read only by generate-unsigned-txs.spec.ts (spec files
+        // are ignored above), so knip sees no importer.
+        "jsontokens"
       ],
       "ignore": [
         "src/shared/global-types.ts",
