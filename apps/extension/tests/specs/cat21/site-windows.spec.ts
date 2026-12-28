@@ -52,6 +52,14 @@ const needsId = {
   error: { code: RpcErrorCode.INVALID_REQUEST, message: 'A request needs an id.' },
 };
 
+function extensionWorker(context: BrowserContext) {
+  const worker = context
+    .serviceWorkers()
+    .find(found => found.url().startsWith('chrome-extension://'));
+  if (!worker) throw new Error('The service worker of the wallet does not run.');
+  return worker;
+}
+
 async function openSite(context: BrowserContext) {
   await context.route(siteUrl, route =>
     route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Site</title>' })
@@ -141,6 +149,35 @@ test.describe('a site of the old kind', () => {
       expect(await heard(), method).toEqual([answer]);
     }
 
+    await expectOnlyWindow(site, opened);
+  });
+
+  test('fires its five events: the background gets none of them, and no window opens', async ({
+    context,
+  }) => {
+    // Before the site is open, so its port is heard from the first message on.
+    await extensionWorker(context).evaluate(`
+      globalThis.fromPages = [];
+      chrome.runtime.onConnect.addListener(port =>
+        port.onMessage.addListener(message => {
+          if (port.sender?.url === ${JSON.stringify(siteUrl)}) globalThis.fromPages.push(message);
+        })
+      );
+      chrome.runtime.onMessage.addListener((message, sender) => {
+        if (sender.url === ${JSON.stringify(siteUrl)}) globalThis.fromPages.push(message);
+      });
+    `);
+    const { site, opened } = await openSite(context);
+
+    for (const [name, key] of events) {
+      const event = `new CustomEvent('${name}', { detail: { ${key}: '${payload}' } })`;
+      await site.evaluate(`void document.dispatchEvent(${event})`);
+    }
+    // Sent after the events over the same port, so an event would stand before it.
+    await site.evaluate(`window.Cat21Provider.request('getInfo')`);
+
+    const fromPages: unknown = await extensionWorker(context).evaluate(`globalThis.fromPages`);
+    expect(fromPages).toEqual([expect.objectContaining({ method: 'getInfo' })]);
     await expectOnlyWindow(site, opened);
   });
 });
