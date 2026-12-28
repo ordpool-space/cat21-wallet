@@ -96,6 +96,8 @@ describe('textForAgent', () => {
       assets: [cat, otherCat],
       runeNames: [],
       runeBalances: null,
+      rareSats: [],
+      moreRareSats: false,
       ...over,
     };
   }
@@ -188,6 +190,16 @@ describe('textForAgent', () => {
     runes: [
       refusal({ reason: 'runes', content: coin({ runeNames: ['UNCOMMON•GOODS'] }) }),
       'This coin also carries Rune UNCOMMON•GOODS (amount unknown). Moving it would move the rune too.',
+    ],
+    'rare-sats': [
+      refusal({
+        reason: 'rare-sats',
+        content: coin({
+          assets: [cat],
+          rareSats: [{ sat: '45000000000', block: 9, kind: 'uncommon', offset: 300 }],
+        }),
+      }),
+      'This coin also carries the uncommon sat from block 9. Moving it would move it too.',
     ],
     'duplicate-name': [
       refusal({ reason: 'duplicate-name', content: coin(), catIds: [CAT_ID] }),

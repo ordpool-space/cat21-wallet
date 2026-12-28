@@ -21,7 +21,7 @@ import { ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import { lockManager } from '@tests/unit/request-window';
 import { storedRoot } from '@tests/unit/stored-root';
 import axios from 'axios';
-import { BroadcastOutcomeUnknownError, parseCatId } from 'ordpool-sdk/core';
+import { BroadcastOutcomeUnknownError, keepNumbersOnOneLine, parseCatId } from 'ordpool-sdk/core';
 import { REHYDRATE } from 'redux-persist';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
@@ -1131,8 +1131,8 @@ function answersFor(
   };
 }
 
-/** A buyer's bid for the cat, as the seller's window gets it. */
-function bidToAccept(over: Record<string, unknown> = {}) {
+/** A buyer's bid for the cat on a coin of `coinSats`, as the seller's window gets it. */
+function bidToAccept(over: Record<string, unknown> = {}, coinSats = 546) {
   function scriptOf(address: string) {
     return btc.OutScript.encode(btc.Address(btc.NETWORK).decode(address));
   }
@@ -1140,7 +1140,7 @@ function bidToAccept(over: Record<string, unknown> = {}) {
   bid.addInput({
     txid: CAT_ID,
     index: 0,
-    witnessUtxo: { script: scriptOf(ORDINALS), amount: 546n },
+    witnessUtxo: { script: scriptOf(ORDINALS), amount: BigInt(coinSats) },
   });
   bid.addInput({
     txid: 'ab'.repeat(32),
@@ -1149,7 +1149,7 @@ function bidToAccept(over: Record<string, unknown> = {}) {
   });
   bid.addOutputAddress(RECIPIENT, 546n, btc.NETWORK);
   // The price and what the seller's coin held.
-  bid.addOutputAddress(PAYMENT, 100_546n, btc.NETWORK);
+  bid.addOutputAddress(PAYMENT, BigInt(100_000 + coinSats), btc.NETWORK);
   // The buyer's input is final, set last: it freezes the outputs.
   bid.updateInput(1, {
     finalScriptWitness: [new Uint8Array([0x30, 0x01]), new Uint8Array(33)],
@@ -2580,12 +2580,238 @@ describe('a tick before the coins are read again', () => {
 });
 
 describe('a rare sat on the cat’s coin, by hand', () => {
-  it.todo(
-    'a transfer that takes it along: Approve waits for the tick, and nothing is signed before'
+  const SETTLED = { timeout: 8_000 };
+  const COIN_SATS = 10_000;
+  /** Block 814800's first sat: an uncommon one. */
+  const FIRST_OF_BLOCK = 1_953_000_000_000_000;
+  const CLEAN = { txid: 'ab'.repeat(32), vout: 0, value: 100_000, address: PAYMENT };
+  const STAYS = keepNumbersOnOneLine(
+    'The uncommon sat from block 814800 is not lost: it stays yours.'
   );
-  it.todo('an accepted bid that takes it along: the same, and the buyer is named');
-  it.todo('a transfer to the own address keeps it: one line, no box, Approve is live');
-  it.todo('an accepted bid that brings it back with the price: one line, no box, Approve is live');
+
+  /** The indexes answer for the cat's coin with the uncommon sat `offset` sats into it. */
+  function rareSatAt(offset: number) {
+    const start = FIRST_OF_BLOCK - offset;
+    coinOf([[start, start + COIN_SATS]]);
+  }
+  /** They answer with the first sats of 1,100 blocks, more than a scan lists, behind 100 common ones. */
+  function moreThanAScanLists() {
+    coinOf([
+      [FIRST_OF_BLOCK + 1_000, FIRST_OF_BLOCK + 1_100],
+      ...Array.from({ length: 1_100 }, (_, i): [number, number] => {
+        const sat = (i + 2) * 5_000_000_000;
+        return [sat, sat + 9];
+      }),
+    ]);
+  }
+  /** The indexes answer for the cat's coin with these sats on it. */
+  function coinOf(sat_ranges: [number, number][]) {
+    const { ord, cat21Ord } = answersFor(COIN_SATS, ORDINALS, [], [`${CAT_ID}i0`]);
+    const outputs = ordOutputFetch({
+      [`${CLEAN.txid}:0`]: answersFor(CLEAN.value, PAYMENT, [], []),
+      [`${CAT_ID}:0`]: { ord: { ...ord, sat_ranges }, cat21Ord: { ...cat21Ord, sat_ranges } },
+    });
+    vi.stubGlobal('fetch', (input: string) => {
+      const { pathname } = new URL(input);
+      if (pathname === `/inscription/${CAT_ID}i0`)
+        return Promise.resolve(
+          Response.json({ id: `${CAT_ID}i0`, number: 21, satpoint: `${CAT_ID}:0:0` })
+        );
+      if (pathname === `/api/tx/${CAT_ID}/outspend/0`)
+        return Promise.resolve(Response.json({ spent: false }));
+      return outputs(input);
+    });
+  }
+
+  /** The window for the request, with the limits read. */
+  async function open(request: Partial<RouteMocks['request']>) {
+    mocks.request = { mode: 'manual', transport: 'popup', ...request };
+    mocks.coins = [CLEAN];
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+  }
+  function approve() {
+    return screen.getByTestId('cat21-confirmation-approve');
+  }
+  function isHeld() {
+    return approve().hasAttribute('disabled');
+  }
+  /** The click books on the day's limit, then signs. */
+  async function signsOnClick() {
+    fireEvent.click(approve());
+    await waitFor(
+      () => expect(mocks.ledger?.request).toMatchObject({ kind: 'book-manual' }),
+      SETTLED
+    );
+    expect(mocks.sign).not.toHaveBeenCalled();
+    await answerLedger({ ok: true, sats: 0 });
+    await waitFor(() => expect(mocks.sign).toHaveBeenCalledTimes(1), SETTLED);
+  }
+
+  beforeEach(() => {
+    policy({ dailyCapSats: 1_000_000, maxSpendPerActionSats: 1_000_000 });
+    mocks.fetchCat21 = key =>
+      Promise.resolve({
+        id: key,
+        number: 21,
+        satpoint: `${CAT_ID}:0:0`,
+        address: ORDINALS,
+        value: COIN_SATS,
+      });
+  });
+
+  const leaving: [string, () => Partial<RouteMocks['request']>, string][] = [
+    ['a transfer', () => ({ catId: CAT_ID }), `the recipient (${RECIPIENT})`],
+    ['an accepted bid', () => ({ bid: bidToAccept({}, COIN_SATS) }), `the buyer (${RECIPIENT})`],
+  ];
+  it.each(leaving)(
+    '%s that takes it along: Approve waits for the tick, and nothing is signed before',
+    async (_name, request, where) => {
+      rareSatAt(300);
+      await open(request());
+      const box = await screen.findByTestId('cat21-asset-consent-checkbox', undefined, SETTLED);
+      expect(box).toHaveProperty('checked', false);
+      expect(screen.getByTestId('cat21-asset-consent-statement').textContent).toBe(
+        keepNumbersOnOneLine(`I know that the uncommon sat from block 814800 goes to ${where}.`)
+      );
+      expect(screen.getByTestId('cat21-cat-unit-confirm').textContent).toContain(
+        keepNumbersOnOneLine(
+          'This coin also carries the uncommon sat from block 814800. Moving it would move it too.'
+        )
+      );
+      expect(screen.queryByTestId('cat21-cat-unit-stays')).toBeNull();
+      expect(isHeld()).toBe(true);
+
+      // Taken back, the tick is all that is missing.
+      fireEvent.click(box);
+      await waitFor(() => expect(isHeld()).toBe(false), SETTLED);
+      fireEvent.click(box);
+      expect(isHeld()).toBe(true);
+      fireEvent.click(approve());
+      await everythingButTheLedgerIn();
+      expect(mocks.ledger?.request).toMatchObject({ kind: 'spent-today' });
+      expect(mocks.sign).not.toHaveBeenCalled();
+
+      fireEvent.click(box);
+      await waitFor(() => expect(isHeld()).toBe(false), SETTLED);
+      await signsOnClick();
+    },
+    30_000
+  );
+
+  const staying: [string, number, () => Partial<RouteMocks['request']>][] = [
+    [
+      'a transfer to the own address',
+      300,
+      () => ({
+        path: RouteUrls.Cat21TransferConfirm,
+        bid: { mode: 'manual', catId: CAT_ID, recipient: ORDINALS, feeRate: 2 },
+      }),
+    ],
+    [
+      'an accepted bid that brings it back with the price',
+      5_000,
+      () => ({ bid: bidToAccept({}, COIN_SATS) }),
+    ],
+  ];
+  it.each(staying)(
+    '%s: one line, no box, Approve is live',
+    async (_name, offset, request) => {
+      rareSatAt(offset);
+      await open(request());
+      const lines = await screen.findAllByTestId('cat21-cat-unit-stays-line', undefined, SETTLED);
+      expect(lines.map(line => line.textContent)).toEqual([STAYS]);
+      expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+      expect(document.body.textContent).not.toContain('Moving it');
+      await waitFor(() => expect(isHeld()).toBe(false), SETTLED);
+      await signsOnClick();
+    },
+    30_000
+  );
+
+  it.each(leaving)(
+    '%s of more rare sats than a scan lists: no box, and Approve is held',
+    async (_name, request) => {
+      moreThanAScanLists();
+      await open(request());
+      const unread = await screen.findByTestId('cat21-asset-consent-unread', undefined, SETTLED);
+      expect(unread.textContent).toBe(
+        'This coin could not be read, so it cannot be moved safely. Try again.'
+      );
+      expect(screen.getByTestId('cat21-cat-unit-confirm').textContent).toContain(
+        keepNumbersOnOneLine(
+          'This coin also carries more than 1 000 rare sats. Moving it would move them too.'
+        )
+      );
+      // The sats the scan lists can all be looked up.
+      expect(screen.getByTestId('cat21-cat-unit-count-label').textContent).toBe(
+        keepNumbersOnOneLine('More than 1 000 rare sats')
+      );
+      const listed = screen.getAllByTestId('cat21-cat-unit-count-row');
+      expect(listed).toHaveLength(1_000);
+      expect(listed[0].textContent).toBe(keepNumbersOnOneLine('Uncommon sat from block 2'));
+      expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+      expect(screen.queryByTestId('cat21-cat-unit-stays')).toBeNull();
+      // Every read is in, so only what cannot be listed holds it.
+      await everythingButTheLedgerIn();
+      expect(isHeld()).toBe(true);
+      fireEvent.click(approve());
+      await everythingButTheLedgerIn();
+      expect(mocks.ledger?.request).toMatchObject({ kind: 'spent-today' });
+      expect(mocks.sign).not.toHaveBeenCalled();
+    },
+    30_000
+  );
+
+  it('a transfer of more rare sats than a scan lists to the own address: one line, no box, Approve is live', async () => {
+    moreThanAScanLists();
+    const [[, , toTheOwnAddress]] = staying;
+    await open(toTheOwnAddress());
+    const lines = await screen.findAllByTestId('cat21-cat-unit-stays-line', undefined, SETTLED);
+    expect(lines.map(line => line.textContent)).toEqual([
+      keepNumbersOnOneLine('More than 1 000 rare sats are not lost: they stay yours.'),
+    ]);
+    expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+    expect(screen.queryByTestId('cat21-asset-consent-unread')).toBeNull();
+    await waitFor(() => expect(isHeld()).toBe(false), SETTLED);
+    await signsOnClick();
+  }, 30_000);
+
+  // The bid states 546 sats for a coin of 10,000: a sat at 300 lies inside what it
+  // states, one at 5,000 outside, so nobody can say where the bid sends that one.
+  it.each([300, 5_000])(
+    'a bid that states another value for the coin, the sat %i sats into it: the window says so, and Approve is held',
+    async offset => {
+      rareSatAt(offset);
+      await open({ bid: bidToAccept() });
+      const reason = await screen.findByText(
+        'This request describes a coin differently than the network does, so nothing was signed.',
+        undefined,
+        SETTLED
+      );
+      expect(reason).toBeDefined();
+      await waitFor(
+        () =>
+          expect(screen.getByTestId('cat21-cat-unit-confirm').textContent).toContain(
+            keepNumbersOnOneLine('the uncommon sat from block 814800')
+          ),
+        SETTLED
+      );
+      expect(document.body.textContent).not.toContain('Checking what sits on');
+      // A tick lifts what leaves with the coin, not what the bid is refused for.
+      const boxes = screen.queryAllByTestId('cat21-asset-consent-checkbox');
+      expect(boxes).toHaveLength(offset === 300 ? 1 : 0);
+      boxes.forEach(box => fireEvent.click(box));
+      await everythingButTheLedgerIn();
+      expect(isHeld()).toBe(true);
+      fireEvent.click(approve());
+      await everythingButTheLedgerIn();
+      expect(mocks.ledger?.request).toMatchObject({ kind: 'spent-today' });
+      expect(mocks.sign).not.toHaveBeenCalled();
+    },
+    30_000
+  );
 });
 
 describe('a bid by hand, which the seller finishes and sends', () => {

@@ -1,11 +1,9 @@
-import { Fragment } from 'react';
-
 import { Flex, styled } from 'leather-styles/jsx';
 import { type AssetConsent, type CoinLinkFor, consentGiven } from 'ordpool-sdk/core';
 
 import { Cat21AssetConsent } from './cat21-asset-consent';
-import { Cat21SentenceCounts } from './cat21-counted-list';
 import type { FundingPreviewState, MintLanding } from './cat21-funding-notice.model';
+import { Cat21InfoLines } from './cat21-info-lines';
 import { shownAssetText } from './shown-asset-text';
 
 /** A mint's landing, once its preview is in; null for every other state and action. */
@@ -52,27 +50,7 @@ export function Cat21MintLanding({ landing, linkFor, consents, onChange }: Cat21
   if (landing.info.length === 0 && landing.requests.length === 0) return null;
   return (
     <Flex direction="column" gap="space.03">
-      {landing.info.length > 0 ? (
-        <Flex direction="column" gap="space.01" data-testid="cat21-mint-landing-info">
-          {landing.info.map((line, index) => (
-            <Fragment key={index}>
-              <styled.p
-                textStyle="body.02"
-                color="ink.text-subdued"
-                overflowWrap="anywhere"
-                data-testid="cat21-mint-landing-info-line"
-              >
-                {shownAssetText(line.text)}
-              </styled.p>
-              <Cat21SentenceCounts
-                counts={line.counts}
-                linkFor={linkFor}
-                testId="cat21-mint-landing-info-count"
-              />
-            </Fragment>
-          ))}
-        </Flex>
-      ) : null}
+      <Cat21InfoLines lines={landing.info} linkFor={linkFor} testId="cat21-mint-landing-info" />
       {landing.requests.length > 0 ? (
         <Flex direction="column" gap="space.02" data-testid="cat21-mint-landing-consent">
           {landing.message ? (

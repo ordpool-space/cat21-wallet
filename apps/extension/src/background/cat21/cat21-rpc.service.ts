@@ -34,6 +34,7 @@ import {
   Network,
   type SentenceCount,
   type SignPort,
+  type ToldSentence,
   type UtxoClassification,
   type UtxosPort,
   type WalletAddressTopology,
@@ -44,6 +45,7 @@ import {
   assetConsentFactsOf,
   bidCatBundle,
   catUtxoConsentRequest,
+  catUtxoStayInfo,
   // The SDK's createBid is the BUYER-side bid builder (cat21_place_bid),
   // distinct from this service's own createAsk (the seller's ask,
   // cat21_create_ask).
@@ -60,6 +62,7 @@ import {
   parseCatId,
   readBidCatUtxo,
   readCatUtxoForAccept,
+  toPaymentAddress,
   toScureNetwork,
   validateCat21Operation,
 } from 'ordpool-sdk/core';
@@ -406,6 +409,12 @@ export type AcceptBidProceeds = Pick<
   Cat21BidValidationResult,
   'pricePaidSats' | 'sellerInputValueSats'
 >;
+
+/** What a seller confirms before accepting a bid, and what they are told stays theirs. */
+export interface AcceptBidConsent {
+  request: AssetConsentRequest | null;
+  stays: ToldSentence[];
+}
 
 export class Cat21RpcService {
   constructor(private readonly deps: Cat21RpcDeps) {}
@@ -1219,7 +1228,7 @@ export class Cat21RpcService {
   /**
    * The seller's coin read under ord's accept rule with the bid's names, and
    * what leaves with it confirmed by `assetConsents` (the bid PSBT's outputs
-   * decide where each item goes; the account's ordinals address is home).
+   * decide where each item goes; the account's ordinals and payment addresses are home).
    * Throws `CatUtxoRefusedError` on a refusal, with its `consentRequest` when
    * a confirmation lifts it.
    */
@@ -1243,6 +1252,7 @@ export class Cat21RpcService {
       acceptConsentContext({
         network: walletNetworkToSdkNetwork(accountCtx.network),
         ordinalsAddress: accountCtx.ordinalsAddress,
+        expectedSellerPaymentAddress: toPaymentAddress(accountCtx.paymentAddress),
         bidPsbt,
         expectedSellerUtxo: intent.expectedSellerUtxo,
       }),
@@ -1252,12 +1262,13 @@ export class Cat21RpcService {
   }
 
   /**
-   * What the seller would confirm to accept this bid: the request for what
-   * leaves with the coin beyond the bid's names, against the bid's own
-   * outputs; null when nothing needs a confirmation, when the bid would be
+   * What the seller is told before accepting this bid, against the bid's own
+   * outputs: the request for what leaves with the coin beyond the bid's names
+   * (null when all of it comes back to the wallet), and the SDK's lines for what
+   * stays. Null when the coin asks for no confirmation, when the bid would be
    * refused anyway, or when no confirmation can cover it. Reads only.
    */
-  async acceptBidConsentRequest(intent: Cat21AcceptBidIntent): Promise<AssetConsentRequest | null> {
+  async acceptBidConsent(intent: Cat21AcceptBidIntent): Promise<AcceptBidConsent | null> {
     const gated = this.gatePipeline({ kind: 'accept_bid', intent });
     if ('result' in gated) return null;
     const { accountCtx } = gated;
@@ -1270,17 +1281,16 @@ export class Cat21RpcService {
         inscriptionIds: gated.resources.expectedInscriptionIds,
       });
       if (read.leaving == null) return null;
-      const request = catUtxoConsentRequest(
-        read.leaving,
-        read.content,
-        acceptConsentContext({
-          network: walletNetworkToSdkNetwork(accountCtx.network),
-          ordinalsAddress: accountCtx.ordinalsAddress,
-          bidPsbt: gated.resources.bidPsbtBytes,
-          expectedSellerUtxo: intent.expectedSellerUtxo,
-        })
-      );
-      return request === 'underivable' ? null : request;
+      const consentContext = acceptConsentContext({
+        network: walletNetworkToSdkNetwork(accountCtx.network),
+        ordinalsAddress: accountCtx.ordinalsAddress,
+        expectedSellerPaymentAddress: toPaymentAddress(accountCtx.paymentAddress),
+        bidPsbt: gated.resources.bidPsbtBytes,
+        expectedSellerUtxo: intent.expectedSellerUtxo,
+      });
+      const request = catUtxoConsentRequest(read.leaving, read.content, consentContext);
+      if (request === 'underivable') return null;
+      return { request, stays: catUtxoStayInfo(read.content, consentContext) };
     } catch (err) {
       if (err instanceof CatUtxoRefusedError) return null;
       throw err;
@@ -1655,7 +1665,7 @@ function consentsNotAllowed(
 /**
  * Denial for a cat UTXO the SDK refuses to move (`CatUtxoRefusedError`): the
  * SDK's sentence, the outpoint, every asset read on it, its runes with their
- * amounts, the ids the reason is about, and for unknown content the
+ * amounts, its rare sats, the ids the reason is about, and for unknown content the
  * `unknownCause`, so an agent sees the same facts and the same reason a person
  * reads in the dialog.
  */
@@ -1676,6 +1686,8 @@ function deniedCatUtxoRefused(err: CatUtxoRefusedError): Cat21RpcResult {
         assets: err.content?.assets ?? [],
         runeNames: err.content?.runeNames ?? [],
         runeBalances: err.content?.runeBalances ?? null,
+        rareSats: err.content?.rareSats ?? [],
+        moreRareSats: err.content?.moreRareSats ?? false,
         catIds: err.catIds,
         inscriptionIds: err.inscriptionIds,
         unknownCause: err.unknownCause,

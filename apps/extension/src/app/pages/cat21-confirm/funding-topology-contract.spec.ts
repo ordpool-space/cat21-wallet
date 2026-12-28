@@ -123,6 +123,8 @@ const inscriptionAwayFromFirstSat: CatUtxoContentPort = {
       ],
       runeNames: [],
       runeBalances: null,
+      rareSats: [],
+      moreRareSats: false,
     }),
 };
 

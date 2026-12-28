@@ -323,11 +323,11 @@ one of:
   coin is gone or no longer covers, with the fresh recommendation),
   `assetSpendNotPermitted` (the funding coin carries assets and the policy
   refuses, with the coin's named assets), `catUtxoRefused: { outpoint,
-  reason, message, assets, runeNames, runeBalances, catIds, inscriptionIds,
-  unknownCause }` (a transfer's coin holds something on another sat than the
+  reason, message, assets, runeNames, runeBalances, rareSats, moreRareSats,
+  catIds, inscriptionIds, unknownCause }` (a transfer's coin holds something on another sat than the
   cat; a bid's coin carries a cat or inscription not named, misses a named
-  one, or carries one away from its first sat; or runes, no cat, or content
-  the indexes cannot place; nothing was signed), and `broadcastNotSent:
+  one, or carries one away from its first sat; or runes, a rare sat, no cat,
+  or content the indexes cannot place; nothing was signed), and `broadcastNotSent:
   { retryAfterSeconds }` on a `broadcast-failed` whose transaction never
   reached the node (calling again after those seconds is safe).
   `result-unknown` means the request is out and its answer did not come

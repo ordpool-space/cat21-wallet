@@ -50,6 +50,8 @@ const catAndBonusCat: CatUtxoContent = {
   ],
   runeNames: [],
   runeBalances: null,
+  rareSats: [],
+  moreRareSats: false,
 };
 
 const inscriptionOnAnotherSat: CatUtxoContent = {
@@ -67,6 +69,8 @@ const inscriptionOnAnotherSat: CatUtxoContent = {
   ],
   runeNames: [],
   runeBalances: null,
+  rareSats: [],
+  moreRareSats: false,
 };
 
 function linkFor(kind: Parameters<typeof defaultCoinLink>[0], ref: string) {
@@ -315,6 +319,8 @@ describe('readCatUnit for a bid: ord’s bid rule before the click', () => {
     assets: [{ kind: 'cat', catId: CAT_ID, number: 12, satpoint: CAT_SATPOINT, sat: 1_000 }],
     runeNames: [],
     runeBalances: null,
+    rareSats: [],
+    moreRareSats: false,
   };
   const catAwayFromFirstSat: CatUtxoContent = {
     indexed: true,
@@ -325,6 +331,8 @@ describe('readCatUnit for a bid: ord’s bid rule before the click', () => {
     ],
     runeNames: [],
     runeBalances: null,
+    rareSats: [],
+    moreRareSats: false,
   };
   const ask: TradeNames = { source: 'coin', chosenCatId: CAT_ID };
 

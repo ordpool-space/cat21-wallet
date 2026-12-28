@@ -23,7 +23,15 @@ const transfer: DeclaredCat21Intent = {
 };
 
 function content(assets: CatUtxoContent['assets'], runeNames: string[] = []): CatUtxoContent {
-  return { indexed: true, spent: false, assets, runeNames, runeBalances: null };
+  return {
+    indexed: true,
+    spent: false,
+    assets,
+    runeNames,
+    runeBalances: null,
+    rareSats: [],
+    moreRareSats: false,
+  };
 }
 
 const outpoint = `${cat.txid}:${cat.vout}`;

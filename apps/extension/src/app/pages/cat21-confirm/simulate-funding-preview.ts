@@ -14,6 +14,7 @@ import {
   type MintSimulationResult,
   type MintStatus,
   type NamedCoinContent,
+  type ToldSentence,
   assetConsentFactsOf,
   expertRequiredCause,
   previewMint,
@@ -96,6 +97,8 @@ function toPreviewState(sim: {
   assetConsentRequest?: AssetConsentRequest | null;
   /** A transfer's: the inputs its request was computed for (`transferConsentKey`). */
   consentKey?: string;
+  /** A transfer's: what on the cat's coin stays the wallet's own. */
+  catCoinStays?: ToldSentence[];
   /** A mint's: what the new cat lands on. */
   mintLanding?: MintLanding;
   /**
@@ -129,6 +132,7 @@ function toPreviewState(sim: {
       costs,
       assetConsentRequest: sim.assetConsentRequest ?? null,
       consentKey: sim.consentKey,
+      catCoinStays: sim.catCoinStays,
       mintLanding: sim.mintLanding,
     };
   }
@@ -141,6 +145,7 @@ function toPreviewState(sim: {
     costs,
     assetConsentRequest: sim.assetConsentRequest ?? null,
     consentKey: sim.consentKey,
+    catCoinStays: sim.catCoinStays,
     mintLanding: sim.mintLanding,
   };
 }
@@ -370,6 +375,7 @@ async function simulateFundingPreviewOrThrow(
         `${cat.txid}:${cat.vout}`,
         transfer.feeRate
       ),
+      catCoinStays: sim.landingInfoDetails,
       recommendedUsable: true,
       status: sim.status,
       pick: sim.fundingUtxo,

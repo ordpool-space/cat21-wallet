@@ -236,6 +236,10 @@ interface Cat21CatUtxoRefusal {
   runeNames: string[];
   /** How much of each rune sits on the coin; null when ord reported no runes map. */
   runeBalances: CatUtxoContent['runeBalances'];
+  /** Every rare sat read on the coin, with its place on it; empty when the read itself failed. */
+  rareSats: CatUtxoContent['rareSats'];
+  /** The coin carries more rare sats than `rareSats` lists. */
+  moreRareSats: boolean;
   /**
    * The cats the reason is about, by cat id (mint txid): the one named twice,
    * the ones on the coin but not named, the named ones not on it, the ones

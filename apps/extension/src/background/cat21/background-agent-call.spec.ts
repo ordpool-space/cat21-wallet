@@ -24,12 +24,17 @@ import {
   type CatUtxoContent,
   type CatUtxoUnknownCause,
   FundingNotReadyError,
+  Network,
   OrdHttpStatusError,
+  cat21OrdKeyOfCat,
   createBid,
   executeMint,
   executeTransfer,
+  inspectCatUtxoViaOrd,
+  keepNumbersOnOneLine,
   parseCatId,
 } from 'ordpool-sdk/core';
+import { builtCoinAnswers, routesForCoinAnswers } from 'ordpool-sdk/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -150,6 +155,8 @@ function onlyTheCat(outpoint: string): CatUtxoContent {
     assets: [{ kind: 'cat', catId: CAT_ID, number: 7, satpoint: `${outpoint}:0`, sat: 5_000 }],
     runeNames: [],
     runeBalances: null,
+    rareSats: [],
+    moreRareSats: false,
   };
 }
 
@@ -359,7 +366,7 @@ function spendOf(rawHex: string, ownInputSats: number): number {
 }
 
 /** A signed bid of 50,000 sats for the cat, the call that accepts it, and the coin it pays with. */
-function bidToAccept() {
+function bidToAccept(coinSats = 546) {
   const buyerKey = new Uint8Array(32).fill(7);
   const buyer = btc.p2wpkh(pubECDSA(buyerKey));
   const paid = { txid: 'ad'.repeat(32), vout: 3 };
@@ -370,7 +377,7 @@ function bidToAccept() {
     sequence: 0xfffffffd,
     witnessUtxo: {
       script: btc.OutScript.encode(btc.Address(btc.NETWORK).decode(BIP86_FIRST_ADDRESS)),
-      amount: 546n,
+      amount: BigInt(coinSats),
     },
   });
   offer.addInput({
@@ -379,9 +386,9 @@ function bidToAccept() {
     sequence: 0xfffffffd,
     witnessUtxo: { script: buyer.script, amount: 60_000n },
   });
-  offer.addOutput({ script: buyer.script, amount: 546n });
-  offer.addOutput({ script: PAYMENT, amount: 50_546n });
-  offer.addOutput({ script: buyer.script, amount: 9_000n });
+  offer.addOutput({ script: buyer.script, amount: BigInt(coinSats) });
+  offer.addOutput({ script: PAYMENT, amount: BigInt(50_000 + coinSats) });
+  offer.addOutput({ script: buyer.script, amount: BigInt(9_546 - coinSats) });
   offer.signIdx(buyerKey, 1);
   offer.finalizeIdx(1);
   const accept = {
@@ -3802,9 +3809,153 @@ describe('the end of a call without a window', () => {
 });
 
 describe('an autonomous call for a cat whose coin carries a rare sat', () => {
-  it.todo('a transfer: a refusal that names the sat, nothing signed, nothing booked');
-  it.todo('an accepted bid: a refusal that names the sat, nothing signed, nothing booked');
-  it.todo('no field of the request confirms it');
+  const ORD = 'https://ord.example';
+  const CAT21_ORD = 'https://cat21-ord.example';
+  const ESPLORA = 'https://esplora.example';
+  const RARE_SAT = 'the uncommon sat from block 9';
+
+  interface CatCoin {
+    value: number;
+    satRanges: [number, number][];
+  }
+  /** Block 9's first sat lies 300 sats into it. */
+  const ONE_RARE_SAT: CatCoin = {
+    value: 546,
+    satRanges: [[9 * 5_000_000_000 - 300, 9 * 5_000_000_000 + 246]],
+  };
+  /** The first sats of 1,100 blocks, more than a scan lists, behind 900 common ones. */
+  const MORE_THAN_LISTED: CatCoin = {
+    value: 2_000,
+    satRanges: [
+      [5_000_000_100, 5_000_001_000],
+      ...Array.from({ length: 1_100 }, (_, i): [number, number] => {
+        const sat = (i + 2) * 5_000_000_000;
+        return [sat, sat + 1];
+      }),
+    ],
+  };
+
+  /**
+   * The cat's coin as the SDK's own reader finds it over the answers the SDK builds
+   * from its captured ones.
+   */
+  function readCatCoin(outpoint: string, { value, satRanges }: CatCoin) {
+    const { ord, cat21Ord, ...others } = builtCoinAnswers({
+      outpoint,
+      value,
+      cats: [{ key: cat21OrdKeyOfCat(CAT_ID), number: 7, offset: 0 }],
+    });
+    const routes = routesForCoinAnswers(
+      {
+        ...others,
+        ord: { ...ord, sat_ranges: satRanges },
+        cat21Ord: { ...cat21Ord, sat_ranges: satRanges },
+      },
+      { ordApiUrl: ORD, cat21OrdApiUrl: CAT21_ORD, esploraApiUrl: ESPLORA }
+    );
+    vi.stubGlobal('fetch', (url: string) =>
+      Promise.resolve(
+        url in routes ? Response.json(routes[url]) : new Response('not found', { status: 404 })
+      )
+    );
+    return inspectCatUtxoViaOrd(outpoint, {
+      ordApiUrl: ORD,
+      cat21OrdApiUrl: CAT21_ORD,
+      esploraApiUrl: ESPLORA,
+      contentScan: { network: Network.Regtest, rarePalindromes: 'off' },
+    });
+  }
+
+  const calls: [string, (coinSats?: number) => { type: string; payload: Cat21Intent }, string][] = [
+    [
+      'a transfer',
+      () => ({
+        type: 'cat21_transfer',
+        payload: {
+          catId: CAT_ID,
+          recipient: BIP84_SECOND_ADDRESS,
+          feeRate: 2,
+          mode: 'autonomous',
+        },
+      }),
+      'goes to the recipient',
+    ],
+    ['an accepted bid', coinSats => bidToAccept(coinSats).accept, 'goes to the buyer'],
+  ];
+
+  /** Runs the call; whatever it answers, nothing was signed, sent or booked. */
+  async function refusalOf(call: { type: string; payload: Cat21Intent }, coin = ONE_RARE_SAT) {
+    const { wires, broadcast, ledger } = await harness({ cat: { ...CAT, value: coin.value } });
+    const sign = vi.fn();
+    const { signerFor } = wires;
+    wires.signerFor = (...args) => ({
+      ...signerFor(...args),
+      signSilently: sign,
+      signBidInputs: sign,
+    });
+    wires.contentPorts = () => ({
+      classifyOutpoint: () => Promise.resolve('clean' as const),
+      catUtxoContent: { inspectCatUtxo: outpoint => readCatCoin(outpoint, coin) },
+    });
+    const result = await runAutonomousCat21Call(call, wires);
+    if (result.ok) throw new Error('expected the call to be refused');
+    expect(sign).not.toHaveBeenCalled();
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+    return result.value;
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each(calls)(
+    '%s: a refusal that names the sat, nothing signed, nothing booked',
+    async (_name, call, where) => {
+      const refusal = await refusalOf(call());
+      expect(refusal).toMatchObject({
+        reason: 'cat-utxo-refused',
+        catUtxoRefused: {
+          reason: 'rare-sats',
+          rareSats: [{ sat: '45000000000', block: 9, kind: 'uncommon', offset: 300 }],
+          moreRareSats: false,
+        },
+      });
+      expect(refusal.detail).toMatch(
+        /^This needs a confirmation by the person who owns the wallet/u
+      );
+      expect(refusal.detail).toContain(`I know that ${RARE_SAT} ${where} (`);
+    }
+  );
+
+  it.each(calls)(
+    '%s of more rare sats than a scan lists: a refusal that says so, nothing signed, nothing booked',
+    async (_name, call) => {
+      const refusal = await refusalOf(call(MORE_THAN_LISTED.value), MORE_THAN_LISTED);
+      expect(refusal).toMatchObject({
+        reason: 'cat-utxo-refused',
+        catUtxoRefused: { reason: 'rare-sats', moreRareSats: true },
+      });
+      expect(refusal.catUtxoRefused?.rareSats).toHaveLength(1_000);
+      expect(keepNumbersOnOneLine(refusal.detail ?? '')).toContain(
+        keepNumbersOnOneLine('more than 1 000 rare sats')
+      );
+    }
+  );
+
+  it.each(calls)('%s: no field of the request confirms it', async (_name, call) => {
+    const { type, payload } = call();
+    const { consentFacts } = await refusalOf({ type, payload });
+    const [request] = consentFacts?.requests ?? [];
+    if (!request) throw new Error('expected the refusal to carry what has to be confirmed');
+    for (const field of ['assetConsents', 'consents', 'assetConsentRequests', 'requests']) {
+      const refusal = await refusalOf({
+        type,
+        payload: { ...payload, [field]: [{ token: request.token }] },
+      });
+      expect(refusal.detail).toContain(field);
+    }
+  });
 });
 
 describe('an autonomous call for a cat whose coin the indexes do not tell about', () => {

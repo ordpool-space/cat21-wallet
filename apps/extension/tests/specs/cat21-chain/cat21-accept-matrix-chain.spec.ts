@@ -9,11 +9,13 @@ import {
   catIdOfCat21OrdKey,
   formatRunePile,
   keepNumbersOnOneLine,
+  rareSatInSentence,
 } from 'ordpool-sdk/core';
 import {
   type SeededCatCoin,
   type StockOrdOutput,
   getStockOrdOutput,
+  getStockOrdSatPlace,
   seedCatCoin,
   waitForCat21OrdSatpoint,
 } from 'ordpool-sdk/e2e';
@@ -50,7 +52,8 @@ import {
  * Row 3: the seller's cat coin carries an extra besides the cat. One unticked
  * box per asset, with the SDK's statements naming the buyer's address in
  * full; Approve waits for every tick; on chain the buyer holds the cat and the
- * extra on output 0, at the incoming coin's value, and the seller is paid.
+ * extra on output 0, at the incoming coin's value, and the seller is paid. The
+ * extra is a rune (row 3a) or a rare sat.
  * Row 4c: the bid points at a coin with no cat (the SDK's sentence, no box,
  * Approve held, nothing broadcast, the coin unspent), or at a cat coin the
  * seller has already sent away (the SDK reads it as content not yet known: its
@@ -252,6 +255,63 @@ test.describe('the asset-safety matrix, rows 3 and 4: the wallet accepts a bid a
     expect(output.value).toBe(coin.value);
     expect(output.runes ?? {}).toEqual(before.runes ?? {});
     // The seller is paid the price and the value of the coin the cat sat on.
+    const settle = await getEsploraTx(settleTxid);
+    expect(settle.vout[1]?.scriptpubkey_address).toBe(paymentAddress);
+    expect(settle.vout[1]?.value).toBe(PRICE_SATS + coin.value);
+  });
+
+  test('a rare sat on the seller’s cat coin: it is named and asks for the tick first, and the buyer holds it', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    const { broadcasts, paymentAddress, ordinalsAddress } = await sellerOnRegtest(
+      context,
+      page,
+      extensionId,
+      () => onboardingPage.signInWithTestAccount(extensionId)
+    );
+    const rareSatAt = 5_000;
+    const coin = await seedCatCoin({ ordinalsAddress, valueSats: 9_000, extras: { rareSatAt } });
+    const { rareSat } = coin;
+    if (!rareSat) throw new Error('the seed put no rare sat on the coin');
+    const { rarity, block } = await getStockOrdSatPlace(rareSat.sat);
+    const name = rareSatInSentence({ sat: String(rareSat.sat), block, kind: rarity });
+    const before = await getStockOrdOutput(`${coin.txid}:${coin.vout}`);
+    const { buyerAddress, bidPsbt } = await buyerBid(
+      { txid: coin.txid, vout: coin.vout, value: coin.value, scriptPubKey: before.script_pubkey },
+      paymentAddress
+    );
+
+    const popup = await openAccept(context, page, extensionId, 'e2e-matrix-rare-sat', {
+      bidPsbt,
+      catId: coin.txid,
+      seller: { txid: coin.txid, vout: coin.vout },
+    });
+
+    await expect(popup.getByTestId('cat21-asset-consent-statement')).toHaveText([
+      keepNumbersOnOneLine(`I know that ${name} goes to the buyer (${buyerAddress}).`),
+    ]);
+    const box = popup.getByTestId('cat21-asset-consent-checkbox');
+    await expect(box).toHaveCount(1);
+    await expect(box).not.toBeChecked();
+    await expect(popup.getByTestId('cat21-confirmation-approve')).toBeDisabled();
+    expectNothingBroadcast(broadcasts);
+
+    await box.check();
+    await expect(popup.getByTestId('cat21-confirmation-approve')).toBeEnabled();
+    const settleTxid = await approveUntilBroadcast(popup, broadcasts);
+
+    mine(1);
+    await waitEsploraSynced();
+    await waitOrdStockIndexed(settleTxid, 0);
+    const cat = await waitForCat21OrdSatpoint(coin.cat.id, `${settleTxid}:0:0`);
+    expect(cat.address).toBe(buyerAddress);
+    expect(await getStockOrdSatPlace(rareSat.sat)).toMatchObject({
+      satpoint: `${settleTxid}:0:${rareSatAt}`,
+      address: buyerAddress,
+    });
     const settle = await getEsploraTx(settleTxid);
     expect(settle.vout[1]?.scriptpubkey_address).toBe(paymentAddress);
     expect(settle.vout[1]?.value).toBe(PRICE_SATS + coin.value);

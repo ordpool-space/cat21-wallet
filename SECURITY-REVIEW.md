@@ -285,6 +285,14 @@ HTTP (all I/O is stdio framing).
   with the seller's ticked confirmation; a name given twice, nothing on
   the coin, a named item missing or an item away from the first sat stay
   refused.
+- **Cat UTXO carries a rare sat that would leave the wallet**, the cat's
+  own sat included → a transfer and the seller's accept refuse it before
+  signing (`cat-utxo-refused`, the sats in `rareSats`), unless a person in
+  the popup's manual dialog ticked the SDK's confirmation, which names the
+  sat and where it goes. An agent never confirms. A coin with more rare sats
+  than the scan lists gets no confirmation, so it stays refused. A rare sat
+  that stays with the wallet is told in one line and refuses nothing; a buy
+  and an ask do not name it.
 
 ## 9. A site's request signs only coins the dialog named and the network does not contradict
 

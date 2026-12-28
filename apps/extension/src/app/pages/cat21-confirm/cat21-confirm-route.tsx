@@ -44,12 +44,14 @@ import { SignedBeforeNote } from '@app/components/signed-before-note';
 import { Cat21AssetConsent } from '@app/features/cat21-confirmation/cat21-asset-consent';
 import { Cat21CatUnitNotice } from '@app/features/cat21-confirmation/cat21-cat-unit-notice';
 import {
+  catCoinStaysOf,
   catUnitHoldsApprove,
   consentBoxShown,
   consentHoldsApprove,
   consentRequestOf,
   describeCatUnit,
   refusedAcceptLabel,
+  shownCatUnit,
 } from '@app/features/cat21-confirmation/cat21-cat-unit.model';
 import { makeCat21ConfirmationCopy } from '@app/features/cat21-confirmation/cat21-confirmation-copy';
 import { Cat21ConfirmationDialog } from '@app/features/cat21-confirmation/cat21-confirmation-dialog';
@@ -93,6 +95,7 @@ import {
   walletCoinLink,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import { Cat21FundingPicker } from '@app/features/cat21-confirmation/cat21-funding-picker';
+import { Cat21InfoLines } from '@app/features/cat21-confirmation/cat21-info-lines';
 import {
   Cat21MintLanding,
   mintLandingConsents,
@@ -502,7 +505,7 @@ function Cat21ConfirmRoute() {
     refetchOnWindowFocus: false,
     queryFn: () =>
       declared?.kind === 'accept_bid'
-        ? new Cat21RpcService(deps).acceptBidConsentRequest(declared.intent)
+        ? new Cat21RpcService(deps).acceptBidConsent(declared.intent)
         : Promise.resolve(null),
   });
   // What the dialog knows about that request: a transfer's counts only once
@@ -1211,7 +1214,16 @@ function Cat21ConfirmRoute() {
       setErrorTitle(null);
     }
   }
-  const catUnitView = describeCatUnit(catUnit, fundingViewContext.linkFor, assetConsentRequest);
+  const catUnitView = describeCatUnit(
+    shownCatUnit(catUnit, consentOutlook, bidRefusal !== null),
+    fundingViewContext.linkFor,
+    assetConsentRequest
+  );
+  // What on the cat's coin stays the wallet's own; told beside a coin that can move.
+  const catCoinStays =
+    catUnitView?.kind === 'moves' || catUnitView?.kind === 'confirm'
+      ? catCoinStaysOf(consentOutlook)
+      : [];
   // A person can read content again that could not be checked, instead of
   // confirming it. The tick goes with the reread.
   const catUnitUnchecked =
@@ -1288,6 +1300,11 @@ function Cat21ConfirmRoute() {
           }
           onTryAgain={catUnitUnchecked && !isSubmitting ? readCatCoinAgain : null}
         />
+        <Cat21InfoLines
+          lines={catCoinStays}
+          linkFor={fundingViewContext.linkFor}
+          testId="cat21-cat-unit-stays"
+        />
         {catUnitView.kind === 'refused' ? null : fundingBox}
       </>
     );
@@ -1334,8 +1351,10 @@ function Cat21ConfirmRoute() {
   });
   const isReasonSaid =
     isApproveBlocked(fundingModel) || catUnitHoldsApprove(catUnit) || consentRequestOpen;
+  // An open request does not say what the bid itself is refused for, and no tick lifts it.
+  const isBidRefusalUnsaid = bidRefusal !== null && !catUnitHoldsApprove(catUnit);
   const amountMissing =
-    otherOwner || amountShown || isReasonSaid
+    otherOwner || amountShown || (isReasonSaid && !isBidRefusalUnsaid)
       ? null
       : amountMissingReason(declared, {
           catReadFailed,
@@ -1412,6 +1431,7 @@ function Cat21ConfirmRoute() {
         costLineModel,
         proceedsModel,
         catUnitView,
+        catCoinStays,
         fundingModel,
         mintLanding,
         assetConsents,

@@ -2312,8 +2312,11 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
       /queryKey: \[\s*'cat21-cat-unit',\s*outpoint,\s*deps\.catUtxoContent,\s*tradeNames,\s*confirmable,\s*declared\?\.kind,\s*transferOf,\s*\]/
     );
     expect(src).toMatch(
-      /describeCatUnit\(\s*catUnit,\s*fundingViewContext\.linkFor,\s*assetConsentRequest\s*\)/
+      /describeCatUnit\(\s*shownCatUnit\(catUnit, consentOutlook, bidRefusal !== null\),\s*fundingViewContext\.linkFor,\s*assetConsentRequest\s*\)/
     );
+    // What stays is told beside the notice, and Approve counts its second from it too.
+    expect(src).toMatch(/<Cat21InfoLines\s+lines=\{catCoinStays\}/);
+    expect(src).toMatch(/shown=\{textOfShown\(\[[^\]]*\n\s*catCoinStays,/);
     // The Cat row names the cat by the number cat21-ord gives for it.
     expect(src).toMatch(/makeCat21ConfirmationCopy\(intent, catQuery\.data\?\.number \?\? null\)/);
     expect(src).toMatch(/<Cat21CatUnitNotice\s+view=\{catUnitView\}/);

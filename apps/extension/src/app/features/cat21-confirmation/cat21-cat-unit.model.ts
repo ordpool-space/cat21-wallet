@@ -2,6 +2,7 @@ import {
   type AssetConsent,
   type AssetConsentRequest,
   type CatUtxoAsset,
+  type CatUtxoContent,
   type CatUtxoContentPort,
   type CatUtxoRead,
   type CatUtxoRefusal,
@@ -11,6 +12,7 @@ import {
   type CoinLinkFor,
   NAMED_ONE_BY_ONE_MAX,
   type NamedCoinContent,
+  type ToldSentence,
   assertCatUtxoMovable,
   bidAcceptRefusal,
   canonicalCatIds,
@@ -34,11 +36,15 @@ import type { Cat21Intent } from '@background/cat21/types';
  * - transfer: everything on the cat's sat (its bonus cats, an ord inscription
  *   on the same sat) is one unit and moves together; anything on another sat,
  *   runes, a coin without a cat or content the indexes cannot place refuses
- *   (the SDK's `assertCatUtxoMovable`).
+ *   (the SDK's `assertCatUtxoMovable`). A rare sat passes that rule; the read a
+ *   person may confirm (`readCatUtxoForTransfer`) reports it, and the dialog
+ *   asks for a tick when it leaves the wallet.
  * - ask, buy, accept: ord's offer rule (`bidAcceptRefusal`) with the
  *   names the action carries (`TradeNames`): an item not named or not on the
  *   coin, a name given twice, runes, an item away from the coin's first sat or
- *   unknown content refuses.
+ *   unknown content refuses. A rare sat passes this rule too; the read a person
+ *   may confirm (`readCatUtxoForAccept`) reports it on an accept, and the dialog
+ *   asks for a tick when it leaves the wallet.
  *
  * Execute reads the coin again under the same rule, so what moves is never
  * more than the dialog names.
@@ -61,7 +67,7 @@ export type CatUnitState =
     }
   /**
    * The coin carries more than the action names (an item on another sat, an
-   * unnamed item, runes, content that could not be checked), and a person's
+   * unnamed item, runes, a rare sat, content that could not be checked), and a person's
    * confirmation lifts that: the dialog shows the SDK's sentence and the
    * confirmation request (`AssetConsentRequest`), and holds the CTA until it
    * is confirmed (`consentHoldsApprove`).
@@ -207,15 +213,41 @@ export async function readConfirmableCatUnit(
  *   yet (the preview is loading or failed, or its result belongs to other
  *   inputs, a stale or late one).
  * - `known`: computed for the current inputs; `request` is null when nothing
- *   leaves the wallet (everything goes back to its own addresses).
+ *   leaves the wallet (everything goes back to its own addresses). `stays` is
+ *   the SDK's lines for what the coin carries that stays the wallet's own.
  */
 export type ConsentOutlook =
   | { status: 'unknown' }
-  | { status: 'known'; request: AssetConsentRequest | null };
+  | { status: 'known'; request: AssetConsentRequest | null; stays: ToldSentence[] };
 
 /** The request to confirm, once known; null while unknown or when nothing leaves. */
 export function consentRequestOf(outlook: ConsentOutlook): AssetConsentRequest | null {
   return outlook.status === 'known' ? outlook.request : null;
+}
+
+/** What stays the wallet's own, once known; nothing while unknown. */
+export function catCoinStaysOf(outlook: ConsentOutlook): ToldSentence[] {
+  return outlook.status === 'known' ? outlook.stays : [];
+}
+
+/**
+ * The coin as its notice describes it. A coin whose rare sats are all that asks
+ * for a confirmation reads as leaving only when they leave: while it is not known
+ * where they go it is still being checked, and when they stay the wallet's own it
+ * moves like any cat's coin, beside the line that says so (`catCoinStaysOf`).
+ * A bid the wallet refuses by itself (`isBidRefused`) may leave it unknown for
+ * good, so its coin is shown as it was read.
+ * Approve is held by the coin as it was read (`consentHoldsApprove`), not by this.
+ */
+export function shownCatUnit(
+  state: CatUnitState,
+  outlook: ConsentOutlook,
+  isBidRefused: boolean
+): CatUnitState {
+  if (state.status !== 'needs-consent' || state.reason !== 'rare-sats') return state;
+  if (outlook.status === 'unknown') return isBidRefused ? state : { status: 'loading' };
+  if (outlook.request !== null || outlook.stays.length === 0) return state;
+  return { status: 'movable', outpoint: state.outpoint, assets: state.assets };
 }
 
 /**
@@ -324,12 +356,32 @@ function itemsOf(assets: readonly CatUtxoAsset[], linkFor: CoinLinkFor): CatUnit
     if (alike.length <= NAMED_ONE_BY_ONE_MAX) return [itemOf(asset, linkFor)];
     if (counted.has(asset.kind)) return [];
     counted.add(asset.kind);
-    return countedLines(alike, linkFor).map(line => ({
-      label: line.text,
-      href: line.href,
-      lines: line.items,
-    }));
+    return countedLines(alike, linkFor).map(itemOfLine);
   });
+}
+
+function itemOfLine(line: CoinCardContentLine): CatUnitItem {
+  return { label: line.text, href: line.href, lines: line.items };
+}
+
+/** The runes and rare sats of a coin, each as the SDK's line names, counts and links it. */
+function runeAndRareSatItems(content: CatUtxoContent | null, linkFor: CoinLinkFor): CatUnitItem[] {
+  if (!content) return [];
+  return coinAssetLines(
+    {
+      inscriptionIds: [],
+      runeNames: content.runeNames,
+      runeBalances: content.runeBalances,
+      catIds: [],
+      cats: [],
+      catSat: null,
+      rareSat: null,
+      rareSats: content.rareSats,
+      moreRareSats: content.moreRareSats,
+      incomplete: false,
+    },
+    { linkFor }
+  ).map(itemOfLine);
 }
 
 function countedLines(assets: readonly CatUtxoAsset[], linkFor: CoinLinkFor) {
@@ -375,7 +427,10 @@ export function describeCatUnit(
     return {
       kind: 'confirm',
       message: new CatUtxoRefusedError(state.outpoint, state.refusal, request).userMessage,
-      items: itemsOf(state.assets, linkFor),
+      items: [
+        ...itemsOf(state.assets, linkFor),
+        ...runeAndRareSatItems(state.refusal.content, linkFor),
+      ],
     };
   }
   if (state.status === 'refused') {

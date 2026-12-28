@@ -1,9 +1,10 @@
 import { type BrowserContext, type Page, expect } from '@playwright/test';
-import { formatRunePile, keepNumbersOnOneLine } from 'ordpool-sdk/core';
+import { formatRunePile, keepNumbersOnOneLine, rareSatInSentence } from 'ordpool-sdk/core';
 import {
   type SeededCatCoin,
   type StockOrdOutput,
   getStockOrdOutput,
+  getStockOrdSatPlace,
   seedCatCoin,
   waitForCat21OrdSatpoint,
   waitForOrdStockSatpoint,
@@ -50,9 +51,10 @@ import {
  * screen.
  *
  * The extra is a second cat on another sat of the coin (`twoCatsOnTwoSats`),
- * an ord inscription on another sat, or a rune balance on the coin; the last
- * two come from the SDK's seed (`seedCatCoin` with its extras), which checks
- * each asset against its index before the test starts.
+ * an ord inscription on another sat, a rune balance on the coin, or a rare sat
+ * on another sat; the last three come from the SDK's seed (`seedCatCoin` with
+ * its extras), which checks each asset against its index before the test starts.
+ * A rare sat that stays with the wallet is told in one line.
  *
  * After the broadcast both indexes are read back: cat21-ord for each cat
  * (satpoint, address, the coin's value), and the full ord for the coin it
@@ -479,7 +481,97 @@ test.describe('the asset-safety matrix, the wallet’s rows (regtest chain truth
       await expectSeededCoinMovedWhole(transferTxid, coin, before, ordinalsAddress);
     });
   }
+
+  test('a rare sat on the cat coin: sent to a foreign address, it is named and asks for the tick first, and the recipient holds it', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    const { broadcasts, paymentAddress, ordinalsAddress } = await signedInOnRegtest(
+      context,
+      page,
+      extensionId,
+      () => onboardingPage.signInWithTestAccount(extensionId)
+    );
+    await fundCleanCoin(paymentAddress, 0.001);
+    const { coin, before, rareSat, name } = await rareSatCoin(ordinalsAddress);
+    const recipient = newRegtestAddress('bech32m');
+
+    await sendFromMyCats(page, extensionId, sendable(coin), recipient);
+
+    await expect(page.getByTestId('cat21-asset-consent-statement')).toHaveText([
+      keepNumbersOnOneLine(`I know that ${name} goes to the recipient (${recipient}).`),
+    ]);
+    const box = page.getByTestId('cat21-asset-consent-checkbox');
+    await expect(box).toHaveCount(1);
+    await expect(box).not.toBeChecked();
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
+    expectNothingBroadcast(broadcasts);
+
+    await box.check();
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
+    const transferTxid = await approveUntilBroadcast(page, broadcasts);
+
+    await expectSeededCoinMovedWhole(transferTxid, coin, before, recipient);
+    expect(await getStockOrdSatPlace(rareSat.sat)).toMatchObject({
+      satpoint: `${transferTxid}:0:${RARE_SAT_AT}`,
+      address: recipient,
+    });
+  });
+
+  test('a rare sat on the cat coin: sent to the wallet’s own ordinals address, one line says it stays, and no tick is needed', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    const { broadcasts, paymentAddress, ordinalsAddress } = await signedInOnRegtest(
+      context,
+      page,
+      extensionId,
+      () => onboardingPage.signInWithTestAccount(extensionId)
+    );
+    await fundCleanCoin(paymentAddress, 0.001);
+    const { coin, before, rareSat, name } = await rareSatCoin(ordinalsAddress);
+
+    await sendFromMyCats(page, extensionId, sendable(coin), ordinalsAddress);
+
+    await expect(page.getByTestId('cat21-cat-unit-stays-line')).toHaveText([
+      keepNumbersOnOneLine(`${name.replace(/^the /u, 'The ')} is not lost: it stays yours.`),
+    ]);
+    await expect(page.getByTestId('cat21-asset-consent-checkbox')).toHaveCount(0);
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
+    const transferTxid = await approveUntilBroadcast(page, broadcasts);
+
+    await expectSeededCoinMovedWhole(transferTxid, coin, before, ordinalsAddress);
+    expect(await getStockOrdSatPlace(rareSat.sat)).toMatchObject({
+      satpoint: `${transferTxid}:0:${RARE_SAT_AT}`,
+      address: ordinalsAddress,
+    });
+  });
 });
+
+/** How far into the coin of `rareSatCoin` its rare sat lies. */
+const RARE_SAT_AT = 5_000;
+
+/**
+ * A 9,000-sat cat coin with a real rare sat away from the cat's sat, stock ord's
+ * answer for it, and the sat as a sentence names it, from ord's `/sat`.
+ */
+async function rareSatCoin(ordinalsAddress: string) {
+  const coin = await seedCatCoin({
+    ordinalsAddress,
+    valueSats: 9_000,
+    extras: { rareSatAt: RARE_SAT_AT },
+  });
+  const { rareSat } = coin;
+  if (!rareSat) throw new Error('the seed put no rare sat on the coin');
+  const before = await seededOutput(coin);
+  const { rarity, block } = await getStockOrdSatPlace(rareSat.sat);
+  const name = rareSatInSentence({ sat: String(rareSat.sat), block, kind: rarity });
+  return { coin, before, rareSat, name };
+}
 
 /** The cat ids a `catUtxoRefused` answer names among its assets. */
 function catIdsNamedIn(refusal: unknown): string[] {

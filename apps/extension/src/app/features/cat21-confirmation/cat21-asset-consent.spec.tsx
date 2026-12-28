@@ -73,6 +73,8 @@ const onlyTheCat: CatUtxoContent = {
   assets: [cat],
   runeNames: [],
   runeBalances: null,
+  rareSats: [],
+  moreRareSats: false,
 };
 const inscriptionElsewhere: CatUtxoContent = {
   ...onlyTheCat,
@@ -160,7 +162,7 @@ afterEach(cleanup);
 const UNKNOWN: ConsentOutlook = { status: 'unknown' };
 /** A request computed for the current inputs; null when nothing leaves. */
 function known(request: AssetConsentRequest | null): ConsentOutlook {
-  return { status: 'known', request };
+  return { status: 'known', request, stays: [] };
 }
 
 function approve() {

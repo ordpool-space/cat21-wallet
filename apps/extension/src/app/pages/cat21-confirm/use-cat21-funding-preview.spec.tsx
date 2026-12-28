@@ -196,6 +196,8 @@ function previewDeps(
             : [],
           runeNames: [],
           runeBalances: null,
+          rareSats: [],
+          moreRareSats: false,
         }),
     },
     resolveCatUtxo: vi.fn(resolveCatUtxo),
@@ -361,6 +363,8 @@ describe('simulateFundingPreview', () => {
               ],
               runeNames: [],
               runeBalances: null,
+              rareSats: [],
+              moreRareSats: false,
             }),
         },
       };
@@ -762,6 +766,8 @@ describe('coins in use are why an action falls short', () => {
               ],
               runeNames: [],
               runeBalances: null,
+              rareSats: [],
+              moreRareSats: false,
             }),
         },
       };
@@ -1260,6 +1266,8 @@ describe('useCat21FundingPreview', () => {
           ],
           runeNames: [],
           runeBalances: null,
+          rareSats: [],
+          moreRareSats: false,
         })
       );
       const { until, repeat, settle, result } = openPreview(MINT, {
@@ -1483,6 +1491,8 @@ describe('useCat21FundingPreview', () => {
           assets: [],
           runeNames: ['DOG'],
           runeBalances: null,
+          rareSats: [],
+          moreRareSats: false,
         })
       );
       await refused.until('error');

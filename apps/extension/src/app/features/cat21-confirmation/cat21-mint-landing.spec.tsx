@@ -225,6 +225,8 @@ function placedPort(placed: Record<string, CatUtxoAsset[] | 'unreadable'>): CatU
             assets,
             runeNames: [],
             runeBalances: null,
+            rareSats: [],
+            moreRareSats: false,
           });
     },
   };
@@ -622,6 +624,8 @@ describe('the mint’s landing in the confirm dialog', () => {
       assets,
       runeNames: [],
       runeBalances: null,
+      rareSats: [],
+      moreRareSats: false,
     });
   }
   function inscriptionOnFirstSat(inscriptionId: string): CatUtxoAsset {
@@ -882,6 +886,8 @@ describe('the mint’s landing on the SDK’s refusal codes', () => {
           assets: [],
           runeNames: [],
           runeBalances: null,
+          rareSats: [],
+          moreRareSats: false,
         }),
     };
     const state = await preview(

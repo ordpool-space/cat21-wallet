@@ -72,6 +72,11 @@ export type FundingPreviewState =
        * still its inputs.
        */
       consentKey?: string;
+      /**
+       * A transfer's: the SDK's lines for what on the cat's coin stays the
+       * wallet's own (`landingInfoDetails`); absent when nothing is told.
+       */
+      catCoinStays?: ToldSentence[];
       /** A mint's: what the new cat lands on (`MintLanding`). */
       mintLanding?: MintLanding;
     };

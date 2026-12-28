@@ -51,6 +51,8 @@ const plainCat: CatUtxoContent = {
   assets: [{ kind: 'cat', catId: CAT_ID, number: 12, satpoint: `${OUTPOINT}:0`, sat: 1_000 }],
   runeNames: [],
   runeBalances: null,
+  rareSats: [],
+  moreRareSats: false,
 };
 const catAndInscriptionOnAnotherSat: CatUtxoContent = {
   ...plainCat,

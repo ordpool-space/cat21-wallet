@@ -22,6 +22,7 @@ import {
   keepNumbersOnOneLine,
   normalizeInscriptionId,
   parseCatId,
+  rareSatInSentence,
 } from 'ordpool-sdk/core';
 import * as sdk from 'ordpool-sdk/core';
 import {
@@ -230,6 +231,9 @@ function statementsForAgent({ consentFacts }: Pick<Cat21RpcDenied, 'consentFacts
     .replaceAll(NBSP, ' ');
 }
 
+/** Block 9's first sat, as the SDK's read of a coin names it, 300 sats into the coin. */
+const RARE_SAT = { sat: '45000000000', block: 9, kind: 'uncommon' as const, offset: 300 };
+
 const NAMED_DETAIL = {
   inscriptionIds: [`${'ab'.repeat(32)}i0`],
   runeNames: [],
@@ -323,6 +327,8 @@ function catAt(outpoint: string, ...extra: CatUtxoAsset[]): CatUtxoContent {
     ],
     runeNames: [],
     runeBalances: null,
+    rareSats: [],
+    moreRareSats: false,
   };
 }
 
@@ -360,6 +366,8 @@ const NOTHING_PLACED: CatUtxoContent = {
   assets: [],
   runeNames: [],
   runeBalances: null,
+  rareSats: [],
+  moreRareSats: false,
 };
 
 /** A bonus cat minted onto the moved cat's sat (output 0, offset 0) by an nLockTime=21 transfer. */
@@ -1390,6 +1398,10 @@ describe('Cat21RpcService.transfer', () => {
         keepNumbersOnOneLine(
           `I know that Inscription ${RECORDED_OTHER_SAT_INSCRIPTION_ID} goes to the recipient (${recordedTransferIntent().recipient}).`
         ),
+        // The recorded coin begins with block 4's first sat.
+        keepNumbersOnOneLine(
+          `I know that the uncommon sat from block 4 goes to the recipient (${recordedTransferIntent().recipient}).`
+        ),
       ]);
       const result = await service.transfer(recordedTransferIntent(), 'popup', coin, [
         { token: request.token },
@@ -1445,10 +1457,13 @@ describe('Cat21RpcService.transfer', () => {
       const refused = result.value.catUtxoRefused;
       if (!refused) throw new Error('expected the refusal to carry the coin’s facts');
 
-      // Every item a statement names is among the assets the agent is told
-      // about: each statement opens with one of their labels, worded as the
-      // SDK words it (`keepNumbersOnOneLine`).
-      const agentLabels = refused.assets.map(asset => capitalized(catUtxoAssetLabel(asset)));
+      // Every item a statement names is among the assets and rare sats the
+      // agent is told about: each statement opens with one of their labels,
+      // worded as the SDK words it (`keepNumbersOnOneLine`).
+      const agentLabels = [
+        ...refused.assets.map(asset => capitalized(catUtxoAssetLabel(asset))),
+        ...refused.rareSats.map(rareSatInSentence),
+      ];
       for (const statement of request.statements) {
         const named = agentLabels.find(label =>
           statement.startsWith(keepNumbersOnOneLine(`I know that ${label} goes to `))
@@ -2327,6 +2342,8 @@ describe('Cat21RpcService.transfer', () => {
               assets: [],
               runeNames: [],
               runeBalances: null,
+              rareSats: [],
+              moreRareSats: false,
             })
           ),
         },
@@ -3145,7 +3162,7 @@ describe('Cat21RpcService.acceptBid', () => {
     it('an agent’s refusal carries the seller’s request word for word (consentFacts)', async () => {
       deps = runesDeps();
       service = new Cat21RpcService(deps);
-      const request = await service.acceptBidConsentRequest(makeAcceptBidIntent());
+      const request = (await service.acceptBidConsent(makeAcceptBidIntent()))?.request;
       if (!request) throw new Error('expected the dialog to ask');
       const result = await service.acceptBid(
         makeAcceptBidIntent({ mode: 'autonomous' }),
@@ -3187,7 +3204,7 @@ describe('Cat21RpcService.acceptBid', () => {
     it('names the runes and where the bid sends them', async () => {
       deps = runesDeps();
       service = new Cat21RpcService(deps);
-      const request = await service.acceptBidConsentRequest(makeAcceptBidIntent());
+      const request = (await service.acceptBidConsent(makeAcceptBidIntent()))?.request;
       expect(request).toMatchObject({ action: 'accept-bid', role: 'seller-utxo', reason: 'runes' });
       expect(request?.statements).toEqual([expect.stringMatching(BUYER_STATEMENT_END)]);
     });
@@ -3195,7 +3212,7 @@ describe('Cat21RpcService.acceptBid', () => {
     it('signs with the confirmation, refuses without it', async () => {
       deps = runesDeps();
       service = new Cat21RpcService(deps);
-      const request = await service.acceptBidConsentRequest(makeAcceptBidIntent());
+      const request = (await service.acceptBidConsent(makeAcceptBidIntent()))?.request;
       if (!request) throw new Error('expected a request');
       const refused = await service.acceptBid(makeAcceptBidIntent(), 'popup');
       expect(refused).toMatchObject({
@@ -3214,7 +3231,7 @@ describe('Cat21RpcService.acceptBid', () => {
       deps = runesDeps();
       service = new Cat21RpcService(deps);
       const intent = makeAcceptBidIntent({ mode: 'manual' });
-      const request = await service.acceptBidConsentRequest(intent);
+      const request = (await service.acceptBidConsent(intent))?.request;
       if (!request) throw new Error('expected a request');
       const result = await service.acceptBid(intent, 'mcp-nmh', [{ token: request.token }]);
       expect(result).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
@@ -3225,7 +3242,7 @@ describe('Cat21RpcService.acceptBid', () => {
     it('denies a confirmation on an autonomous accept before signing', async () => {
       deps = runesDeps();
       service = new Cat21RpcService(deps);
-      const request = await service.acceptBidConsentRequest(makeAcceptBidIntent());
+      const request = (await service.acceptBidConsent(makeAcceptBidIntent()))?.request;
       if (!request) throw new Error('expected a request');
       vi.mocked(deps.catUtxoContent.inspectCatUtxo).mockClear();
       const result = await service.acceptBid(
@@ -3261,9 +3278,9 @@ describe('Cat21RpcService.acceptBid', () => {
         },
       });
       service = new Cat21RpcService(deps);
-      expect(await service.acceptBidConsentRequest(makeAcceptBidIntent())).toBeNull();
+      expect(await service.acceptBidConsent(makeAcceptBidIntent())).toBeNull();
       runes = true;
-      expect((await service.acceptBidConsentRequest(makeAcceptBidIntent()))?.statements).toEqual([
+      expect((await service.acceptBidConsent(makeAcceptBidIntent()))?.request?.statements).toEqual([
         expect.stringMatching(BUYER_STATEMENT_END),
       ]);
       // A payload carrying its own confirmations or statements is no intent:
@@ -3273,7 +3290,7 @@ describe('Cat21RpcService.acceptBid', () => {
         assetConsents: [{ token: 'ab'.repeat(32) }],
         statements: ['I know that nothing leaves.'],
       };
-      expect(await service.acceptBidConsentRequest(payload)).toBeNull();
+      expect(await service.acceptBidConsent(payload)).toBeNull();
     });
 
     it('has no request for a refusal no confirmation lifts (an item away from the first sat)', async () => {
@@ -3286,7 +3303,7 @@ describe('Cat21RpcService.acceptBid', () => {
       });
       service = new Cat21RpcService(deps);
       expect(
-        await service.acceptBidConsentRequest(
+        await service.acceptBidConsent(
           makeAcceptBidIntent({ expectedInscriptionIds: [OTHER_SAT_INSCRIPTION_ID] })
         )
       ).toBeNull();
@@ -3294,9 +3311,102 @@ describe('Cat21RpcService.acceptBid', () => {
   });
 
   describe('a rare sat on the seller’s coin', () => {
-    it.todo('goes to the buyer: the dialog and the click ask for the same tick');
-    it.todo('comes back with the price: nothing to confirm, and the line that says so');
-    it.todo('an agent’s refusal lists the rare sats, and says when there are more');
+    const COIN_SATS = 10_000;
+    const BUYER_ADDRESS = p2wpkhMainnet.address ?? 'no address';
+    /** Block 9's first sat, `offset` sats into the coin. */
+    function rareSatAt(offset: number) {
+      return { ...RARE_SAT, offset };
+    }
+    function depsWith(content: Partial<CatUtxoContent>) {
+      deps = makeAcceptDeps({
+        resolveCatUtxo: vi.fn(() => ({ ...defaultCatUtxo(), value: COIN_SATS })),
+        validateBidPsbt: vi.fn(
+          (): Cat21BidValidation => ({
+            ok: true,
+            pricePaidSats: 100_000,
+            postageSats: 546,
+            sellerInputValueSats: COIN_SATS,
+            buyerAddresses: [BUYER_ADDRESS],
+          })
+        ),
+        catUtxoContent: {
+          inspectCatUtxo: vi.fn((outpoint: string) =>
+            Promise.resolve({ ...catAt(outpoint), valueSats: COIN_SATS, ...content })
+          ),
+        },
+      });
+      service = new Cat21RpcService(deps);
+    }
+    /** A bid for the coin whose buyer takes its first 546 sats; the rest comes back with the price. */
+    function bidOnTheCoin(overrides: Partial<Cat21AcceptBidIntent> = {}) {
+      const tx = new btc.Transaction({ allowUnknownInputs: true });
+      const { txid, vout } = makeAcceptBidIntent().expectedSellerUtxo;
+      tx.addInput({
+        txid,
+        index: vout,
+        witnessUtxo: { script: p2trOrdinals.script, amount: BigInt(COIN_SATS) },
+        sighashType: btc.SigHash.ALL,
+      });
+      tx.addOutputAddress(BUYER_ADDRESS, 546n, btc.NETWORK);
+      tx.addOutputAddress(ACCOUNT_PAYMENT_ADDR, BigInt(100_000 + COIN_SATS), btc.NETWORK);
+      return makeAcceptBidIntent({ bidPsbt: hex.encode(tx.toPSBT()), ...overrides });
+    }
+
+    it('goes to the buyer: the dialog and the click ask for the same tick', async () => {
+      depsWith({ rareSats: [rareSatAt(300)] });
+      const consent = await service.acceptBidConsent(bidOnTheCoin());
+      expect(consent).toMatchObject({
+        request: {
+          reason: 'rare-sats',
+          statements: [
+            keepNumbersOnOneLine(
+              `I know that the uncommon sat from block 9 goes to the buyer (${BUYER_ADDRESS}).`
+            ),
+          ],
+        },
+        stays: [],
+      });
+      const refused = await service.acceptBid(bidOnTheCoin(), 'popup');
+      expect(refused).toMatchObject({
+        ok: false,
+        value: { reason: 'cat-utxo-refused', catUtxoRefused: { reason: 'rare-sats' } },
+      });
+      expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+      const accepted = await service.acceptBid(bidOnTheCoin(), 'popup', [
+        { token: consent?.request?.token ?? '' },
+      ]);
+      expect(accepted).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
+    });
+
+    it('comes back with the price: nothing to confirm, and the line that says so', async () => {
+      depsWith({ rareSats: [rareSatAt(5_000)] });
+      expect(await service.acceptBidConsent(bidOnTheCoin())).toEqual({
+        request: null,
+        stays: [
+          {
+            text: keepNumbersOnOneLine(
+              'The uncommon sat from block 9 is not lost: it stays yours.'
+            ),
+            counts: [],
+          },
+        ],
+      });
+      const accepted = await service.acceptBid(bidOnTheCoin(), 'popup');
+      expect(accepted).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
+    });
+
+    it('an agent’s refusal lists the rare sats, and says when there are more', async () => {
+      const rareSats = [rareSatAt(300)];
+      for (const moreRareSats of [false, true]) {
+        depsWith({ rareSats, moreRareSats });
+        const result = await service.acceptBid(bidOnTheCoin({ mode: 'autonomous' }), 'mcp-nmh');
+        expect(result).toMatchObject({
+          ok: false,
+          value: { catUtxoRefused: { reason: 'rare-sats', rareSats, moreRareSats } },
+        });
+        expect(deps.signSilently).not.toHaveBeenCalled();
+      }
+    });
   });
 
   describe('acceptBidProceeds: what the dialog says the person receives', () => {
@@ -5809,6 +5919,13 @@ describe('Cat21RpcService: no answer to an agent points to something on a screen
           runeBalances: { 'UNCOMMON•GOODS': { amount: '2500', divisibility: 0, symbol: null } },
         }),
     },
+    'a rare sat': {
+      content: outpoint => Promise.resolve({ ...catAt(outpoint), rareSats: [RARE_SAT] }),
+    },
+    'more rare sats than are listed': {
+      content: outpoint =>
+        Promise.resolve({ ...catAt(outpoint), rareSats: [RARE_SAT], moreRareSats: true }),
+    },
     'an inscription on another sat, and runes': {
       content: outpoint =>
         Promise.resolve({
@@ -6023,6 +6140,8 @@ describe('Cat21RpcService: no answer to an agent points to something on a screen
       assets: coins.some(({ assets }) => assets.length > 0),
       runeNames: coins.some(({ runeNames }) => runeNames.length > 0),
       runeBalances: coins.some(({ runeBalances }) => runeBalances !== null),
+      rareSats: coins.some(({ rareSats }) => rareSats.length > 0),
+      moreRareSats: coins.some(({ moreRareSats }) => moreRareSats),
       catIds: coins.some(({ catIds }) => catIds.length > 0),
       inscriptionIds: coins.some(({ inscriptionIds }) => inscriptionIds.length > 0),
       unknownCause: coins.some(({ unknownCause }) => unknownCause !== null),
@@ -6045,6 +6164,7 @@ describe('Cat21RpcService: no answer to an agent points to something on a screen
       'multiple-cats': true,
       'additional-inscriptions': true,
       runes: true,
+      'rare-sats': true,
       'duplicate-name': true,
       'nothing-on-input': true,
       'not-named': true,
