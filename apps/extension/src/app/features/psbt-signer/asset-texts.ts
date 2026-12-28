@@ -23,8 +23,9 @@ function isUnknown({ kind }: Named): boolean {
 /**
  * "A", "A and B", "A, B and C", "A, B, C and 4 more". Where it counts, what may not stand
  * behind the count comes first: every cat, which takes one of the three places, and the one
- * entry for many rare sats. "12 cats" take one place and always come first. Content nobody could name always stands at the end, with "else"
- * beside a name, also one in another part of the sentence (`isBesideNames`).
+ * entry for many rare sats. "12 cats" take one place and always come first. Content nobody
+ * could name always stands at the end, with "else" beside a name, also one in another part of
+ * the sentence (`isBesideNames`).
  */
 function listOf(assets: Named[], isBesideNames = false): string {
   const known = assets.filter(asset => !isUnknown(asset));
@@ -153,90 +154,179 @@ function placeIn(address: string | null, shorten: Shorten): string {
   return address === null ? noAddress : shorten(address);
 }
 
-/** What the person knows about one reason, as it stands after "I know that" or beside others. */
-function knownOf(
-  { address, isCertain, isOne, names, reason }: NamedTogether,
-  shorten: Shorten,
-  isBesideNames = false
-): string {
-  const asset = listOf(names, isBesideNames);
-  const goes = isCertain ? `${asset} ${isOne ? 'goes' : 'go'} to` : `${asset} may go to`;
-  const lost = isCertain ? `${isOne ? 'is' : 'are'} lost` : 'be lost';
-  if (reason === 'fee') return `${goes} the miner as fee and ${lost}`;
-  if (reason === 'unspendable') return `${goes} an output nobody can spend, and ${lost}`;
-  if (reason === 'foreign') return `${goes} ${placeIn(address, shorten)}`;
-  return `I may lose ${asset}`;
-}
-
 type Shorten = (address: string) => string;
 interface StatementArgs {
   formatAmount: FormatAmount;
   shorten: Shorten;
 }
 
-/** Many rare sats of a coin that is split: they go to several places at once. */
-function isSpread({ kind, targets }: AssetOnTheWay): boolean {
-  return kind === 'many-rare-sats' && !targets[0].isCertain;
+/** What the tick says about one asset. */
+interface Ticked {
+  /** Where the asset goes: one place for sure, or each one a part of its coin goes to. */
+  places: AssetTarget[];
+  /** The foreign place that gets the runes of the coin, if content nobody could name has any. */
+  runesTo: AssetTarget | undefined;
+  /** Whether others can still send it elsewhere, besides these places. */
+  isOpen: boolean;
 }
 
+/** Runes alone go somewhere else than the sats only where nobody could name the content. */
+function tickedOf({ targets }: AssetOnTheWay): Ticked {
+  const forRunes = targets.filter(({ isOnlyForRunes }) => isOnlyForRunes);
+  const forAll = targets.filter(target => !forRunes.includes(target));
+  const known = forAll.filter(({ reason }) => reason !== 'can-change');
+  const told = [known, forRunes].find(({ length }) => length > 0) ?? targets;
+  const [first] = told;
+  const runes = told === forRunes ? undefined : forRunes.find(({ reason }) => reason === 'foreign');
+  return {
+    places: first.isCertain
+      ? [first]
+      : uniqueBy(
+          told.filter(({ isCertain }) => !isCertain),
+          placeKey
+        ),
+    runesTo: runes,
+    isOpen: told !== targets && forAll.length > known.length,
+  };
+}
+
+/** Who gets it: the reason, and for an address of somebody else which one. */
+function takerOf({ output, reason }: AssetTarget): string {
+  return reason === 'foreign' ? `${reason} ${output?.address ?? output?.script}` : reason;
+}
+
+/** One key for each place that the sentences tell apart. */
+function placeKey(target: AssetTarget): string {
+  return `${takerOf(target)} ${target.isCertain}`;
+}
+
+/** Up to this many addresses are written out in a tick; more are told as a count. */
+const maxNamedAddresses = 3;
+
 /**
- * The places a part of the coin goes to, for one thing after "may": "go to the miner as fee
- * and be lost, or go to <address>". That others can change the transaction is no such place,
- * and only the lines say it.
+ * The places after "may": "go to the miner as fee and be lost, or go to <address>". From four
+ * addresses on it says how many, and the lines above the tick name each.
  */
-function placesOf(targets: AssetTarget[], shorten: Shorten): string {
-  const places = targets
-    .filter(({ isCertain }) => !isCertain)
-    .map(target => {
-      if (target.reason === 'fee') return 'go to the miner as fee and be lost';
-      if (target.reason === 'unspendable') return 'go to an output nobody can spend and be lost';
-      return `go to ${placeIn(addressOf(target), shorten)}`;
-    });
-  const each = [...new Set(places)];
+function placesOf(places: AssetTarget[], shorten: Shorten): string {
+  const foreign = places.filter(({ reason }) => reason === 'foreign');
+  const isCounted = foreign.length > maxNamedAddresses;
+  const named = isCounted ? places.filter(place => !foreign.includes(place)) : places;
+  const comma = places.length > 1 ? '' : ',';
+  const each = [
+    ...named.map(place => {
+      if (place.reason === 'fee') return 'go to the miner as fee and be lost';
+      if (place.reason === 'unspendable') {
+        return `go to an output nobody can spend${comma} and be lost`;
+      }
+      return `go to ${placeIn(addressOf(place), shorten)}`;
+    }),
+    ...(isCounted ? [`go to ${foreign.length} addresses that are not of this wallet`] : []),
+  ];
   return each.length === 1 ? each[0] : `${each.slice(0, -1).join(', ')}, or ${each.at(-1)}`;
 }
 
+/** The assets of a coin that share every place, the heaviest reason first. */
+interface TickedTogether {
+  places: AssetTarget[];
+  names: Named[];
+  isOne: boolean;
+}
+
+/** What the person knows about these assets, as it stands after "I know that" or beside others. */
+function knownOf(
+  { isOne, names, places }: TickedTogether,
+  shorten: Shorten,
+  isBesideNames = false
+): string {
+  const asset = listOf(names, isBesideNames);
+  const [place] = places;
+  const { isCertain, reason } = place;
+  if (!isPlace(place)) return `I may lose ${asset}`;
+  if (!isCertain) return `${asset} may ${placesOf(places, shorten)}`;
+  const goes = `${asset} ${isOne ? 'goes' : 'go'} to`;
+  const lost = `${isOne ? 'is' : 'are'} lost`;
+  if (reason === 'fee') return `${goes} the miner as fee and ${lost}`;
+  if (reason === 'unspendable') return `${goes} an output nobody can spend, and ${lost}`;
+  return `${goes} ${placeIn(addressOf(place), shorten)}`;
+}
+
+/** Whether the reason says where the asset goes, and not only that it may be lost. */
+function isPlace({ reason }: AssetTarget): boolean {
+  return reason === 'fee' || reason === 'unspendable' || reason === 'foreign';
+}
+
+/** "I know that A.", "I know that A, and that B.", "I know that A, that B, and that C." */
+function thatEach(start: string, parts: string[]): string {
+  const each = parts.map(part => `that ${part}`);
+  if (each.length === 1) return `${start} ${each[0]}.`;
+  return `${start} ${each.slice(0, -1).join(', ')}, and ${each.at(-1)}.`;
+}
+
 /**
- * What the person ticks: every asset of the coin, with its heaviest reason. Many rare sats of
- * a coin that is split are told as what the coin carries, with every place they may go to.
- * Content nobody could name comes last where it has a part of its own, since "else" needs
- * the names before it.
+ * What the person ticks: every asset of the coin with every place it may go to, those that
+ * share their places in one part. Many rare sats of a coin that is split are told as what the
+ * coin carries, because any of them may go to each place. Content nobody could name comes last
+ * where it has a part of its own, since "else" needs the names before it. Behind it stand an
+ * address that only unread runes would go to and no part names yet, and that others can still
+ * change where all this goes.
  */
 function statementOf(
   { assets, exchange, isWholeCoin, price, value }: AssetsAtRisk,
   { formatAmount, shorten }: StatementArgs
 ): string {
-  const spread = assets.filter(isSpread);
-  const groups = together(
-    assets.filter(asset => !isSpread(asset)),
-    ({ targets }) => targets.slice(0, 1)
-  );
-  if (groups.length > 1 || spread.length > 0) {
-    const named = groups.filter(({ names }) => !names.every(isUnknown));
-    const unnamed = groups.filter(({ names }) => names.every(isUnknown));
-    const isBesideNames = named.length > 0 || spread.length > 0;
-    const parts = [
-      ...named.map(group => knownOf(group, shorten)),
-      ...spread.flatMap(({ name, targets }) => [
-        `this coin carries ${name}`,
-        `any of them may ${placesOf(targets, shorten)}`,
-      ]),
-      ...unnamed.map(group => knownOf(group, shorten, isBesideNames)),
-    ].map(part => `that ${part}`);
-    return `I know ${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}.`;
+  const groups = new Map<string, TickedTogether>();
+  const endings = new Set<string>();
+  const ticked = assets.map(asset => ({ asset, ...tickedOf(asset) }));
+  for (const { asset, places } of ticked) {
+    const { isSeveral, kind, name } = asset;
+    const isSpread = kind === 'many-rare-sats' && !places[0].isCertain;
+    const key = JSON.stringify([isSpread, places.map(placeKey)]);
+    const group = groups.get(key) ?? { places, names: [], isOne: true };
+    if (!group.names.some(named => named.name === name)) group.names.push({ kind, name });
+    group.isOne = group.names.length === 1 && !isSeveral;
+    groups.set(key, group);
   }
-  const [{ address, isOne, names, reason }] = groups;
-  const sits = isOne ? 'it sits' : 'they sit';
-  const given = `I give away ${listOf(names)} and the ${formatAmount(value)} ${sits} on`;
-  if (exchange) return `${given} for ${formatAmount(exchange.amount)}.`;
-  if (reason === 'foreign' && isWholeCoin) {
-    const isPaid = price === null ? '' : ` for ${formatAmount(price)}`;
-    return `${given} to ${placeIn(address, shorten)}${isPaid}.`;
+  const named = ticked.flatMap(asset => asset.places.map(takerOf));
+  for (const { runesTo } of ticked) {
+    if (runesTo && !named.includes(takerOf(runesTo))) {
+      const taker = placeIn(addressOf(runesTo), shorten);
+      endings.add(`runes on this coin, if there are any, go to ${taker}`);
+    }
   }
-  const isKnown = reason === 'fee' || reason === 'unspendable' || reason === 'foreign';
-  return isKnown
-    ? `I know that ${knownOf(groups[0], shorten)}.`
-    : `I understand that ${knownOf(groups[0], shorten)}.`;
+  if (ticked.some(({ isOpen }) => isOpen)) {
+    endings.add('others can still change this transaction');
+  }
+
+  const [{ isOne, names, places }] = groups.values();
+  if (groups.size === 1 && (exchange || (places[0].reason === 'foreign' && isWholeCoin))) {
+    const sits = isOne ? 'it sits' : 'they sit';
+    const given = `I give away ${listOf(names)} and the ${formatAmount(value)} ${sits} on`;
+    const taker = exchange ? '' : ` to ${placeIn(addressOf(places[0]), shorten)}`;
+    const paid = exchange ? exchange.amount : price;
+    const isPaid = paid === null ? '' : ` for ${formatAmount(paid)}`;
+    const andKnown = endings.size > 0 ? thatEach(', and I know', [...endings]) : '.';
+    return `${given}${taker}${isPaid}${andKnown}`;
+  }
+  const isBesideNames = assets.some(asset => !isUnknown(asset));
+  const parts = [...groups.values()]
+    .sort((x, y) => weightOf(x) - weightOf(y))
+    .flatMap(group => {
+      const [{ kind, name }] = group.names;
+      const isSpread = kind === 'many-rare-sats' && !group.places[0].isCertain;
+      return isSpread
+        ? [`this coin carries ${name}`, `any of them may ${placesOf(group.places, shorten)}`]
+        : [knownOf(group, shorten, isBesideNames)];
+    });
+  const isKnown = groups.size > 1 || isPlace(places[0]);
+  return thatEach(isKnown ? 'I know' : 'I understand', [...parts, ...endings]);
+}
+
+/** The order of the parts: the heaviest reason, many rare sats, content nobody could name. */
+function weightOf({ names, places }: TickedTogether): number {
+  const reason = targetReasons.indexOf(places[0].reason);
+  if (names.every(isUnknown)) return 2 * targetReasons.length + reason;
+  const isSpread = names[0].kind === 'many-rare-sats' && !places[0].isCertain;
+  return (isSpread ? targetReasons.length : 0) + reason;
 }
 
 /** What the window says about the assets of a coin, one line per reason, and the statement to tick. */

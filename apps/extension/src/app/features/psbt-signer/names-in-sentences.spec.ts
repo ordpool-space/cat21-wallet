@@ -330,20 +330,21 @@ describe('more rare sats than the scan lists are one entry, never behind a count
         [foreign, 2_000n],
       ],
     };
-    const anyToTwo = `any of them may go to the miner as fee and be lost, or go to ${alien}`;
-    const toMiner = 'may go to the miner as fee and be lost';
+    const toMinerOrAlien = `may go to the miner as fee and be lost, or go to ${alien}`;
     expect(said(manyRareSats, split).at(-1)).toBe(
       `I know that ${carries}, and that any of them may go to ${alien}.`
     );
-    expect(said(manyRareSats, toTwo).at(-1)).toBe(`I know that ${carries}, and that ${anyToTwo}.`);
+    expect(said(manyRareSats, toTwo).at(-1)).toBe(
+      `I know that ${carries}, and that any of them ${toMinerOrAlien}.`
+    );
     expect(said({ ...inscriptions(1), ...manyRareSats }, toTwo).at(-1)).toBe(
-      `I know that ${a} ${toMiner}, that ${carries}, and that ${anyToTwo}.`
+      `I know that ${a} ${toMinerOrAlien}, that ${carries}, and that any of them ${toMinerOrAlien}.`
     );
     expect(said({ ...inscriptions(1), ...manyRareSats, ...unread }, toTwo).at(-1)).toBe(
-      `I know that ${a} and whatever else is on this coin ${toMiner}, that ${carries}, and that ${anyToTwo}.`
+      `I know that ${a} and whatever else is on this coin ${toMinerOrAlien}, that ${carries}, and that any of them ${toMinerOrAlien}.`
     );
     expect(said({ ...manyRareSats, ...unread }, toTwo).at(-1)).toBe(
-      `I know that ${carries}, that ${anyToTwo}, and that whatever else is on this coin ${toMiner}.`
+      `I know that ${carries}, that any of them ${toMinerOrAlien}, and that whatever else is on this coin ${toMinerOrAlien}.`
     );
   });
 
@@ -498,7 +499,160 @@ describe('the part of a statement with content nobody could name', () => {
     const carried = { rareSats: [placed], ...unread };
     const request: Request = { outputs: [[foreign, 4_000n]] };
     expect(said(carried, request).at(-1)).toBe(
-      `I know that the uncommon sat from block 9 goes to ${alien}, and that whatever else is on this coin may go to the miner as fee and be lost.`
+      `I know that the uncommon sat from block 9 goes to ${alien}, and that whatever else is on this coin may go to the miner as fee and be lost, or go to ${alien}.`
+    );
+  });
+});
+
+describe('the tick names every place an asset may go to', () => {
+  const strangers = ['w', 'x', 'y', 'z'].map((letter, index) => ({
+    script: `0014d${index}`,
+    address: `bc1q${letter.repeat(38)}`,
+  }));
+  const [first, second, third] = strangers.map(({ address }) => shortenIdentifier(address));
+  function toStrangers(count: number, value: bigint): Request['outputs'] {
+    return strangers.slice(0, count).map(stranger => [stranger, value]);
+  }
+  const { runeNames, runeBalances } = assetDetails.rune;
+  const rune = `Rune ${runeNames[0]} 1 ⧉`;
+  const lost = 'go to the miner as fee and be lost';
+  const canChange = 'others can still change this transaction';
+  /** A rare sat with a known place. */
+  const placed = { rareSats: [{ ...firstRareSat, block: 9, offset: 3_000 }] };
+  const placedSat = 'the uncommon sat from block 9';
+  function ticked(carried: Partial<UtxoAssetDetail>, request: Request): string | undefined {
+    return said(carried, request).at(-1);
+  }
+  /** Almost all of the coin to a stranger, a few sats to the miner. */
+  const almostAll: Request = { outputs: [[foreign, 4_900n]] };
+
+  it('a stranger and the miner, and an output nobody can spend besides', () => {
+    expect(ticked(cats(1), almostAll)).toBe(`I know that Cat #1 may ${lost}, or go to ${alien}.`);
+    const three: Request = {
+      outputs: [
+        [foreign, 2_000n],
+        [data, 1_000n],
+      ],
+    };
+    expect(ticked(cats(1), three)).toBe(
+      `I know that Cat #1 may ${lost}, go to an output nobody can spend and be lost, or go to ${alien}.`
+    );
+  });
+
+  it('the same for an inscription, a cat and unread content, and one place for a rune', () => {
+    const carried = { ...inscriptions(1), ...cats(1), runeNames, runeBalances, ...unread };
+    expect(ticked(carried, almostAll)).toBe(
+      `I know that ${a}, Cat #1 and whatever else is on this coin may ${lost}, or go to ${alien}, and that ${rune} goes to ${alien}.`
+    );
+    expect(ticked(unread, almostAll)).toBe(
+      `I know that whatever is on this coin may ${lost}, or go to ${alien}.`
+    );
+  });
+
+  it('up to three addresses by name, and four as a number with each of them in the lines', () => {
+    expect(ticked(cats(1), { outputs: toStrangers(2, 2_500n) })).toBe(
+      `I know that Cat #1 may go to ${first}, or go to ${second}.`
+    );
+    expect(ticked(cats(1), { outputs: toStrangers(3, 1_000n) })).toBe(
+      `I know that Cat #1 may ${lost}, go to ${first}, go to ${second}, or go to ${third}.`
+    );
+    const four = said(cats(1), { outputs: toStrangers(4, 1_000n) });
+    expect(four.at(-1)).toBe(
+      `I know that Cat #1 may ${lost}, or go to 4 addresses that are not of this wallet.`
+    );
+    expect(four.slice(1, -1)).toEqual(
+      strangers.map(
+        ({ address }) =>
+          `Part of this coin goes to <${address}>, which is not an address of this wallet. Cat #1 may be on that part.`
+      )
+    );
+  });
+
+  it('one address once, however many outputs it has', () => {
+    const outputs: Request['outputs'] = [...toStrangers(1, 2_000n), ...toStrangers(2, 1_500n)];
+    expect(ticked(cats(1), { outputs })).toBe(
+      `I know that Cat #1 may go to ${first}, or go to ${second}.`
+    );
+  });
+
+  it('only the real place of a sat that is known', () => {
+    expect(ticked(placed, almostAll)).toBe(`I know that ${placedSat} goes to ${alien}.`);
+    expect(ticked({ ...placed, ...cats(1) }, almostAll)).toBe(
+      `I know that Cat #1 may ${lost}, or go to ${alien}, and that ${placedSat} goes to ${alien}.`
+    );
+  });
+
+  it('nothing about the part that comes back to this wallet', () => {
+    expect(ticked(cats(1), split)).toBe(`I know that Cat #1 may go to ${alien}.`);
+    expect(
+      ticked(cats(1), {
+        outputs: [
+          [home, 2_000n],
+          [data, 3_000n],
+        ],
+      })
+    ).toBe('I know that Cat #1 may go to an output nobody can spend, and be lost.');
+  });
+
+  it('that others can still change it, once and last', () => {
+    const carried = { ...inscriptions(1), ...placed, ...cats(1), runeNames, runeBalances };
+    const request = { ...almostAll, type: ALL_ANYONECANPAY };
+    expect(ticked({ ...carried, ...unread }, request)).toBe(
+      `I know that ${a}, Cat #1 and whatever else is on this coin may ${lost}, or go to ${alien}, that ${rune} and ${placedSat} go to ${alien}, and that ${canChange}.`
+    );
+    expect(ticked({ ...cats(1), ...manyRareSats }, request)).toBe(
+      `I know that Cat #1 may ${lost}, or go to ${alien}, that this coin carries ${many}, that any of them may ${lost}, or go to ${alien}, and that ${canChange}.`
+    );
+  });
+
+  it('that others can still change it, behind a coin that is given away', () => {
+    expect(ticked(cats(1), { ...wholeCoin, type: ALL_ANYONECANPAY })).toBe(
+      `I give away Cat #1 and the 5000 sats it sits on to ${alien}, and I know that ${canChange}.`
+    );
+    expect(ticked(cats(1), { ...sale, type: ALL_ANYONECANPAY })).toBe(
+      `I give away Cat #1 and the 5000 sats it sits on to ${alien} for 15000 sats, and I know that ${canChange}.`
+    );
+  });
+
+  it('that others can still change it only when that is said about something with a place', () => {
+    // SINGLE fixes the way of the sats, and leaves the outputs open that decide about runes.
+    const single: Request = { type: SINGLE, paid: 1_000n, outputs: [[foreign, 5_000n]] };
+    expect(ticked({ ...inscriptions(1), runeNames, runeBalances }, single)).toBe(
+      `I know that ${a} goes to ${alien}, and that I may lose ${rune}.`
+    );
+    // The rare sat goes to a stranger and the rune comes back, and others can change both.
+    const open: Request = {
+      type: ALL_ANYONECANPAY,
+      outputs: [
+        [home, 1_000n],
+        [foreign, 4_000n],
+      ],
+    };
+    expect(ticked({ ...placed, runeNames, runeBalances }, open)).toBe(
+      `I know that ${placedSat} goes to ${alien}, that I may lose ${rune}, and that ${canChange}.`
+    );
+    expect(ticked(cats(1), openForCoins)).toBe('I understand that I may lose Cat #1.');
+  });
+
+  it('a stranger who would get runes that nobody read, while the sats go elsewhere', () => {
+    const maybe = 'runes on this coin, if there are any, go to';
+    const before = 1_000n;
+    const lostWhole: Request = { before, outputs: [[foreign, 1_000n]] };
+    expect(ticked({ ...inscriptions(1), ...unread }, lostWhole)).toBe(
+      `I know that ${a} and whatever else is on this coin go to the miner as fee and are lost, and that ${maybe} ${alien}.`
+    );
+    const given: Request = { before, outputs: [...toStrangers(1, 1_000n), [foreign, 5_000n]] };
+    const givenAway = `I give away whatever is on this coin and the 5000 sats it sits on to ${alien}`;
+    expect(ticked(unread, given)).toBe(`${givenAway}, and I know that ${maybe} ${first}.`);
+    expect(ticked(unread, { ...given, type: ALL_ANYONECANPAY })).toBe(
+      `${givenAway}, and I know that ${maybe} ${first}, and that ${canChange}.`
+    );
+    // The address stands in the part of a rune that was read, so it is not said again.
+    expect(ticked({ ...inscriptions(1), runeNames, runeBalances, ...unread }, lostWhole)).toBe(
+      `I know that ${a} and whatever else is on this coin go to the miner as fee and are lost, and that ${rune} goes to ${alien}.`
+    );
+    expect(ticked({ ...inscriptions(1), runeNames, runeBalances }, lostWhole)).toBe(
+      `I know that ${a} goes to the miner as fee and is lost, and that ${rune} goes to ${alien}.`
     );
   });
 });

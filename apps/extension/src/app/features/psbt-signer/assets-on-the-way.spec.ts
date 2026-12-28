@@ -302,7 +302,7 @@ describe('the box for the assets of a coin', () => {
       [
         `Cat #5 goes to <${foreign.address}>, which is not an address of this wallet.`,
         'Others can change this transaction so that Cat #5 goes to someone else.',
-        'I give away Cat #5 and the 546 sats it sits on to bc1qalie…000alien.',
+        'I give away Cat #5 and the 546 sats it sits on to bc1qalie…000alien, and I know that others can still change this transaction.',
       ],
     ],
     [
@@ -471,7 +471,10 @@ describe('what needs no tick', () => {
 describe('a coin that carries a signature of ours already', () => {
   it.each<[OutputsFixed, string]>([
     ['every', 'I give away Cat #5 and the 546 sats it sits on to bc1qalie…000alien.'],
-    ['every-output', 'I give away Cat #5 and the 546 sats it sits on to bc1qalie…000alien.'],
+    [
+      'every-output',
+      'I give away Cat #5 and the 546 sats it sits on to bc1qalie…000alien, and I know that others can still change this transaction.',
+    ],
     ['one', mayLose],
     ['none', mayLose],
     ['unknown', mayLose],

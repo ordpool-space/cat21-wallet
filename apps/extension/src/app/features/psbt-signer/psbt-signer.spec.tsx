@@ -2853,7 +2853,7 @@ describe('an asset on a coin whose signature leaves its way open', () => {
       'others can add coins, beside a part that pays the fee',
       ALL_ANYONECANPAY,
       [price],
-      `I know that ${name} may go to the miner as fee and be lost.`,
+      `I know that ${name} may go to the miner as fee and be lost, and that others can still change this transaction.`,
     ],
     [
       'others can add coins',
@@ -3232,14 +3232,14 @@ describe('where the assets of a request go', () => {
         'P2TR',
         'to a stranger',
         [
-          `${name} goes to ${to}, which is not an address of this wallet.${canChange}I give away ${name} and the 0.00005 BTC it sits on to ${to}.`,
+          `${name} goes to ${to}, which is not an address of this wallet.${canChange}I give away ${name} and the 0.00005 BTC it sits on to ${to}, and I know that others can still change this transaction.`,
         ],
       ],
       [
         'P2WPKH',
         'to a stranger',
         [
-          `${name} goes to ${to}, which is not an address of this wallet.${canChange}I give away ${name} and the 0.00005 BTC it sits on to ${to}.`,
+          `${name} goes to ${to}, which is not an address of this wallet.${canChange}I give away ${name} and the 0.00005 BTC it sits on to ${to}, and I know that others can still change this transaction.`,
         ],
       ],
     ] as const)(

@@ -28,6 +28,8 @@ function plainSpaces(text: string): string {
 
 interface Shown {
   address?: string;
+  /** One output for each, in place of one for each coin. */
+  addresses?: string[];
   amount?: bigint;
   content?: SignedInputContent;
 }
@@ -36,7 +38,7 @@ const notRead: SignedInputContent = { state: 'unknown', reason: 'HTTP 503' };
 function toConfirm(
   psbtHex: string,
   types: (number | undefined)[],
-  { address = home, amount = 4_000n, content = notRead }: Shown = {}
+  { address = home, addresses, amount = 4_000n, content = notRead }: Shown = {}
 ) {
   const script = taprootPayment().script;
   const tx = psbtOf(
@@ -60,7 +62,11 @@ function toConfirm(
   return whatCanChange({
     psbtHex,
     plan,
-    outputs: types.map(() => ({ address, amount, script: '0014' })),
+    outputs: (addresses ?? types.map(() => address)).map(to => ({
+      address: to,
+      amount,
+      script: addresses ? `0014${to}` : '0014',
+    })),
     unsigned: [],
     proven: types.map(() => true),
     wallet: { own: new Set([home]), home: [home] },
@@ -98,9 +104,44 @@ describe('the token of a tick', () => {
       { address: 'bc1q-foreign', content: inscribed },
       { address: 'bc1q-foreign', amount: 5_000n },
       { address: 'bc1q-another', amount: 5_000n },
+      { address: 'bc1q-another', amount: 3_000n },
+      { address: 'bc1q-another', content: inscribed },
     ];
     const tokens = others.flatMap(shown => tokensOf('aa', [undefined], shown));
     expect(new Set(tokens).size).toBe(others.length);
+  });
+});
+
+describe('the token of a tick for a coin that is split', () => {
+  const content: SignedInputContent = { state: 'assets', assets: assetDetails.cat };
+  const four = ['bc1q-one', 'bc1q-two', 'bc1q-three', 'bc1q-four'];
+  function tickOf(addresses: string[], amount: bigint, carried = content) {
+    const [risk] = toConfirm('aa', [undefined], { addresses, amount, content: carried });
+    const texts = { formatAmount: String, shorten: (address: string) => address };
+    return { token: risk.token, statement: plainSpaces(assetsText(risk, texts).statement) };
+  }
+
+  it('is another one for another address, also where the sentence only counts them', () => {
+    const before = tickOf(four, 1_250n);
+    const after = tickOf([...four.slice(0, 3), 'bc1q-another'], 1_250n);
+    expect(before.statement).toMatch(/ may go to 4 addresses that are not of this wallet\.$/u);
+    expect(after.statement).toBe(before.statement);
+    expect(after.token).not.toBe(before.token);
+  });
+
+  it('is another one for a part that is a fee, a place less and content nobody read', () => {
+    const partly: SignedInputContent = {
+      state: 'assets',
+      assets: { ...assetDetails.cat, incomplete: true },
+    };
+    const ticks = [
+      tickOf(four.slice(0, 2), 2_500n),
+      tickOf(four.slice(0, 2), 2_000n),
+      tickOf([four[0], home], 2_500n),
+      tickOf(four.slice(0, 2), 2_500n, partly),
+    ];
+    expect(new Set(ticks.map(({ token }) => token)).size).toBe(4);
+    expect(new Set(ticks.map(({ statement }) => statement)).size).toBe(4);
   });
 });
 
