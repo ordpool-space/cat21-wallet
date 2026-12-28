@@ -32,7 +32,7 @@ async function show(page: Page) {
 test.describe('the backup button is ready once the Secret Key was shown', () => {
   test.beforeEach(async ({ extensionId, globalPage, page }) => {
     await globalPage.setupAndUseApiCalls(extensionId);
-    // A new wallet starts with the default settings, and with notifications on.
+    // Whatever settings a new wallet starts with, the monitor opens no WebSocket in this test.
     await page.evaluate(() => window.debug.keepNotificationsOff());
   });
 

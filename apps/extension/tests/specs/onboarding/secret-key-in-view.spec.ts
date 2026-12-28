@@ -88,7 +88,7 @@ function showOrHide(page: Page) {
 }
 
 async function openNew(page: Page) {
-  // A new wallet starts with the default settings, and with notifications on.
+  // Whatever settings a new wallet starts with, the monitor opens no WebSocket in this test.
   await page.evaluate(() => window.debug.keepNotificationsOff());
   await page.getByTestId(OnboardingSelectors.SignUpBtn).click();
   await page.waitForURL(`**${RouteUrls.BackUpSecretKey}`);

@@ -18,7 +18,11 @@ const initialState: InitialState = {
   dismissedMessages: [],
   dismissedPromoIndexes: [],
   discardedInscriptions: [],
+  /* HACK -- Cat21: off until a person turns them on, so the transaction monitor names no address
+     to a server before that. Upstream:
   isNotificationsEnabled: true,
+  */
+  isNotificationsEnabled: false,
 };
 
 export const settingsSlice = createSlice({

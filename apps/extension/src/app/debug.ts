@@ -62,8 +62,8 @@ const debug = {
     void chrome.storage.session.clear();
   },
   /* HACK -- Cat21: turns notifications off and keeps them off for the life of
-     this page, a sign-in's `resetWallet` (defaults, notifications on)
-     included. A store subscriber runs right after each dispatch, before React
+     this page, across a sign-in's `resetWallet` too, whatever the defaults
+     are. A store subscriber runs right after each dispatch, before React
      renders, so the transaction monitor never receives the addresses. The e2e
      onboarding screens call it; a test of the monitor turns notifications on
      in a fresh page. */

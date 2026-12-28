@@ -353,8 +353,8 @@ export class OnboardingPage {
     await this.setPassword();
     await this.page.waitForURL('**' + RouteUrls.Home);
     await this.page.getByTestId(HomePageSelectors.HomePageContainer).waitFor();
-    // HACK -- Cat21: the new wallet is stored with the default, notifications on, and the page
-    // saves "off" some ticks later. A test that leaves the page before that would run with them on.
+    // HACK -- Cat21: the page saves its state some ticks after a change. The next page a test
+    // opens runs with what is stored, so the test goes on once "off" is.
     const { host: id } = new URL(this.page.url());
     await expect
       .poll(

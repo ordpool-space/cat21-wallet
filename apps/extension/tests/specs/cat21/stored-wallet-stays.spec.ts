@@ -55,7 +55,7 @@ async function openTab(context: BrowserContext, search = '') {
 async function openTabWithoutWallet(context: BrowserContext, search = '') {
   const tab = await openTab(context, search);
   await expect(tab.page.getByTestId(OnboardingSelectors.SignUpBtn)).toBeVisible();
-  // A new wallet starts with the default settings, and with notifications on.
+  // Whatever settings a new wallet starts with, the monitor opens no WebSocket in this test.
   await tab.page.evaluate(() => window.debug.keepNotificationsOff());
   return tab;
 }

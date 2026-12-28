@@ -98,6 +98,13 @@ describe('what counts as an address', () => {
 });
 
 describe('a Secret Key this window has not stored', { timeout: 180_000 }, () => {
+  /** With them off, no address is told to the service worker, whatever Secret Key it is of. */
+  async function turnNotificationsOn({ store }: OpenApp) {
+    const { settingsSlice } = await import('@app/store/settings/settings.slice');
+    act(() => void store.dispatch(settingsSlice.actions.toggleNotificationsEnabled()));
+    expect(store.getState().settings.isNotificationsEnabled).toBe(true);
+    await ended();
+  }
   // First, since the other test proves nothing where the pages show and ask nothing at all.
   it.each([
     { path: '/receive/btc', isDrawn: true },
@@ -105,6 +112,7 @@ describe('a Secret Key this window has not stored', { timeout: 180_000 }, () => 
     { path: RouteUrls.IncreaseBtcFee, isDrawn: false },
   ])('has its address at $path once this window has stored it', async ({ path, isDrawn }) => {
     const app = await openApp('/index.html#/');
+    await turnNotificationsOn(app);
     await makeWords(app);
     await storeWords(app);
     const { getNativeSegwitMainnetAddressFromMnemonic } = await import(
@@ -181,6 +189,7 @@ describe('a Secret Key this window has not stored', { timeout: 180_000 }, () => 
     'has no address on any page, and nothing leaves with one, when it was %s',
     async (_, { start, enter, leadsTo, staysAt }) => {
       const app = await start();
+      await turnNotificationsOn(app);
       const paths = addressesOf(app.router);
       expect(paths).toEqual(
         expect.arrayContaining(['/receive/btc', '/send/btc', '/send/btc/confirm', '/get-addresses'])
