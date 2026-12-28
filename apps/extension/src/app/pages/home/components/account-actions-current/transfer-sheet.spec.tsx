@@ -14,8 +14,8 @@ it('the sheet of Transfer names nothing that this wallet does not do', () => {
     .getAllByRole('button')
     .filter(button => button.textContent !== '');
   expect(others).toEqual([]);
-  expect(send.textContent).toMatch(/^Send.*bitcoin/u);
-  expect(receive.textContent).toMatch(/^Receive.*bitcoin.*cats/u);
+  expect(send.textContent).toBe('SendSend bitcoin to another wallet');
+  expect(receive.textContent).toBe('ReceiveReceive bitcoin or cats');
   expect(screen.getByRole('dialog').textContent).not.toMatch(
     /tokens?|n[ft][ft]|stacks|runes?|inscriptions?|collectibles?|swap/iu
   );

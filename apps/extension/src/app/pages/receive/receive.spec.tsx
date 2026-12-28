@@ -94,7 +94,9 @@ it.each([
 it('the page of the payment address says first that it is for bitcoin only, and both pages what the wallet can’t see', () => {
   show(<ReceiveBtcModal type="btc" />);
   const bitcoinOnly = screen.getByText(/^For bitcoin only\./u);
-  expect(bitcoinOnly.textContent).toContain('Cats');
+  expect(bitcoinOnly.textContent).toBe(
+    'For bitcoin only. Cats sent here can’t be sent from My cats.'
+  );
   expect(
     bitcoinOnly.compareDocumentPosition(screen.getByText('This wallet only indexes cats'))
   ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
