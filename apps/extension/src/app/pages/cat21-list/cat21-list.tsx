@@ -93,7 +93,7 @@ function CatsOfAccount({ emptyText }: Cat21ListProps) {
   }
   const cats = mergeAccountCats(ordinalsQuery.data ?? [], paymentQuery.data ?? []);
   // Each cat's own record, for its number and image. Same query key as the
-  // confirm dialog, so opening a cat's action reuses what the list loaded.
+  // confirm dialog, which shows them at once and reads for itself where the cat is.
   const catQueries = useQueries({
     queries: cats.map(({ catId }) => ({
       queryKey: ['cat21-ord-cat', network, catId],

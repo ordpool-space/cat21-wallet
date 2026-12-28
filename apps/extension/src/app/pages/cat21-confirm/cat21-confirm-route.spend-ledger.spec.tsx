@@ -20,11 +20,13 @@ import { hold } from '@tests/unit/approve-without-hold';
 import { ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import { lockManager } from '@tests/unit/request-window';
 import { storedRoot } from '@tests/unit/stored-root';
+import axios from 'axios';
 import { BroadcastOutcomeUnknownError, parseCatId } from 'ordpool-sdk/core';
 import { REHYDRATE } from 'redux-persist';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { createMarketData, createMarketPair } from '@leather.io/models';
+import { createMarketData, createMarketPair, defaultNetworksKeyedById } from '@leather.io/models';
+import type { Cat21OrdApiClient, UserSettings } from '@leather.io/services';
 import { createMoney } from '@leather.io/utils';
 
 import { CAT21_LIMITS_PORT } from '@shared/cat21-limits-messages';
@@ -41,6 +43,7 @@ import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { type HeldAs, spendOf } from '@shared/cat21/spent-outpoints';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
 import { RouteUrls } from '@shared/route-urls';
+import { servicesEnvironment } from '@shared/services-environment';
 import { OWN_SENDS_KEY } from '@shared/storage/own-sends-keys';
 import { openStoredWallet, walletIdOf } from '@shared/storage/wallet-of-window';
 
@@ -54,7 +57,10 @@ import {
   otherOwnerInRequestText,
   otherOwnerText,
 } from '@app/common/nothing-signed';
+import { queryClient } from '@app/common/persistence';
+import { Cat21List } from '@app/pages/cat21-list/cat21-list';
 import { AccountGate } from '@app/routes/account-gate';
+import { ExtensionHttpCacheService } from '@app/services/extension-http-cache.service';
 import { keepUnlockId } from '@app/store/unlock-id';
 import { attachNativeHostToPopupRelay } from '@background/cat21/attach-native-host-to-popup-relay';
 import { stashCat21Request } from '@background/cat21/popup-bridge';
@@ -138,6 +144,8 @@ interface RouteMocks {
   };
   /** cat21-ord's record of a cat, by its key there. */
   fetchCat21(key: string): Promise<unknown>;
+  /** The wallet's own client of cat21-ord with its cache, in place of `fetchCat21`. */
+  ord: Cat21OrdApiClient | null;
   /** The page's fresh read of the coin set; the funding gate holds until it settles. */
   fundingRead(): Promise<void>;
   /** The account's coins, read at every render and by every fresh read. */
@@ -188,6 +196,7 @@ const mocks = vi.hoisted(
     changed: new Set(),
     request: { mode: 'autonomous', transport: 'mcp-nmh' },
     fetchCat21: () => Promise.reject(new Error('no cat to read')),
+    ord: null,
     fundingRead: () => Promise.resolve(),
     coins: [],
     inUse: null,
@@ -351,14 +360,16 @@ vi.mock('@leather.io/features', () => ({ getBitcoinExplorerLink: () => null }));
 // The services' container is not built in this page; only a transfer and an ask read a cat.
 vi.mock('@leather.io/services', async importOriginal => ({
   ...(await importOriginal<object>()),
-  getCat21OrdApiClient: () => ({
-    fetchCat21: (key: string) => mocks.fetchCat21(key),
-    // The coin of the cat, read before an ask is posted.
-    fetchOutput: () => Promise.resolve({ cats: [`${CAT_ID}i0`] }),
-  }),
+  getCat21OrdApiClient: () =>
+    mocks.ord ?? {
+      fetchCat21: (key: string) => mocks.fetchCat21(key),
+      // The coin of the cat, read before an ask is posted.
+      fetchOutput: () => Promise.resolve({ cats: [`${CAT_ID}i0`] }),
+    },
 }));
-// The signing libraries do not load in jsdom; no case signs.
-vi.mock('@leather.io/bitcoin', () => ({}));
+// The signing libraries do not load in jsdom; no case signs. The limiter of the requests to
+// cat21-ord asks for the network.
+vi.mock('@leather.io/bitcoin', () => ({ bitcoinNetworkModeToCoreNetworkMode: () => 'mainnet' }));
 
 beforeEach(async () => {
   mocks.ledger = null;
@@ -4786,7 +4797,230 @@ describe('an action an agent asks for and a person confirms', () => {
  * the life of the window, and in the cache of the requests for an hour.
  */
 describe('a cat that moved after “My cats” was shown in the same window', () => {
-  it.todo('a transfer, a bid and an ask use the coin it is on now');
-  it.todo('Approve waits until the cat is read again, also with an earlier answer at hand');
-  it.todo('an agent without a click waits for that read too');
+  const OLD = 'b1'.repeat(32);
+  const NEW = 'b2'.repeat(32);
+  const COIN = { txid: 'aa'.repeat(32), vout: 0, value: 100_000, address: PAYMENT };
+  const SETTLED = { timeout: 8_000 };
+
+  /** The transaction whose first output holds the cat. */
+  let liesAt = OLD;
+  /** What an answer of cat21-ord about the cat waits for. */
+  let catAnswer: Promise<void>;
+  /** Whether the bitcoin API and the indexes say already that the old coin is spent. */
+  let isOldCoinSpent: boolean;
+
+  /** cat21-ord, as the wallet's own client asks it. */
+  async function cat21Ord(url: string) {
+    const { pathname } = new URL(url);
+    if (pathname.startsWith('/address/')) {
+      return { data: { cats: pathname.endsWith(ORDINALS) ? [`${CAT_ID}i0`] : [] } };
+    }
+    if (pathname.startsWith('/output/')) {
+      return { data: { value: 546, indexed: true, cats: [`${CAT_ID}i0`] } };
+    }
+    if (pathname !== `/cat/${CAT_ID}i0`) throw new Error(`not asked here: ${url}`);
+    await catAnswer;
+    return {
+      data: {
+        id: `${CAT_ID}i0`,
+        number: 21,
+        satpoint: `${liesAt}:0:0`,
+        address: ORDINALS,
+        content_type: null,
+        height: 900_000,
+        fee: 546,
+        weight: 705,
+        value: 546,
+        block_hash: 'ff'.repeat(32),
+        timestamp: 1_700_000_000,
+      },
+    };
+  }
+
+  beforeEach(async () => {
+    const real =
+      await vi.importActual<typeof import('@leather.io/services')>('@leather.io/services');
+    real.initServicesContainer({
+      env: servicesEnvironment(),
+      cacheService: ExtensionHttpCacheService,
+      settingsService: class {
+        getSettings(): UserSettings {
+          return {
+            quoteCurrency: 'USD',
+            network: defaultNetworksKeyedById.mainnet,
+            assetVisibility: {},
+          };
+        }
+      },
+    });
+    mocks.ord = real.getCat21OrdApiClient();
+    vi.spyOn(axios, 'get').mockImplementation(cat21Ord);
+    queryClient.clear();
+    liesAt = OLD;
+    catAnswer = Promise.resolve();
+    isOldCoinSpent = true;
+    policy({ dailyCapSats: 1_000_000 });
+    mocks.coins = [COIN];
+    mocks.sign.mockReturnValue(new Promise(() => undefined));
+    mocks.postAsk.mockResolvedValue({ ok: true });
+    const onCat = answersFor(546, ORDINALS, [], [`${CAT_ID}i0`]);
+    const outputs = ordOutputFetch({
+      [`${COIN.txid}:0`]: answersFor(COIN.value, PAYMENT, [], []),
+      [`${OLD}:0`]: onCat,
+      [`${NEW}:0`]: onCat,
+    });
+    // The service worker answers at once: the limits, the day's spend and each booking.
+    vi.stubGlobal('chrome', {
+      ...chrome,
+      runtime: {
+        ...chrome.runtime,
+        connect({ name }: { name: string }) {
+          const listeners: ((message: unknown) => void)[] = [];
+          return {
+            async postMessage() {
+              const isLimits = name === CAT21_LIMITS_PORT;
+              const answer = isLimits ? await mocks.limits() : { ok: true, sats: 0 };
+              listeners.forEach(listener => listener(answer));
+            },
+            disconnect: () => undefined,
+            onMessage: {
+              addListener: (listener: (message: unknown) => void) => listeners.push(listener),
+            },
+            onDisconnect: { addListener: () => undefined },
+          };
+        },
+      },
+    });
+    vi.stubGlobal('fetch', (input: string) => {
+      const records = new Map<string, object>([
+        [
+          `/inscription/${CAT_ID}i0`,
+          { id: `${CAT_ID}i0`, number: 21, satpoint: `${isOldCoinSpent ? NEW : OLD}:0:0` },
+        ],
+        [`/api/tx/${OLD}/outspend/0`, { spent: isOldCoinSpent }],
+        [`/api/tx/${NEW}/outspend/0`, { spent: false }],
+      ]);
+      const record = records.get(new URL(input).pathname);
+      if (!record) return outputs(input);
+      return Promise.resolve(
+        new Response(JSON.stringify(record), { headers: { 'content-type': 'application/json' } })
+      );
+    });
+  });
+  afterEach(() => {
+    queryClient.clear();
+    mocks.ord = null;
+    vi.mocked(axios.get).mockRestore();
+  });
+
+  /** The list shows the cat where it is, the person leaves it, and the cat moves. */
+  async function listedThenMoved(secondsAgo = 0) {
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <Cat21List emptyText="No cats" />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    await screen.findByText(/#21\b/u, undefined, SETTLED);
+    cleanup();
+    queryClient.setQueriesData({ queryKey: ['cat21-ord-cat'] }, answer => answer, {
+      updatedAt: Date.now() - secondsAgo * 1_000,
+    });
+    liesAt = NEW;
+  }
+  async function openDialog(request: Partial<RouteMocks['request']>) {
+    mocks.request = { mode: 'manual', transport: 'popup', ...request };
+    renderRoute(queryClient);
+    return screen.findByTestId('cat21-confirmation-approve', undefined, SETTLED);
+  }
+  /** The transaction that holds the coin the first signature spends first. */
+  function signedCoin() {
+    expect(mocks.sign).toHaveBeenCalled();
+    const [psbt] = mocks.sign.mock.calls[0];
+    return hex.encode(btc.Transaction.fromPSBT(psbt).getInput(0).txid ?? new Uint8Array());
+  }
+
+  const TRADE = {
+    mode: 'manual',
+    catId: CAT_ID,
+    expectedCatIds: [CAT_ID],
+    expectedInscriptionIds: [],
+  };
+  const actions: [string, Partial<RouteMocks['request']>, () => string][] = [
+    ['a transfer', { catId: CAT_ID }, signedCoin],
+    [
+      'a bid',
+      {
+        path: RouteUrls.Cat21BuyConfirm,
+        bid: {
+          ...TRADE,
+          catNumber: 21,
+          bidSats: 21_000,
+          sellerPaymentAddress: RECIPIENT,
+          feeRate: 2,
+        },
+      },
+      signedCoin,
+    ],
+    [
+      'an ask',
+      {
+        path: RouteUrls.Cat21CreateAskConfirm,
+        bid: { ...TRADE, priceSats: 21_000, paymentAddress: PAYMENT },
+      },
+      () => mocks.postAsk.mock.calls[0][0].request.catTxid,
+    ],
+  ];
+  // The hook behind the dialog takes the list's answer for a current one for 30 seconds.
+  describe.each([0, 31])('%i seconds ago', secondsAgo => {
+    it.each(actions)(
+      '%s uses the coin it is on now',
+      async (_name, request, usedCoin) => {
+        await listedThenMoved(secondsAgo);
+        const approve = await openDialog(request);
+        await waitFor(() => expect(approve.hasAttribute('disabled')).toBe(false), SETTLED);
+        fireEvent.click(approve);
+        await waitFor(() => expect(usedCoin()).toBe(NEW), SETTLED);
+      },
+      30_000
+    );
+  });
+
+  it('Approve waits until the cat is read again, also with an earlier answer at hand', async () => {
+    await listedThenMoved();
+    const read = Promise.withResolvers<void>();
+    catAnswer = read.promise;
+    // Nothing else holds the old coin back.
+    isOldCoinSpent = false;
+    const approve = await openDialog({ catId: CAT_ID });
+    await act(() => new Promise(resolve => setTimeout(resolve, 1_500)));
+    expect(approve.hasAttribute('disabled')).toBe(true);
+    expect(screen.queryByTestId('cat21-cost-line')).toBeNull();
+
+    isOldCoinSpent = true;
+    await act(async () => {
+      read.resolve();
+      await read.promise;
+    });
+    await waitFor(() => expect(approve.hasAttribute('disabled')).toBe(false), SETTLED);
+    fireEvent.click(approve);
+    await waitFor(() => expect(signedCoin()).toBe(NEW), SETTLED);
+  }, 30_000);
+
+  it('an agent without a click waits for that read too', async () => {
+    await listedThenMoved();
+    const read = Promise.withResolvers<void>();
+    catAnswer = read.promise;
+    await openDialog({ mode: 'autonomous', transport: 'mcp-nmh', catId: CAT_ID });
+    await everythingButTheLedgerIn();
+    await act(() => new Promise(resolve => setTimeout(resolve, 1_500)));
+    expect(answers()).toEqual([]);
+    await act(async () => {
+      read.resolve();
+      await read.promise;
+    });
+    await waitFor(() => expect(signedCoin()).toBe(NEW), SETTLED);
+    expect(answers()).toEqual([]);
+  }, 30_000);
 });

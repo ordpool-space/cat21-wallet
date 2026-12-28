@@ -293,7 +293,7 @@ export function useCat21RpcDeps(
     queryKey: ['cat21-ord-cat', network.chain.bitcoin.bitcoinNetwork, catIdHint],
     queryFn: () =>
       catIdHint
-        ? fetchCatById(getCat21OrdApiClient(), catIdHint)
+        ? fetchCatById(getCat21OrdApiClient(), catIdHint, { skipCache: true })
         : Promise.reject(new Error('no cat to read')),
     enabled: catIdHint != null,
     staleTime: 30_000,

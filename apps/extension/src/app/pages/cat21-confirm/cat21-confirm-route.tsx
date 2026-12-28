@@ -396,18 +396,19 @@ function Cat21ConfirmRoute() {
   const { chain } = useCurrentNetworkState();
 
   // Path-3 cat-resolution gate. transfer / acceptBid resolve a cat UTXO
-  // synchronously in the deps' `resolveCatUtxo`, backed by the cached
+  // synchronously in the deps' `resolveCatUtxo`, backed by the dialog's own
   // `/cat/<id>` fetch keyed on `catIdHint`. On a cold NMH boot that fetch may
   // not have landed when the funding gate opens, so a funding-gated autoconfirm
   // would fire early and the service would reject with `cat-data-not-loaded`.
   // WAIT for it too (same query key as the deps hook; this dedupes, no extra
   // fetch). Intents with no cat (mint) pass `catIdHint === undefined`, are not
-  // enabled, and skip the gate.
+  // enabled, and skip the gate. The list of cats leaves its answer under the same
+  // key, and a cat can have moved since, so only a read of this dialog counts.
   const catQuery = useQuery({
     queryKey: ['cat21-ord-cat', chain.bitcoin.bitcoinNetwork, catIdHint],
     queryFn: () =>
       catIdHint
-        ? fetchCatById(getCat21OrdApiClient(), catIdHint)
+        ? fetchCatById(getCat21OrdApiClient(), catIdHint, { skipCache: true })
         : Promise.reject(new Error('no cat to read')),
     enabled: catIdHint != null,
   });
@@ -416,7 +417,7 @@ function Cat21ConfirmRoute() {
   // An agent is answered at once.
   const failureOf = useKeptFailures();
   const catReadFailed = catIdHint != null && failureOf('cat', catQuery) !== null;
-  const catQueryLoading = catQuery.isLoading && !catReadFailed;
+  const catQueryLoading = catIdHint != null && !catQuery.isFetchedAfterMount && !catReadFailed;
   useReadAgainWhileHeld(catReadFailed && intent?.mode !== 'autonomous', () =>
     catQuery.refetch({ cancelRefetch: false })
   );
@@ -1166,7 +1167,7 @@ function Cat21ConfirmRoute() {
   const costLineModel = describeCostLine(intent, fundingState);
   // An ask or an accept pays the person; their line says what they
   // receive. An ask's seller input is the cat's coin, the value
-  // `resolveCatUtxo` builds the ask on (the same cached /cat/<id>).
+  // `resolveCatUtxo` builds the ask on (the same /cat/<id> read).
   const proceedsModel = describeProceedsLine(
     intent,
     catQuery.data?.value ?? null,

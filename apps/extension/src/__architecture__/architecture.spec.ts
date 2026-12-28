@@ -1522,7 +1522,10 @@ describe('popup-side deps wire every Cat21RpcDeps field', () => {
     expect(src).toMatch(/getCat21OrdApiClient/);
     // The read goes through the one conversion point between cat ids and
     // cat21-ord's keys (`src/shared/cat21/cat21-ord-cats.ts`).
-    expect(src).toMatch(/fetchCatById\(getCat21OrdApiClient\(\), catIdHint\)/);
+    // Past the cache: it says which coin is spent.
+    expect(src).toMatch(
+      /fetchCatById\(getCat21OrdApiClient\(\), catIdHint, \{ skipCache: true \}\)/
+    );
     // The OrdCat21 → Cat21TransferCatInput mapping is the pure,
     // unit-tested helper (not inlined + not a 546 hardcode).
     expect(src).toMatch(/resolveCatFundingUtxo\(/);
@@ -2202,16 +2205,19 @@ describe('audit H1: Path 3 autoconfirm gated on wallet-unlocked state', () => {
   it('waits for the cat-metadata query before a cat-bearing autoconfirm (no cat-data-not-loaded false-reject)', () => {
     const src = read(join(REPO_ROOT, ROUTE));
     // transfer / acceptBid resolve a cat UTXO synchronously in the deps'
-    // resolveCatUtxo (backed by the cached /cat/<id> fetch). On a cold NMH boot
+    // resolveCatUtxo (backed by the dialog's own /cat/<id> fetch). On a cold NMH boot
     // that fetch may not have landed when the funding gate opens, so the
     // autoconfirm must WAIT for it too; otherwise it fires early and the
     // service rejects with `cat-data-not-loaded`. Regression guard for the bug
     // the autonomous transfer/accept chain-truth specs caught on regtest.
     expect(src).toMatch(/if\s*\(catIdHint\s*!=\s*null\s*&&\s*catQueryLoading\)\s*return;/);
     // The metadata query is held as `catQuery` (its `.data` also draws the cat
-    // image on the confirmation); `catQueryLoading` is its loading flag.
+    // image on the confirmation); `catQueryLoading` holds until a read of this
+    // dialog is in, so an earlier answer under the same key does not count.
     expect(src).toMatch(/const\s+catQuery\s*=\s*useQuery\(/);
-    expect(src).toMatch(/const\s+catQueryLoading\s*=\s*catQuery\.isLoading/);
+    expect(src).toMatch(
+      /const\s+catQueryLoading\s*=\s*catIdHint != null && !catQuery\.isFetchedAfterMount && !catReadFailed;/
+    );
   });
 });
 
