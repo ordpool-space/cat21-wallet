@@ -1795,6 +1795,8 @@ describe('Confirm after the end of the request was seen', () => {
     }
   });
 
+  // The PSBT changes with the address, and either one empties the tick; that the places alone do
+  // is pinned in what-can-change.spec.ts.
   it('waits for a new tick when one of four addresses is another one and the sentence stays', async () => {
     mocks.scan.mockResolvedValue(hasAssets(assetDetails.cat));
     serveCoins([ordinalsInput]);

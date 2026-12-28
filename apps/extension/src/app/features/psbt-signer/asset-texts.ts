@@ -1,4 +1,4 @@
-import { uniqueBy } from 'remeda';
+import { unique, uniqueBy } from 'remeda';
 
 import { type AssetTarget, targetReasons } from './asset-destination';
 import type { AssetOnTheWay, AssetsAtRisk, AssetsInfo, NamedKind } from './assets-on-the-way';
@@ -8,8 +8,24 @@ export type TextPart = string | { address: string };
 type FormatAmount = (amount: bigint) => string;
 
 const maxNamedAssets = 3;
-const noAddress = 'a script without an address';
 const unknownBesideNames = 'whatever else is on this coin';
+
+/** The words for scripts without an address, by what a text has told of them. */
+type NameScripts = (scripts: string[]) => string;
+
+/**
+ * "a script without an address", "another" for one that the text has not told beside one it has,
+ * and the plural without a number for several, so that no two of them read as one taker.
+ */
+function scriptNamer(): NameScripts {
+  const told = new Set<string>();
+  return scripts => {
+    const isAnother = told.size > 0 && scripts.every(script => !told.has(script));
+    scripts.forEach(script => told.add(script));
+    if (unique(scripts).length > 1) return 'scripts without an address';
+    return `${isAnother ? 'another' : 'a'} script without an address`;
+  };
+}
 
 interface Named {
   name: string;
@@ -51,6 +67,8 @@ function listOf(assets: Named[], isBesideNames = false): string {
 /** The assets that share one reason, one address and how much of the coin goes there. */
 interface NamedTogether extends Pick<AssetTarget, 'reason' | 'isCertain' | 'isOnlyForRunes'> {
   address: string | null;
+  /** The outputs without an address that take them, each once. */
+  scripts: string[];
   names: Named[];
   /** The verb and the words around it are for one thing. */
   isOne: boolean;
@@ -59,6 +77,14 @@ interface NamedTogether extends Pick<AssetTarget, 'reason' | 'isCertain' | 'isOn
 function addressOf({ output, reason }: AssetTarget): string | null {
   const isAnAddress = reason === 'foreign' || reason === 'own-account';
   return isAnAddress ? (output?.address ?? null) : null;
+}
+
+/** The scripts of the outputs that belong to somebody and have no address, each once. */
+function scriptsOf(targets: AssetTarget[]): string[] {
+  const scripts = targets.flatMap(({ output, reason }) =>
+    reason === 'foreign' && output?.address === null ? [output.script] : []
+  );
+  return unique(scripts);
 }
 
 /** The assets of a coin by where they go, the heaviest reason first. */
@@ -72,7 +98,8 @@ function together(
       const { isCertain, isOnlyForRunes, reason } = target;
       const place = { reason, address: addressOf(target), isCertain, isOnlyForRunes };
       const key = JSON.stringify(place);
-      const group = groups.get(key) ?? { ...place, names: [], isOne: true };
+      const group = groups.get(key) ?? { ...place, scripts: [], names: [], isOne: true };
+      group.scripts = unique([...group.scripts, ...scriptsOf([target])]);
       const { kind, name } = asset;
       if (!group.names.some(named => named.name === name)) group.names.push({ kind, name });
       group.isOne = group.names.length === 1 && !asset.isSeveral;
@@ -89,20 +116,22 @@ function atStart(text: string): string {
 }
 
 /** The sentences about one reason, as the window says them. */
-function lineOf(group: NamedTogether, price: string | null): TextPart[] {
-  const { isCertain, isOne, names, reason } = group;
+function lineOf(group: NamedTogether, price: string | null, nameScripts: NameScripts): TextPart[] {
+  const { isCertain, isOne, names, reason, scripts } = group;
   const asset = listOf(names);
   const subject = `${atStart(asset)} ${isOne ? 'goes' : 'go'} to`;
   const partOfCoin = 'Part of this coin goes to';
   const onThatPart = `${atStart(asset)} may be on that part.`;
-  const address = group.address === null ? noAddress : { address: group.address };
+  const address = group.address === null ? nameScripts(scripts) : { address: group.address };
+  const notOurs =
+    scripts.length > 1
+      ? 'which are not addresses of this wallet'
+      : 'which is not an address of this wallet';
   if (group.isOnlyForRunes) {
     const runesGo = 'If runes are on this coin, they go to';
     if (reason === 'unspendable') return [`${runesGo} an output nobody can spend and are lost.`];
     const whose =
-      reason === 'own-account'
-        ? 'an address of another account of this wallet'
-        : 'which is not an address of this wallet';
+      reason === 'own-account' ? 'an address of another account of this wallet' : notOurs;
     return [`${runesGo} `, address, `, ${whose}.`];
   }
   switch (reason) {
@@ -116,14 +145,10 @@ function lineOf(group: NamedTogether, price: string | null): TextPart[] {
         : [`${partOfCoin} an output nobody can spend. ${onThatPart}`];
     case 'foreign':
       if (!isCertain) {
-        return [
-          `${partOfCoin} `,
-          address,
-          `, which is not an address of this wallet. ${onThatPart}`,
-        ];
+        return [`${partOfCoin} `, address, `, ${notOurs}. ${onThatPart}`];
       }
       return price === null
-        ? [`${subject} `, address, ', which is not an address of this wallet.']
+        ? [`${subject} `, address, `, ${notOurs}.`]
         : [`${subject} `, address, `. You get ${price}.`];
     case 'unchecked-coin':
       return [
@@ -149,12 +174,19 @@ function lineOf(group: NamedTogether, price: string | null): TextPart[] {
   }
 }
 
-/** The address in a statement, which takes no tap. */
-function placeIn(address: string | null, shorten: Shorten): string {
-  return address === null ? noAddress : shorten(address);
+type Shorten = (address: string) => string;
+/** The words for one address, or for the scripts without one, in a statement. */
+type NameTaker = (places: AssetTarget[]) => string;
+
+/** An address in a statement takes no tap. */
+function takerNamer(shorten: Shorten): NameTaker {
+  const nameScripts = scriptNamer();
+  return places => {
+    const address = addressOf(places[0]);
+    return address === null ? nameScripts(scriptsOf(places)) : shorten(address);
+  };
 }
 
-type Shorten = (address: string) => string;
 interface StatementArgs {
   formatAmount: FormatAmount;
   shorten: Shorten;
@@ -185,7 +217,7 @@ function tickedOf({ targets }: AssetOnTheWay): Ticked {
       ? [first]
       : uniqueBy(
           told.filter(({ isCertain }) => !isCertain),
-          placeKey
+          takerOf
         ),
     runesTo: runes,
     isRunesUnchecked: isPlace(first) && forAll.some(({ reason }) => reason === 'unchecked-runes'),
@@ -209,15 +241,16 @@ const maxNamedAddresses = 3;
 /**
  * The places after "may": "go to the miner as fee and be lost, or go to <address>". From four
  * addresses on it says how many, and the lines above the tick name each. Outputs without an
- * address are no part of that number and stand behind it.
+ * address are no part of that number and stand behind it as one place.
  */
-function placesOf(places: AssetTarget[], shorten: Shorten): string {
-  const foreign = places.filter(({ reason }) => reason === 'foreign');
+function placesOf(places: AssetTarget[], nameTaker: NameTaker): string {
+  const distinct = uniqueBy(places, placeKey);
+  const foreign = distinct.filter(({ reason }) => reason === 'foreign');
   const withAddress = foreign.filter(place => addressOf(place) !== null);
-  const scripts = foreign.filter(place => !withAddress.includes(place));
-  const comma = places.length > 1 ? '' : ',';
+  const isToScripts = withAddress.length < foreign.length;
+  const comma = distinct.length > 1 ? '' : ',';
   const each = [
-    ...places
+    ...distinct
       .filter(place => !foreign.includes(place))
       .map(({ reason }) =>
         reason === 'fee'
@@ -226,13 +259,15 @@ function placesOf(places: AssetTarget[], shorten: Shorten): string {
       ),
     ...(withAddress.length > maxNamedAddresses
       ? [`go to ${withAddress.length} addresses that are not of this wallet`]
-      : withAddress.map(place => `go to ${placeIn(addressOf(place), shorten)}`)),
-    ...scripts.map(() => `go to ${noAddress}`),
+      : withAddress.map(place => `go to ${nameTaker([place])}`)),
+    ...(isToScripts
+      ? [`go to ${nameTaker(places.filter(place => scriptsOf([place]).length > 0))}`]
+      : []),
   ];
   return each.length === 1 ? each[0] : `${each.slice(0, -1).join(', ')}, or ${each.at(-1)}`;
 }
 
-/** The assets of a coin that share every place, the heaviest reason first. */
+/** The assets of a coin whose places read alike, the heaviest reason first. */
 interface TickedTogether {
   places: AssetTarget[];
   names: Named[];
@@ -242,19 +277,19 @@ interface TickedTogether {
 /** What the person knows about these assets, as it stands after "I know that" or beside others. */
 function knownOf(
   { isOne, names, places }: TickedTogether,
-  shorten: Shorten,
+  nameTaker: NameTaker,
   isBesideNames = false
 ): string {
   const asset = listOf(names, isBesideNames);
   const [place] = places;
   const { isCertain, reason } = place;
   if (!isPlace(place)) return `I may lose ${asset}`;
-  if (!isCertain) return `${asset} may ${placesOf(places, shorten)}`;
+  if (!isCertain) return `${asset} may ${placesOf(places, nameTaker)}`;
   const goes = `${asset} ${isOne ? 'goes' : 'go'} to`;
   const lost = `${isOne ? 'is' : 'are'} lost`;
   if (reason === 'fee') return `${goes} the miner as fee and ${lost}`;
   if (reason === 'unspendable') return `${goes} an output nobody can spend, and ${lost}`;
-  return `${goes} ${placeIn(addressOf(place), shorten)}`;
+  return `${goes} ${nameTaker(places)}`;
 }
 
 /** Whether the reason says where the asset goes, and not only that it may be lost. */
@@ -267,6 +302,25 @@ function thatEach(start: string, parts: string[]): string {
   const each = parts.map(part => `that ${part}`);
   if (each.length === 1) return `${start} ${each[0]}.`;
   return `${start} ${each.slice(0, -1).join(', ')}, and ${each.at(-1)}.`;
+}
+
+/** What stands behind the parts of a tick, each once. It names its script after they named theirs. */
+function endingsOf(ticked: Ticked[], nameTaker: NameTaker): string[] {
+  const endings = new Set<string>();
+  const named = ticked.flatMap(asset => asset.places.map(takerOf));
+  for (const { runesTo } of ticked) {
+    if (runesTo && !named.includes(takerOf(runesTo))) {
+      const taker = nameTaker([runesTo]);
+      endings.add(`runes on this coin, if there are any, go to ${taker}`);
+    }
+  }
+  if (ticked.some(({ isRunesUnchecked }) => isRunesUnchecked)) {
+    endings.add('where runes on this coin go, if there are any, could not be checked');
+  }
+  if (ticked.some(({ isOpen }) => isOpen)) {
+    endings.add('others can still change this transaction');
+  }
+  return [...endings];
 }
 
 /**
@@ -282,39 +336,27 @@ function statementOf(
   { formatAmount, shorten }: StatementArgs
 ): string {
   const groups = new Map<string, TickedTogether>();
-  const endings = new Set<string>();
+  const nameTaker = takerNamer(shorten);
   const ticked = assets.map(asset => ({ asset, ...tickedOf(asset) }));
   for (const { asset, places } of ticked) {
     const { isSeveral, kind, name } = asset;
     const isSpread = kind === 'many-rare-sats' && !places[0].isCertain;
-    const key = JSON.stringify([isSpread, places.map(placeKey)]);
-    const group = groups.get(key) ?? { places, names: [], isOne: true };
+    const key = JSON.stringify([isSpread, unique(places.map(placeKey))]);
+    const group = groups.get(key) ?? { places: [], names: [], isOne: true };
+    group.places = uniqueBy([...group.places, ...places], takerOf);
     if (!group.names.some(named => named.name === name)) group.names.push({ kind, name });
     group.isOne = group.names.length === 1 && !isSeveral;
     groups.set(key, group);
   }
-  const named = ticked.flatMap(asset => asset.places.map(takerOf));
-  for (const { runesTo } of ticked) {
-    if (runesTo && !named.includes(takerOf(runesTo))) {
-      const taker = placeIn(addressOf(runesTo), shorten);
-      endings.add(`runes on this coin, if there are any, go to ${taker}`);
-    }
-  }
-  if (ticked.some(({ isRunesUnchecked }) => isRunesUnchecked)) {
-    endings.add('where runes on this coin go, if there are any, could not be checked');
-  }
-  if (ticked.some(({ isOpen }) => isOpen)) {
-    endings.add('others can still change this transaction');
-  }
-
   const [{ isOne, names, places }] = groups.values();
   if (groups.size === 1 && (exchange || (places[0].reason === 'foreign' && isWholeCoin))) {
     const sits = isOne ? 'it sits' : 'they sit';
     const given = `I give away ${listOf(names)} and the ${formatAmount(value)} ${sits} on`;
-    const taker = exchange ? '' : ` to ${placeIn(addressOf(places[0]), shorten)}`;
+    const taker = exchange ? '' : ` to ${nameTaker(places)}`;
+    const endings = endingsOf(ticked, nameTaker);
     const paid = exchange ? exchange.amount : price;
     const isPaid = paid === null ? '' : ` for ${formatAmount(paid)}`;
-    const andKnown = endings.size > 0 ? thatEach(', and I know', [...endings]) : '.';
+    const andKnown = endings.length > 0 ? thatEach(', and I know', endings) : '.';
     return `${given}${taker}${isPaid}${andKnown}`;
   }
   const isBesideNames = assets.some(asset => !isUnknown(asset));
@@ -324,11 +366,11 @@ function statementOf(
       const [{ kind, name }] = group.names;
       const isSpread = kind === 'many-rare-sats' && !group.places[0].isCertain;
       return isSpread
-        ? [`this coin carries ${name}`, `any of them may ${placesOf(group.places, shorten)}`]
-        : [knownOf(group, shorten, isBesideNames)];
+        ? [`this coin carries ${name}`, `any of them may ${placesOf(group.places, nameTaker)}`]
+        : [knownOf(group, nameTaker, isBesideNames)];
     });
   const isKnown = groups.size > 1 || isPlace(places[0]);
-  return thatEach(isKnown ? 'I know' : 'I understand', [...parts, ...endings]);
+  return thatEach(isKnown ? 'I know' : 'I understand', [...parts, ...endingsOf(ticked, nameTaker)]);
 }
 
 /** The order of the parts: the heaviest reason, many rare sats, content nobody could name. */
@@ -357,12 +399,14 @@ export function assetsText(
     ];
     return { lines: [line], statement };
   }
+  const nameScripts = scriptNamer();
   const groups = together(assets, ({ targets }) => targets);
   const paid = price === null ? null : formatAmount(price);
-  return { lines: groups.map(group => lineOf(group, paid)), statement };
+  return { lines: groups.map(group => lineOf(group, paid, nameScripts)), statement };
 }
 
 /** What the window says about assets that need no tick. */
 export function infoText({ assets }: AssetsInfo): TextPart[][] {
-  return together(assets, ({ targets }) => targets).map(group => lineOf(group, null));
+  const nameScripts = scriptNamer();
+  return together(assets, ({ targets }) => targets).map(group => lineOf(group, null, nameScripts));
 }

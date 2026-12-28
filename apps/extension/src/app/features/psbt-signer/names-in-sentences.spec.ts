@@ -725,7 +725,7 @@ describe('the tick where the way of unread runes could not be checked', () => {
   });
 });
 
-describe('the tick for outputs without an address', () => {
+describe('the words for outputs without an address', () => {
   const scripts = ['a', 'b', 'c', 'd'].map(digit => ({
     script: `21${digit.repeat(66)}ac`,
     address: null,
@@ -735,33 +735,89 @@ describe('the tick for outputs without an address', () => {
     address: `bc1q${letter.repeat(38)}`,
   }));
   const [first, second, third] = strangers.map(({ address }) => shortenIdentifier(address));
-  function tickedFor(to: Request['outputs'][number][0][]): string | undefined {
+  const { runeNames, runeBalances } = assetDetails.rune;
+  const rune = { runeNames, runeBalances };
+  const runeName = `Rune ${runeNames[0]} 1 ⧉`;
+  const one = 'a script without an address';
+  const another = 'another script without an address';
+  const several = 'scripts without an address';
+  const notOurs = 'which is not an address of this wallet';
+  const noneOurs = 'which are not addresses of this wallet';
+  type Output = Request['outputs'][number][0];
+
+  /** Cat #1 on a coin that these outputs share evenly. */
+  function catTo(...to: Output[]): string[] {
     const part = 5_000n / BigInt(to.length);
-    return said(cats(1), { outputs: to.map(output => [output, part]) }).at(-1);
+    const value = part * BigInt(to.length);
+    return said(cats(1), { value, outputs: to.map(output => [output, part]) });
+  }
+  /** Runes go to the first output, and the sats of the coin to the second one. */
+  function runesAndSatsTo(runes: Output, sats: Output, amount = 5_000n): Request {
+    return {
+      before: 1_000n,
+      outputs: [
+        [runes, 1_000n],
+        [sats, amount],
+      ],
+    };
   }
 
-  it('names them once, as the line above does, however many there are', () => {
-    const once = 'I know that Cat #1 may go to a script without an address.';
-    expect(tickedFor(scripts.slice(0, 2))).toBe(once);
-    expect(tickedFor(scripts)).toBe(once);
+  it('one script, also where two outputs pay it', () => {
+    expect(catTo(scripts[0])).toEqual([
+      `Cat #1 goes to ${one}, ${notOurs}.`,
+      `I give away Cat #1 and the 5000 sats it sits on to ${one}.`,
+    ]);
+    expect(catTo(scripts[0], scripts[0])).toEqual([
+      `Cat #1 goes to ${one}, ${notOurs}.`,
+      `I know that Cat #1 goes to ${one}.`,
+    ]);
   });
 
-  it('counts the real addresses alone, and names the scripts behind them', () => {
-    expect(tickedFor([scripts[0], ...strangers.slice(0, 3)])).toBe(
-      `I know that Cat #1 may go to ${first}, go to ${second}, go to ${third}, or go to a script without an address.`
+  it.each([2, 4])('%i scripts, without their number', count => {
+    expect(catTo(...scripts.slice(0, count))).toEqual([
+      `Part of this coin goes to ${several}, ${noneOurs}. Cat #1 may be on that part.`,
+      `I know that Cat #1 may go to ${several}.`,
+    ]);
+  });
+
+  it('behind the real addresses, which alone are counted', () => {
+    expect(catTo(scripts[0], ...strangers.slice(0, 3)).at(-1)).toBe(
+      `I know that Cat #1 may go to ${first}, go to ${second}, go to ${third}, or go to ${one}.`
     );
-    expect(tickedFor([scripts[0], ...strangers])).toBe(
-      'I know that Cat #1 may go to 4 addresses that are not of this wallet, or go to a script without an address.'
+    expect(catTo(scripts[0], ...strangers).at(-1)).toBe(
+      `I know that Cat #1 may go to 4 addresses that are not of this wallet, or go to ${one}.`
+    );
+    expect(catTo(scripts[0], scripts[1], strangers[0]).at(-1)).toBe(
+      `I know that Cat #1 may go to ${first}, or go to ${several}.`
     );
   });
 
-  it('names a script that only unread runes would go to beside another one for the sats', () => {
-    const outputs: Request['outputs'] = [
-      [scripts[0], 1_000n],
-      [scripts[1], 5_000n],
-    ];
-    expect(said(unread, { before: 1_000n, outputs }).at(-1)).toBe(
-      'I give away whatever is on this coin and the 5000 sats it sits on to a script without an address, and I know that runes on this coin, if there are any, go to a script without an address.'
-    );
+  it('an inscription and a rune to different scripts, and to the same one', () => {
+    const carried = { ...inscriptions(1), ...rune };
+    expect(said(carried, runesAndSatsTo(scripts[0], scripts[1]))).toEqual([
+      `${a} and ${runeName} go to ${several}, ${noneOurs}.`,
+      `I know that ${a} and ${runeName} go to ${several}.`,
+    ]);
+    expect(said(carried, runesAndSatsTo(scripts[0], scripts[0]))).toEqual([
+      `${a} and ${runeName} go to ${one}, ${notOurs}.`,
+      `I know that ${a} and ${runeName} go to ${one}.`,
+    ]);
+  });
+
+  it('another script in another part of the text', () => {
+    expect(said({ ...cats(1), ...rune }, runesAndSatsTo(scripts[0], scripts[1], 4_000n))).toEqual([
+      'Part of this coin goes to the miner as fee. Cat #1 may be on that part.',
+      `${runeName} goes to ${one}, ${notOurs}.`,
+      `Part of this coin goes to ${another}, ${notOurs}. Cat #1 may be on that part.`,
+      `I know that Cat #1 may go to the miner as fee and be lost, or go to ${one}, and that ${runeName} goes to ${another}.`,
+    ]);
+  });
+
+  it('another script that only unread runes would go to', () => {
+    expect(said(unread, runesAndSatsTo(scripts[0], scripts[1]))).toEqual([
+      `Whatever is on this coin goes to ${one}, ${notOurs}.`,
+      `If runes are on this coin, they go to ${another}, ${notOurs}.`,
+      `I give away whatever is on this coin and the 5000 sats it sits on to ${one}, and I know that runes on this coin, if there are any, go to ${another}.`,
+    ]);
   });
 });

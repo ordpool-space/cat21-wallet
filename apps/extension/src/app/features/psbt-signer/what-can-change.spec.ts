@@ -131,7 +131,7 @@ describe('the token of a tick for a coin that is split', () => {
         2_500n
       )
     );
-    expect(before.statement).toMatch(/ may go to a script without an address\.$/u);
+    expect(before.statement).toMatch(/ may go to scripts without an address\.$/u);
     expect(after.statement).toBe(before.statement);
     expect(after.token).not.toBe(before.token);
   });
