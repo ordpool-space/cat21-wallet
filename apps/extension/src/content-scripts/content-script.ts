@@ -4,20 +4,8 @@
  the browser. Content scripts read and modify the DOM of web pages the browser visits.
  https://developer.chrome.com/docs/extensions/mv3/architecture-overview/#contentScripts
  */
-import {
-  AuthenticationRequestEvent,
-  DomEventName,
-  PsbtRequestEvent,
-  SignatureRequestEvent,
-  TransactionRequestEvent,
-} from '@shared/inpage-types';
-import {
-  CONTENT_SCRIPT_PORT,
-  ExternalMethods,
-  LegacyMessageFromContentScript,
-  LegacyMessageToContentScript,
-  MESSAGE_SOURCE,
-} from '@shared/message-types';
+import { DomEventName } from '@shared/inpage-types';
+import { CONTENT_SCRIPT_PORT, MESSAGE_SOURCE } from '@shared/message-types';
 
 // HACK -- Cat21: the notice on pages that talk to real Leather.
 import { installLeatherNotice } from './leather-notice';
@@ -41,76 +29,20 @@ window.addEventListener('pageshow', event => {
 });
 
 // Sends message to background script that an event has fired
-function sendMessageToBackground(message: LegacyMessageFromContentScript) {
+function sendMessageToBackground(message: { source: typeof MESSAGE_SOURCE }) {
   backgroundPort.postMessage(message);
 }
 
 // Receives message from background script to execute in browser
-chrome.runtime.onMessage.addListener((message: LegacyMessageToContentScript) => {
-  if (message.source === MESSAGE_SOURCE || (message as any).jsonrpc === '2.0') {
+chrome.runtime.onMessage.addListener((message: { jsonrpc?: string }) => {
+  if (message.jsonrpc === '2.0') {
     window.postMessage(message, window.location.origin);
   }
 });
 
-interface ForwardDomEventToBackgroundArgs {
-  payload: string;
-  method: LegacyMessageFromContentScript['method'];
-}
-function forwardDomEventToBackground({ payload, method }: ForwardDomEventToBackgroundArgs) {
-  sendMessageToBackground({
-    method,
-    payload,
-    source: MESSAGE_SOURCE,
-  });
-}
-
 document.addEventListener(DomEventName.request, (event: any) => {
   sendMessageToBackground({ source: MESSAGE_SOURCE, ...event.detail });
 });
-
-// Listen for a CustomEvent (auth request) coming from the web app
-document.addEventListener(DomEventName.authenticationRequest, ((
-  event: AuthenticationRequestEvent
-) => {
-  forwardDomEventToBackground({
-    payload: event.detail.authenticationRequest,
-    method: ExternalMethods.authenticationRequest,
-  });
-}) as EventListener);
-
-// Listen for a CustomEvent (transaction request) coming from the web app
-document.addEventListener(DomEventName.transactionRequest, ((event: TransactionRequestEvent) => {
-  forwardDomEventToBackground({
-    payload: event.detail.transactionRequest,
-    method: ExternalMethods.transactionRequest,
-  });
-}) as EventListener);
-
-// Listen for a CustomEvent (signature request) coming from the web app
-document.addEventListener(DomEventName.signatureRequest, ((event: SignatureRequestEvent) => {
-  forwardDomEventToBackground({
-    payload: event.detail.signatureRequest,
-    method: ExternalMethods.signatureRequest,
-  });
-}) as EventListener);
-
-// Listen for a CustomEvent (structured data signature request) coming from the web app
-document.addEventListener(DomEventName.structuredDataSignatureRequest, ((
-  event: SignatureRequestEvent
-) => {
-  forwardDomEventToBackground({
-    payload: event.detail.signatureRequest,
-    method: ExternalMethods.structuredDataSignatureRequest,
-  });
-}) as EventListener);
-
-// Listen for a CustomEvent (psbt request) coming from the web app
-document.addEventListener(DomEventName.psbtRequest, ((event: PsbtRequestEvent) => {
-  forwardDomEventToBackground({
-    payload: event.detail.psbtRequest,
-    method: ExternalMethods.psbtRequest,
-  });
-}) as EventListener);
 
 function addLeatherToPage() {
   const inpage = document.createElement('script');

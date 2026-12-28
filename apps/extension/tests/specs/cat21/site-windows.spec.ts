@@ -21,7 +21,7 @@ const providerMethods = [
   'structuredDataSignatureRequest',
 ];
 
-/** What a page can fire itself: the event, and the message over the channel of `request()`. */
+/** What a page can fire itself: an event nobody hears, and the message over the channel of `request()`. */
 const events = [
   ['cat21WalletPsbtRequest', 'psbtRequest'],
   ['cat21WalletStacksAuthenticationRequest', 'authenticationRequest'],
@@ -118,7 +118,7 @@ test.describe('a site of the old kind', () => {
     }
     for (const [name, key] of events) {
       await fire(name, { [key]: payload });
-      expect(await heard(), name).toEqual([needsId]);
+      expect(await heard(), name).toEqual([]);
     }
     for (const method of messages) {
       await fire('cat21WalletRequest', { method, payload });

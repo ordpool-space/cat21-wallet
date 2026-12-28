@@ -2,14 +2,14 @@ import type { AccountId } from '@leather.io/models';
 
 // HACK -- Cat21: see ConnectSite.
 import type { ConnectedSite } from '@shared/connected-sites';
-import { ExtensionMethods, InternalMethods, Message } from '@shared/message-types';
+import { InternalMethods, Message } from '@shared/message-types';
 
 import type { MonitoredAddress } from '@background/monitors/address-monitor';
 
 /**
  * Popup <-> Background Script
  */
-type BackgroundMessage<Msg extends ExtensionMethods, Payload = undefined> = Omit<
+type BackgroundMessage<Msg extends InternalMethods, Payload = undefined> = Omit<
   Message<Msg, Payload>,
   'source'
 >;

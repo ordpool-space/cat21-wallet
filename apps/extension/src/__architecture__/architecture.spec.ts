@@ -438,7 +438,7 @@ describe("the wallet's request channels are its own, not Leather's", () => {
       read(join(EXTENSION_ROOT, 'src/shared/inpage-types.ts')),
       'export enum DomEventName {'
     );
-    expect(Object.keys(content)).toHaveLength(6);
+    expect(Object.keys(content)).toEqual(['request']);
     // The inpage script fires `request` alone; the provider it adds fires none itself.
     const provider = findFiles([join(REPO_ROOT, 'packages/provider/src')], SOURCE_EXTS).filter(
       file => !/\.spec\.ts$/u.test(file)
