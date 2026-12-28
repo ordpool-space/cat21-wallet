@@ -5384,7 +5384,6 @@ describe('a window writes only the wallet it was opened with', () => {
 
   it('every signature asks for the own wallet', () => {
     expect(filesWith(/await assertSigningOwnWallet\(signedFor\)/u)).toEqual([
-      'app/common/assert-signing-own-wallet.ts',
       'app/features/psbt-signer/hooks/use-psbt-signing-gate.ts',
       'app/pages/cat21-confirm/use-cat21-rpc-deps.ts',
       'app/store/accounts/blockchain/bitcoin/bitcoin.hooks.ts',
@@ -5398,8 +5397,6 @@ describe('a window writes only the wallet it was opened with', () => {
       'app/pages/rpc-sign-psbt/use-rpc-sign-psbt.tsx',
       'app/store/accounts/blockchain/bitcoin/bitcoin.hooks.ts',
     ]);
-    // No file signs with a key of a window in a step of its own.
-    expect(filesWith(/\bsignWhileUnlocked\(signedFor, /u)).toEqual([]);
   });
 
   it('a private key and a signer reach only the files that are known', () => {

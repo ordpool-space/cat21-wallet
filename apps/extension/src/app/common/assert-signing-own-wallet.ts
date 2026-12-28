@@ -118,15 +118,3 @@ export async function signOnceMore<T>(
     throw cause;
   }
 }
-
-/**
- * Makes a signature between the two checks; one that fails the second is dropped.
- * @knipignore -- read by cat21-confirm-route.spend-ledger.spec.tsx, by an import() neither tool sees
- */
-// ts-unused-exports:disable-next-line
-export async function signWhileUnlocked<T>(signedFor: SignedFor, sign: () => T | Promise<T>) {
-  const unlock = await assertSigningOwnWallet(signedFor);
-  const signed = await sign();
-  await assertSignedForOwnWallet(signedFor, unlock);
-  return signed;
-}

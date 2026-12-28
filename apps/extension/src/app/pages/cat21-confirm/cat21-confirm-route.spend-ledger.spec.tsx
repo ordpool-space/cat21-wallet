@@ -3560,7 +3560,9 @@ describe('an action an agent asks for and a person confirms', () => {
     const { keepUnlockId: keepInWindow } = await import('@app/store/unlock-id');
     keepInWindow(stored.get('walletUnlockId'));
     const { endMissedLock: endInWindow, ...missedLock } = await import('@app/common/missed-lock');
-    const { signWhileUnlocked } = await import('@app/common/assert-signing-own-wallet');
+    const { assertSigningOwnWallet: assertBeforeSigning, assertSignedForOwnWallet } = await import(
+      '@app/common/assert-signing-own-wallet'
+    );
     const { Cat21ConfirmDialogRoute: ConfirmRoute } = await import('./cat21-confirm-route');
     /** The password page takes the place of the route after a lock, as `AccountGate` does it. */
     function Page() {
@@ -3595,7 +3597,8 @@ describe('an action an agent asks for and a person confirms', () => {
     const page = within(container);
     return {
       page,
-      signWhileUnlocked,
+      assertBeforeSigning,
+      assertSignedForOwnWallet,
       /** The password was right: the keys come from the unlock of this moment. */
       unlocked() {
         keepInWindow(stored.get('walletUnlockId'));
@@ -4797,17 +4800,20 @@ describe('an action an agent asks for and a person confirms', () => {
       const hasBegun = Promise.withResolvers<void>();
       const device = Promise.withResolvers<void>();
       const signNow = mocks.sign.getMockImplementation();
-      // As the real signer: it looks at the lock right before the signature and right after it.
-      mocks.sign.mockImplementation((psbt: Uint8Array, indexes?: number[]) =>
-        open.signWhileUnlocked(
-          { ...MADE_FOR, isAccountNamedByRequest: false, isNetworkNamedBySite: false },
-          async () => {
-            hasBegun.resolve();
-            await device.promise;
-            return signNow?.(psbt, indexes);
-          }
-        )
-      );
+      const signedFor = {
+        ...MADE_FOR,
+        isAccountNamedByRequest: false,
+        isNetworkNamedBySite: false,
+      };
+      // As `useSignBitcoinTx`: it looks at the lock right before the signature and right after it.
+      mocks.sign.mockImplementation(async (psbt: Uint8Array, indexes?: number[]) => {
+        const unlock = await open.assertBeforeSigning(signedFor);
+        hasBegun.resolve();
+        await device.promise;
+        const signed = await signNow?.(psbt, indexes);
+        await open.assertSignedForOwnWallet(signedFor, unlock);
+        return signed;
+      });
       fireEvent.click(await open.approvable());
       await hasBegun.promise;
       stored.set('walletUnlockId', `${walletIdOf(storedRoot())}:the next unlock`);
