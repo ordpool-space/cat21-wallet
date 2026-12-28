@@ -18,9 +18,7 @@ export class HomePage {
   readonly signOutDeleteWalletBtn: Locator;
   readonly signOutSettingsListItem: Locator;
   readonly lockSettingsListItem: Locator;
-  readonly manageTokensBtn: Locator;
   readonly assetList: Locator;
-  readonly manageTokensAssetsList: Locator;
 
   $signOutConfirmHasBackupCheckbox = createTestSelector(
     SettingsSelectors.SignOutConfirmHasBackupCheckbox
@@ -48,9 +46,7 @@ export class HomePage {
     );
     this.signOutSettingsListItem = page.getByTestId(SettingsSelectors.SignOutListItem);
     this.lockSettingsListItem = page.getByTestId(SettingsSelectors.LockListItem);
-    this.manageTokensBtn = page.getByTestId(HomePageSelectors.ManageTokensBtn);
     this.assetList = page.getByTestId(HomePageSelectors.AssetList);
-    this.manageTokensAssetsList = page.getByTestId(HomePageSelectors.ManageTokensAssetsList);
   }
 
   async goToReceiveDialog() {
@@ -113,18 +109,6 @@ export class HomePage {
   async lock() {
     await this.clickSettingsButton();
     await Promise.all([this.page.waitForEvent('load'), this.lockSettingsListItem.click()]);
-  }
-
-  async goToManageTokensPage() {
-    await this.manageTokensBtn.click();
-    await this.page.waitForSelector(`[data-testid="${HomePageSelectors.ManageTokensAssetsList}"]`, {
-      state: 'attached',
-    });
-  }
-
-  async goBackFromManageTokens() {
-    await this.headerActionButton.click();
-    await this.waitForHomePageReady();
   }
 
   async waitForHomePageReady() {

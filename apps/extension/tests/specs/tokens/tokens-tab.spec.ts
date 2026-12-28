@@ -25,21 +25,10 @@ test.describe('Tokens tab', () => {
       await expect(homePage.assetList).toBeVisible();
     });
 
-    test('that manage tokens button opens sheet', async ({ homePage, page }) => {
-      await homePage.manageTokensBtn.click();
-      await expect(homePage.manageTokensAssetsList).toBeVisible();
-      const sheetHeader = page.getByText('Manage tokens');
-      await expect(sheetHeader).toBeVisible();
-    });
-
-    test('that core assets BTC, STX, USDCx are always visible', async ({ homePage }) => {
+    test('that core asset BTC is always visible', async ({ homePage }) => {
       const btcAsset = homePage.assetList.getByTestId(CoreAssetSelectors.BtcAsset);
-      const stxAsset = homePage.assetList.getByTestId(CoreAssetSelectors.StxAsset);
-      const usdcxAsset = homePage.assetList.getByTestId(CoreAssetSelectors.UsdcxAsset);
 
       await expect(btcAsset).toBeVisible();
-      await expect(stxAsset).toBeVisible();
-      await expect(usdcxAsset).toBeVisible();
     });
   });
 
@@ -87,23 +76,16 @@ test.describe('Tokens tab', () => {
       await expect(homePage.assetList).toBeVisible();
     });
 
-    test('that core assets BTC, STX, USDCx are always visible', async ({ homePage }) => {
+    test('that core asset BTC is always visible', async ({ homePage }) => {
       const btcAsset = homePage.assetList.getByTestId(CoreAssetSelectors.BtcAsset);
-      const stxAsset = homePage.assetList.getByTestId(CoreAssetSelectors.StxAsset);
-      const usdcxAsset = homePage.assetList.getByTestId(CoreAssetSelectors.UsdcxAsset);
 
       await expect(btcAsset).toBeVisible();
-      await expect(stxAsset).toBeVisible();
-      await expect(usdcxAsset).toBeVisible();
     });
 
-    test('that zero balance btc/stx assets display their balance and no buy button', async ({
+    test('that zero balance btc asset displays its balance and no buy button', async ({
       homePage,
     }) => {
       await expect(homePage.assetList.getByTestId(CoreAssetSelectors.BtcAsset)).toContainText(
-        '$0.00'
-      );
-      await expect(homePage.assetList.getByTestId(CoreAssetSelectors.StxAsset)).toContainText(
         '$0.00'
       );
       await expect(homePage.assetList.getByRole('button', { name: 'Buy' })).toHaveCount(0);
@@ -121,20 +103,6 @@ test.describe('Tokens tab', () => {
 
       const title = page.getByTestId(TokenDetailsSelectors.TokenDetailsTitle);
       await expect(title).toHaveText('Bitcoin');
-    });
-
-    test('that clicking STX deposit item navigates to token details', async ({
-      homePage,
-      page,
-    }) => {
-      const stxDepositItem = homePage.assetList.getByTestId(CoreAssetSelectors.StxAsset);
-      await stxDepositItem.getByRole('button', { name: /stacks/i }).click();
-
-      const tokenDetailsContainer = page.getByTestId(TokenDetailsSelectors.TokenDetailsContainer);
-      await expect(tokenDetailsContainer).toBeVisible();
-
-      const title = page.getByTestId(TokenDetailsSelectors.TokenDetailsTitle);
-      await expect(title).toHaveText('Stacks');
     });
   });
 });

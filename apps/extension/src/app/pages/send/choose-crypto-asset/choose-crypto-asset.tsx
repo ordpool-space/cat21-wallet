@@ -43,11 +43,7 @@ export function ChooseCryptoAsset() {
             }
           >
             <Box pb="space.04" px="space.05">
-              <TokenList
-                onSelectAsset={navigateToSendForm}
-                variant="interactive"
-                filter="enabled"
-              />
+              <TokenList onSelectAsset={navigateToSendForm} variant="interactive" />
             </Box>
           </Card>
         </Page>

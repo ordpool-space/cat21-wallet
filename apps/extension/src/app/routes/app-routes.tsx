@@ -31,7 +31,6 @@ import { Cat21MintPage } from '@app/pages/cat21-mint/cat21-mint-page';
 import { Cat21TransferPage } from '@app/pages/cat21-transfer/cat21-transfer-page';
 import { ConnectedSitesPage } from '@app/pages/connected-sites/connected-sites';
 import { Home } from '@app/pages/home/home';
-import { ManageTokensPage } from '@app/pages/manage-tokens/manage-tokens';
 /* HACK -- Cat21: Network management imports hidden per ADR-7. CAT-21 wallet is
  * mainnet-only; users do not add or switch networks. Originals:
  * import { AddNetwork as CurrentAddNetwork } from '@app/pages/network/add-network';
@@ -356,15 +355,6 @@ function useAppRoutes() {
                 <NeedsContent page={RouteUrls.Cat21BuyConfirm}>
                   <Cat21ConfirmDialogRoute />
                 </NeedsContent>
-              </AccountGate>
-            }
-          />
-
-          <Route
-            path={RouteUrls.ManageTokens}
-            element={
-              <AccountGate>
-                <ManageTokensPage />
               </AccountGate>
             }
           />

@@ -3096,7 +3096,6 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     expect(Object.fromEntries(mentions)).toEqual({
       'src/app/components/generic-error/generic-error.layout.tsx': 2,
       'src/app/features/activity-list/activity-list-legacy.tsx': 2,
-      'src/app/features/asset-list/token-list.tsx': 4,
       'src/app/features/collectibles/components/collectibles-empty.tsx': 2,
       'src/app/pages/receive/components/receive-collectibles.tsx': 2,
       'src/app/pages/receive/components/receive-tokens.tsx': 2,
@@ -3130,7 +3129,6 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
 
   it.each([
     // [file, how many Stacks surfaces it gates]
-    ['src/app/features/asset-list/token-list.tsx', 3],
     ['src/app/features/collectibles/components/collectibles-empty.tsx', 1],
     ['src/app/components/generic-error/generic-error.layout.tsx', 1],
     ['src/app/pages/receive/components/receive-tokens.tsx', 1],

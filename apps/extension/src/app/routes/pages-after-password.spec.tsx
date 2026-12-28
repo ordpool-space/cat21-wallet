@@ -102,7 +102,6 @@ const outcomes: Record<string, Outcome> = {
     '/cat21-create-ask',
     '/cat21-buy',
     '/cat21-list',
-    '/manage-tokens',
     '/select-theme'
   ),
   // They belong to no wallet.

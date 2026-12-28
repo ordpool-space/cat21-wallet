@@ -85,7 +85,6 @@ const walletPages: string[] = [
   '/receive',
   RouteUrls.Settings,
   RouteUrls.SelectTheme,
-  RouteUrls.ManageTokens,
   RouteUrls.Cat21AgentPolicy,
   RouteUrls.Cat21Mint,
   RouteUrls.Cat21Transfer,

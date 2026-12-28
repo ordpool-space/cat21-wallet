@@ -32,7 +32,6 @@ export enum RouteUrls {
   EditNetwork = '/edit-network',
   SelectNetwork = '/select-network',
   SelectTheme = '/select-theme',
-  ManageTokens = '/manage-tokens',
   IncreaseBtcFee = '/increase-fee/btc',
   Send = '/send-transaction',
   ViewSecretKey = '/view-secret-key',

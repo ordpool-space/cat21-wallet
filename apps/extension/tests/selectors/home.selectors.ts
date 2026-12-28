@@ -13,8 +13,5 @@ export enum HomePageSelectors {
   TokensTabBtn = 'tab-tokens',
   CollectiblesTabBtn = 'tab-collectibles',
   ActivityTabBtn = 'tab-activity',
-  ManageTokensBtn = 'manage-tokens-btn',
-  ManageTokensAssetsList = 'manage-tokens-assets-list',
   NetworkSwitcher = 'network-switcher',
-  TrendingToken = 'trending-token-',
 }

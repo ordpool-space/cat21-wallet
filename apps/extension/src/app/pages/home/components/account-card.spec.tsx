@@ -27,7 +27,6 @@ vi.mock('../use-home-page-state', () => ({
     totalBalance: state.totalBalance,
     availableBalance: { state: 'success', value: { state: 'known', value: createMoney(0, 'USD') } },
     balanceRetry: { isRetrying: false, retry: state.retry },
-    stxAccountBalance: { state: 'loading' },
     isPrivateMode: false,
     togglePrivateMode: () => undefined,
   }),

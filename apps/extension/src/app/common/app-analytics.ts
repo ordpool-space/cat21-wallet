@@ -22,7 +22,6 @@ import {
 
 import { useBtcAccountBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
 import { useAccountTotalBalance } from '@app/query/common/account-balance/account-balance.query';
-import { useStxAccountBalance } from '@app/query/stacks/balance/stx-balance.hooks';
 import { store } from '@app/store';
 import { selectActiveWalletType } from '@app/store/common/wallet-type.selectors';
 import { selectCurrentNetwork } from '@app/store/networks/networks.selectors';
@@ -111,23 +110,16 @@ export function useHandleQueuedBackgroundAnalytics() {
 
 export function useAccountScaledBalanceAnalytics(accountId: AccountId) {
   const btcBalance = useBtcAccountBalance(accountId);
-  const stxBalance = useStxAccountBalance(accountId);
 
   const totalBalance = useAccountTotalBalance(accountId);
   function getScaledValueFromMoney(money: Money | undefined) {
     return money ? scaleValue(Number(convertAmountToBaseUnit(money))) : undefined;
   }
-  const scaledStxAvailableBalance = getScaledValueFromMoney(
-    stxBalance.value?.stx.availableUnlockedBalance
-  );
-  const scaledStxLockedBalance = getScaledValueFromMoney(stxBalance.value?.stx.lockedBalance);
   const scaledBtcAvailableBalance = getScaledValueFromMoney(btcBalance.value?.btc.availableBalance);
   const scaledUsdBalance = getScaledValueFromMoney(totalBalance.value);
 
   useEffect(() => {
     if (
-      isDefined(scaledStxAvailableBalance) &&
-      isDefined(scaledStxLockedBalance) &&
       isDefined(scaledUsdBalance) &&
       isDefined(scaledBtcAvailableBalance) &&
       isDefined(accountId)
@@ -135,17 +127,12 @@ export function useAccountScaledBalanceAnalytics(accountId: AccountId) {
       analytics.track('balance_updated', {
         platform: 'extension',
         walletAccountId: makeAccountIdentifer(accountId.fingerprint, accountId.accountIndex),
-        stxAvailableBalance: scaledStxAvailableBalance,
-        stxLockedBalance: scaledStxLockedBalance,
+        // HACK -- Cat21: the wallet has no Stacks balance.
+        stxAvailableBalance: 0,
+        stxLockedBalance: 0,
         usdBalance: scaledUsdBalance,
         btcBalance: scaledBtcAvailableBalance,
       });
     }
-  }, [
-    accountId,
-    scaledBtcAvailableBalance,
-    scaledStxAvailableBalance,
-    scaledStxLockedBalance,
-    scaledUsdBalance,
-  ]);
+  }, [accountId, scaledBtcAvailableBalance, scaledUsdBalance]);
 }

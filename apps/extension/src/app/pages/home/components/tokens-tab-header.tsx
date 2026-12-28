@@ -1,17 +1,7 @@
-import { useNavigate } from 'react-router';
-
 import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { Box, Flex, styled } from 'leather-styles/jsx';
 
-import {
-  Flag,
-  IconButton,
-  InfoCircleIcon,
-  SettingsSliderIcon,
-  SkeletonLoader,
-} from '@leather.io/ui';
-
-import { RouteUrls } from '@shared/route-urls';
+import { Flag, InfoCircleIcon, SkeletonLoader } from '@leather.io/ui';
 
 import { formatCurrency } from '@app/common/currency-formatter';
 import {
@@ -80,7 +70,6 @@ function AvailableBalanceValue() {
 }
 
 export function TokensTabHeader() {
-  const navigate = useNavigate();
   /* HACK -- Cat21: the value says its own state (`AvailableBalanceValue`). Upstream:
   const { availableBalance, isPrivateMode, togglePrivateMode } = useHomePageState();
 
@@ -120,13 +109,6 @@ export function TokensTabHeader() {
           <AvailableBalanceValue />
         </Box>
       </Box>
-      <IconButton
-        data-testid={HomePageSelectors.ManageTokensBtn}
-        icon={<SettingsSliderIcon variant="small" />}
-        onClick={() => navigate(RouteUrls.ManageTokens)}
-        width="40px"
-        height="40px"
-      />
     </Flex>
   );
 }

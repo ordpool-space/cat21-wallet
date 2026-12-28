@@ -12,7 +12,7 @@ import { TotalBalance } from '@app/features/total-balance/total-balance';
 
 interface PopupHeaderProps {
   showSwitchAccount?: boolean;
-  balance?: 'all' | 'stx';
+  balance?: 'all';
   /* HACK -- Cat21: names the account, and does not switch it. */
   isSwitchAccountOff?: boolean;
 }

@@ -4,15 +4,7 @@ const launchDarklyGoals = '**/sdk/goals/**';
 const launchDarklyEvalx = '**/sdk/evalx/**';
 const launchDarklyStream = '**/eval/**';
 
-const flagData = {
-  releaseTrendingTokens: {
-    flagVersion: 1,
-    trackEvents: false,
-    value: true,
-    variation: 0,
-    version: 1,
-  },
-};
+const flagData = {};
 
 export async function mockLaunchDarkly(page: Page) {
   await page.route(launchDarklyGoals, route =>

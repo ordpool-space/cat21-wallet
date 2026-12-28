@@ -7,7 +7,6 @@ import {
 } from '@app/query/common/account-balance/account-balance.query';
 /* HACK -- Cat21: "Try again" for Home's balances. */
 import { useRetryHomeBalances } from '@app/query/common/account-balance/use-retry-home-balances';
-import { useStxAccountBalance } from '@app/query/stacks/balance/stx-balance.hooks';
 import { useCurrentAccountId } from '@app/store/accounts/account';
 import { useCurrentStacksAccount } from '@app/store/accounts/blockchain/stacks/stacks-account.hooks';
 import {
@@ -34,7 +33,6 @@ export function useHomePageState() {
 
   const totalBalance = useCurrentAccountTotalBalance();
   const availableBalance = useCurrentAccountAvailableBalance();
-  const stxAccountBalance = useStxAccountBalance(currentAccount);
   /* HACK -- Cat21: one "Try again" reads Home's balances again. */
   const balanceRetry = useRetryHomeBalances();
 
@@ -42,7 +40,6 @@ export function useHomePageState() {
     totalBalance,
     availableBalance,
     balanceRetry,
-    stxAccountBalance,
     isFetchingBnsName,
     isPrivateMode,
     name,

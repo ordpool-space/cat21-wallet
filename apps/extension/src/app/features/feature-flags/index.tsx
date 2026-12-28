@@ -28,13 +28,11 @@ export function createLaunchDarklyProvider(): Promise<typeof NoopProvider> {
 interface FeatureFlags {
   assetsRevamp: boolean;
   activityRevamp: boolean;
-  releaseTrendingTokens: boolean;
 }
 
 const ALL_FLAGS_DISABLED: FeatureFlags = {
   assetsRevamp: false,
   activityRevamp: false,
-  releaseTrendingTokens: false,
 };
 
 export function useFlags() {

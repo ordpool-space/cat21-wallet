@@ -1,9 +1,6 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 
-import {
-  createSip10AccountBalanceQueryConfig,
-  createSip10BalanceByAssetIdConfig,
-} from '@leather.io/queries';
+import { createSip10BalanceByAssetIdConfig } from '@leather.io/queries';
 import type { AccountRequest } from '@leather.io/services';
 
 import { useUserSettings } from '@app/hooks/use-user-settings';
@@ -14,14 +11,5 @@ export function useGetSip10BalanceByAssetIdQuery(account: AccountRequest, assetI
   return useQuery({
     ...createSip10BalanceByAssetIdConfig(account, assetId, settings),
     ...balanceQueryOptionsWithRefetch,
-  });
-}
-
-export function useGetSip10AccountBalanceQuery(account: AccountRequest) {
-  const settings = useUserSettings();
-  return useQuery({
-    ...createSip10AccountBalanceQueryConfig(account, settings),
-    ...balanceQueryOptionsWithRefetch,
-    placeholderData: keepPreviousData,
   });
 }
