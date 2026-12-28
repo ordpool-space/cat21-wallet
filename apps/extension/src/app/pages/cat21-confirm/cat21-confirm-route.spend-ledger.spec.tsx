@@ -2764,6 +2764,10 @@ describe('a rare sat on the cat’s coin, by hand', () => {
     30_000
   );
 
+  it.todo(
+    'a transfer or an accepted bid whose coin reads differently after the tick: nothing signed'
+  );
+
   it('a transfer of more rare sats than a scan lists to the own address: one line, no box, Approve is live', async () => {
     moreThanAScanLists();
     const [[, , toTheOwnAddress]] = staying;

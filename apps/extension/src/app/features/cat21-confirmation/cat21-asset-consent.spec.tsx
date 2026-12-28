@@ -313,6 +313,10 @@ describe('a request that counts', () => {
     expect(approve().hasAttribute('disabled')).toBe(true);
   });
 
+  it.todo('a coin nobody could read that counts more than it lists: no box, and it stays');
+  it.todo('more rare sats of which none is listed: no box, and it stays');
+  it.todo('an open count of anything but rare sats: no box, and it stays');
+
   it('is confirmed only by its own token: the one of the first form of tokens gives nothing', () => {
     const request = transferRequest();
     // The same request, bound the way tokens of version 1 bound it.

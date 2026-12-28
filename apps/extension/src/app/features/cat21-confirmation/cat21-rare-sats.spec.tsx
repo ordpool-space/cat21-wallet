@@ -229,6 +229,10 @@ describe('what the dialog lists on a coin that needs a confirmation', () => {
     expect(screen.queryByTestId(BOX)).toBeNull();
     expect(isApproveHeld()).toBe(true);
   });
+
+  it.todo('as many rare sats as the scan lists: the box counts 1 000 of them');
+  it.todo('one more than the scan lists: the box says more than 1 000 rare sats');
+  it.todo('more rare sats than the scan lists and an inscription: the box names both');
 });
 
 describe('a rare sat that stays with the wallet', () => {
