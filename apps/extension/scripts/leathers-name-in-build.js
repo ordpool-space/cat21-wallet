@@ -66,7 +66,6 @@ const exceptions = [
     stacks,
     { pages: 3, background: 1 },
   ],
-  [/^https:\/\/leather\.io\/guides(?:\/send-stacks-from-app)?$/u, stacks, { pages: 2 }],
   ['https://app.leather.io/support', website, { pages: 1 }],
   ['Leather Lounge', website, { pages: 1 }],
   [/^Sign in to Leather\b/u, signIn, { pages: 2, background: 2 }],
