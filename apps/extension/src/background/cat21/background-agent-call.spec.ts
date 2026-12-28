@@ -1,4 +1,4 @@
-import { hex } from '@scure/base';
+import { base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { pubECDSA } from '@scure/btc-signer/utils';
 import { decryptMnemonic } from '@stacks/encryption';
@@ -488,6 +488,95 @@ describe('an autonomous call runs in the background: the real service, signer, k
     expect(result).toMatchObject({ ok: false, value: { reason: 'policy-denied' } });
     expect(broadcast).not.toHaveBeenCalled();
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+});
+
+describe('every output of what an agent signs, in order and no further one', () => {
+  const OTHER_ADDRESS = 'bc1q530dz4h80kwlzywlhx2qn0k6vdtftd93c499yq';
+  // Not the 546 sats of a fresh cat, so that an output of a fixed size shows.
+  const cat = { ...CAT, value: 3_000 };
+  // An output without an address is read too, and shown with its script.
+  const readAll = { allowUnknownOutputs: true };
+
+  function outputsOf(tx: btc.Transaction) {
+    return Array.from({ length: tx.outputsLength }, (_, index) => {
+      const { script = new Uint8Array(), amount } = tx.getOutput(index);
+      const decoded = btc.OutScript.decode(script);
+      const address =
+        decoded.type === 'unknown' ? hex.encode(script) : btc.Address(btc.NETWORK).encode(decoded);
+      return { address, sats: Number(amount) };
+    });
+  }
+
+  it.each([
+    {
+      name: 'a mint',
+      type: 'cat21_mint',
+      payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2 },
+      outputs: [
+        { address: BIP86_FIRST_ADDRESS, sats: 546 },
+        // 100,000 of the coin - 546 - 2 sat/vB * 153 vB
+        { address: BIP84_FIRST_ADDRESS, sats: 99_148 },
+      ],
+    },
+    {
+      name: 'a mint with a tip',
+      type: 'cat21_mint',
+      payload: {
+        recipient: BIP86_FIRST_ADDRESS,
+        feeRate: 2,
+        tip: { address: OTHER_ADDRESS, value: 1_000 },
+      },
+      outputs: [
+        { address: BIP86_FIRST_ADDRESS, sats: 546 },
+        { address: OTHER_ADDRESS, sats: 1_000 },
+        // 100,000 of the coin - 546 - 1,000 - 2 sat/vB * 184 vB
+        { address: BIP84_FIRST_ADDRESS, sats: 98_086 },
+      ],
+    },
+    {
+      name: 'a transfer',
+      type: 'cat21_transfer',
+      payload: { catId: CAT_ID, recipient: BIP84_SECOND_ADDRESS, feeRate: 2 },
+      outputs: [
+        { address: BIP84_SECOND_ADDRESS, sats: 3_000 },
+        // 100,000 of the coin + 3,000 of the cat's - 3,000 - 2 sat/vB * 198 vB
+        { address: BIP84_FIRST_ADDRESS, sats: 99_604 },
+      ],
+    },
+  ])('$name', async ({ type, payload, outputs }) => {
+    const { wires, broadcast } = await harness({ cat });
+    const call = { type, payload: { ...payload, mode: 'autonomous' as const } };
+    const result = await runAutonomousCat21Call(call, wires);
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    const [[rawHex]] = broadcast.mock.calls;
+    expect(outputsOf(btc.Transaction.fromRaw(hex.decode(rawHex), readAll))).toEqual(outputs);
+    expect(result).toMatchObject({ ok: true });
+  });
+
+  it('a bid', async () => {
+    const { wires, postBid } = await harness({ cat: { ...cat, address: BIP84_SECOND_ADDRESS } });
+    const payload = {
+      catId: CAT_ID,
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
+      catNumber: 7,
+      bidSats: 30_000,
+      sellerPaymentAddress: OTHER_ADDRESS,
+      feeRate: 2,
+      mode: 'autonomous' as const,
+    };
+    const result = await runAutonomousCat21Call({ type: 'cat21_place_bid', payload }, wires);
+    expect(postBid).toHaveBeenCalledTimes(1);
+    const [[{ psbtBase64 }]] = postBid.mock.calls;
+    expect(outputsOf(btc.Transaction.fromPSBT(base64.decode(psbtBase64), readAll))).toEqual([
+      { address: BIP86_FIRST_ADDRESS, sats: 3_000 },
+      // the bid of 30,000 + 3,000 of the seller's coin
+      { address: OTHER_ADDRESS, sats: 33_000 },
+      // 100,000 of the coin - 30,000 - 3,000 - 2 sat/vB * 252 vB, the seller's input included
+      { address: BIP84_FIRST_ADDRESS, sats: 66_496 },
+    ]);
+    expect(result).toMatchObject({ ok: true });
   });
 });
 
