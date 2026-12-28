@@ -1,5 +1,6 @@
 import { type BrowserContext, type Page, type Route } from '@playwright/test';
 import { namedContainer, stackAddress } from '@tests/browser-run';
+import { changeStoredState, expectRunningOn } from '@tests/fixtures/stored-state';
 import { getTestSoftwareAccountDefaultWalletState } from '@tests/page-object-models/onboarding.page';
 import { storedWalletId } from '@tests/stored-wallet-id';
 import { execFileSync } from 'node:child_process';
@@ -121,7 +122,7 @@ const ORDERBOOK_BACKEND_BASE =
  * mode='regtest' (⇒ bcrt address derivation) and its bitcoinUrl resolves via
  * `getMempoolUrlFromUserSettings`, unlike the bare `regtest` id.
  */
-const REGTEST_NETWORK_ID = 'sbtcDevenv';
+export const REGTEST_NETWORK_ID = 'sbtcDevenv';
 /** Host of every wallet Bitcoin request under sbtcDevenv (path-prefixed /api/proxy). */
 const WALLET_BITCOIN_HOST = 'localhost:3010';
 const WALLET_BITCOIN_PATH_PREFIX = '/api/proxy';
@@ -1063,18 +1064,17 @@ export async function installRegtestRoutes(
 /**
  * Switch the signed-in wallet to the built-in regtest-mode network
  * `REGTEST_NETWORK_ID` (`sbtcDevenv`) by patching `currentNetworkId` in the
- * persisted redux root, then reloading so redux-persist rehydrates. The
+ * persisted redux root while no page of the wallet is open, then loading it so
+ * redux-persist rehydrates. Fails when the wallet then runs on another network. The
  * networks selector merges `defaultNetworksKeyedById`, so the id resolves to
  * the built-in config without adding a custom entity.
  */
 export async function switchToRegtestNetwork(page: Page, extensionId: string): Promise<void> {
-  await page.evaluate(async networkId => {
-    const stored = await chrome.storage.local.get('persist:root');
-    const root = stored['persist:root'];
-    root.networks = { ...root.networks, currentNetworkId: networkId };
-    await chrome.storage.local.set({ 'persist:root': root });
-  }, REGTEST_NETWORK_ID);
-  await page.goto(`chrome-extension://${extensionId}/index.html`);
+  await changeStoredState(page, extensionId, stored => ({
+    ...stored,
+    networks: { ...stored.networks, currentNetworkId: REGTEST_NETWORK_ID },
+  }));
+  await expectRunningOn(page, REGTEST_NETWORK_ID);
 }
 
 /**

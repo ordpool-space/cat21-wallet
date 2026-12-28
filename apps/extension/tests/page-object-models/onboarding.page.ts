@@ -1,5 +1,6 @@
 import { Page, expect } from '@playwright/test';
 import { encryptMnemonic } from '@stacks/encryption';
+import { readStoredState } from '@tests/fixtures/stored-state';
 import { TEST_PASSWORD } from '@tests/mocks/constants';
 import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
@@ -424,6 +425,18 @@ export class OnboardingPage {
       // testFingerprint
       storedState.active.account.fingerprint
     );
+    // HACK -- Cat21: the page saves its state some ticks after the change. A test that leaves
+    // the page before that would lose the index.
+    const { fingerprint } = storedState.active.account;
+    await expect
+      .poll(
+        async () => {
+          const { chains } = await readStoredState(this.page.context(), id);
+          return chains?.stx?.[fingerprint]?.highestAccountIndex;
+        },
+        { message: 'The wallet has to store its highest account index', timeout: 30_000 }
+      )
+      .toBe(2);
   }
 
   /**
