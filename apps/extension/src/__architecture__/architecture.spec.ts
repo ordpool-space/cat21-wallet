@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-import { isListedServer, serverFor } from '@leather.io/models';
+import { isListedServer, ownComputerHosts, serverFor, walletServers } from '@leather.io/models';
 
 import { AGENT_LIMITS_KEY, AGENT_LIMITS_MOVED_KEY } from '@shared/storage/agent-limits-keys';
 import { goesWithWallet } from '@shared/storage/goes-with-wallet';
@@ -4436,15 +4436,17 @@ describe('no request reaches Leather’s API: coins and history come address by 
     );
   });
 
-  it('CLAUDE.md names api.leather.io only as a refused host: no endpoint, no Network surfaces row', () => {
+  it('CLAUDE.md names no server of Leather, and its Network surfaces rows are the hosts of the table', () => {
     const claude = read(join(REPO_ROOT, 'CLAUDE.md'));
-    const mentions = claude.split('\n').filter(line => line.includes('api.leather.io'));
-    expect(mentions).toHaveLength(1);
-    expect(mentions[0]).toMatch(
-      /^Stacks is off: .* refuses every `fetch` and `XMLHttpRequest` to /u
-    );
-    expect(mentions[0]).toContain(
-      '`hiro.so`, `bnsv2.com`, `gamma.io`, `sanity.io` and `api.leather.io` (subdomains included)'
+    expect(claude).not.toContain('api.leather.io');
+    const section = claude.slice(claude.indexOf('\n## Network surfaces\n') + 1).split('\n## ')[0];
+    const rows = [...section.matchAll(/^\| `([^`]+)`/gmu)].map(row => new URL(row[1]).hostname);
+    const listed = walletServers
+      .map(server => new URL(server.url).hostname)
+      .filter(host => !ownComputerHosts.includes(host));
+    expect(rows.toSorted()).toEqual([...new Set(listed)].toSorted());
+    expect(section).toContain(
+      'Every query goes through one function, which refuses a host, path or network the table does not name.'
     );
     expect(claude).toContain(
       "UTXOs and history: the network's bitcoin API, one derived address per request; no descriptor leaves the wallet"
