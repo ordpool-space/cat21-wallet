@@ -50,7 +50,6 @@ export enum SendCryptoAssetSelectors {
   SendFiatValue = 'send-fiat-value',
   AmountFieldInputErrorLabel = 'amount-field-input-error-label',
   ConfirmationDetails = 'confirmation-details',
-  ConfirmSendTxBtn = 'confirm-send-tx-btn',
   ConfirmationDetailsAmountAndSymbol = 'confirmation-details-amount-and-symbol',
   ConfirmationDetailsRecipient = 'confirmation-details-recipient',
   ConfirmationDetailsAssetValue = 'confirmation-details-asset-value',

@@ -23,14 +23,6 @@ export function useLedgerNavigate() {
         });
       },
 
-      toConnectAndSignStacksTransactionStep(transaction: string) {
-        return navigate(RouteUrls.ConnectLedger, {
-          replace: true,
-          relative: 'path',
-          state: { tx: transaction },
-        });
-      },
-
       toConnectAndSignBitcoinTransactionStep(
         psbt: Uint8Array,
         inputsToSign?: BitcoinInputSigningConfig[],
@@ -105,15 +97,6 @@ export function useLedgerNavigate() {
         });
       },
 
-      toDevicePayloadInvalid() {
-        return navigate(RouteUrls.LedgerDevicePayloadInvalid, {
-          replace: true,
-          state: {
-            backgroundLocation: { pathname: RouteUrls.Home },
-          },
-        });
-      },
-
       toOperationRejectedStep(description?: string) {
         return navigate(RouteUrls.LedgerOperationRejected, {
           replace: true,
@@ -129,16 +112,6 @@ export function useLedgerNavigate() {
           replace: true,
           state: {
             backgroundLocation: { pathname: RouteUrls.Home },
-          },
-        });
-      },
-
-      toBroadcastErrorStep(error: string) {
-        return navigate(RouteUrls.LedgerBroadcastError, {
-          replace: true,
-          state: {
-            backgroundLocation: { pathname: RouteUrls.Home },
-            error,
           },
         });
       },

@@ -8,9 +8,6 @@ export function useLedgerAnalytics() {
       trackDeviceVersionInfo(info: object) {
         analytics.track('ledger_app_version_info', { info });
       },
-      transactionSignedOnLedgerSuccessfully() {
-        analytics.track('ledger_transaction_signed_approved');
-      },
       transactionSignedOnLedgerRejected() {
         analytics.track('ledger_transaction_signed_rejected');
       },
