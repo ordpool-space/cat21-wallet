@@ -1,5 +1,4 @@
 import {
-  CommonSignaturePayload as ConnectCommonSignaturePayload,
   ContractCallPayload as ConnectContractCallPayload,
   ContractDeployPayload as ConnectContractDeployPayload,
   STXTransferPayload as ConnectSTXTransferPayload,
@@ -10,7 +9,6 @@ import {
   type PostConditionMode,
   type PostConditionWire,
 } from '@stacks/transactions';
-import { decodeToken } from 'jsontokens';
 
 import type { ReplaceTypes } from '@leather.io/models';
 import type { TransactionTypes } from '@leather.io/stacks';
@@ -44,15 +42,3 @@ export type STXTransferPayload = ReplaceTypes<
     postConditionMode?: PostConditionMode;
   }
 >;
-export type CommonSignaturePayload = ReplaceTypes<
-  ConnectCommonSignaturePayload,
-  {
-    network: StacksNetwork;
-  }
->;
-type TransactionPayload = ContractCallPayload | ContractDeployPayload | STXTransferPayload;
-
-export function getLegacyTransactionPayloadFromToken(requestToken: string) {
-  const token = decodeToken(requestToken);
-  return token.payload as unknown as TransactionPayload;
-}

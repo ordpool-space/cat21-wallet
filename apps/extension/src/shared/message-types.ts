@@ -1,9 +1,4 @@
-import {
-  FinishedTxPayload,
-  PsbtData,
-  SignatureData,
-  SponsoredFinishedTxPayload,
-} from '@stacks/connect-jwt';
+import { PsbtData, SignatureData } from '@stacks/connect-jwt';
 
 export const MESSAGE_SOURCE = 'stacks-wallet';
 
@@ -11,7 +6,6 @@ export const CONTENT_SCRIPT_PORT = 'content-script';
 
 export enum ExternalMethods {
   transactionRequest = 'hiroWalletTransactionRequest',
-  transactionResponse = 'hiroWalletTransactionResponse',
   authenticationRequest = 'hiroWalletAuthenticationRequest',
   authenticationResponse = 'hiroWalletAuthenticationResponse',
   signatureRequest = 'hiroWalletSignatureRequest',
@@ -87,16 +81,6 @@ type PsbtResponseMessage = Message<
 
 type TransactionRequestMessage = Message<ExternalMethods.transactionRequest, string>;
 
-export type TxResult = SponsoredFinishedTxPayload | FinishedTxPayload;
-
-export type TransactionResponseMessage = Message<
-  ExternalMethods.transactionResponse,
-  {
-    transactionRequest: string;
-    transactionResponse: TxResult | string;
-  }
->;
-
 export type LegacyMessageFromContentScript =
   | AuthenticationRequestMessage
   | TransactionRequestMessage
@@ -106,6 +90,5 @@ export type LegacyMessageFromContentScript =
 
 export type LegacyMessageToContentScript =
   | AuthenticationResponseMessage
-  | TransactionResponseMessage
   | SignatureResponseMessage
   | PsbtResponseMessage;

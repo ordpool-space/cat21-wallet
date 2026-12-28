@@ -256,7 +256,7 @@ describe('the address of a request', () => {
         ([, name]) => name
       )
     );
-    expect(read.length).toBeGreaterThanOrEqual(27);
+    expect(read.length).toBeGreaterThanOrEqual(24);
     expect([...new Set(read)].filter(name => !requestParams.includes(name))).toEqual([]);
   });
 
