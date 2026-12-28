@@ -1795,6 +1795,53 @@ describe('Confirm after the end of the request was seen', () => {
     }
   });
 
+  it('waits for a new tick when one of four addresses is another one and the sentence stays', async () => {
+    mocks.scan.mockResolvedValue(hasAssets(assetDetails.cat));
+    serveCoins([ordinalsInput]);
+    const scripts = [1, 2, 3, 4, 5].map(tag =>
+      btc.OutScript.encode({ type: 'wpkh', hash: new Uint8Array(20).fill(tag) })
+    );
+    function requestTo(paid: Uint8Array[]) {
+      const outputs = paid.map(script => ({ script, amount: 1_200n }));
+      return { psbtHex: bytesToHex(psbtOf([ordinalsInput], outputs).toPSBT()) };
+    }
+    function box() {
+      return within(screen.getByTestId(SendCryptoAssetSelectors.PsbtCanChange));
+    }
+    function consent() {
+      return box().getByRole<HTMLInputElement>('checkbox', {
+        name: /^I know that Cat\s#7 may go to .+, or go to 4 addresses that are not of this wallet\.$/u,
+      });
+    }
+    /** The lines above the tick name each address, shortened until it is tapped. */
+    function expectLinesToName(paid: Uint8Array[]) {
+      const addresses = paid.map(script => addressOf(script, 'mainnet'));
+      const shown = box().getAllByRole('button');
+      expect(shown.map(({ textContent }) => textContent)).toEqual(
+        addresses.map(address => shortenIdentifier(address))
+      );
+      shown.forEach(address => fireEvent.click(address));
+      expect(shown.map(({ textContent }) => textContent)).toEqual(addresses);
+    }
+    const before = scripts.slice(0, 4);
+    const after = [...scripts.slice(0, 3), scripts[4]];
+
+    const { show } = showDialog(requestTo(before));
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+    expectLinesToName(before);
+    const sentence = consent().labels?.[0].textContent;
+    fireEvent.click(consent());
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    expect(consent().checked).toBe(true);
+
+    show(requestTo(after));
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+    expect(consent().labels?.[0].textContent).toBe(sentence);
+    expect(consent().checked).toBe(false);
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    expectLinesToName(after);
+  });
+
   it('waits when another input is signed', async () => {
     const inputs = [paymentInput, ordinalsInput];
     serveCoins(inputs);
