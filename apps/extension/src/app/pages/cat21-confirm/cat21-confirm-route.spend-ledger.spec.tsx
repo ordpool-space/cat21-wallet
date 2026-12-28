@@ -17,7 +17,7 @@ import {
   within,
 } from '@testing-library/react';
 import { hold } from '@tests/unit/approve-without-hold';
-import { ordOutputFetch } from '@tests/unit/ord-output-fetch';
+import { cat21OrdBase, ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import { lockManager } from '@tests/unit/request-window';
 import { storedRoot } from '@tests/unit/stored-root';
 import axios from 'axios';
@@ -2925,6 +2925,138 @@ describe('a rare sat on the cat’s coin, by hand', () => {
         SETTLED
       );
       expect(document.body.textContent).not.toMatch(/rare\ssats/u);
+      expect(isHeld()).toBe(true);
+      fireEvent.click(approve());
+      await everythingButTheLedgerIn();
+      expect(mocks.ledger?.request).toMatchObject({ kind: 'spent-today' });
+      expect(mocks.sign).not.toHaveBeenCalled();
+    },
+    30_000
+  );
+
+  /** The full ord answers for the cat's coin as before, cat21-ord with `answer`. */
+  function cat21OrdAnswers(answer: (asBefore: Response) => Promise<Response>) {
+    const both = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: string) => {
+      const asBefore = await both(input);
+      return input === `${cat21OrdBase}/output/${CAT_ID}:0` ? answer(asBefore) : asBefore;
+    });
+  }
+  const halfRead: [string, () => void, string][] = [
+    [
+      'one index does not answer for',
+      () => cat21OrdAnswers(() => Promise.resolve(new Response('busy', { status: 503 }))),
+      'This coin could not be read, so we cannot say what is on it. Try again, or confirm below.',
+    ],
+    [
+      'one index has not indexed yet',
+      () =>
+        cat21OrdAnswers(async asBefore =>
+          Response.json({ ...(await asBefore.json()), indexed: false })
+        ),
+      'The content of this coin is not known yet, so we cannot say what is on it. Try again once the indexes have caught up, or confirm below.',
+    ],
+  ];
+  const whatIsUnread: [string, () => Partial<RouteMocks['request']>, string, string][] = [
+    [
+      ...leaving[0],
+      `I know that the contents of this coin could not be checked, so the cat may not be on it, and whatever is on it goes to the recipient (${RECIPIENT}).`,
+    ],
+    [
+      ...leaving[1],
+      `I know that the contents of this coin could not be checked, and whatever is on it goes to the buyer (${RECIPIENT}).`,
+    ],
+  ];
+  const halfReadCases = whatIsUnread.flatMap(([name, request, where, tick]) =>
+    halfRead.map(([how, readHalf, sentence]) => ({
+      name,
+      how,
+      request,
+      where,
+      tick,
+      readHalf,
+      sentence,
+    }))
+  );
+  /** One box and one statement, `tick`, not ticked, and Approve books and signs nothing. */
+  async function expectOnlyTheUnreadBox(tick: string, sentence: string) {
+    await waitFor(
+      () =>
+        expect(
+          screen
+            .queryAllByTestId('cat21-asset-consent-statement')
+            .map(({ textContent }) => textContent)
+        ).toEqual([keepNumbersOnOneLine(tick)]),
+      SETTLED
+    );
+    await everythingButTheLedgerIn();
+    expect(screen.getByTestId('cat21-cat-unit-confirm').textContent).toContain(sentence);
+    expect(document.body.textContent).not.toContain('I know that this coin carries');
+    expect(screen.getAllByTestId('cat21-asset-consent-checkbox')).toHaveLength(1);
+    expect(screen.getByTestId('cat21-asset-consent-checkbox')).toHaveProperty('checked', false);
+    expect(isHeld()).toBe(true);
+    fireEvent.click(approve());
+    await everythingButTheLedgerIn();
+    expect(mocks.ledger?.request).toMatchObject({ kind: 'spent-today' });
+    expect(mocks.sign).not.toHaveBeenCalled();
+  }
+
+  it.each(halfReadCases)(
+    '$name of more rare sats than a scan lists on a coin $how: one box, for what could not be checked',
+    async ({ request, tick, sentence, readHalf }) => {
+      moreThanAScanLists();
+      readHalf();
+      await open(request());
+      await expectOnlyTheUnreadBox(tick, sentence);
+      fireEvent.click(screen.getByTestId('cat21-asset-consent-checkbox'));
+      await waitFor(() => expect(isHeld()).toBe(false), SETTLED);
+      await signsOnClick();
+    },
+    30_000
+  );
+
+  it.each(halfReadCases)(
+    '$name ticked for the count, then a coin $how: the tick does not carry over',
+    async ({ request, where, tick, sentence, readHalf }) => {
+      moreThanAScanLists();
+      await open(request());
+      fireEvent.click(await boxOfMoreThanListed(where));
+      await waitFor(() => expect(isHeld()).toBe(false), SETTLED);
+      readHalf();
+      fireEvent.click(approve());
+      expect(
+        await screen.findByText(
+          /^What goes along with this transaction changed after you confirmed it\./u,
+          undefined,
+          SETTLED
+        )
+      ).toBeDefined();
+      await expectOnlyTheUnreadBox(tick, sentence);
+    },
+    30_000
+  );
+
+  it.each(halfReadCases)(
+    '$name ticked for a coin $how, which then reads as more than the scan lists: the tick does not carry over',
+    async ({ request, where, tick, sentence, readHalf }) => {
+      moreThanAScanLists();
+      readHalf();
+      await open(request());
+      await expectOnlyTheUnreadBox(tick, sentence);
+      fireEvent.click(screen.getByTestId('cat21-asset-consent-checkbox'));
+      await waitFor(() => expect(isHeld()).toBe(false), SETTLED);
+      moreThanAScanLists();
+      fireEvent.click(approve());
+      expect(
+        await screen.findByText(
+          /^What goes along with this transaction changed after you confirmed it\./u,
+          undefined,
+          SETTLED
+        )
+      ).toBeDefined();
+      await boxOfMoreThanListed(where);
+      expect(screen.getAllByTestId('cat21-asset-consent-checkbox')).toHaveLength(1);
+      await everythingButTheLedgerIn();
       expect(isHeld()).toBe(true);
       fireEvent.click(approve());
       await everythingButTheLedgerIn();
