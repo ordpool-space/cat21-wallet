@@ -58,6 +58,17 @@ export function defineRpcRequestHandler<M extends RpcRequests['method']>(
 }
 
 export async function rpcMessageHandler(request: RpcRequests, port: chrome.runtime.Port) {
+  /* HACK -- Cat21: an answer finds its request by the id, so a message without one is refused,
+   * with the `null` id JSON-RPC 2.0 names for it, and only to the requesting document. */
+  if (!('id' in request)) {
+    await sendMessageToOriginatingFrame(getOriginatingFrameFromPort(port), {
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: RpcErrorCode.INVALID_REQUEST, message: 'A request needs an id.' },
+    });
+    return;
+  }
+
   listenForOriginTabClose({ tabId: port.sender?.tab?.id });
 
   // HACK -- Cat21: log only the method name, not the full request payload.

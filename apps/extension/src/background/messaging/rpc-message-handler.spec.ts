@@ -2,22 +2,27 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { RpcErrorCode } from '@leather.io/rpc';
 
-import { ExternalMethods, MESSAGE_SOURCE } from '@shared/message-types';
+import { MESSAGE_SOURCE } from '@shared/message-types';
 
-import {
-  handleLegacyExternalMethodFormat,
-  isLegacyMessage,
-} from './legacy-external-message-handler';
-
-const mocks = vi.hoisted(() => ({
-  addWindowRemovedListener: vi.fn(),
-  popup: vi.fn(),
-  sendMessage: vi.fn(),
-}));
+const mocks = vi.hoisted(() => {
+  // What the modules register as they load.
+  const event = { addListener: () => undefined };
+  vi.stubGlobal('chrome', { tabs: { onRemoved: event }, windows: { onRemoved: event } });
+  return { addWindowRemovedListener: vi.fn(), popup: vi.fn(), sendMessage: vi.fn() };
+});
 
 vi.mock('@background/popup', () => ({
   popup: mocks.popup,
 }));
+// The handlers import the dispatcher that imports every handler. They get this one function of
+// it, and the test asks the real dispatcher.
+vi.mock('./rpc-message-handler', () => ({
+  defineRpcRequestHandler: <M, H>(method: M, handler: H) => [method, handler] as const,
+}));
+
+// A module of its own for the runner, so the mock above does not stand in for it.
+const dispatcher = './rpc-message-handler?real';
+const { rpcMessageHandler }: typeof import('./rpc-message-handler') = await import(dispatcher);
 
 const frameId = 42;
 const documentId = 'DOC-4F2A';
@@ -51,7 +56,7 @@ function stubEvent() {
   };
 }
 
-// The legacy request comes from a child frame (42) of tab 7, not from the top frame.
+// The request comes from a child frame (42) of tab 7, not from the top frame.
 function buildPort(): chrome.runtime.Port {
   return {
     name: 'test-port',
@@ -68,7 +73,7 @@ function buildPort(): chrome.runtime.Port {
   };
 }
 
-describe(handleLegacyExternalMethodFormat.name, () => {
+describe(rpcMessageHandler.name, () => {
   beforeEach(() => {
     vi.stubGlobal('chrome', {
       tabs: { sendMessage: mocks.sendMessage },
@@ -82,21 +87,21 @@ describe(handleLegacyExternalMethodFormat.name, () => {
   });
 
   test.each([
-    ExternalMethods.psbtRequest,
-    ExternalMethods.authenticationRequest,
-    ExternalMethods.transactionRequest,
-    ExternalMethods.signatureRequest,
-    ExternalMethods.structuredDataSignatureRequest,
+    'hiroWalletPsbtRequest',
+    'hiroWalletAuthenticationRequest',
+    'hiroWalletTransactionRequest',
+    'hiroWalletSignatureRequest',
+    'hiroWalletStructuredDataSignatureRequest',
     // A method of `request()`, sent without its id.
     'signPsbt',
     undefined,
   ])(
     'answers a %s message without an id once, to its page only, and opens no window',
     async method => {
-      expect(isLegacyMessage({ method, payload: 'request-token', source: MESSAGE_SOURCE })).toBe(
-        true
-      );
-      await handleLegacyExternalMethodFormat(buildPort());
+      await Reflect.apply(rpcMessageHandler, undefined, [
+        { method, payload: 'request-token', source: MESSAGE_SOURCE },
+        buildPort(),
+      ]);
 
       expect(mocks.sendMessage.mock.calls).toEqual([
         [

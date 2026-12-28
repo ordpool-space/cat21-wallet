@@ -23,7 +23,7 @@ import { createKeptBids } from '@shared/cat21/kept-bids';
 import { SEND_PORT } from '@shared/cat21/send-messages';
 import type { SendOrder } from '@shared/cat21/send-order';
 import { logger } from '@shared/logger';
-import { CONTENT_SCRIPT_PORT, type LegacyMessageFromContentScript } from '@shared/message-types';
+import { CONTENT_SCRIPT_PORT } from '@shared/message-types';
 // HACK -- Cat21: see readPersistedRoot.
 import { unlockedSession } from '@shared/storage/goes-with-wallet';
 import { storedWalletId } from '@shared/storage/wallet-of-window';
@@ -79,10 +79,6 @@ import { answerClosedRequests, answerReturnedDocument } from './messaging/answer
 // HACK -- Cat21: see orderbookSessions.
 import { forgetWithWallet } from './messaging/internal-methods/end-wallet';
 import { internalBackgroundMessageHandler } from './messaging/internal-methods/message-handler';
-import {
-  handleLegacyExternalMethodFormat,
-  isLegacyMessage,
-} from './messaging/legacy/legacy-external-message-handler';
 import { rpcMessageHandler } from './messaging/rpc-message-handler';
 import {
   getOriginFromPort,
@@ -109,7 +105,7 @@ chrome.runtime.onConnect.addListener(port => {
   const origin = getOriginFromPort(port);
   if (frame && origin) answerReturnedDocument(frame, origin);
 
-  port.onMessage.addListener((message: LegacyMessageFromContentScript | RpcRequests, port) => {
+  port.onMessage.addListener((message: RpcRequests, port) => {
     /* HACK -- Cat21: a request is answered only to the document that sent it, so a sender
      * without a documentId, a frameId or a tab is dropped (`originatingFrameOf`). Original:
     if (!port.sender?.tab?.id)
@@ -126,15 +122,6 @@ chrome.runtime.onConnect.addListener(port => {
     if (!originUrl)
       return logger.error('Message reached background script without a corresponding origin');
 
-    // Legacy JWT format messages
-    if (isLegacyMessage(message)) {
-      void handleLegacyExternalMethodFormat(port);
-      return;
-    }
-
-    // TODO:
-    // Here we'll handle all messages using the rpc style comm method
-    // For now all messages are handled as legacy format
     void rpcMessageHandler(message, port);
   });
 });

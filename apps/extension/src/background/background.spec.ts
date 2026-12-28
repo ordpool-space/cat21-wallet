@@ -8,10 +8,6 @@ vi.mock('./messaging/answer-closed-request', () => ({
   answerClosedRequests: () => undefined,
 }));
 vi.mock('./messaging/rpc-message-handler', () => ({ rpcMessageHandler: () => undefined }));
-vi.mock('./messaging/legacy/legacy-external-message-handler', () => ({
-  handleLegacyExternalMethodFormat: () => undefined,
-  isLegacyMessage: () => false,
-}));
 vi.mock('./cat21/install-cat21-nmh-agent', () => ({ installCat21NmhAgent: () => undefined }));
 
 const connects: ((port: object) => void)[] = [];
