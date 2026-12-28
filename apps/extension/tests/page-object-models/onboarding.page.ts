@@ -353,6 +353,16 @@ export class OnboardingPage {
     await this.setPassword();
     await this.page.waitForURL('**' + RouteUrls.Home);
     await this.page.getByTestId(HomePageSelectors.HomePageContainer).waitFor();
+    // HACK -- Cat21: the new wallet is stored with the default, notifications on, and the page
+    // saves "off" some ticks later. A test that leaves the page before that would run with them on.
+    const { host: id } = new URL(this.page.url());
+    await expect
+      .poll(
+        async () =>
+          (await readStoredState(this.page.context(), id))?.settings?.isNotificationsEnabled,
+        { message: 'The wallet has to store that notifications are off', timeout: 30_000 }
+      )
+      .toBe(false);
   }
 
   async signInMnemonicKey(secretKey = TEST_ACCOUNT_SECRET_KEY) {
@@ -431,8 +441,8 @@ export class OnboardingPage {
     await expect
       .poll(
         async () => {
-          const { chains } = await readStoredState(this.page.context(), id);
-          return chains?.stx?.[fingerprint]?.highestAccountIndex;
+          const stored = await readStoredState(this.page.context(), id);
+          return stored?.chains?.stx?.[fingerprint]?.highestAccountIndex;
         },
         { message: 'The wallet has to store its highest account index', timeout: 30_000 }
       )

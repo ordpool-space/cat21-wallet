@@ -2,7 +2,7 @@ import { type Page, expect } from '@playwright/test';
 import { publicTestFingerprint } from '@tests/page-object-models/onboarding.page';
 
 import { test } from '../../fixtures/fixtures';
-import { runningNetworks } from '../../fixtures/stored-state';
+import { changeStoredState, runningNetworks } from '../../fixtures/stored-state';
 import { REGTEST_NETWORK_ID, switchToRegtestNetwork } from '../cat21-chain/regtest-harness';
 
 /*
@@ -57,4 +57,16 @@ test('runs on the network a test chose, also when a page was about to save its s
 
   const { currentNetworkId } = await runningNetworks(page);
   expect(currentNetworkId).toBe(REGTEST_NETWORK_ID);
+});
+
+test('says so when the wallet stores no state that a test could change', async ({
+  context,
+  extensionId,
+  page,
+}) => {
+  const [worker] = context.serviceWorkers();
+  await worker.evaluate(() => chrome.storage.local.remove('persist:root'));
+  await expect(changeStoredState(page, extensionId, stored => stored)).rejects.toThrow(
+    'The wallet has no stored state to change'
+  );
 });

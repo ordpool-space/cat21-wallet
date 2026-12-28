@@ -21,14 +21,15 @@ function workerOf(context: BrowserContext, extensionId: string) {
   return worker;
 }
 
+/** What the wallet stores, `undefined` while it stores nothing. */
 export async function readStoredState(
   context: BrowserContext,
   extensionId: string
-): Promise<StoredState> {
+): Promise<StoredState | undefined> {
   const stored = await workerOf(context, extensionId).evaluate(() =>
     chrome.storage.local.get('persist:root')
   );
-  return stored['persist:root'] ?? {};
+  return stored['persist:root'];
 }
 
 /**
@@ -47,7 +48,9 @@ export async function changeStoredState(
   if (context.pages().some(other => other.url().startsWith(origin))) {
     throw new Error('A page of the wallet is still open and could undo the change of its state');
   }
-  const state = change(await readStoredState(context, extensionId));
+  const stored = await readStoredState(context, extensionId);
+  if (stored === undefined) throw new Error('The wallet has no stored state to change');
+  const state = change(stored);
   await workerOf(context, extensionId).evaluate(
     changed => chrome.storage.local.set({ 'persist:root': changed }),
     state
