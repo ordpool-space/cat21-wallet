@@ -231,7 +231,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
 
   /** A fresh cat on `address`, in the shape the SDK's builders take, with its id. */
   async function catInput(address: string, scriptPubKey: Uint8Array) {
-    const txid = mintCatViaRawTx(address);
+    const txid = await mintCatViaRawTx(address);
     await waitEsploraSynced();
     const catId = await getCatIdAtOutput(txid, 0);
     const [{ value }] = (await getEsploraTx(txid)).vout;

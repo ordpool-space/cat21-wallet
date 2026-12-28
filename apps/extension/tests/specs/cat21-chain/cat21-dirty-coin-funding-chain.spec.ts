@@ -72,7 +72,7 @@ test.describe('CAT-21 dirty-coin funding safety (Path 3 autonomous, regtest)', (
     await fundCleanCoin(fundingAddress, CLEAN_FUNDING_BTC);
     // Dirty coin: a real cat (nLockTime=21) on the SAME native-segwit funding
     // address, at the smallest covering value — the coin best-fit would pick.
-    const dirtyCatTxid = mintCatViaRawTx(fundingAddress, DIRTY_CAT_SATS / 100_000_000);
+    const dirtyCatTxid = await mintCatViaRawTx(fundingAddress, DIRTY_CAT_SATS / 100_000_000);
 
     await waitEsploraSynced();
     // Confirm the dirty coin is genuinely a cat (so classify will flag it) and is

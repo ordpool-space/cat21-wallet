@@ -75,7 +75,7 @@ test.describe('CAT-21 buy (regtest chain truth)', () => {
     const { txid: fundingTxid } = await fundCleanCoin(buyerFundingAddress, 0.001);
     const sellerCatAddress = newRegtestAddress('bech32m');
     const sellerPaymentAddress = newRegtestAddress('bech32');
-    const catMintTxid = mintCatViaRawTx(sellerCatAddress);
+    const catMintTxid = await mintCatViaRawTx(sellerCatAddress);
 
     await waitEsploraSynced();
     const fundingTx = await getEsploraTx(fundingTxid);

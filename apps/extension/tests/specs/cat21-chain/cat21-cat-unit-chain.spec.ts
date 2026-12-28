@@ -98,7 +98,7 @@ async function expectCatLineNames(page: Page, labels: string[]) {
 async function bidOnCatWithBonusCat(page: Page, extensionId: string) {
   const sellerPaymentAddress = await readReceiveAddress(page, extensionId, 'btc');
   const sellerOrdinalsAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
-  const { firstMintTxid, moveTxid } = catWithBonusCatOnOneSat(sellerOrdinalsAddress);
+  const { firstMintTxid, moveTxid } = await catWithBonusCatOnOneSat(sellerOrdinalsAddress);
   await waitEsploraSynced();
   const catId = firstMintTxid;
   const bonusCatId = moveTxid;
@@ -171,7 +171,7 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
     const ordinalsAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
     await fundCleanCoin(fundingAddress, 0.001);
-    const { firstMintTxid, moveTxid } = catWithBonusCatOnOneSat(ordinalsAddress);
+    const { firstMintTxid, moveTxid } = await catWithBonusCatOnOneSat(ordinalsAddress);
     await waitEsploraSynced();
     const catId = firstMintTxid;
     const bonusCatId = moveTxid;
@@ -354,7 +354,7 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
     const ordinalsAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
     await fundCleanCoin(fundingAddress, 0.001);
-    const { firstMintTxid, secondMintTxid, mergeTxid } = twoCatsOnTwoSats(ordinalsAddress);
+    const { firstMintTxid, secondMintTxid, mergeTxid } = await twoCatsOnTwoSats(ordinalsAddress);
     await waitEsploraSynced();
     const catId = firstMintTxid;
     const otherCatId = secondMintTxid;
@@ -409,7 +409,7 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
 
     const paymentAddress = await readReceiveAddress(page, extensionId, 'btc');
     const ordinalsAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
-    const { firstMintTxid, secondMintTxid, mergeTxid } = twoCatsOnTwoSats(ordinalsAddress);
+    const { firstMintTxid, secondMintTxid, mergeTxid } = await twoCatsOnTwoSats(ordinalsAddress);
     await waitEsploraSynced();
     const catId = firstMintTxid;
     const otherCatId = secondMintTxid;
@@ -450,7 +450,7 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     await switchToRegtestNetwork(page, extensionId);
 
     const ordinalsAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
-    const { firstMintTxid, secondMintTxid, mergeTxid } = twoCatsOnTwoSats(ordinalsAddress);
+    const { firstMintTxid, secondMintTxid, mergeTxid } = await twoCatsOnTwoSats(ordinalsAddress);
     await waitEsploraSynced();
     const catId = firstMintTxid;
     const otherCatId = secondMintTxid;

@@ -29,6 +29,8 @@ import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
 import { requireServerFor } from '@leather.io/models';
 
+import { assertCommonSatsOnly } from './common-sats';
+
 /**
  * A route can fire while the context is being torn down: the test body finished,
  * but an in-flight wallet fetch is still routing. The teardown then surfaces as
@@ -98,10 +100,16 @@ const MINER_WALLET = 'e2e-miner';
  * Funds cat mints only. Specs send cats to miner addresses, so a miner coin
  * can carry a cat; a mint funded from one would put that cat on the new cat's
  * coin, on another sat, and the wallet refuses such a coin (cat-utxo-refused).
- * This wallet holds coinbase rewards and the change of its own mints, whose
- * cat always takes output 0, so its coins never carry a cat.
+ * This wallet holds coins of common sats (the SDK's `fundCommonSats`) and the
+ * change of its own mints, whose cat always takes output 0, so its coins carry
+ * neither a cat nor a rare sat. It never holds a coinbase: a coinbase opens on
+ * its block's first sat, an uncommon one, and a mint would put it under the cat.
  */
 const MINTER_WALLET = 'e2e-cat-minter';
+/** What the minter wallet is given at a time, enough for many mints. */
+const MINTER_FUNDING_BTC = 0.1;
+/** Left over for the fee of a mint when the minter wallet's balance is checked. */
+const MINT_FEE_ROOM_BTC = 0.01;
 
 /**
  * The harness reads the regtest indexes with the content-scan setting the
@@ -179,11 +187,13 @@ export function newRegtestAddress(kind: 'bech32' | 'bech32m' = 'bech32m'): strin
  * cat OWNED by an address the wallet controls, so transfer/bid flows have a
  * cat to act on without first driving the mint UI. Mirrors how an external
  * minter (or ord) would create a cat. Funded from the minter wallet
- * (`MINTER_WALLET`), so the new cat's coin carries no other cat. Returns the
- * mint txid, which is the cat's id.
+ * (`MINTER_WALLET`), so the new cat's coin carries no other cat and no rare
+ * sat; both indexes are asked, and a coin with a rare sat fails here. A cat on
+ * a coin with a rare sat comes from the SDK's `seedCatCoin` with `rareSatAt`.
+ * Returns the mint txid, which is the cat's id.
  */
-export function mintCatViaRawTx(address: string, amountBtc = 0.00005): string {
-  ensureMinterFunds();
+export async function mintCatViaRawTx(address: string, amountBtc = 0.00005): Promise<string> {
+  await ensureMinterFunds(amountBtc);
   const raw = bitcoinCli(
     ['createrawtransaction', '[]', JSON.stringify([{ [address]: amountBtc }]), '21'],
     MINTER_WALLET
@@ -197,11 +207,33 @@ export function mintCatViaRawTx(address: string, amountBtc = 0.00005): string {
   const signed = hexField(bitcoinCli(['signrawtransactionwithwallet', funded], MINTER_WALLET));
   const txid = bitcoinCli(['sendrawtransaction', signed]);
   mine(1);
+  await expectCatOnCommonSats(txid);
   return txid;
 }
 
-/** Create or load the minter wallet and give it mature coinbase coins once. */
-function ensureMinterFunds(): void {
+/**
+ * Reads the cat coin `<txid>:0` once both indexes have it and fails when it
+ * carries a rare sat (`assertCommonSatsOnly`): the wallet asks for a tick
+ * before such a coin leaves, so a test about anything else would stop there.
+ */
+async function expectCatOnCommonSats(txid: string): Promise<void> {
+  await getCatIdAtOutput(txid, 0);
+  assertCommonSatsOnly(
+    await classifyOutpoint(`${txid}:0`, {
+      ordApiUrl: ordStockUrl(),
+      cat21OrdApiUrl: ordUrl(),
+      contentScan: regtestScan,
+      catNumbers: false,
+    })
+  );
+}
+
+/**
+ * Create or load the minter wallet and see that it can pay for a mint of
+ * `amountBtc`, from coins of common sats only. The miner wallet gets its funds
+ * too, because it pays the fee when a helper moves the cat on.
+ */
+async function ensureMinterFunds(amountBtc: number): Promise<void> {
   ensureSpendableMinerFunds();
   try {
     bitcoinCli(['createwallet', MINTER_WALLET]);
@@ -212,11 +244,9 @@ function ensureMinterFunds(): void {
       /* already loaded */
     }
   }
-  if (Number(bitcoinCli(['getbalance'], MINTER_WALLET)) > 0) return;
-  // Coinbase rewards mature after 100 confirmations.
-  const addr = bitcoinCli(['getnewaddress'], MINTER_WALLET);
-  waitForRelay();
-  bitcoinCli(['generatetoaddress', '101', addr]);
+  const balance = Number(bitcoinCli(['getbalance'], MINTER_WALLET));
+  if (balance >= amountBtc + MINT_FEE_ROOM_BTC) return;
+  await fundCommonSats(bitcoinCli(['getnewaddress'], MINTER_WALLET), MINTER_FUNDING_BTC);
 }
 
 /**
@@ -274,13 +304,14 @@ function hexField(answer: string): string {
  * cat A already sits on, as every cat21-wallet transfer does it. The coin is
  * `<moveTxid>:0`; cat A's id is `firstMintTxid`, cat B's `moveTxid`.
  */
-export function catWithBonusCatOnOneSat(address: string): {
+export async function catWithBonusCatOnOneSat(address: string): Promise<{
   firstMintTxid: string;
   moveTxid: string;
-} {
+}> {
   const amountBtc = 0.00005;
-  const firstMintTxid = mintCatViaRawTx(newRegtestAddress('bech32m'), amountBtc);
+  const firstMintTxid = await mintCatViaRawTx(newRegtestAddress('bech32m'), amountBtc);
   const moveTxid = spendIntoOneOutput([{ txid: firstMintTxid, vout: 0 }], address, amountBtc, 21);
+  await expectCatOnCommonSats(moveTxid);
   return { firstMintTxid, moveTxid };
 }
 
@@ -290,14 +321,14 @@ export function catWithBonusCatOnOneSat(address: string): {
  * new cat). Cat A rides offset 0, cat C the first sat after cat A's coin.
  * The coin is `<mergeTxid>:0`.
  */
-export function twoCatsOnTwoSats(address: string): {
+export async function twoCatsOnTwoSats(address: string): Promise<{
   firstMintTxid: string;
   secondMintTxid: string;
   mergeTxid: string;
-} {
+}> {
   const amountBtc = 0.00005;
-  const firstMintTxid = mintCatViaRawTx(newRegtestAddress('bech32m'), amountBtc);
-  const secondMintTxid = mintCatViaRawTx(newRegtestAddress('bech32m'), amountBtc);
+  const firstMintTxid = await mintCatViaRawTx(newRegtestAddress('bech32m'), amountBtc);
+  const secondMintTxid = await mintCatViaRawTx(newRegtestAddress('bech32m'), amountBtc);
   const mergeTxid = spendIntoOneOutput(
     [
       { txid: firstMintTxid, vout: 0 },
@@ -307,6 +338,7 @@ export function twoCatsOnTwoSats(address: string): {
     amountBtc * 2,
     0
   );
+  await expectCatOnCommonSats(mergeTxid);
   return { firstMintTxid, secondMintTxid, mergeTxid };
 }
 

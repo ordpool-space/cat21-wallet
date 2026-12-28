@@ -92,7 +92,7 @@ test.describe('CAT-21 autonomous buy (Path 3 / NMH, regtest chain truth)', () =>
     await fundCleanCoin(buyerFundingAddress, 0.001);
     const sellerCatAddress = newRegtestAddress('bech32m');
     const sellerPaymentAddress = newRegtestAddress('bech32');
-    const catMintTxid = mintCatViaRawTx(sellerCatAddress);
+    const catMintTxid = await mintCatViaRawTx(sellerCatAddress);
 
     await waitEsploraSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);

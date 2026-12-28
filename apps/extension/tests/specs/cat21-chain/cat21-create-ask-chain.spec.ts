@@ -58,7 +58,7 @@ test.describe('CAT-21 create bid (regtest chain truth)', () => {
     const ordinalsAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
 
     // Mint a cat the wallet owns (real nLockTime=21 tx to its taproot addr).
-    const catMintTxid = mintCatViaRawTx(ordinalsAddress);
+    const catMintTxid = await mintCatViaRawTx(ordinalsAddress);
     await waitEsploraSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     const catNumber = await getCatNumber(catId);

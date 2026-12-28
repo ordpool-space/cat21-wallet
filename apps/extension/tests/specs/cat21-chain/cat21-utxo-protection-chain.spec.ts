@@ -59,7 +59,7 @@ test.describe('CAT-21 UTXO protection (regtest real-infra, node-side — no UI)'
     // A real cat UTXO (from a real nLockTime=21 mint) and a real plain UTXO.
     const catAddress = newRegtestAddress('bech32m');
     const plainAddress = newRegtestAddress('bech32');
-    const catTxid = mintCatViaRawTx(catAddress);
+    const catTxid = await mintCatViaRawTx(catAddress);
     const plain = await fundCleanCoin(plainAddress, 0.0004);
 
     await waitEsploraSynced();

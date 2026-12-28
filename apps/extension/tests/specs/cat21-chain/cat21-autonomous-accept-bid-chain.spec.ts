@@ -76,7 +76,7 @@ test.describe('CAT-21 autonomous accept bid (Path 3 / NMH, regtest chain truth)'
     const sellerOrdinalsAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
 
     // Give the wallet a cat to sell.
-    const catMintTxid = mintCatViaRawTx(sellerOrdinalsAddress);
+    const catMintTxid = await mintCatViaRawTx(sellerOrdinalsAddress);
     await waitEsploraSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     const catTx = await getEsploraTx(catMintTxid);

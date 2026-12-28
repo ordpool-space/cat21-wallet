@@ -64,7 +64,7 @@ test.describe('CAT-21 autonomous create bid (Path 3 / NMH, regtest)', () => {
     const ordinalsAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
 
     // Mint a cat OWNED by the wallet (raw nLockTime=21 to its taproot address).
-    const catMintTxid = mintCatViaRawTx(ordinalsAddress);
+    const catMintTxid = await mintCatViaRawTx(ordinalsAddress);
     await waitEsploraSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     // A cat's id is its mint txid.

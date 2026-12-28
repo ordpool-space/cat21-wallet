@@ -110,7 +110,7 @@ async function openDialog(
 
 /** Mint a cat to `address` and return its cat id (the mint txid) once cat21-ord knows it. */
 async function catAt(address: string): Promise<string> {
-  const mintTxid = mintCatViaRawTx(address);
+  const mintTxid = await mintCatViaRawTx(address);
   await waitEsploraSynced();
   return getCatIdAtOutput(mintTxid, 0);
 }
@@ -562,7 +562,7 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     const { fundingAddress, ordinalsAddress } = await signInFresh(page, extensionId, m =>
       onboardingPage.signInExistingUser(m)
     );
-    const mintTxid = mintCatViaRawTx(ordinalsAddress);
+    const mintTxid = await mintCatViaRawTx(ordinalsAddress);
     await waitEsploraSynced();
     const catId = await getCatIdAtOutput(mintTxid, 0);
     // The sats the cat's UTXO holds, as the chain has them.

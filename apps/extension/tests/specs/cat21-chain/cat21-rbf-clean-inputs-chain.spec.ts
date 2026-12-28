@@ -57,7 +57,7 @@ test.describe('Increase fee needs clean inputs (regtest chain truth)', () => {
     const address = await readReceiveAddress(page, extensionId, 'btc');
 
     const clean = await cleanCoin(address, 50_000);
-    const catTxid = mintCatViaRawTx(address, 0.0001);
+    const catTxid = await mintCatViaRawTx(address, 0.0001);
     await waitEsploraSynced();
     await waitOutputIndexed(catTxid, 0);
     await waitOrdStockIndexed(catTxid, 0);

@@ -60,7 +60,7 @@ test.describe('CAT-21 transfer (regtest chain truth)', () => {
     // preserved, never spent for fees).
     const { txid: fundingTxid } = await fundCleanCoin(fundingAddress, 0.001);
     // Mint a cat OWNED by the wallet: a real nLockTime=21 tx to its taproot addr.
-    const catMintTxid = mintCatViaRawTx(ordinalsAddress);
+    const catMintTxid = await mintCatViaRawTx(ordinalsAddress);
 
     await waitEsploraSynced();
     const fundingTx = await getEsploraTx(fundingTxid);

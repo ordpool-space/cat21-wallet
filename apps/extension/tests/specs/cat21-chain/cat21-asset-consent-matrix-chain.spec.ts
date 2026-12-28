@@ -112,7 +112,7 @@ function offsetOf(satpoint: string | null): number {
  * and sat, and the coin's value.
  */
 async function extrasCoin(ordinalsAddress: string) {
-  const { firstMintTxid, secondMintTxid, mergeTxid } = twoCatsOnTwoSats(ordinalsAddress);
+  const { firstMintTxid, secondMintTxid, mergeTxid } = await twoCatsOnTwoSats(ordinalsAddress);
   await waitEsploraSynced();
   const catId = firstMintTxid;
   const extraCatId = secondMintTxid;

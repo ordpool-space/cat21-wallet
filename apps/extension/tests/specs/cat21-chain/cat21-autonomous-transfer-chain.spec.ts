@@ -66,7 +66,7 @@ test.describe('CAT-21 autonomous transfer (Path 3 / NMH, regtest chain truth)', 
     // Fund the fee source and mint a wallet-owned cat.
     // The autonomous guard refuses a dirty coin, so this one is funded clean.
     await fundCleanCoin(fundingAddress, 0.001);
-    const catMintTxid = mintCatViaRawTx(ordinalsAddress);
+    const catMintTxid = await mintCatViaRawTx(ordinalsAddress);
     await waitEsploraSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     // A cat's id is its mint txid.

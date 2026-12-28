@@ -206,7 +206,7 @@ test.describe('CAT-21 dirty-coin funding for transfer and buy (regtest)', () => 
     const wallet = await freshWalletWithDirtyCoinOnly(page, extensionId, m =>
       onboardingPage.signInExistingUser(m)
     );
-    const catMintTxid = mintCatViaRawTx(wallet.ordinalsAddress);
+    const catMintTxid = await mintCatViaRawTx(wallet.ordinalsAddress);
     await waitEsploraSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     await enableAgentMode(page, extensionId);
@@ -242,7 +242,7 @@ test.describe('CAT-21 dirty-coin funding for transfer and buy (regtest)', () => 
     const wallet = await freshWalletWithDirtyCoinOnly(page, extensionId, m =>
       onboardingPage.signInExistingUser(m)
     );
-    const catMintTxid = mintCatViaRawTx(newRegtestAddress('bech32m'));
+    const catMintTxid = await mintCatViaRawTx(newRegtestAddress('bech32m'));
     await waitEsploraSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     const catNumber = await getCatNumber(catId);
@@ -283,7 +283,7 @@ test.describe('CAT-21 dirty-coin funding for transfer and buy (regtest)', () => 
     const wallet = await freshWalletWithDirtyCoinOnly(page, extensionId, m =>
       onboardingPage.signInExistingUser(m)
     );
-    const catMintTxid = mintCatViaRawTx(wallet.ordinalsAddress);
+    const catMintTxid = await mintCatViaRawTx(wallet.ordinalsAddress);
     await waitEsploraSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
 
@@ -315,7 +315,7 @@ test.describe('CAT-21 dirty-coin funding for transfer and buy (regtest)', () => 
     await freshWalletWithDirtyCoinOnly(page, extensionId, m =>
       onboardingPage.signInExistingUser(m)
     );
-    const catMintTxid = mintCatViaRawTx(newRegtestAddress('bech32m'));
+    const catMintTxid = await mintCatViaRawTx(newRegtestAddress('bech32m'));
     await waitEsploraSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     const catNumber = await getCatNumber(catId);
