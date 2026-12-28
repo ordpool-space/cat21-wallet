@@ -64,6 +64,17 @@ async function scrollToLastWord(page: Page, count: number) {
     if (isFree) expect(now).toContain(count);
   }
 }
+/** The key works after the call has come back: the page is waited for, or it moves later on. */
+async function goToEndOfPage(page: Page) {
+  await page.keyboard.press('End');
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.documentElement.scrollHeight - window.innerHeight - window.scrollY
+      )
+    )
+    .toBeLessThan(1);
+}
 function scrollBackToLastWord(page: Page) {
   return words(page)
     .last()
@@ -172,11 +183,13 @@ for (const { name, picture, isStored, open, count } of pages) {
       await showOrHide(page);
       await expectWaiting(page);
       await page.setViewportSize({ width: 390, height: 200 });
-      await page.keyboard.press('End');
+      // The buttons stand after the words now, which makes the page longer.
+      await expect(page.locator('footer')).toHaveCSS('position', 'static');
+      await goToEndOfPage(page);
       await expectWholeAndUncovered(backupButton(page));
       await scrollBackToLastWord(page);
       await expectFree(page);
-      await page.keyboard.press('End');
+      await goToEndOfPage(page);
       await expectWholeAndUncovered(backupButton(page));
       await takeUxPicture(page, `secret-key-${picture}-free-390x200`);
       await backupButton(page).click();
