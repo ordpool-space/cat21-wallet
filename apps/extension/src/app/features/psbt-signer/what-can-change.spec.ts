@@ -23,7 +23,7 @@ const { ALL_ANYONECANPAY, SINGLE, SINGLE_ANYONECANPAY } = btc.SigHash;
 
 /** The names hold no-break spaces between a word and its number. */
 function plainSpaces(text: string): string {
-  return text.replaceAll('\u00a0', ' ');
+  return text.replaceAll(/[\u00a0\u2009\u202f]/gu, ' ');
 }
 
 interface Shown {
@@ -88,8 +88,12 @@ describe('the token of a tick', () => {
 
   it('is another one for another place, amount or content of the same request', () => {
     const inscribed: SignedInputContent = { state: 'assets', assets: assetDetails.inscription };
+    const partly = { ...assetDetails.inscription, incomplete: true };
+    const manyRareSats = { ...assetDetails.inscription, moreRareSats: true };
     const others: Shown[] = [
       {},
+      { address: 'bc1q-foreign', content: { state: 'assets', assets: partly } },
+      { address: 'bc1q-foreign', content: { state: 'assets', assets: manyRareSats } },
       { address: 'bc1q-foreign' },
       { address: 'bc1q-foreign', content: inscribed },
       { address: 'bc1q-foreign', amount: 5_000n },
@@ -224,10 +228,23 @@ describe('what a coin carries', () => {
     );
   });
 
-  it('is not complete when the coin has more rare sats than the scan lists', () => {
-    const assets = { ...assetDetails.inscription, moreRareSats: true };
+  it('is complete with one entry for more rare sats than the scan lists', () => {
+    const [first] = assetDetails.rareSat.rareSats;
+    const rareSats = Array.from({ length: 1_000 }, (_, offset) => ({
+      ...first,
+      offset,
+      sat: `${offset}`,
+    }));
+    const assets = { ...assetDetails.inscription, rareSats, moreRareSats: true };
     const carried = assetsCarried({ state: 'assets', assets });
-    expect(carried.isComplete).toBe(false);
+    expect(carried.isComplete).toBe(true);
+    expect(carried.assets.map(({ name }) => name).map(plainSpaces)).toEqual([
+      'Inscription abababab…abababi0',
+      'more than 1 000 rare sats',
+    ]);
+    expect(carried.assets[1].asset).toEqual({ kind: 'sat', offset: null });
+    const partly = assetsCarried({ state: 'assets', assets: { ...assets, incomplete: true } });
+    expect(partly).toEqual({ assets: carried.assets, isComplete: false });
     expect(carried.assets.map(({ name }) => name)).not.toContain(unknownAsset);
   });
 });

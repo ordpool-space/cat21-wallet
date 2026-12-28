@@ -2646,6 +2646,17 @@ describe('an own coin the request does not sign', () => {
     expect(titles).toEqual(ids);
   });
 
+  it('is named with more rare sats than the scan lists as one entry, and as read', async () => {
+    const { inscriptionIds } = assetDetails.inscription;
+    const [first] = assetDetails.rareSat.rareSats;
+    const rareSats = [0, 1, 2].map(offset => ({ ...first, offset, sat: `${offset}` }));
+    const carried = { ...assetDetails.rareSat, inscriptionIds, rareSats, moreRareSats: true };
+    await openWithContent(() => Promise.resolve(hasAssets(carried)));
+    expect(textOf(SendCryptoAssetSelectors.PsbtUnsignedCoin)).toEqual([
+      `${lineFor(ofSecondAccount)} It carries Inscription abababab…abababi0 and more than 3 rare sats.`,
+    ]);
+  });
+
   it('says so when what it carries could not be checked, in whole or in part', async () => {
     const line = await openWithContent(() => Promise.reject(new Error('no answer')));
     expect(line.textContent).toBe(
@@ -3086,7 +3097,7 @@ describe('where the assets of a request go', () => {
   it.each([
     ['nothing else', inscribed, `${name} goes to`],
     ['another asset', hasAssets(two), `${twoNames} go to`],
-    ['no answer for the rest', partly, `${name} and whatever is on this coin go to`],
+    ['no answer for the rest', partly, `${name} and whatever else is on this coin go to`],
   ])('is asked again when a coin was read in part: %s', async (_, answer, sentence) => {
     scanFindsOnOrdinals(partly);
     serveCoins([ordinalsInput]);

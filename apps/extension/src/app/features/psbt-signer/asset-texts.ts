@@ -1,5 +1,7 @@
+import { uniqueBy } from 'remeda';
+
 import { type AssetTarget, targetReasons } from './asset-destination';
-import type { AssetOnTheWay, AssetsAtRisk, AssetsInfo } from './assets-on-the-way';
+import type { AssetOnTheWay, AssetsAtRisk, AssetsInfo, NamedKind } from './assets-on-the-way';
 
 /** A piece of a sentence; an address stands apart, because it is shown shortened and opens on a tap. */
 export type TextPart = string | { address: string };
@@ -7,11 +9,37 @@ type FormatAmount = (amount: bigint) => string;
 
 const maxNamedAssets = 3;
 const noAddress = 'a script without an address';
+const unknownBesideNames = 'whatever else is on this coin';
 
-/** "A", "A and B", "A, B and C", "A, B, C and 4 more". */
-function listOf(names: string[]): string {
-  const rest = names.length - maxNamedAssets;
-  const shown = rest > 0 ? [...names.slice(0, maxNamedAssets), `${rest} more`] : names;
+interface Named {
+  name: string;
+  kind: NamedKind;
+}
+
+function isUnknown({ kind }: Named): boolean {
+  return kind === 'unknown';
+}
+
+/**
+ * "A", "A and B", "A, B and C", "A, B, C and 4 more". Where it counts, what may not stand
+ * behind the count comes first: every cat, which takes one of the three places, and the one
+ * entry for many rare sats. Content nobody could name always stands at the end, with "else"
+ * beside a name, also one in another part of the sentence (`isBesideNames`).
+ */
+function listOf(assets: Named[], isBesideNames = false): string {
+  const known = assets.filter(asset => !isUnknown(asset));
+  const cats = known.filter(({ kind }) => kind === 'cat');
+  const many = known.filter(({ kind }) => kind === 'many-rare-sats');
+  const countable = known.filter(({ kind }) => kind === 'other');
+  const places = Math.max(0, maxNamedAssets - cats.length);
+  const rest = countable.length - places;
+  const inOrder = rest > 0 ? [...cats, ...many, ...countable.slice(0, places)] : known;
+  const hasNames = isBesideNames || known.length > 0;
+  const shown = [
+    ...inOrder.map(({ name }) => name),
+    ...(rest > 0 ? [`${rest} more`] : []),
+    ...assets.filter(isUnknown).map(({ name }) => (hasNames ? unknownBesideNames : name)),
+  ];
   if (shown.length === 1) return shown[0];
   return `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
 }
@@ -19,7 +47,7 @@ function listOf(names: string[]): string {
 /** The assets that share one reason, one address and how much of the coin goes there. */
 interface NamedTogether extends Pick<AssetTarget, 'reason' | 'isCertain' | 'isOnlyForRunes'> {
   address: string | null;
-  names: string[];
+  names: Named[];
   /** The verb and the words around it are for one thing. */
   isOne: boolean;
 }
@@ -41,7 +69,8 @@ function together(
       const place = { reason, address: addressOf(target), isCertain, isOnlyForRunes };
       const key = JSON.stringify(place);
       const group = groups.get(key) ?? { ...place, names: [], isOne: true };
-      if (!group.names.includes(asset.name)) group.names.push(asset.name);
+      const { kind, name } = asset;
+      if (!group.names.some(named => named.name === name)) group.names.push({ kind, name });
       group.isOne = group.names.length === 1 && !asset.isSeveral;
       groups.set(key, group);
     }
@@ -124,9 +153,10 @@ function placeIn(address: string | null, shorten: Shorten): string {
 /** What the person knows about one reason, as it stands after "I know that" or beside others. */
 function knownOf(
   { address, isCertain, isOne, names, reason }: NamedTogether,
-  shorten: Shorten
+  shorten: Shorten,
+  isBesideNames = false
 ): string {
-  const asset = listOf(names);
+  const asset = listOf(names, isBesideNames);
   const goes = isCertain ? `${asset} ${isOne ? 'goes' : 'go'} to` : `${asset} may go to`;
   const lost = isCertain ? `${isOne ? 'is' : 'are'} lost` : 'be lost';
   if (reason === 'fee') return `${goes} the miner as fee and ${lost}`;
@@ -141,15 +171,27 @@ interface StatementArgs {
   shorten: Shorten;
 }
 
-/** What the person ticks: every asset of the coin once, with its heaviest reason. */
+/**
+ * Where the statement says an asset goes: its heaviest reason. Many rare sats of a coin that
+ * is split go to several places at once, so each of these is said.
+ */
+function targetsToTick({ kind, targets }: AssetOnTheWay): AssetTarget[] {
+  const isSpread = kind === 'many-rare-sats' && !targets[0].isCertain;
+  return isSpread ? targets.filter(({ isCertain }) => !isCertain) : targets.slice(0, 1);
+}
+
+/** What the person ticks: every asset of the coin, with its heaviest reason. */
 function statementOf(
   { assets, exchange, isWholeCoin, price, value }: AssetsAtRisk,
   { formatAmount, shorten }: StatementArgs
 ): string {
-  const groups = together(assets, ({ targets }) => targets.slice(0, 1));
+  const groups = together(assets, targetsToTick);
   const [{ address, isOne, names, reason }] = groups;
   if (groups.length > 1) {
-    const known = groups.map(group => `that ${knownOf(group, shorten)}`);
+    const known = groups.map(group => {
+      const others = groups.filter(other => other !== group).flatMap(other => other.names);
+      return `that ${knownOf(group, shorten, !others.every(isUnknown))}`;
+    });
     return `I know ${known.slice(0, -1).join(', ')}, and ${known[known.length - 1]}.`;
   }
   const sits = isOne ? 'it sits' : 'they sit';
@@ -174,7 +216,7 @@ export function assetsText(
   const { formatAmount } = args;
   const statement = statementOf(risk, args);
   if (exchange) {
-    const asset = listOf([...new Set(assets.map(({ name }) => name))]);
+    const asset = listOf(uniqueBy(assets, ({ name }) => name));
     const paid = formatAmount(exchange.amount);
     const line = [
       `Whoever completes this transaction gets ${asset}. You get ${paid} at `,

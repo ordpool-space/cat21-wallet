@@ -49,7 +49,7 @@ function follow(coins: Coin[], outputs: Paid[]) {
       if (whose === 'foreign') return [];
       const named = assets.map(([name, asset]) => ({
         ...{ name, fullName: name, asset },
-        ...{ inSentence: name, isSeveral: false },
+        ...{ inSentence: name, isSeveral: false, namedKind: 'other' as const },
       }));
       return [
         {
