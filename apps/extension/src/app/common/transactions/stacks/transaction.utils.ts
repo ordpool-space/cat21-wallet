@@ -134,12 +134,6 @@ export function isPendingTx(tx: StacksTx) {
   return tx.tx_status === 'pending';
 }
 
-export enum StacksTransactionActionType {
-  Cancel = 'cancel',
-  IncreaseFee = 'increase-fee',
-  RpcRequest = 'rpc-request',
-}
-
 export function getRecipientFromStacksTransaction(transaction: StacksTransactionWire) {
   if (isTokenTransferPayload(transaction.payload)) {
     return cvToString(transaction.payload.recipient);

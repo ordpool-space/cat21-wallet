@@ -100,8 +100,6 @@ const pagesLeftForHome: string[] = [
   RouteUrls.SignIn,
   RouteUrls.ForgotPassword,
   RouteUrls.IncreaseBtcFee,
-  RouteUrls.IncreaseStacksFee,
-  RouteUrls.CancelStacksTransaction,
   RouteUrls.SendBtcError,
   RouteUrls.SendStxConfirmation,
   RouteUrls.SendStacksSip10Confirmation,

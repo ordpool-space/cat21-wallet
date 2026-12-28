@@ -10,10 +10,7 @@ import { logger } from '@shared/logger';
 import { RouteUrls } from '@shared/route-urls';
 
 import { useSubmitTransactionCallback } from '@app/common/hooks/use-submit-stx-transaction';
-import {
-  StacksTransactionActionType,
-  stacksTransactionToHex,
-} from '@app/common/transactions/stacks/transaction.utils';
+import { stacksTransactionToHex } from '@app/common/transactions/stacks/transaction.utils';
 import { useToast } from '@app/features/toasts/use-toast';
 import { useSignStacksTransaction } from '@app/store/transactions/transaction.hooks';
 import { LoadingKeys } from '@app/store/ui/ui.hooks';
@@ -23,7 +20,6 @@ async function simulateShortDelayToAvoidUndefinedTabId() {
 }
 
 interface UseStacksBroadcastTransactionArgs {
-  actionType?: StacksTransactionActionType;
   token: CryptoCurrency;
   redirectToSuccessPage?: boolean;
 }
@@ -31,7 +27,6 @@ interface UseStacksBroadcastTransactionArgs {
  * @deprecated Use new version from `@app/common/transactions/stacks`
  */
 export function useStacksBroadcastTransaction({
-  actionType,
   token,
   redirectToSuccessPage,
 }: UseStacksBroadcastTransactionArgs) {
@@ -40,12 +35,6 @@ export function useStacksBroadcastTransaction({
 
   const navigate = useNavigate();
   const toast = useToast();
-
-  const isCancelTransaction = actionType === StacksTransactionActionType.Cancel;
-  const isIncreaseFeeTransaction = actionType === StacksTransactionActionType.IncreaseFee;
-  const isRpcRequest = actionType === StacksTransactionActionType.RpcRequest;
-
-  const showSummaryPage = !isCancelTransaction && !isIncreaseFeeTransaction && !isRpcRequest;
 
   const broadcastTransactionFn = useSubmitTransactionCallback({
     loadingKey: LoadingKeys.SUBMIT_STACKS_TRANSACTION,
@@ -83,11 +72,7 @@ export function useStacksBroadcastTransaction({
               return navigate(RouteUrls.BroadcastError, { state: { message } });
             },
             onSuccess(txId) {
-              if (showSummaryPage) return handlePreviewSuccess(signedTx, txId);
-              void navigate(RouteUrls.Activity);
-              if (isCancelTransaction) return toast.success('Transaction cancelled successfully');
-              if (isIncreaseFeeTransaction) return toast.success('Fee increased successfully');
-              return;
+              handlePreviewSuccess(signedTx, txId);
             },
             replaceByFee: false,
           })(signedTx);
@@ -124,9 +109,6 @@ export function useStacksBroadcastTransaction({
     token,
     toast,
     broadcastTransactionFn,
-    showSummaryPage,
-    isCancelTransaction,
-    isIncreaseFeeTransaction,
     signStacksTransaction,
   ]);
 }

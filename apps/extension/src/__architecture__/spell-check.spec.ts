@@ -155,8 +155,6 @@ const withoutAsTyped: Record<string, [names: string[], reason: string]> = {
     ['Input.Field'],
     nonce,
   ],
-  'apps/extension/src/app/features/dialogs/transaction-action-dialog/components/increase-fee-field.tsx':
-    [['styled.input'], fee],
   'apps/extension/src/app/features/dialogs/transaction-action-dialog/components/replacement-fee-input.tsx':
     [['Input.Field'], fee],
   'apps/extension/src/app/features/fee-editor/components/custom-fee-item.tsx': [

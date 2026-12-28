@@ -13,8 +13,6 @@ import { HomeHeader } from '@app/features/container/headers/home.header';
  * Stacks routes are non-BTC-L1. Ledger routes are hidden because CAT-21 wallet is a
  * hot wallet by design — hardware wallet flows are incompatible with agent-mode
  * auto-confirm. Original imports preserved here for upstream-merge sanity:
- * import { CancelStacksTransactionSheet } from '@app/features/dialogs/transaction-action-dialog/cancel-stacks-transaction-sheet';
- * import { IncreaseStacksTransactionFeeSheet } from '@app/features/dialogs/transaction-action-dialog/increase-stacks-fee-sheet';
  * import { ledgerBitcoinTxSigningRoutes } from '@app/features/ledger/flows/bitcoin-tx-signing/ledger-bitcoin-sign-tx-container';
  * import { requestBitcoinKeysRoutes } from '@app/features/ledger/flows/request-bitcoin-keys/ledger-request-bitcoin-keys';
  * import { requestStacksKeysRoutes } from '@app/features/ledger/flows/request-stacks-keys/ledger-request-stacks-keys';
@@ -48,10 +46,6 @@ import { ForgotPassword } from '@app/pages/onboarding/sign-in/forgot-password';
 import { SignIn } from '@app/pages/onboarding/sign-in/sign-in';
 import { WelcomePage } from '@app/pages/onboarding/welcome/welcome';
 import { RequestError } from '@app/pages/request-error/request-error';
-/* HACK -- Cat21: BroadcastError import hidden — only consumer was the Stacks
- * increase-fee broadcast-error route, which is gone per ADR-1. Original:
- * import { BroadcastError } from '@app/pages/send/broadcast-error/broadcast-error';
- */
 import { sendCryptoAssetFormRoutes } from '@app/pages/send/send-crypto-asset-form/send-crypto-asset-form.routes';
 import { SettingsPage } from '@app/pages/settings/settings';
 import { SelectTheme } from '@app/pages/theme/select-theme';
@@ -122,15 +116,6 @@ function useAppRoutes() {
               {homePageModalRoutes}
             </Route>
 
-            {/* HACK -- Cat21: Stacks fee/cancel routes + ledger inner routes hidden per ADR-1 + ADR-7. Originals:
-                <Route path={RouteUrls.IncreaseStacksFee} element={<IncreaseStacksTransactionFeeSheet />}>
-                  {ledgerStacksTxSigningRoutes}
-                </Route>
-                <Route path={RouteUrls.CancelStacksTransaction} element={<CancelStacksTransactionSheet />}>
-                  {ledgerStacksTxSigningRoutes}
-                </Route>
-                <Route path={`${RouteUrls.IncreaseStacksFee}/${RouteUrls.BroadcastError}`} element={<BroadcastError />} />
-            */}
             {/* HACK -- Cat21: behind the gate like the other pages of an account. Upstream:
             <Route path={RouteUrls.IncreaseBtcFee} element={<IncreaseBtcFeeSheet />}>
             */}
@@ -151,8 +136,7 @@ function useAppRoutes() {
           </Route>
           {/* Page Routes */}
 
-          {/* HACK -- Cat21: duplicate IncreaseStacksFee/BroadcastError + ledger pages hidden per ADR-1 + ADR-7. Originals:
-              <Route path={`${RouteUrls.IncreaseStacksFee}/${RouteUrls.BroadcastError}`} element={<BroadcastError />} />
+          {/* HACK -- Cat21: ledger pages hidden per ADR-1 + ADR-7. Originals:
               <Route path={RouteUrls.IncreaseBtcFee} element={<IncreaseBtcFeeSheet />}>{ledgerBitcoinTxSigningRoutes}</Route>
               {ledgerStacksTxSigningRoutes}
           */}

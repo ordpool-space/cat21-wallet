@@ -1,15 +1,9 @@
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries } from '@tanstack/react-query';
 
 import { createGetTransactionByIdQueryOptions } from '@leather.io/query';
 import { uniqueArray } from '@leather.io/utils';
 
 import { useStacksClient } from '../stacks-client';
-
-/** @knipignore -- HACK Cat21: consumer file is knip-ignored, retain export for typecheck. */
-export function useGetTransactionByIdQuery(txid: string) {
-  const client = useStacksClient();
-  return useQuery(createGetTransactionByIdQueryOptions({ client, txid }));
-}
 
 export function useGetTransactionByIdListQuery(txids: string[]) {
   const client = useStacksClient();
