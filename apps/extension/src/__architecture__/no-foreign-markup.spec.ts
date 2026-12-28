@@ -76,33 +76,9 @@ const uncheckedAddresses: Record<string, { addresses: string[]; from: string }> 
     addresses: ['catImageSrc'],
     from: 'the picture of a cat the wallet draws',
   },
-  'apps/extension/src/app/features/collectibles/components/bns.tsx': {
-    addresses: ['src', 'src', 'src'],
-    from: 'Stacks NFT media',
-  },
-  'apps/extension/src/app/features/collectibles/components/collectible-audio.tsx': {
-    addresses: ['src'],
-    from: 'Stacks NFT media',
-  },
-  'apps/extension/src/app/features/collectibles/components/collectible-image.tsx': {
-    addresses: ['src', 'thumbnailSrc ?? src', 'thumbnailSrc ?? src'],
-    from: 'Stacks NFT media',
-  },
-  'apps/extension/src/app/features/collectibles/components/collectible-video.tsx': {
-    addresses: ['src', 'src'],
-    from: 'Stacks NFT media',
-  },
   'apps/extension/src/app/features/collectibles/components/collectibles-empty.tsx': {
     addresses: ['item.image'],
     from: 'a file of the extension',
-  },
-  'apps/extension/src/app/features/collectibles/components/sip9-card.tsx': {
-    addresses: ['encodeURI(item.content.contentUrl)'],
-    from: 'Stacks NFT media',
-  },
-  'apps/extension/src/app/features/collectibles/components/sip9.tsx': {
-    addresses: ['contentUrl', 'contentUrl', 'contentUrl', 'contentUrl'],
-    from: 'Stacks NFT media',
   },
   'apps/extension/src/app/features/in-app-messages/components/in-app-message-item.tsx': {
     addresses: ['img'],
