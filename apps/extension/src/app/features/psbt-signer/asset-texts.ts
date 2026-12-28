@@ -166,6 +166,8 @@ interface Ticked {
   places: AssetTarget[];
   /** The foreign place that gets the runes of the coin, if content nobody could name has any. */
   runesTo: AssetTarget | undefined;
+  /** Whether nobody checked where the runes of the coin go, if it has any, besides these places. */
+  isRunesUnchecked: boolean;
   /** Whether others can still send it elsewhere, besides these places. */
   isOpen: boolean;
 }
@@ -186,6 +188,7 @@ function tickedOf({ targets }: AssetOnTheWay): Ticked {
           placeKey
         ),
     runesTo: runes,
+    isRunesUnchecked: isPlace(first) && forAll.some(({ reason }) => reason === 'unchecked-runes'),
     isOpen: told !== targets && forAll.length > known.length,
   };
 }
@@ -195,9 +198,9 @@ function takerOf({ output, reason }: AssetTarget): string {
   return reason === 'foreign' ? `${reason} ${output?.address ?? output?.script}` : reason;
 }
 
-/** One key for each place that the sentences tell apart. */
+/** One key for each place that the sentences tell apart: scripts without an address read alike. */
 function placeKey(target: AssetTarget): string {
-  return `${takerOf(target)} ${target.isCertain}`;
+  return JSON.stringify([target.reason, addressOf(target), target.isCertain]);
 }
 
 /** Up to this many addresses are written out in a tick; more are told as a count. */
@@ -205,22 +208,26 @@ const maxNamedAddresses = 3;
 
 /**
  * The places after "may": "go to the miner as fee and be lost, or go to <address>". From four
- * addresses on it says how many, and the lines above the tick name each.
+ * addresses on it says how many, and the lines above the tick name each. Outputs without an
+ * address are no part of that number and stand behind it.
  */
 function placesOf(places: AssetTarget[], shorten: Shorten): string {
   const foreign = places.filter(({ reason }) => reason === 'foreign');
-  const isCounted = foreign.length > maxNamedAddresses;
-  const named = isCounted ? places.filter(place => !foreign.includes(place)) : places;
+  const withAddress = foreign.filter(place => addressOf(place) !== null);
+  const scripts = foreign.filter(place => !withAddress.includes(place));
   const comma = places.length > 1 ? '' : ',';
   const each = [
-    ...named.map(place => {
-      if (place.reason === 'fee') return 'go to the miner as fee and be lost';
-      if (place.reason === 'unspendable') {
-        return `go to an output nobody can spend${comma} and be lost`;
-      }
-      return `go to ${placeIn(addressOf(place), shorten)}`;
-    }),
-    ...(isCounted ? [`go to ${foreign.length} addresses that are not of this wallet`] : []),
+    ...places
+      .filter(place => !foreign.includes(place))
+      .map(({ reason }) =>
+        reason === 'fee'
+          ? 'go to the miner as fee and be lost'
+          : `go to an output nobody can spend${comma} and be lost`
+      ),
+    ...(withAddress.length > maxNamedAddresses
+      ? [`go to ${withAddress.length} addresses that are not of this wallet`]
+      : withAddress.map(place => `go to ${placeIn(addressOf(place), shorten)}`)),
+    ...scripts.map(() => `go to ${noAddress}`),
   ];
   return each.length === 1 ? each[0] : `${each.slice(0, -1).join(', ')}, or ${each.at(-1)}`;
 }
@@ -267,8 +274,8 @@ function thatEach(start: string, parts: string[]): string {
  * share their places in one part. Many rare sats of a coin that is split are told as what the
  * coin carries, because any of them may go to each place. Content nobody could name comes last
  * where it has a part of its own, since "else" needs the names before it. Behind it stand an
- * address that only unread runes would go to and no part names yet, and that others can still
- * change where all this goes.
+ * address that only unread runes would go to and no part names yet, that nobody checked where
+ * unread runes go, and that others can still change where all this goes.
  */
 function statementOf(
   { assets, exchange, isWholeCoin, price, value }: AssetsAtRisk,
@@ -292,6 +299,9 @@ function statementOf(
       const taker = placeIn(addressOf(runesTo), shorten);
       endings.add(`runes on this coin, if there are any, go to ${taker}`);
     }
+  }
+  if (ticked.some(({ isRunesUnchecked }) => isRunesUnchecked)) {
+    endings.add('where runes on this coin go, if there are any, could not be checked');
   }
   if (ticked.some(({ isOpen }) => isOpen)) {
     endings.add('others can still change this transaction');

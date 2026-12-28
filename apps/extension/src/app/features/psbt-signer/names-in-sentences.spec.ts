@@ -656,3 +656,112 @@ describe('the tick names every place an asset may go to', () => {
     );
   });
 });
+
+describe('the tick where the way of unread runes could not be checked', () => {
+  /** A rune message, which the wallet does not read. */
+  const runeMessage = { script: '6a5d01', address: null };
+  const notChecked = 'where runes on this coin go, if there are any, could not be checked';
+  const canChange = 'others can still change this transaction';
+  const carried = { ...inscriptions(1), ...unread };
+  const whole: Request = { outputs: [...wholeCoin.outputs, [runeMessage, 0n]] };
+  const forPrice: Request = {
+    paid: 20_000n,
+    outputs: [...wholeCoin.outputs, [home, 15_000n], [runeMessage, 0n]],
+  };
+  const split: Request = {
+    outputs: [
+      [foreign, 4_900n],
+      [runeMessage, 0n],
+    ],
+  };
+  function ticked(assets: Partial<UtxoAssetDetail>, request: Request): string | undefined {
+    return said(assets, request).at(-1);
+  }
+
+  it('says so behind a coin that is given away, with and without a price', () => {
+    const given = `I give away ${a} and whatever else is on this coin and the 5000 sats they sit on to ${alien}`;
+    expect(ticked(carried, whole)).toBe(`${given}, and I know that ${notChecked}.`);
+    expect(ticked(carried, forPrice)).toBe(
+      `${given} for 15000 sats, and I know that ${notChecked}.`
+    );
+  });
+
+  it('says so behind the places of a coin that is split', () => {
+    expect(ticked(unread, split)).toBe(
+      `I know that whatever is on this coin may go to the miner as fee and be lost, or go to ${alien}, and that ${notChecked}.`
+    );
+  });
+
+  it('says so before the words that others can still change it', () => {
+    const type = ALL_ANYONECANPAY;
+    expect(ticked(carried, { ...split, type })).toBe(
+      `I know that ${a} and whatever else is on this coin may go to the miner as fee and be lost, or go to ${alien}, that ${notChecked}, and that ${canChange}.`
+    );
+    expect(ticked(unread, { ...whole, type })).toBe(
+      `I give away whatever is on this coin and the 5000 sats it sits on to ${alien}, and I know that ${notChecked}, and that ${canChange}.`
+    );
+  });
+
+  it('says nothing more where it is the only reason, or for a rune that was read', () => {
+    const back: Request = {
+      outputs: [
+        [home, 5_000n],
+        [runeMessage, 0n],
+      ],
+    };
+    expect(ticked(unread, back)).toBe('I understand that I may lose whatever is on this coin.');
+    const { runeNames, runeBalances } = assetDetails.rune;
+    expect(ticked({ ...inscriptions(1), runeNames, runeBalances }, whole)).toBe(
+      `I know that ${a} goes to ${alien}, and that I may lose Rune ${runeNames[0]} 1 ⧉.`
+    );
+  });
+
+  it('says that everything is lost where the miner gets the sats and no output can hold runes', () => {
+    expect(said(carried, { outputs: [] })).toEqual([
+      `${a} and whatever else is on this coin go to the miner as fee and are lost.`,
+      'If runes are on this coin, they go to an output nobody can spend and are lost.',
+      `I know that ${a} and whatever else is on this coin go to the miner as fee and are lost.`,
+    ]);
+  });
+});
+
+describe('the tick for outputs without an address', () => {
+  const scripts = ['a', 'b', 'c', 'd'].map(digit => ({
+    script: `21${digit.repeat(66)}ac`,
+    address: null,
+  }));
+  const strangers = ['w', 'x', 'y', 'z'].map((letter, index) => ({
+    script: `0014d${index}`,
+    address: `bc1q${letter.repeat(38)}`,
+  }));
+  const [first, second, third] = strangers.map(({ address }) => shortenIdentifier(address));
+  function tickedFor(to: Request['outputs'][number][0][]): string | undefined {
+    const part = 5_000n / BigInt(to.length);
+    return said(cats(1), { outputs: to.map(output => [output, part]) }).at(-1);
+  }
+
+  it('names them once, as the line above does, however many there are', () => {
+    const once = 'I know that Cat #1 may go to a script without an address.';
+    expect(tickedFor(scripts.slice(0, 2))).toBe(once);
+    expect(tickedFor(scripts)).toBe(once);
+  });
+
+  it('counts the real addresses alone, and names the scripts behind them', () => {
+    expect(tickedFor([scripts[0], ...strangers.slice(0, 3)])).toBe(
+      `I know that Cat #1 may go to ${first}, go to ${second}, go to ${third}, or go to a script without an address.`
+    );
+    expect(tickedFor([scripts[0], ...strangers])).toBe(
+      'I know that Cat #1 may go to 4 addresses that are not of this wallet, or go to a script without an address.'
+    );
+  });
+
+  it('names a script that only unread runes would go to beside another one for the sats', () => {
+    const outputs: Request['outputs'] = [
+      [scripts[0], 1_000n],
+      [scripts[1], 5_000n],
+    ];
+    expect(said(unread, { before: 1_000n, outputs }).at(-1)).toBe(
+      'I give away whatever is on this coin and the 5000 sats it sits on to a script without an address, and I know that runes on this coin, if there are any, go to a script without an address.'
+    );
+  });
+});

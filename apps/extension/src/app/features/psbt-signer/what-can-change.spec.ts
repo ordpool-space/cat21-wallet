@@ -29,7 +29,7 @@ function plainSpaces(text: string): string {
 interface Shown {
   address?: string;
   /** One output for each, in place of one for each coin. */
-  addresses?: string[];
+  paidTo?: { address: string | null; script: string }[];
   amount?: bigint;
   content?: SignedInputContent;
 }
@@ -38,7 +38,7 @@ const notRead: SignedInputContent = { state: 'unknown', reason: 'HTTP 503' };
 function toConfirm(
   psbtHex: string,
   types: (number | undefined)[],
-  { address = home, addresses, amount = 4_000n, content = notRead }: Shown = {}
+  { address = home, paidTo, amount = 4_000n, content = notRead }: Shown = {}
 ) {
   const script = taprootPayment().script;
   const tx = psbtOf(
@@ -62,10 +62,9 @@ function toConfirm(
   return whatCanChange({
     psbtHex,
     plan,
-    outputs: (addresses ?? types.map(() => address)).map(to => ({
-      address: to,
+    outputs: (paidTo ?? types.map(() => ({ address, script: '0014' }))).map(to => ({
+      ...to,
       amount,
-      script: addresses ? `0014${to}` : '0014',
     })),
     unsigned: [],
     proven: types.map(() => true),
@@ -116,10 +115,26 @@ describe('the token of a tick for a coin that is split', () => {
   const content: SignedInputContent = { state: 'assets', assets: assetDetails.cat };
   const four = ['bc1q-one', 'bc1q-two', 'bc1q-three', 'bc1q-four'];
   function tickOf(addresses: string[], amount: bigint, carried = content) {
-    const [risk] = toConfirm('aa', [undefined], { addresses, amount, content: carried });
+    const paidTo = addresses.map(address => ({ address, script: `0014${address}` }));
+    return tickTo(paidTo, amount, carried);
+  }
+  function tickTo(paidTo: Shown['paidTo'], amount: bigint, carried = content) {
+    const [risk] = toConfirm('aa', [undefined], { paidTo, amount, content: carried });
     const texts = { formatAmount: String, shorten: (address: string) => address };
     return { token: risk.token, statement: plainSpaces(assetsText(risk, texts).statement) };
   }
+
+  it('is another one for another script without an address, which the sentence names alike', () => {
+    const [before, after] = ['b', 'c'].map(digit =>
+      tickTo(
+        ['a', digit].map(each => ({ address: null, script: `21${each.repeat(66)}ac` })),
+        2_500n
+      )
+    );
+    expect(before.statement).toMatch(/ may go to a script without an address\.$/u);
+    expect(after.statement).toBe(before.statement);
+    expect(after.token).not.toBe(before.token);
+  });
 
   it('is another one for another address, also where the sentence only counts them', () => {
     const before = tickOf(four, 1_250n);
