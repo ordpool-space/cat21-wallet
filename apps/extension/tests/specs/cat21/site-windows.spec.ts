@@ -7,7 +7,8 @@ import { test } from '../../fixtures/fixtures';
 import { expectOnlyWindow } from '../../fixtures/test-site';
 
 /**
- * The ways of old Stacks sites into the wallet: each is refused, and none opens a window.
+ * The ways of old Stacks sites into the wallet: a request is refused, an event of the page is not
+ * heard, and none opens a window.
  */
 
 /** On this machine and answered by a route: nothing listens on the port. */

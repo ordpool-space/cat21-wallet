@@ -5,6 +5,7 @@ vi.mock('./leather-notice', () => ({ installLeatherNotice: () => undefined }));
 
 const postMessage = vi.fn();
 const connect = vi.fn(() => ({ onDisconnect: { addListener: () => undefined }, postMessage }));
+let answers: ((message: object) => void)[] = [];
 let shown: ((event: object) => void)[] = [];
 const stopListening: (() => void)[] = [];
 
@@ -12,10 +13,16 @@ beforeEach(async () => {
   vi.resetModules();
   connect.mockClear();
   postMessage.mockClear();
+  answers = [];
   shown = [];
   vi.stubGlobal('requestAnimationFrame', () => 0);
   vi.stubGlobal('chrome', {
-    runtime: { connect, onMessage: { addListener: () => undefined } },
+    runtime: {
+      connect,
+      onMessage: {
+        addListener: (listener: (message: object) => void) => answers.push(listener),
+      },
+    },
     storage: { local: {} },
   });
   const listen = window.addEventListener.bind(window);
@@ -79,4 +86,13 @@ test('hands on a request of request()', () => {
   const request = { jsonrpc: '2.0', id: 'an-id', method: 'getInfo' };
   document.dispatchEvent(new CustomEvent('cat21WalletRequest', { detail: request }));
   expect(postMessage.mock.calls).toEqual([[{ source: 'stacks-wallet', ...request }]]);
+});
+
+test('hands the page an answer of the background, and no other message of it', () => {
+  const toPage = vi.spyOn(window, 'postMessage').mockImplementation(() => undefined);
+  const answered = { jsonrpc: '2.0', id: 'an-id', result: {} };
+  for (const message of [{ source: 'stacks-wallet', method: 'transactionResponse' }, answered]) {
+    answers.forEach(listener => listener(message));
+  }
+  expect(toPage.mock.calls).toEqual([[answered, window.location.origin]]);
 });
