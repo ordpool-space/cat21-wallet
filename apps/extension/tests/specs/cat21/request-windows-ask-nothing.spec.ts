@@ -34,6 +34,7 @@ import { addNetwork } from '../../fixtures/add-network';
 import { connectSite } from '../../fixtures/connected-site';
 import { test } from '../../fixtures/fixtures';
 import { startLoopbackBitcoinApi } from '../../fixtures/loopback-bitcoin-api';
+import { changeStoredState } from '../../fixtures/stored-state';
 
 /**
  * Who learns the addresses of the account before a person approves a request of a
@@ -355,12 +356,10 @@ test.describe('before a request is approved', () => {
         mode: 'regtest',
         bitcoinUrl: `${regtest.url}/api`,
       });
-      await page.evaluate(async () => {
-        const { 'persist:root': root } = await chrome.storage.local.get('persist:root');
-        root.settings = { ...root.settings, isNotificationsEnabled: true };
-        await chrome.storage.local.set({ 'persist:root': root });
-      });
-      await page.goto(`chrome-extension://${extensionId}/index.html`);
+      await changeStoredState(page, extensionId, stored => ({
+        ...stored,
+        settings: { ...stored.settings, isNotificationsEnabled: true },
+      }));
 
       const [worker] = context.serviceWorkers();
       async function followed(): Promise<{ address: string; bitcoinUrl: string }[]> {

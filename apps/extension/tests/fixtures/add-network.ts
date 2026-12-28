@@ -1,4 +1,6 @@
-import type { Page } from '@playwright/test';
+import { type Page, expect } from '@playwright/test';
+
+import { changeStoredState, runningNetworks } from './stored-state';
 
 /** Stores a network in the wallet's list, as its "Add network" page does. */
 export async function addNetwork(
@@ -6,16 +8,17 @@ export async function addNetwork(
   extensionId: string,
   network: { id: string; [field: string]: unknown }
 ) {
-  await page.evaluate(async added => {
-    const stored = await chrome.storage.local.get('persist:root');
-    const root = stored['persist:root'];
-    const { ids = [], entities = {} } = root.networks;
-    root.networks = {
-      ...root.networks,
-      ids: [...ids, added.id],
-      entities: { ...entities, [added.id]: added },
+  await changeStoredState(page, extensionId, stored => {
+    const { ids = [], entities = {} } = stored.networks ?? {};
+    return {
+      ...stored,
+      networks: {
+        ...stored.networks,
+        ids: [...ids, network.id],
+        entities: { ...entities, [network.id]: network },
+      },
     };
-    await chrome.storage.local.set({ 'persist:root': root });
-  }, network);
-  await page.goto(`chrome-extension://${extensionId}/index.html`);
+  });
+  const { ids } = await runningNetworks(page);
+  expect(ids, 'The wallet has to know the network the test added').toContain(network.id);
 }

@@ -5,6 +5,7 @@ import { type Socket, connect } from 'node:net';
 import type { Duplex } from 'node:stream';
 
 import { test } from '../../fixtures/fixtures';
+import { changeStoredState, expectRunningOn } from '../../fixtures/stored-state';
 import { readReceiveAddress } from '../cat21-chain/regtest-harness';
 
 /**
@@ -152,14 +153,12 @@ test.describe('transaction monitor', () => {
       await page.goto(`chrome-extension://${extensionId}/index.html`);
       await onboardingPage.signInWithTestAccount(extensionId);
       // Regtest, with notifications on, as a person would set them.
-      await page.evaluate(async () => {
-        const stored = await chrome.storage.local.get('persist:root');
-        const root = stored['persist:root'];
-        root.networks = { ...root.networks, currentNetworkId: 'sbtcDevenv' };
-        root.settings = { ...root.settings, isNotificationsEnabled: true };
-        await chrome.storage.local.set({ 'persist:root': root });
-      });
-      await page.goto(`chrome-extension://${extensionId}/index.html`);
+      await changeStoredState(page, extensionId, stored => ({
+        ...stored,
+        networks: { ...stored.networks, currentNetworkId: 'sbtcDevenv' },
+        settings: { ...stored.settings, isNotificationsEnabled: true },
+      }));
+      await expectRunningOn(page, 'sbtcDevenv');
 
       // One socket per address: a host other than ordpool's own API has an
       // unknown subscription limit (monitor-sockets.ts).
