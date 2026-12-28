@@ -3293,6 +3293,12 @@ describe('Cat21RpcService.acceptBid', () => {
     });
   });
 
+  describe('a rare sat on the seller’s coin', () => {
+    it.todo('goes to the buyer: the dialog and the click ask for the same tick');
+    it.todo('comes back with the price: nothing to confirm, and the line that says so');
+    it.todo('an agent’s refusal lists the rare sats, and says when there are more');
+  });
+
   describe('acceptBidProceeds: what the dialog says the person receives', () => {
     function validatorPaying(pricePaidSats: number, postageSats = 546, sellerInputValueSats = 546) {
       return vi.fn(

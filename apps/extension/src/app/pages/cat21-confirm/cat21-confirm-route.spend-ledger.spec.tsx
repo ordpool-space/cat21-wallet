@@ -2579,6 +2579,15 @@ describe('a tick before the coins are read again', () => {
   });
 });
 
+describe('a rare sat on the cat’s coin, by hand', () => {
+  it.todo(
+    'a transfer that takes it along: Approve waits for the tick, and nothing is signed before'
+  );
+  it.todo('an accepted bid that takes it along: the same, and the buyer is named');
+  it.todo('a transfer to the own address keeps it: one line, no box, Approve is live');
+  it.todo('an accepted bid that brings it back with the price: one line, no box, Approve is live');
+});
+
 describe('a bid by hand, which the seller finishes and sends', () => {
   const CAT = parseCatId(CAT_ID);
   const coin = { txid: 'aa'.repeat(32), index: 1 };

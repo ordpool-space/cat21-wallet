@@ -3801,6 +3801,12 @@ describe('the end of a call without a window', () => {
   });
 });
 
+describe('an autonomous call for a cat whose coin carries a rare sat', () => {
+  it.todo('a transfer: a refusal that names the sat, nothing signed, nothing booked');
+  it.todo('an accepted bid: a refusal that names the sat, nothing signed, nothing booked');
+  it.todo('no field of the request confirms it');
+});
+
 describe('an autonomous call for a cat whose coin the indexes do not tell about', () => {
   const sentence = `The contents of a coin could not be read just now, so nothing was signed. Try the same request again later. If the coin still cannot be read then, stop: only the person who owns the wallet can decide. What they would have to confirm: I know that the contents of this coin could not be checked, so the cat may not be on it, and whatever is on it goes to the recipient (${BIP84_SECOND_ADDRESS}).`;
   it.each<[string, CatUtxoUnknownCause, () => Promise<CatUtxoContent>]>([
