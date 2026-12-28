@@ -12,8 +12,8 @@ import { readStoredState } from '../../fixtures/stored-state';
  * (`resetWallet`), which brings every setting back to its default,
  * notifications off. It goes through the screens itself: the page object's
  * `signInExistingUser` turns notifications off whatever the default is.
- * Without that, this test fails at teardown with the WebSocket the monitor
- * tried.
+ * With notifications on, this test fails at the setting it reads first, and the
+ * fixture's check at teardown names the WebSocket the monitor tried.
  */
 test('a sign-in through the onboarding screens leaves notifications off', async ({
   page,

@@ -316,6 +316,12 @@ export function makeLedgerTestAccountWalletState(keysToInclude: SupportedBlockch
   };
 }
 
+/**
+ * How long the wallet may take to store a change. A whole test has 30 seconds, and signing in
+ * took up to 12 of them in CI, so a wait that runs out still says what it waited for.
+ */
+const storedWithinMs = 10_000;
+
 export class OnboardingPage {
   constructor(readonly page: Page) {}
 
@@ -360,7 +366,7 @@ export class OnboardingPage {
       .poll(
         async () =>
           (await readStoredState(this.page.context(), id))?.settings?.isNotificationsEnabled,
-        { message: 'The wallet has to store that notifications are off', timeout: 30_000 }
+        { message: 'The wallet has to store that notifications are off', timeout: storedWithinMs }
       )
       .toBe(false);
   }
@@ -444,7 +450,7 @@ export class OnboardingPage {
           const stored = await readStoredState(this.page.context(), id);
           return stored?.chains?.stx?.[fingerprint]?.highestAccountIndex;
         },
-        { message: 'The wallet has to store its highest account index', timeout: 30_000 }
+        { message: 'The wallet has to store its highest account index', timeout: storedWithinMs }
       )
       .toBe(2);
   }
