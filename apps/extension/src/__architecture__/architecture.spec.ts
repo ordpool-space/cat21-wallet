@@ -2399,7 +2399,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
       /<Cat21CostLine\s+model=\{costLineModel\}\s+fiat=\{fiatOf\}\s+onChangeCoin=\{\(\) => setPickerOpen\(true\)\}/
     );
     expect(src).toMatch(
-      /const proceedsModel = describeProceedsLine\(\s*intent,\s*catQuery\.data\?\.value \?\? null,\s*acceptBidProceeds\s*\)/
+      /const proceedsModel = describeProceedsLine\(\s*intent,\s*catReadFailed \? null : \(catQuery\.data\?\.value \?\? null\),\s*acceptBidProceeds\s*\)/
     );
     // An accept's price and seller input come from the service's own validation.
     expect(src).toContain('new Cat21RpcService(deps).acceptBidProceeds(ownIntent)');

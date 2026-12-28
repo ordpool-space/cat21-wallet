@@ -1167,10 +1167,11 @@ function Cat21ConfirmRoute() {
   const costLineModel = describeCostLine(intent, fundingState);
   // An ask or an accept pays the person; their line says what they
   // receive. An ask's seller input is the cat's coin, the value
-  // `resolveCatUtxo` builds the ask on (the same /cat/<id> read).
+  // `resolveCatUtxo` builds the ask on (the same /cat/<id> read). After a failed
+  // read it is not known, whatever an earlier answer said.
   const proceedsModel = describeProceedsLine(
     intent,
-    catQuery.data?.value ?? null,
+    catReadFailed ? null : (catQuery.data?.value ?? null),
     acceptBidProceeds
   );
   function renderCostLine() {

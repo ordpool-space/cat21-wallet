@@ -4806,6 +4806,8 @@ describe('a cat that moved after “My cats” was shown in the same window', ()
   let liesAt = OLD;
   /** What an answer of cat21-ord about the cat waits for. */
   let catAnswer: Promise<void>;
+  /** Whether cat21-ord fails when it is asked about the cat. */
+  let isCatUnread: boolean;
   /** Whether the bitcoin API and the indexes say already that the old coin is spent. */
   let isOldCoinSpent: boolean;
 
@@ -4820,6 +4822,7 @@ describe('a cat that moved after “My cats” was shown in the same window', ()
     }
     if (pathname !== `/cat/${CAT_ID}i0`) throw new Error(`not asked here: ${url}`);
     await catAnswer;
+    if (isCatUnread) throw new Error('no answer');
     return {
       data: {
         id: `${CAT_ID}i0`,
@@ -4858,6 +4861,7 @@ describe('a cat that moved after “My cats” was shown in the same window', ()
     queryClient.clear();
     liesAt = OLD;
     catAnswer = Promise.resolve();
+    isCatUnread = false;
     isOldCoinSpent = true;
     policy({ dailyCapSats: 1_000_000 });
     mocks.coins = [COIN];
@@ -4986,6 +4990,39 @@ describe('a cat that moved after “My cats” was shown in the same window', ()
       30_000
     );
   });
+
+  const SALE_NOT_KNOWN =
+    'What you receive is not known yet, because the cat could not be read. This window tries again by itself, so you can leave it open.';
+  it.each(actions)(
+    '%s says that the cat could not be read, and uses the coin it is on once it can',
+    async (name, request, usedCoin) => {
+      await listedThenMoved();
+      isCatUnread = true;
+      // Nothing else holds the old coin back.
+      isOldCoinSpent = false;
+      const approve = await openDialog(request);
+      const isSale = name === 'an ask';
+      const tryAgain = await screen.findByTestId(
+        isSale ? 'cat21-confirmation-try-again' : 'cat21-funding-notice-try-again',
+        undefined,
+        SETTLED
+      );
+      const reason = screen.getByTestId(
+        isSale ? 'cat21-confirmation-held' : 'cat21-funding-notice-reason'
+      );
+      if (isSale) expect(reason.textContent).toBe(SALE_NOT_KNOWN);
+      else expect(reason.textContent).not.toBe('');
+      expect(approve.hasAttribute('disabled')).toBe(true);
+
+      isCatUnread = false;
+      isOldCoinSpent = true;
+      fireEvent.click(tryAgain);
+      await waitFor(() => expect(approve.hasAttribute('disabled')).toBe(false), SETTLED);
+      fireEvent.click(approve);
+      await waitFor(() => expect(usedCoin()).toBe(NEW), SETTLED);
+    },
+    30_000
+  );
 
   it('Approve waits until the cat is read again, also with an earlier answer at hand', async () => {
     await listedThenMoved();
