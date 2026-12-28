@@ -3930,7 +3930,7 @@ describe('an autonomous call for a cat whose coin carries a rare sat', () => {
 
   it.each(calls)(
     '%s of more rare sats than a scan lists: a refusal that says so, nothing signed, nothing booked',
-    async (_name, call) => {
+    async (_name, call, where) => {
       const refusal = await refusalOf(call(MORE_THAN_LISTED.value), MORE_THAN_LISTED);
       expect(refusal).toMatchObject({
         reason: 'cat-utxo-refused',
@@ -3939,6 +3939,15 @@ describe('an autonomous call for a cat whose coin carries a rare sat', () => {
       expect(refusal.catUtxoRefused?.rareSats).toHaveLength(1_000);
       expect(keepNumbersOnOneLine(refusal.detail ?? '')).toContain(
         keepNumbersOnOneLine('more than 1 000 rare sats')
+      );
+      // The confirmation it names is the box a person finds in the wallet.
+      expect(refusal.detail).toMatch(
+        /^This needs a confirmation by the person who owns the wallet/u
+      );
+      expect(keepNumbersOnOneLine(refusal.detail ?? '')).toContain(
+        keepNumbersOnOneLine(
+          `I know that this coin carries more than 1 000 rare sats, and whatever of them leaves ${where} (`
+        )
       );
     }
   );

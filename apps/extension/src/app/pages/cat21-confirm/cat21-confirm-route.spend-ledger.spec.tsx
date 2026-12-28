@@ -2594,12 +2594,12 @@ describe('a rare sat on the cat’s coin, by hand', () => {
     const start = FIRST_OF_BLOCK - offset;
     coinOf([[start, start + COIN_SATS]]);
   }
-  /** They answer with the first sats of 1,100 blocks, more than a scan lists, behind 100 common ones. */
-  function moreThanAScanLists() {
+  /** They answer with the first sats of 1,100 blocks from `first`, more than a scan lists, behind 100 common ones. */
+  function moreThanAScanLists(first = 2) {
     coinOf([
       [FIRST_OF_BLOCK + 1_000, FIRST_OF_BLOCK + 1_100],
       ...Array.from({ length: 1_100 }, (_, i): [number, number] => {
-        const sat = (i + 2) * 5_000_000_000;
+        const sat = (i + first) * 5_000_000_000;
         return [sat, sat + 9];
       }),
     ]);
@@ -2730,15 +2730,25 @@ describe('a rare sat on the cat’s coin, by hand', () => {
     30_000
   );
 
+  /** The box of a coin with more rare sats than a scan lists, once it is there. */
+  async function boxOfMoreThanListed(where: string) {
+    const box = await screen.findByTestId('cat21-asset-consent-checkbox', undefined, SETTLED);
+    expect(box).toHaveProperty('checked', false);
+    expect(screen.getByTestId('cat21-asset-consent-statement').textContent).toBe(
+      keepNumbersOnOneLine(
+        `I know that this coin carries more than 1 000 rare sats, and whatever of them leaves goes to ${where}.`
+      )
+    );
+    return box;
+  }
+
   it.each(leaving)(
-    '%s of more rare sats than a scan lists: no box, and Approve is held',
-    async (_name, request) => {
+    '%s of more rare sats than a scan lists: Approve waits for the tick that says so, and nothing is signed before',
+    async (_name, request, where) => {
       moreThanAScanLists();
       await open(request());
-      const unread = await screen.findByTestId('cat21-asset-consent-unread', undefined, SETTLED);
-      expect(unread.textContent).toBe(
-        'This coin could not be read, so it cannot be moved safely. Try again.'
-      );
+      const box = await boxOfMoreThanListed(where);
+      expect(document.body.textContent).not.toContain('could not be read');
       expect(screen.getByTestId('cat21-cat-unit-confirm').textContent).toContain(
         keepNumbersOnOneLine(
           'This coin also carries more than 1 000 rare sats. Moving it would move them too.'
@@ -2751,10 +2761,85 @@ describe('a rare sat on the cat’s coin, by hand', () => {
       const listed = screen.getAllByTestId('cat21-cat-unit-count-row');
       expect(listed).toHaveLength(1_000);
       expect(listed[0].textContent).toBe(keepNumbersOnOneLine('Uncommon sat from block 2'));
-      expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
       expect(screen.queryByTestId('cat21-cat-unit-stays')).toBeNull();
-      // Every read is in, so only what cannot be listed holds it.
+      // Every read is in, so only the tick is missing.
       await everythingButTheLedgerIn();
+      expect(isHeld()).toBe(true);
+
+      fireEvent.click(box);
+      await waitFor(() => expect(isHeld()).toBe(false), SETTLED);
+      fireEvent.click(box);
+      expect(isHeld()).toBe(true);
+      fireEvent.click(approve());
+      await everythingButTheLedgerIn();
+      expect(mocks.ledger?.request).toMatchObject({ kind: 'spent-today' });
+      expect(mocks.sign).not.toHaveBeenCalled();
+
+      fireEvent.click(box);
+      await waitFor(() => expect(isHeld()).toBe(false), SETTLED);
+      await signsOnClick();
+    },
+    30_000
+  );
+
+  it.each(leaving)(
+    '%s whose coin reads differently after the tick: the tick does not count, nothing booked or signed',
+    async (_name, request, where) => {
+      moreThanAScanLists();
+      await open(request());
+      fireEvent.click(await boxOfMoreThanListed(where));
+      await waitFor(() => expect(isHeld()).toBe(false), SETTLED);
+      moreThanAScanLists(3);
+      fireEvent.click(approve());
+      expect(
+        await screen.findByText(
+          /^What goes along with this transaction changed after you confirmed it\./u,
+          undefined,
+          SETTLED
+        )
+      ).toBeDefined();
+      expect(mocks.ledger?.request).toMatchObject({ kind: 'spent-today' });
+      expect(mocks.sign).not.toHaveBeenCalled();
+    },
+    30_000
+  );
+
+  // An accept of a coin nobody could read is confirmed as such, by a box of its own.
+  const unread: [string, () => Partial<RouteMocks['request']>, string, string[]][] = [
+    [
+      'a transfer',
+      () => ({ catId: CAT_ID }),
+      'This coin could not be read (the index answered 503), so it cannot be moved safely. Try again.',
+      [],
+    ],
+    [
+      'an accepted bid',
+      () => ({ bid: bidToAccept({}, COIN_SATS) }),
+      'This coin could not be read, so we cannot say what is on it. Try again, or confirm below.',
+      [
+        `I know that the contents of this coin could not be checked, and whatever is on it goes to the buyer (${RECIPIENT}).`,
+      ],
+    ],
+  ];
+  it.each(unread)(
+    '%s whose coin no index answers for: told as unread, never with a count, and Approve is held',
+    async (_name, request, sentence, ticks) => {
+      vi.stubGlobal('fetch', () => Promise.resolve(new Response('busy', { status: 503 })));
+      await open(request());
+      await waitFor(
+        () => expect(document.body.textContent).toContain(keepNumbersOnOneLine(sentence)),
+        SETTLED
+      );
+      await waitFor(
+        () =>
+          expect(
+            screen
+              .queryAllByTestId('cat21-asset-consent-statement')
+              .map(({ textContent }) => textContent)
+          ).toEqual(ticks),
+        SETTLED
+      );
+      expect(document.body.textContent).not.toMatch(/rare\ssats/u);
       expect(isHeld()).toBe(true);
       fireEvent.click(approve());
       await everythingButTheLedgerIn();
@@ -2762,10 +2847,6 @@ describe('a rare sat on the cat’s coin, by hand', () => {
       expect(mocks.sign).not.toHaveBeenCalled();
     },
     30_000
-  );
-
-  it.todo(
-    'a transfer or an accepted bid whose coin reads differently after the tick: nothing signed'
   );
 
   it('a transfer of more rare sats than a scan lists to the own address: one line, no box, Approve is live', async () => {

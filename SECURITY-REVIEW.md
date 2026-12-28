@@ -289,8 +289,9 @@ HTTP (all I/O is stdio framing).
   own sat included → a transfer and the seller's accept refuse it before
   signing (`cat-utxo-refused`, the sats in `rareSats`), unless a person in
   the popup's manual dialog ticked the SDK's confirmation, which names the
-  sat and where it goes. An agent never confirms. A coin with more rare sats
-  than the scan lists gets no confirmation, so it stays refused. A rare sat
+  sat and where it goes. An agent never confirms. For a coin with more rare sats
+  than the scan lists, the confirmation says "more than" the listed ones and
+  where whatever leaves goes; a coin that was not read gets none. A rare sat
   that stays with the wallet is told in one line and refuses nothing; a buy
   and an ask do not name it.
 

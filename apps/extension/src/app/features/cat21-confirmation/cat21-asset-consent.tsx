@@ -3,10 +3,13 @@ import type { AssetConsent, AssetConsentRequest, CoinLinkFor } from 'ordpool-sdk
 
 import { Cat21SentenceCounts } from './cat21-counted-list';
 import { ConsentBox } from './consent-box';
-import { countsEverything, unreadCoinSentence } from './counted-assets';
+import { canBeConfirmed, unreadCoinSentence } from './counted-assets';
 
 interface Cat21AssetConsentProps {
-  request: Pick<AssetConsentRequest, 'token' | 'outpoint' | 'statementDetails'>;
+  request: Pick<
+    AssetConsentRequest,
+    'token' | 'outpoint' | 'statementDetails' | 'moreRareSats' | 'unchecked'
+  >;
   linkFor: CoinLinkFor;
   consents: readonly AssetConsent[];
   onChange(consents: AssetConsent[]): void;
@@ -18,8 +21,9 @@ interface Cat21AssetConsentProps {
  * changed what is built) shows unticked again.
  *
  * The list behind every count of the statements stands above the box, so what
- * is ticked can be looked up first. A count without its whole list gets no box:
- * nobody can say what would leave, so the coin reads as one that was not read.
+ * is ticked can be looked up first. Of more rare sats than the scan lists, the listed
+ * ones stand there and the statement says "more than". Any other count without its
+ * whole list gets no box (`canBeConfirmed`): the coin reads as one that was not read.
  */
 export function Cat21AssetConsent({
   request,
@@ -27,7 +31,7 @@ export function Cat21AssetConsent({
   consents,
   onChange,
 }: Cat21AssetConsentProps) {
-  if (!countsEverything(request.statementDetails)) {
+  if (!canBeConfirmed(request)) {
     return (
       <styled.p textStyle="body.02" data-testid="cat21-asset-consent-unread">
         {unreadCoinSentence(request.outpoint)}

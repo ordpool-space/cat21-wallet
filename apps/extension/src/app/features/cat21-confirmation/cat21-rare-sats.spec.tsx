@@ -168,6 +168,10 @@ const BOX = 'cat21-asset-consent-checkbox';
 function goesToBuyer(what: string) {
   return keepNumbersOnOneLine(`I know that ${what} (${BUYER}).`);
 }
+/** What is ticked for more rare sats than the scan lists. */
+const MORE_THAN_LISTED_GO = goesToBuyer(
+  'this coin carries more than 1 000 rare sats, and whatever of them leaves goes to the buyer'
+);
 
 afterEach(() => {
   cleanup();
@@ -215,24 +219,59 @@ describe('what the dialog lists on a coin that needs a confirmation', () => {
     expect(isApproveHeld()).toBe(false);
   });
 
-  it('more rare sats than the scan lists: "more than N rare sats", and no box', async () => {
-    await openDialog({ satRanges: firstSatsOf(1_100) });
-    expect(screen.getByTestId('cat21-cat-unit-confirm').textContent).toContain(
-      keepNumbersOnOneLine(
-        'This coin also carries more than 1 000 rare sats. Moving it would move them too.'
-      )
-    );
-    expect(textsOf('cat21-cat-unit-count')).toEqual([
-      expect.stringContaining(keepNumbersOnOneLine('More than 1 000 rare sats')),
+  it('as many rare sats as the scan lists: the box counts all of them', async () => {
+    await openDialog({ satRanges: firstSatsOf(1_000) });
+    expect(textsOf('cat21-cat-unit-count-label')).toEqual([
+      keepNumbersOnOneLine('1 000 rare sats'),
     ]);
-    // Nobody can list what leaves, so there is nothing to tick.
-    expect(screen.queryByTestId(BOX)).toBeNull();
+    expect(textsOf('cat21-asset-consent-statement')).toEqual([
+      goesToBuyer('1 000 rare sats on this coin go to the buyer'),
+    ]);
     expect(isApproveHeld()).toBe(true);
+    fireEvent.click(screen.getByTestId(BOX));
+    expect(isApproveHeld()).toBe(false);
   });
 
-  it.todo('as many rare sats as the scan lists: the box counts 1 000 of them');
-  it.todo('one more than the scan lists: the box says more than 1 000 rare sats');
-  it.todo('more rare sats than the scan lists and an inscription: the box names both');
+  it.each([1_001, 1_100])(
+    '%i rare sats, more than the scan lists: "more than N rare sats", and the box says so',
+    async count => {
+      const onApprove = await openDialog({ satRanges: firstSatsOf(count) });
+      expect(screen.getByTestId('cat21-cat-unit-confirm').textContent).toContain(
+        keepNumbersOnOneLine(
+          'This coin also carries more than 1 000 rare sats. Moving it would move them too.'
+        )
+      );
+      expect(textsOf('cat21-cat-unit-count')).toEqual([
+        expect.stringContaining(keepNumbersOnOneLine('More than 1 000 rare sats')),
+      ]);
+      expect(document.body.textContent).not.toContain('could not be read');
+      expect(textsOf('cat21-asset-consent-statement')).toEqual([MORE_THAN_LISTED_GO]);
+      expect(screen.getAllByTestId('cat21-asset-consent-count-row')).toHaveLength(1_000);
+      expect(screen.getByTestId(BOX)).toHaveProperty('checked', false);
+      expect(isApproveHeld()).toBe(true);
+      fireEvent.click(screen.getByTestId('cat21-confirmation-approve'));
+      expect(onApprove).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByTestId(BOX));
+      expect(isApproveHeld()).toBe(false);
+      fireEvent.click(screen.getByTestId(BOX));
+      expect(isApproveHeld()).toBe(true);
+    }
+  );
+
+  it('more rare sats than the scan lists beside a rune: the box names both', async () => {
+    await openDialog({
+      satRanges: firstSatsOf(1_001),
+      runes: { 'UNCOMMON•GOODS': { amount: 2500, divisibility: 0, symbol: null } },
+    });
+    const statements = textsOf('cat21-asset-consent-statement');
+    expect(statements).toHaveLength(2);
+    expect(statements[0]).toContain('UNCOMMON•GOODS');
+    expect(statements[1]).toBe(MORE_THAN_LISTED_GO);
+    expect(isApproveHeld()).toBe(true);
+    fireEvent.click(screen.getByTestId(BOX));
+    expect(isApproveHeld()).toBe(false);
+  });
 });
 
 describe('a rare sat that stays with the wallet', () => {

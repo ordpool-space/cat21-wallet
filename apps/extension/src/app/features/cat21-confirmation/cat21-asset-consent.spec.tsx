@@ -13,6 +13,7 @@ import {
   Network,
   assetConsentRequest,
   consentGiven,
+  keepNumbersOnOneLine,
   normalizeInscriptionId,
   parseCatId,
 } from 'ordpool-sdk/core';
@@ -295,27 +296,83 @@ describe('a request that counts', () => {
     expect(approve().hasAttribute('disabled')).toBe(false);
   });
 
-  it('without the whole list there is no box: the coin reads as one that was not read, and stays', async () => {
-    const request = assetConsentRequest({
-      ...input,
-      items: [],
-      moreRareSats: {
-        items: [{ kind: 'rare-sat', id: '5000000000', name: 'Rare sat 5000000000', link: null }],
-        destinations: [output('recipient', 0)],
-      },
-    });
+  const RARE_SAT: NamedAsset = {
+    kind: 'rare-sat',
+    id: '5000000000',
+    name: 'Rare sat 5000000000',
+    link: null,
+  };
+  const moreThanListed = { items: [RARE_SAT], destinations: [output('recipient', 0)] };
+
+  it('more rare sats than are listed: the listed ones stand above the box, which says "more than"', async () => {
+    const request = assetConsentRequest({ ...input, items: [], moreRareSats: moreThanListed });
     expect(request.statementDetails[0].counts[0].complete).toBe(false);
     await renderTransfer(request);
-    expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
-    expect(screen.getByTestId('cat21-asset-consent-unread').textContent).toBe(
-      'This coin could not be read, so it cannot be moved safely. Try again.'
-    );
+    expect(screen.queryByTestId('cat21-asset-consent-unread')).toBeNull();
+    expect(statements()).toEqual([
+      keepNumbersOnOneLine(
+        `I know that this coin carries more than 1 rare sat, and whatever of them leaves goes to the recipient (${RECIPIENT}).`
+      ),
+    ]);
+    const [label] = screen.getAllByTestId('cat21-asset-consent-count-label');
+    expect(isBefore(label, box())).toBe(true);
+    expect(box()).toHaveProperty('checked', false);
     expect(approve().hasAttribute('disabled')).toBe(true);
+    fireEvent.click(box());
+    expect(approve().hasAttribute('disabled')).toBe(false);
   });
 
-  it.todo('a coin nobody could read that counts more than it lists: no box, and it stays');
-  it.todo('more rare sats of which none is listed: no box, and it stays');
-  it.todo('an open count of anything but rare sats: no box, and it stays');
+  const open: [string, AssetConsentRequest][] = [
+    [
+      'a coin nobody could read that counts more than it lists',
+      assetConsentRequest({
+        ...input,
+        items: [],
+        moreRareSats: moreThanListed,
+        unchecked: { destinations: [output('recipient', 0)], known: [] },
+      }),
+    ],
+    [
+      'more rare sats of which none is listed',
+      assetConsentRequest({
+        ...input,
+        items: [],
+        moreRareSats: { ...moreThanListed, items: [] },
+      }),
+    ],
+    ['an open count of anything but rare sats', withAnOpenCount('inscription')],
+    [
+      'more rare sats the request itself does not speak of',
+      {
+        ...assetConsentRequest({ ...input, items: [], moreRareSats: moreThanListed }),
+        moreRareSats: null,
+      },
+    ],
+  ];
+  /** The request for more rare sats than are listed, with a second count that is open too. */
+  function withAnOpenCount(kind: NamedAsset['kind']): AssetConsentRequest {
+    const request = assetConsentRequest({ ...input, moreRareSats: moreThanListed });
+    return {
+      ...request,
+      statementDetails: request.statementDetails.map(statement => ({
+        ...statement,
+        counts: statement.counts.map(count =>
+          count.kind === kind ? { ...count, complete: false } : count
+        ),
+      })),
+    };
+  }
+  it.each(open)(
+    '%s: no box, the coin reads as one that was not read, and stays',
+    async (_name, request) => {
+      await renderTransfer(request);
+      expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+      expect(screen.getByTestId('cat21-asset-consent-unread').textContent).toBe(
+        'This coin could not be read, so it cannot be moved safely. Try again.'
+      );
+      expect(approve().hasAttribute('disabled')).toBe(true);
+    }
+  );
 
   it('is confirmed only by its own token: the one of the first form of tokens gives nothing', () => {
     const request = transferRequest();

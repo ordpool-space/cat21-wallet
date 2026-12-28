@@ -1,4 +1,5 @@
 import {
+  type AssetConsentRequest,
   CatUtxoRefusedError,
   NAMED_ONE_BY_ONE_MAX,
   type ToldSentence,
@@ -8,6 +9,23 @@ import {
 /** Whether every count in the sentences comes with its whole list (`SentenceCount.complete`). */
 export function countsEverything(sentences: readonly ToldSentence[]): boolean {
   return sentences.every(sentence => sentence.counts.every(count => count.complete));
+}
+
+/**
+ * Whether a person can confirm what leaves with the cat's coin. Every count comes with
+ * its whole list, or the coin was read and carries more rare sats than the scan lists:
+ * then the statement says "more than" the ones listed, and where the rest goes too.
+ */
+export function canBeConfirmed({
+  statementDetails,
+  moreRareSats,
+  unchecked,
+}: Pick<AssetConsentRequest, 'statementDetails' | 'moreRareSats' | 'unchecked'>): boolean {
+  if (countsEverything(statementDetails)) return true;
+  if (unchecked !== null || moreRareSats === null || moreRareSats.items.length === 0) return false;
+  return statementDetails.every(({ counts }) =>
+    counts.every(({ complete, kind }) => complete || kind === 'rare-sat')
+  );
 }
 
 /** The SDK's sentence for a coin nobody could read, without a way to confirm it. */
