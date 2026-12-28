@@ -3,10 +3,6 @@ import { useDispatch, useSelector } from 'react-redux';
 import { uiActions } from './ui.actions';
 import { selectHasSwitched, selectLoadingState } from './ui.selectors';
 
-export enum LoadingKeys {
-  SUBMIT_STACKS_TRANSACTION = 'loading/SUBMIT_STACKS_TRANSACTION',
-}
-
 export function useLoading(key: string) {
   const loadingState = useSelector(selectLoadingState);
   const dispatch = useDispatch();

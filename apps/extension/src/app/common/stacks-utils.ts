@@ -4,7 +4,7 @@ import BigNumber from 'bignumber.js';
 import { STX_DECIMALS } from '@leather.io/constants';
 import type { NetworkConfiguration } from '@leather.io/models';
 import { contractPrincipalSchema, principalSchema } from '@leather.io/stacks';
-import { initBigNumber, microStxToStx } from '@leather.io/utils';
+import { microStxToStx } from '@leather.io/utils';
 
 import { isValidUrl } from '@shared/utils/urls';
 
@@ -34,11 +34,6 @@ export function stacksValue({
   }${withTicker ? ' STX' : ''}`;
 }
 
-export function ftUnshiftDecimals(value: number | string | BigNumber, decimals: number) {
-  const amount = initBigNumber(value);
-  return amount.shiftedBy(decimals).toString(10);
-}
-
 function extractAddressFromStacksPrincipal(principal: string) {
   if (contractPrincipalSchema.safeParse(principal).success) {
     return principal.split('.')[0];
@@ -46,10 +41,12 @@ function extractAddressFromStacksPrincipal(principal: string) {
   return principal;
 }
 
+/** @knipignore -- pinned by stacks-utils.spec.ts */
 export function validateStacksAddress(stacksAddress: string): boolean {
   return principalSchema.safeParse(stacksAddress).success;
 }
 
+/** @knipignore -- pinned by stacks-utils.spec.ts */
 export function validateAddressChain(address: string, currentNetwork: NetworkConfiguration) {
   if (!principalSchema.safeParse(address).success) {
     return false;

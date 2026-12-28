@@ -90,22 +90,17 @@ export enum RouteUrls {
   Unlock = '/unlock',
 
   // Modal routes
-  EditNonce = 'edit-tx-nonce',
   SignOutConfirm = 'sign-out',
   // Send crypto asset routes
   SendCryptoAsset = '/send',
   SendCryptoAssetForm = '/send/:symbol',
-  SendSip10Form = '/send/:symbol/:contractId',
   SendCryptoAssetFormRecipientAccounts = 'recipient-accounts',
   SendCryptoAssetFormRecipientBns = 'recipient-bns',
   SendBtcChooseFee = '/send/btc/choose-fee',
   SendBtcError = '/send/btc/error',
   SendBtcConfirmation = '/send/btc/confirm',
   SendBtcDisabled = '/send/btc/disabled',
-  SendStxConfirmation = '/send/stx/confirm',
-  SendStacksSip10Confirmation = '/send/:symbol/confirm',
   SentBtcTxSummary = '/sent/btc/:txId',
-  SentStxTxSummary = '/sent/:symbol/:txid',
 
   // Request routes bitcoin
   RpcGetAddresses = '/get-addresses',

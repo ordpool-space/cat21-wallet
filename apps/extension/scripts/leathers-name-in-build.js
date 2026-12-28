@@ -16,7 +16,6 @@ const realLeather = 'speaks of the real Leather, and means it';
 const provider = 'the name sites find the provider of Leather by, which this wallet answers to';
 const host = 'a host name or a link target, no text on a screen';
 const internal = 'an internal name, no screen shows it';
-const stacks = 'goes with the Stacks removal';
 const website = "content of Leather's website, in the bundle through a package, on no screen";
 const sdk = 'a text of ordpool-sdk on other wallets, for sites';
 const signIn = "the message Leather's sign-in signs, not used by this wallet";
@@ -61,11 +60,6 @@ const exceptions = [
   ['https://leather.gitbook.io/developers', host, { pages: 1, background: 1 }],
   [/^https:\/\/chromewebstore\.google\.com\/detail\/leather\//u, host, { pages: 1, background: 1 }],
   ['https://leather.quicknode-ipfs.com/ipfs/', host, { pages: 1, background: 1 }],
-  [
-    /^https:\/\/leather\.gitbook\.io\/guides(?:\/transactions\/(?:fees|nonces))?$/u,
-    stacks,
-    { pages: 3, background: 1 },
-  ],
   ['https://app.leather.io/support', website, { pages: 1 }],
   ['Leather Lounge', website, { pages: 1 }],
   [/^Sign in to Leather\b/u, signIn, { pages: 2, background: 2 }],
@@ -80,7 +74,7 @@ const exceptions = [
   [
     /^(?:X-Partner|x-partner|set|stringAsciiCV): Leather$/u,
     'the client in a request',
-    { pages: 4, background: 2 },
+    { pages: 3, background: 2 },
   ],
   [/^(?:prefix|a name of an enum): leather$/iu, internal, { pages: 9, background: 6 }],
   ['Leather API (', internal, { pages: 1, background: 1 }],

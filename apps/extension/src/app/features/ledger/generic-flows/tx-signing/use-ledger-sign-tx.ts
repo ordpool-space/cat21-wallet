@@ -1,6 +1,5 @@
 import { useState } from 'react';
 
-import StacksApp from '@zondax/ledger-stacks';
 import BitcoinApp from 'ledger-bitcoin';
 
 import type { SupportedBlockchains } from '@leather.io/models';
@@ -15,32 +14,29 @@ import {
   checkLockedDeviceError,
   useLedgerResponseState,
 } from '../../utils/generic-ledger-utils';
-import { StacksAppVersion } from '../../utils/stacks-ledger-utils';
 
-interface UseLedgerSignTxArgs<App extends BitcoinApp | StacksApp> {
+interface UseLedgerSignTxArgs {
   chain: SupportedBlockchains;
   isAppOpen({ name }: { name: string }): boolean;
-  getAppVersion(app: App): Promise<StacksAppVersion> | Promise<BitcoinAppVersion>;
-  connectApp(): Promise<App>;
-  passesAdditionalVersionCheck?(appVersion: StacksAppVersion | BitcoinAppVersion): Promise<boolean>;
+  getAppVersion(app: BitcoinApp): Promise<BitcoinAppVersion>;
+  connectApp(): Promise<BitcoinApp>;
   onSuccess?(): void;
-  signTransactionWithDevice(app: App): Promise<void>;
+  signTransactionWithDevice(app: BitcoinApp): Promise<void>;
 }
 
-export function useLedgerSignTx<App extends StacksApp | BitcoinApp>({
+export function useLedgerSignTx({
   chain,
   isAppOpen,
   getAppVersion,
   connectApp,
   onSuccess,
   signTransactionWithDevice,
-  passesAdditionalVersionCheck,
-}: UseLedgerSignTxArgs<App>) {
+}: UseLedgerSignTxArgs) {
   const [outdatedAppVersionWarning, setAppVersionOutdatedWarning] = useState(false);
   const [latestDeviceResponse, setLatestDeviceResponse] = useLedgerResponseState();
   const [awaitingDeviceConnection, setAwaitingDeviceConnection] = useState(false);
   const ledgerNavigate = useLedgerNavigate();
-  async function checkCorrectAppIsOpenWithFailState(app: App) {
+  async function checkCorrectAppIsOpenWithFailState(app: BitcoinApp) {
     // Show checking version page immediately
     void ledgerNavigate.toCheckingAppVersion();
     await delay(500);
@@ -50,14 +46,6 @@ export function useLedgerSignTx<App extends StacksApp | BitcoinApp>({
       setAwaitingDeviceConnection(false);
       throw new Error(LedgerConnectionErrors.AppNotOpen);
     }
-
-    const passedAdditionalVersionCheck = await passesAdditionalVersionCheck?.(response);
-    if (passedAdditionalVersionCheck === false) {
-      // Version check failed, navigation handled in passesAdditionalVersionCheck
-      // Return null to signal that we should not continue
-      return null;
-    }
-    return response;
   }
 
   async function signTransactionImpl() {
@@ -66,14 +54,7 @@ export function useLedgerSignTx<App extends StacksApp | BitcoinApp>({
       setLatestDeviceResponse({ deviceLocked: false } as any);
       setAwaitingDeviceConnection(true);
       app = await connectApp();
-      const versionCheckResult = await checkCorrectAppIsOpenWithFailState(app);
-
-      // If version check failed, return early (navigation already handled)
-      if (versionCheckResult === null) {
-        setAwaitingDeviceConnection(false);
-        return;
-      }
-
+      await checkCorrectAppIsOpenWithFailState(app);
       setAwaitingDeviceConnection(false);
       void ledgerNavigate.toConnectionSuccessStep(chain);
       await delay(1250);

@@ -1,14 +1,9 @@
 import Transport from '@ledgerhq/hw-transport-webusb';
-import {
-  AddressVersion,
-  SingleSigSpendingCondition,
-  createMessageSignature,
-  deserializeTransaction,
-} from '@stacks/transactions';
+import { AddressVersion } from '@stacks/transactions';
 import StacksApp, { LedgerError, ResponseVersion } from '@zondax/ledger-stacks';
 import { compare } from 'compare-versions';
 
-import { makeStxDerivationPath, stxDerivationWithAccount } from '@leather.io/stacks';
+import { makeStxDerivationPath } from '@leather.io/stacks';
 
 import {
   LEDGER_APPS_MAP,
@@ -51,19 +46,6 @@ export async function getStacksAppVersion(app: StacksApp): Promise<StacksAppVers
     throw new Error(appVersion.errorMessage);
   }
   return { name: LEDGER_APPS_MAP.STACKS, chain: 'stacks' as const, ...appVersion };
-}
-
-export function signLedgerStacksTransaction(app: StacksApp) {
-  return async (payload: Buffer, accountIndex: number) =>
-    app.sign(stxDerivationWithAccount.replace('{account}', accountIndex.toString()), payload);
-}
-
-export function signStacksTransactionWithSignature(transaction: string, signatureVRS: Buffer) {
-  const deserializedTx = deserializeTransaction(transaction);
-  const spendingCondition = createMessageSignature(signatureVRS.toString('hex'));
-  (deserializedTx.auth.spendingCondition as SingleSigSpendingCondition).signature =
-    spendingCondition;
-  return deserializedTx;
 }
 
 export function isStacksLedgerAppClosed(response: ResponseVersion) {

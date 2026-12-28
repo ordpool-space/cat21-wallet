@@ -63,9 +63,7 @@ const svgNamespace = 'http://www.w3.org/2000/svg';
 
 /** Pages a click opens in a tab, or a link a site is told about. The wallet asks none of them. */
 const linksThatOpenATab = [
-  'apps/extension/src/app/components/fees-row/components/fees-row.layout.tsx https://leather.gitbook.io/guides/transactions/fees',
   'apps/extension/src/app/components/generic-error/generic-error.layout.tsx https://wallet.hiro.so/wallet-faq/where-can-i-find-support-for-the-stacks-wallet',
-  'apps/extension/src/app/features/dialogs/edit-nonce-dialog/edit-nonce-dialog.tsx https://leather.gitbook.io/guides/transactions/nonces',
   'apps/extension/src/app/features/dialogs/taproot-utxo-warning-dialog/taproot-utxo-warning-dialog.tsx https://github.com/ordpool-space/cat21-wallet/issues',
   'apps/extension/src/app/features/ledger/generic-steps/unsupported-browser/unsupported-browser.layout.tsx https://www.google.com/chrome/',
   'apps/extension/src/app/features/ledger/generic-steps/unsupported-browser/unsupported-browser.layout.tsx https://brave.com/download/',
@@ -84,7 +82,6 @@ const linksThatOpenATab = [
   'packages/constants/src/index.ts https://bns.one/',
   'packages/constants/src/index.ts https://app.stacks.co/reclaim?depositTxId=',
   'packages/constants/src/index.ts https://bitcoinfees.earn.com/',
-  'packages/constants/src/index.ts https://leather.gitbook.io/guides/transactions/fees',
   'packages/constants/src/index.ts https://leather.io/contact',
   'packages/constants/src/index.ts https://app.leather.io',
   'packages/constants/src/index.ts https://btc.us/',

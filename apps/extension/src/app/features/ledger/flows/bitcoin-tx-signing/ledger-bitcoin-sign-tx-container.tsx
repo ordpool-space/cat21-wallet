@@ -4,7 +4,6 @@ import { Route, useLocation } from 'react-router';
 import { bytesToHex } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
 import { hexToBytes } from '@stacks/common';
-import BitcoinApp from 'ledger-bitcoin';
 import get from 'lodash.get';
 
 import { delay, isError } from '@leather.io/utils';
@@ -75,74 +74,72 @@ function LedgerSignBitcoinTxContainer() {
 
   const chain = 'bitcoin';
 
-  const { signTransaction, latestDeviceResponse, awaitingDeviceConnection } =
-    useLedgerSignTx<BitcoinApp>({
-      chain,
-      isAppOpen: isBitcoinAppOpen({ network: network.chain.bitcoin.mode }),
-      getAppVersion: getBitcoinAppVersion,
-      connectApp: connectLedgerBitcoinApp(network.chain.bitcoin.mode),
-      async signTransactionWithDevice(bitcoinApp) {
-        if (!inputsToSign) {
-          void ledgerNavigate.cancelLedgerAction();
-          toast.error('No input signing config defined');
-          return;
-        }
+  const { signTransaction, latestDeviceResponse, awaitingDeviceConnection } = useLedgerSignTx({
+    chain,
+    isAppOpen: isBitcoinAppOpen({ network: network.chain.bitcoin.mode }),
+    getAppVersion: getBitcoinAppVersion,
+    connectApp: connectLedgerBitcoinApp(network.chain.bitcoin.mode),
+    async signTransactionWithDevice(bitcoinApp) {
+      if (!inputsToSign) {
+        void ledgerNavigate.cancelLedgerAction();
+        toast.error('No input signing config defined');
+        return;
+      }
 
-        void ledgerNavigate.toDeviceBusyStep('Verifying public key on Ledger…');
+      void ledgerNavigate.toDeviceBusyStep('Verifying public key on Ledger…');
 
-        void ledgerNavigate.toConnectionSuccessStep('bitcoin');
+      void ledgerNavigate.toConnectionSuccessStep('bitcoin');
+      await delay(1200);
+      if (!unsignedTransaction) throw new Error('No unsigned tx');
+
+      void ledgerNavigate.toAwaitingDeviceOperation({ hasApprovedOperation: false });
+
+      try {
+        const btcTx = descriptor
+          ? await signLedgerDescriptor(
+              bitcoinApp,
+              unsignedTransaction.toPSBT(),
+              descriptor,
+              inputsToSign
+            )
+          : await signLedger(bitcoinApp, unsignedTransaction.toPSBT(), inputsToSign);
+
+        if (!btcTx || !unsignedTransactionRaw) throw new Error('No tx returned');
+        void ledgerNavigate.toAwaitingDeviceOperation({ hasApprovedOperation: true });
         await delay(1200);
-        if (!unsignedTransaction) throw new Error('No unsigned tx');
-
-        void ledgerNavigate.toAwaitingDeviceOperation({ hasApprovedOperation: false });
-
-        try {
-          const btcTx = descriptor
-            ? await signLedgerDescriptor(
-                bitcoinApp,
-                unsignedTransaction.toPSBT(),
-                descriptor,
-                inputsToSign
-              )
-            : await signLedger(bitcoinApp, unsignedTransaction.toPSBT(), inputsToSign);
-
-          if (!btcTx || !unsignedTransactionRaw) throw new Error('No tx returned');
-          void ledgerNavigate.toAwaitingDeviceOperation({ hasApprovedOperation: true });
-          await delay(1200);
-          appEvents.publish('ledgerBitcoinTxSigned', {
-            signedPsbt: btcTx,
-            unsignedPsbt: unsignedTransactionRaw,
+        appEvents.publish('ledgerBitcoinTxSigned', {
+          signedPsbt: btcTx,
+          unsignedPsbt: unsignedTransactionRaw,
+        });
+      } catch (e) {
+        logger.error('Unable to sign tx with ledger', e);
+        ledgerAnalytics.transactionSignedOnLedgerRejected();
+        // Descriptor signing is awaited by the rpc popup, which owns the error
+        // UI and the dApp response. Settle that promise with the error rather
+        // than leaving it to hang forever. Other flows keep the standard
+        // on-device rejection screen.
+        if (descriptor) {
+          appEvents.publish('ledgerBitcoinTxSigningCancelled', {
+            unsignedPsbt: unsignedTransactionRaw ?? '',
+            error: isError(e) ? e.message : undefined,
           });
-        } catch (e) {
-          logger.error('Unable to sign tx with ledger', e);
-          ledgerAnalytics.transactionSignedOnLedgerRejected();
-          // Descriptor signing is awaited by the rpc popup, which owns the error
-          // UI and the dApp response. Settle that promise with the error rather
-          // than leaving it to hang forever. Other flows keep the standard
-          // on-device rejection screen.
-          if (descriptor) {
-            appEvents.publish('ledgerBitcoinTxSigningCancelled', {
-              unsignedPsbt: unsignedTransactionRaw ?? '',
-              error: isError(e) ? e.message : undefined,
-            });
-          } else {
-            /* HACK -- Cat21: the screen says why, and the caller's promise settles
+        } else {
+          /* HACK -- Cat21: the screen says why, and the caller's promise settles
              * with the same reason, as it does when the person closes the flow. A
              * "no" on the device keeps the standard text. Upstream:
             void ledgerNavigate.toOperationRejectedStep(); */
-            const reason =
-              isError(e) && !e.message.includes(deniedOnDevice) ? e.message : undefined;
-            void ledgerNavigate.toOperationRejectedStep(reason);
-            appEvents.publish('ledgerBitcoinTxSigningCancelled', {
-              unsignedPsbt: unsignedTransactionRaw ?? '',
-              error: reason ?? deviceRefusedText,
-            });
-          }
-        } finally {
-          void bitcoinApp.transport.close();
+          const reason = isError(e) && !e.message.includes(deniedOnDevice) ? e.message : undefined;
+          void ledgerNavigate.toOperationRejectedStep(reason);
+          appEvents.publish('ledgerBitcoinTxSigningCancelled', {
+            unsignedPsbt: unsignedTransactionRaw ?? '',
+            error: reason ?? deviceRefusedText,
+          });
         }
-      },
-    });
+      } finally {
+        void bitcoinApp.transport.close();
+      }
+    },
+  });
 
   function closeAction() {
     appEvents.publish('ledgerBitcoinTxSigningCancelled', {

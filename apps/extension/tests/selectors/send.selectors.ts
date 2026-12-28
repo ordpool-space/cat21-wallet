@@ -65,11 +65,9 @@ export enum SendCryptoAssetSelectors {
   ChangedFee = 'changed-fee',
   ChangedFeeAmount = 'changed-fee-amount',
   ChangedFeeRate = 'changed-fee-rate',
-  ConfirmationDetailsMemo = 'confirmation-details-memo',
   ConfirmationDetailText = 'confirmation-detail-text',
   ChooseAssetToSendPage = 'choose-asset-to-send-page',
   FormFieldInputErrorLabel = 'form-field-input-error-label',
-  MemoFieldInput = 'memo-field-input',
   PreviewSendTxBtn = 'preview-send-tx-btn',
   RecipientChooseAccountButton = 'recipient-choose-account-button',
   RecipientSelectRecipientTypeDropdown = 'recipient-select-field-dropdown-button',
@@ -82,12 +80,6 @@ export enum SendCryptoAssetSelectors {
   SendMaxBtn = 'send-max-btn',
 
   SendPageReady = 'send-page-ready',
-
-  SentTransactionSummary = 'sent-transaction-summary',
-
-  // stx high fee warning dialog
-  HighFeeWarningSheet = 'high-fee-warning-sheet',
-  HighFeeWarningSheetSubmit = 'high-fee-warning-sheet-submit',
 
   TaprootUtxoWarningDialog = 'taproot-utxo-warning-dialog',
 }

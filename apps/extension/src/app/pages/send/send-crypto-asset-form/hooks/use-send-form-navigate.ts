@@ -1,7 +1,6 @@
 import { useMemo } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 
-import { StacksTransactionWire } from '@stacks/transactions';
 import { AxiosError } from 'axios';
 
 import type { OwnedUtxo } from '@leather.io/models';
@@ -19,18 +18,6 @@ import { currentPageLoad } from '@app/common/page-load';
 // HACK -- Cat21: what the review page needs to calculate a fee again.
 import type { FeeChoice } from '@app/features/shown-fee/fee-choice';
 import type { FeeChange } from '@app/features/shown-fee/shown-transaction';
-
-interface ConfirmationRouteState {
-  decimals?: number;
-  token?: string;
-  tx: string;
-}
-
-interface ConfirmationRouteStacksSip10Args {
-  decimals?: number;
-  name?: string;
-  tx: StacksTransactionWire;
-}
 
 /* HACK -- Cat21: the review page shows what the transaction pays and calculates
    it again when it is too old. Upstream:
@@ -69,7 +56,6 @@ export interface ReviewedSend extends ConfirmationRouteBtcArgs {
 
 export function useSendFormNavigate() {
   const navigate = useNavigate();
-  const location = useLocation();
   // HACK -- Cat21: goes along with a send from page to page.
   const madeFor = useMadeFor();
 
@@ -130,27 +116,6 @@ export function useSendFormNavigate() {
           state: { ...reviewed, madeIn: currentPageLoad() },
         });
       },
-      toConfirmAndSignStxTransaction(tx: StacksTransactionWire, showFeeChangeWarning: boolean) {
-        return navigate(RouteUrls.SendStxConfirmation, {
-          state: {
-            tx: tx.serialize(),
-            showFeeChangeWarning,
-          } as ConfirmationRouteState,
-        });
-      },
-      toConfirmAndSignStacksSip10Transaction({
-        decimals,
-        name,
-        tx,
-      }: ConfirmationRouteStacksSip10Args) {
-        return navigate(`${location.pathname}/confirm`, {
-          state: {
-            decimals,
-            token: name,
-            tx: tx.serialize(),
-          } as ConfirmationRouteState,
-        });
-      },
       // HACK -- Cat21: with the wallet, account and network of the send. Upstream:
       // toErrorPage(error: unknown) {
       toErrorPage(error: unknown, sentFrom: string) {
@@ -167,6 +132,6 @@ export function useSendFormNavigate() {
         });
       },
     }),
-    [navigate, location, madeFor]
+    [navigate, madeFor]
   );
 }

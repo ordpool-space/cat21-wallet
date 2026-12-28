@@ -23,14 +23,11 @@ interface SendFiatInputProps {
   */
   marketData: MarketData | null;
   assetSymbol?: string;
-  assetDecimals?: number;
 }
 
-export function SendFiatValue({ marketData, assetSymbol = '', assetDecimals }: SendFiatInputProps) {
+export function SendFiatValue({ marketData, assetSymbol = '' }: SendFiatInputProps) {
   const [field] = useField('amount');
-  const [assetValue, setAssetValue] = useState<Money>(
-    createMoneyFromDecimal(0, assetSymbol, assetDecimals)
-  );
+  const [assetValue, setAssetValue] = useState<Money>(createMoneyFromDecimal(0, assetSymbol));
 
   useEffect(() => {
     /* HACK -- Cat21: Upstream:
@@ -42,9 +39,9 @@ export function SendFiatValue({ marketData, assetSymbol = '', assetDecimals }: S
       amount = 0;
     }
 
-    const assetAmount = createMoneyFromDecimal(amount, assetSymbol, assetDecimals);
+    const assetAmount = createMoneyFromDecimal(amount, assetSymbol);
     setAssetValue(assetAmount);
-  }, [field.value, assetSymbol, assetDecimals]);
+  }, [field.value, assetSymbol]);
 
   /* HACK -- Cat21: no fiat value when no price is known (FAMILY_UX money
      format). Upstream:

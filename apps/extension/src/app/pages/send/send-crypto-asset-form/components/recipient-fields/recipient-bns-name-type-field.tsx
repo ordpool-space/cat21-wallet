@@ -4,7 +4,7 @@ import { useFormikContext } from 'formik';
 
 import type { BnsV2Client } from '@leather.io/query';
 
-import { BitcoinSendFormValues, StacksSendFormValues } from '@shared/models/form.model';
+import { BitcoinSendFormValues } from '@shared/models/form.model';
 
 import { RecipientAddressTypeField } from '@app/pages/send/send-crypto-asset-form/components/recipient-address-type-field';
 
@@ -22,9 +22,7 @@ export function RecipientBnsNameTypeField({
   rightLabel,
 }: RecipientBnsNameTypeFieldProps) {
   const [showBnsAddress, setShowBnsAddress] = useState(false);
-  const { errors, setFieldError, values } = useFormikContext<
-    BitcoinSendFormValues | StacksSendFormValues
-  >();
+  const { errors, setFieldError, values } = useFormikContext<BitcoinSendFormValues>();
   const { bnsAddress, getBnsAddressAndValidate } = useRecipientBnsName();
 
   // Apply the recipient field validation to the bns name field

@@ -1,7 +1,6 @@
 import { createContext, useContext } from 'react';
 
 import * as btc from '@scure/btc-signer';
-import { StacksTransactionWire } from '@stacks/transactions';
 
 import type { SupportedBlockchains } from '@leather.io/models';
 
@@ -17,12 +16,7 @@ interface BitcoinLedgerSigningContext extends BaseLedgerTxSigningContext {
   transaction: btc.Transaction | null;
 }
 
-interface StacksLedgerSigningContext extends BaseLedgerTxSigningContext {
-  chain: 'stacks';
-  transaction: StacksTransactionWire | null;
-}
-
-export type LedgerTxSigningContext = BitcoinLedgerSigningContext | StacksLedgerSigningContext;
+export type LedgerTxSigningContext = BitcoinLedgerSigningContext;
 
 const ledgerTxSigningContext = createContext<LedgerTxSigningContext | null>(null);
 

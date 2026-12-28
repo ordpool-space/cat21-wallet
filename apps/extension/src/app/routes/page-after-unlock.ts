@@ -101,11 +101,7 @@ const pagesLeftForHome: string[] = [
   RouteUrls.ForgotPassword,
   RouteUrls.IncreaseBtcFee,
   RouteUrls.SendBtcError,
-  RouteUrls.SendStxConfirmation,
-  RouteUrls.SendStacksSip10Confirmation,
-  '/send/:symbol/:contractId/confirm',
   RouteUrls.SentBtcTxSummary,
-  RouteUrls.SentStxTxSummary,
   RouteUrls.RpcSignPsbtSummary,
   RouteUrls.RpcSendTransferSummary,
   RouteUrls.RequestError,
@@ -189,6 +185,7 @@ function madeForEntry(given: unknown) {
 
 function sendPage(pathname: string, given: unknown): PageAfterUnlock | null {
   const state = isRecord(given) ? given : {};
+  if (matchPath(RouteUrls.SendBtcConfirmation, pathname)) return sendForm(state);
   const isSendingMax = state.isSendingMax === true;
   const values = typedEntries(state.values);
   if (matchPath(RouteUrls.SendBtcChooseFee, pathname))
@@ -200,8 +197,8 @@ function sendPage(pathname: string, given: unknown): PageAfterUnlock | null {
   const form = pathname.replace(`/${RouteUrls.SendCryptoAssetFormRecipientAccounts}`, '');
   if (matchPath(bitcoinForm, form))
     return { pathname: form, state: { ...typedEntries(state), isSendingMax } };
-  if (isAnyOf([RouteUrls.SendCryptoAssetForm, RouteUrls.SendSip10Form], form))
-    return { pathname: form, state: typedEntries(state) };
+  // The app sends bitcoin alone.
+  if (matchPath(RouteUrls.SendCryptoAssetForm, form)) return home;
   return null;
 }
 
@@ -252,8 +249,9 @@ export function pageAfterUnlock(page: unknown): PageAfterUnlock {
   const result = isAnyOf(pagesWithOutcome, pathname) ? resultEntries(state) : null;
   if (result) return { pathname, state: result };
   if (isAnyOf(addressesOfRequests, pathname)) return withParams(pathname, search, requestParams);
-  // Ahead of the confirmations of any other coin, which open the home page.
-  if (matchPath(RouteUrls.SendBtcConfirmation, pathname)) return sendForm(state);
+  // Ahead of the pages of the app, which do not name the list of the recipients.
+  const send = sendPage(pathname, state);
+  if (send) return send;
   if (!isAnyOf(pagesOfApp, pathname) || isAnyOf(pagesLeftForHome, pathname)) return home;
   if (stepsLeftForHome.includes(pathname.split('/').at(-1) ?? '')) return home;
 
@@ -261,7 +259,7 @@ export function pageAfterUnlock(page: unknown): PageAfterUnlock {
     const asked = withParams(pathname, search, [agentRequestParam]);
     return asked.search ? asked : { pathname: formOfConfirmation[pathname] };
   }
-  return sendPage(pathname, state) ?? overlay(pathname, state) ?? { pathname };
+  return overlay(pathname, state) ?? { pathname };
 }
 
 /** Whether a person typed something of it. */

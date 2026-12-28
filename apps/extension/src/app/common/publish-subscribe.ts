@@ -1,5 +1,4 @@
 import type { Transaction } from '@scure/btc-signer';
-import type { StacksTransactionWire } from '@stacks/transactions';
 
 type PubTypeFn<E> = <Key extends string & keyof E>(
   event: Key,
@@ -45,13 +44,6 @@ function createPublishSubscribe<E>(): PubSubType<E> {
 // Global app events. Only add events if your feature isn't capable of
 // communicating internally.
 export interface GlobalAppEvents {
-  ledgerStacksTxSigned: {
-    unsignedTx: string;
-    signedTx: StacksTransactionWire;
-  };
-  ledgerStacksTxSigningCancelled: {
-    unsignedTx: string;
-  };
   ledgerBitcoinTxSigned: {
     unsignedPsbt: string;
     signedPsbt: Transaction;

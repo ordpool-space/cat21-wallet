@@ -28,17 +28,6 @@ export function createDelay(ms: number) {
   return async () => delay(ms);
 }
 
-type Ok<T> = readonly [value: T, error: null];
-type Err = readonly [value: null, error: unknown];
-
-export function safeCall<T>(fn: () => T): Ok<T> | Err {
-  try {
-    return [fn(), null] as const;
-  } catch (e) {
-    return [null, e] as const;
-  }
-}
-
 export function isMatchingAccountId(...args: AccountId[]) {
   const [first, ...rest] = args;
   return rest.every(

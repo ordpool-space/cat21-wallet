@@ -14,6 +14,7 @@ export const selectWalletEntities = walletSelectors.selectEntities;
 /** @knipignore */
 export const selectAllWallets = walletSelectors.selectAll;
 
+/** @knipignore -- HACK Cat21: consumer file is knip-ignored, retain export for typecheck. */
 export function useWalletEntities() {
   return useSelector(selectWalletEntities);
 }

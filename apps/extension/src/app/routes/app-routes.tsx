@@ -16,7 +16,6 @@ import { HomeHeader } from '@app/features/container/headers/home.header';
  * import { ledgerBitcoinTxSigningRoutes } from '@app/features/ledger/flows/bitcoin-tx-signing/ledger-bitcoin-sign-tx-container';
  * import { requestBitcoinKeysRoutes } from '@app/features/ledger/flows/request-bitcoin-keys/ledger-request-bitcoin-keys';
  * import { requestStacksKeysRoutes } from '@app/features/ledger/flows/request-stacks-keys/ledger-request-stacks-keys';
- * import { ledgerStacksTxSigningRoutes } from '@app/features/ledger/flows/stacks-tx-signing/ledger-sign-stacks-tx-container';
  * import { UnsupportedBrowserLayout } from '@app/features/ledger/generic-steps';
  * import { ConnectLedgerStart } from '@app/features/ledger/generic-steps/connect-device/connect-ledger-start';
  */
@@ -70,7 +69,6 @@ const sentryCreateBrowserRouter = Sentry.wrapCreateBrowserRouterV7(createHashRou
 export const homePageModalRoutes = (
   <>
     {/* HACK -- Cat21: ledger + stacks modal routes hidden per ADR-7. Originals:
-        {ledgerStacksTxSigningRoutes}
         {ledgerBitcoinTxSigningRoutes}
         {requestBitcoinKeysRoutes}
         {requestStacksKeysRoutes} */}
@@ -131,14 +129,11 @@ function useAppRoutes() {
             >
               {/* HACK -- Cat21: ledger-tx-signing child routes hidden per ADR-7. Originals: {ledgerBitcoinTxSigningRoutes} */}
             </Route>
-
-            {/* HACK -- Cat21: trailing ledgerStacksTxSigningRoutes hidden per ADR-7. */}
           </Route>
           {/* Page Routes */}
 
           {/* HACK -- Cat21: ledger pages hidden per ADR-1 + ADR-7. Originals:
               <Route path={RouteUrls.IncreaseBtcFee} element={<IncreaseBtcFeeSheet />}>{ledgerBitcoinTxSigningRoutes}</Route>
-              {ledgerStacksTxSigningRoutes}
           */}
 
           {/* HACK -- Cat21: AddNetwork + EditNetwork hidden per ADR-7 (mainnet only). Originals:

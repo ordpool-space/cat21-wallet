@@ -7,7 +7,7 @@ import { getAssetId } from '@leather.io/utils';
 import { useUserSettings } from '@app/hooks/use-user-settings';
 import { toFetchState } from '@app/services/fetch-state';
 
-export function useMarketDataByAssetId(assetId: FungibleAssetId) {
+function useMarketDataByAssetId(assetId: FungibleAssetId) {
   const settings = useUserSettings();
   return toFetchState(useQuery(createMarketDataByAssetIdQueryConfig(assetId, settings)));
 }

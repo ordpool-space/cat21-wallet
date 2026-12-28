@@ -42,7 +42,6 @@ interface AmountFieldProps {
   bottomInputOverlay?: React.JSX.Element;
   isSendingMax?: boolean;
   switchableAmount?: React.JSX.Element;
-  tokenSymbol?: string;
   onSetIsSendingMax?(value: boolean): void;
 }
 export function AmountField({
@@ -54,7 +53,6 @@ export function AmountField({
   isSendingMax,
   onSetIsSendingMax,
   switchableAmount,
-  tokenSymbol,
 }: AmountFieldProps) {
   const [field, meta, helpers] = useField('amount');
 
@@ -64,7 +62,7 @@ export function AmountField({
   const [previousTextLength, setPreviousTextLength] = useState(1);
   const fieldRef = useRef<HTMLSpanElement>(null);
 
-  const symbol = tokenSymbol || balance.symbol;
+  const symbol = balance.symbol;
 
   const fontSizeModifier = (maxFontSize - minFontSize) / maxLength;
   const subtractedLengthToPositionPrefix = 0.5;

@@ -1,10 +1,7 @@
 import { Locator, Page, expect } from '@playwright/test';
 // HACK -- Cat21: the button of the review waits for the end of the page.
 import { seeToEnd } from '@tests/fixtures/see-to-end';
-import {
-  CoreAssetSelectors,
-  MockedTokensSelectors,
-} from '@tests/selectors/mocked-tokens.selectors';
+import { CoreAssetSelectors } from '@tests/selectors/mocked-tokens.selectors';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { createTestSelector } from '@tests/utils';
@@ -17,20 +14,14 @@ export class SendPage {
   readonly amountInputErrorLabel: Locator;
   readonly confirmationDetails: Locator;
   readonly confirmationDetailsRecipient: Locator;
-  readonly formInputErrorLabel: Locator;
-  readonly memoInput: Locator;
   readonly previewSendTxButton: Locator;
-  readonly recipientChooseAccountButton: Locator;
   readonly recipientSelectRecipientTypeDropdown: Locator;
   readonly recipientSelectFieldAddress: Locator;
   readonly recipientSelectFieldBnsName: Locator;
   readonly recipientInput: Locator;
   readonly recipientBnsAddressLabel: Locator;
   readonly sendMaxButton: Locator;
-  readonly feesRow: Locator;
-  readonly memoRow: Locator;
   readonly feesListItem: Locator;
-  readonly feeToBePaid: Locator;
   readonly infoCardButton: Locator;
   readonly broadcastErrorTitle: Locator;
 
@@ -44,12 +35,7 @@ export class SendPage {
     this.confirmationDetailsRecipient = this.page.getByTestId(
       SendCryptoAssetSelectors.ConfirmationDetailsRecipient
     );
-    this.formInputErrorLabel = page.getByTestId(SendCryptoAssetSelectors.FormFieldInputErrorLabel);
-    this.memoInput = this.page.getByTestId(SendCryptoAssetSelectors.MemoFieldInput);
     this.previewSendTxButton = page.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn);
-    this.recipientChooseAccountButton = page.getByTestId(
-      SendCryptoAssetSelectors.RecipientChooseAccountButton
-    );
     this.page.getByTestId(SendCryptoAssetSelectors.RecipientSelectFieldAddress);
     this.recipientSelectRecipientTypeDropdown = this.page.getByTestId(
       SendCryptoAssetSelectors.RecipientSelectRecipientTypeDropdown
@@ -64,12 +50,9 @@ export class SendPage {
     this.recipientBnsAddressLabel = this.page.getByTestId(
       SendCryptoAssetSelectors.RecipientBnsAddressLabel
     );
-    this.feesRow = page.getByTestId(SendCryptoAssetSelectors.ConfirmationDetailsFee);
-    this.memoRow = page.getByTestId(SendCryptoAssetSelectors.ConfirmationDetailsMemo);
 
     this.sendMaxButton = page.getByTestId(SendCryptoAssetSelectors.SendMaxBtn);
     this.feesListItem = page.getByTestId(SharedComponentsSelectors.FeesListItem);
-    this.feeToBePaid = page.getByTestId(SharedComponentsSelectors.FeeToBePaidLabel);
     this.infoCardButton = page.getByTestId(SharedComponentsSelectors.InfoCardButton);
     this.broadcastErrorTitle = page.getByTestId(SharedComponentsSelectors.BroadcastErrorTitle);
   }
@@ -95,12 +78,6 @@ export class SendPage {
     await this.page.getByTestId(SendCryptoAssetSelectors.SendForm).waitFor();
   }
 
-  async selectSIP10AndGoToSendForm() {
-    await this.page.waitForURL('**' + RouteUrls.SendCryptoAsset);
-    await this.page.getByTestId(MockedTokensSelectors.Sip10TokenTestId).click();
-    await this.page.getByTestId(SendCryptoAssetSelectors.SendForm).waitFor();
-  }
-
   async waitForSendPageReady() {
     await this.page.waitForSelector(createTestSelector(SendCryptoAssetSelectors.SendPageReady), {
       state: 'attached',
@@ -109,11 +86,6 @@ export class SendPage {
 
   async goBack() {
     await this.page.getByTestId(SharedComponentsSelectors.HeaderBackBtn).click({ force: true });
-  }
-
-  async goBackSelectStx() {
-    await this.goBack();
-    await this.selectStxAndGoToSendForm();
   }
 
   // HACK -- Cat21: see `clickInfoCardButton`.
@@ -125,13 +97,5 @@ export class SendPage {
     // HACK -- Cat21: the button waits until the whole review was seen.
     await this.seeToEndOfReview();
     await this.infoCardButton.click();
-  }
-
-  async waitForFeeRow() {
-    await this.page.getByTestId(SharedComponentsSelectors.FeeRow).waitFor({ state: 'attached' });
-  }
-
-  async confirmSendTransaction() {
-    await this.page.getByTestId(SendCryptoAssetSelectors.ConfirmSendTxBtn).click();
   }
 }

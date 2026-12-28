@@ -5,7 +5,7 @@ import { useFormikContext } from 'formik';
 
 import type { AccountId } from '@leather.io/models';
 
-import { BitcoinSendFormValues, StacksSendFormValues } from '@shared/models/form.model';
+import { BitcoinSendFormValues } from '@shared/models/form.model';
 
 import { useAccountDisplayName } from '@app/common/hooks/account/use-account-names';
 import { AccountTotalBalance } from '@app/components/account-total-balance';
@@ -33,7 +33,7 @@ export const AccountListItem = memo(function AccountListItem({
   onClose,
   isBitcoinSend,
 }: AccountListItemProps) {
-  const { setFieldValue } = useFormikContext<BitcoinSendFormValues | StacksSendFormValues>();
+  const { setFieldValue } = useFormikContext<BitcoinSendFormValues>();
   const currentAccount = useSelector(selectCurrentAccount);
   const stacksAddress = stacksAccount?.address || '';
   const { data: name = '' } = useAccountDisplayName({

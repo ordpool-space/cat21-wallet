@@ -79,8 +79,6 @@ describe('what the password page is told', () => {
   it.each([
     ['/send/btc', { pathname: '/send/btc', state: { ...typed, isSendingMax } }],
     ['/send/btc/recipient-accounts', { pathname: '/send/btc', state: { ...typed, isSendingMax } }],
-    ['/send/stx', { pathname: '/send/stx', state: typed }],
-    ['/send/sip10/an-asset', { pathname: '/send/sip10/an-asset', state: typed }],
     [
       '/send/btc/choose-fee',
       { pathname: '/send/btc/choose-fee', state: { values: typed, isSendingMax } },
@@ -142,6 +140,8 @@ describe('what the password page is told', () => {
     '/increase-fee/btc',
     '/send/btc/error',
     '/request-error',
+    '/send/stx',
+    '/send/sip10/an-asset',
     '/send/stx/confirm',
     '/send/sip10/an-asset/confirm',
     '/sent/btc/the-txid',
@@ -200,7 +200,7 @@ describe('what the password page is told', () => {
   );
 
   it('of no page of the app anything that is not named', () => {
-    expect(addresses.length).toBeGreaterThanOrEqual(79);
+    expect(addresses.length).toBeGreaterThanOrEqual(74);
     const told = addresses.map(address => handedOver(address));
     expect(told.filter(page => JSON.stringify(page).includes(stays))).toEqual([]);
     expect(told.map(page => handedOver(page.pathname, page.state)).map(page => page.state)).toEqual(

@@ -1,6 +1,6 @@
 import * as yup from 'yup';
 
-import { BTC_DECIMALS, STX_DECIMALS } from '@leather.io/constants';
+import { BTC_DECIMALS } from '@leather.io/constants';
 import { countDecimals, isNumber } from '@leather.io/utils';
 
 import { FormErrorMessages } from '@shared/error-messages';
@@ -58,8 +58,4 @@ export function btcAmountTextValidator(schema: yup.NumberSchema, tooPrecise: str
         return decimals.length <= BTC_DECIMALS;
       },
     });
-}
-
-export function stxAmountPrecisionValidator(errorMsg: string) {
-  return currencyPrecisionValidatorFactory(STX_DECIMALS, errorMsg);
 }

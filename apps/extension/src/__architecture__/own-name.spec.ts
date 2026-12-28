@@ -44,18 +44,6 @@ const exceptions: [string, string, string][] = [
     'VaultReducer generated Leather detected',
     'names a stored state in the log',
   ],
-  ['apps/extension/src/app/query/stacks/stacks-client.ts', 'Leather', stacksReason],
-  [
-    'apps/extension/src/app/components/fees-row/components/fees-row.layout.tsx',
-    'https://leather.gitbook.io/guides/transactions/fees',
-    stacksReason,
-  ],
-  [
-    'apps/extension/src/app/features/dialogs/edit-nonce-dialog/edit-nonce-dialog.tsx',
-    'https://leather.gitbook.io/guides/transactions/nonces',
-    stacksReason,
-  ],
-  [constants, 'https://leather.gitbook.io/guides', linkTarget],
   [constants, 'https://leather.io/contact', linkTarget],
   [constants, 'https://app.leather.io', linkTarget],
   [constants, 'https://leather.io/learn', linkTarget],

@@ -6,7 +6,7 @@ import { Box } from 'leather-styles/jsx';
 
 import { Input } from '@leather.io/ui';
 
-import { BitcoinSendFormValues, StacksSendFormValues } from '@shared/models/form.model';
+import { BitcoinSendFormValues } from '@shared/models/form.model';
 
 import { asTyped } from '@app/common/as-typed';
 
@@ -26,7 +26,7 @@ export function RecipientAddressTypeField({
   placeholder,
 }: RecipientAddressTypeFieldProps) {
   const [field] = useField(name);
-  const { setFieldValue } = useFormikContext<BitcoinSendFormValues | StacksSendFormValues>();
+  const { setFieldValue } = useFormikContext<BitcoinSendFormValues>();
 
   useEffect(() => {
     void setFieldValue(name, field.value.trim());

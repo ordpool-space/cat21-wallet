@@ -18,7 +18,6 @@ import { SecretKeyOfWindow } from '@app/features/container/secret-key-of-window'
 import { Cat21FormField } from '@app/pages/cat21-shared/cat21-form-field';
 import { PasswordField } from '@app/pages/onboarding/set-password/components/password-field';
 import { AmountField } from '@app/pages/send/send-crypto-asset-form/components/amount-field';
-import { MemoField } from '@app/pages/send/send-crypto-asset-form/components/memo-field';
 import { RecipientAddressTypeField } from '@app/pages/send/send-crypto-asset-form/components/recipient-address-type-field';
 import { MnemonicWordInput } from '@app/ui/components/secret-key/mnemonic-key/mnemonic-word-input';
 
@@ -59,7 +58,7 @@ afterEach(() => {
 });
 
 function fieldIn(element: ReactElement, selector: string): Element {
-  const initialValues = { password: '', 1: '', recipient: '', amount: '', memo: '' };
+  const initialValues = { password: '', 1: '', recipient: '', amount: '' };
   const { container } = render(
     <Provider store={configureStore({ reducer: () => ({}) })}>
       <Formik initialValues={initialValues} onSubmit={vi.fn()}>
@@ -131,7 +130,6 @@ describe('keeps what is typed', () => {
       <AmountField key="3" balance={createMoney(1, 'BTC')} />,
       byTestId(SendCryptoAssetSelectors.AmountFieldInput),
     ],
-    ['the memo', <MemoField key="4" />, byTestId(SendCryptoAssetSelectors.MemoFieldInput)],
     [
       'the text field of a cat form',
       <Cat21FormField key="5" label="Recipient" name="recipient" value="" onChange={vi.fn()} />,

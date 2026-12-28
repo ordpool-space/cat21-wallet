@@ -136,7 +136,6 @@ function fieldsWithoutAsTyped(path: string, source: string): string[] {
 }
 
 const fee = 'a fee is a number';
-const nonce = 'a nonce is a number';
 const network = 'the name, the address or the key of a network';
 const copies = 'holds a text for the clipboard, nobody types in it';
 
@@ -146,14 +145,6 @@ const withoutAsTyped: Record<string, [names: string[], reason: string]> = {
   'apps/extension/src/app/components/bitcoin-custom-fee/bitcoin-custom-fee-input.tsx': [
     ['Input.Field'],
     fee,
-  ],
-  'apps/extension/src/app/components/fees-row/components/custom-fee-field.tsx': [
-    ['styled.input'],
-    fee,
-  ],
-  'apps/extension/src/app/features/dialogs/edit-nonce-dialog/components/edit-nonce-field.tsx': [
-    ['Input.Field'],
-    nonce,
   ],
   'apps/extension/src/app/features/dialogs/transaction-action-dialog/components/replacement-fee-input.tsx':
     [['Input.Field'], fee],

@@ -1,19 +1,12 @@
 import { useMemo } from 'react';
 import { useSelector } from 'react-redux';
 
-import {
-  ChainId,
-  STACKS_MAINNET,
-  STACKS_TESTNET,
-  StacksNetwork,
-  TransactionVersion,
-} from '@stacks/network';
+import { ChainId, STACKS_MAINNET, STACKS_TESTNET } from '@stacks/network';
 
 import {
   HIRO_API_BASE_URL_NAKAMOTO_TESTNET,
   bitcoinNetworkToNetworkMode,
 } from '@leather.io/models';
-import { whenStacksChainId } from '@leather.io/stacks';
 
 import { useAppDispatch } from '@app/store';
 
@@ -35,26 +28,6 @@ export function useCurrentNetworkState() {
       currentNetwork.chain.stacks.url === HIRO_API_BASE_URL_NAKAMOTO_TESTNET;
     return { ...currentNetwork, isTestnet, isNakamotoTestnet };
   }, [currentNetwork]);
-}
-
-export function useCurrentStacksNetworkState(): StacksNetwork {
-  const currentNetwork = useCurrentNetwork();
-
-  return useMemo(
-    () => ({
-      ...getStacksNetworkFromChainId(currentNetwork.chain.stacks.chainId),
-      transactionVersion: whenStacksChainId(currentNetwork.chain.stacks.chainId)({
-        [ChainId.Mainnet]: TransactionVersion.Mainnet,
-        [ChainId.Testnet]: TransactionVersion.Testnet,
-      }),
-      client: {
-        baseUrl: currentNetwork.chain.stacks.url,
-      },
-      chainId: currentNetwork.chain.stacks.subnetChainId ?? currentNetwork.chain.stacks.chainId,
-      bnsLookupUrl: currentNetwork.chain.stacks.url || '',
-    }),
-    [currentNetwork]
-  );
 }
 
 /** @knipignore -- HACK Cat21: consumer file is knip-ignored, retain export for typecheck. */

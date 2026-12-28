@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 
 import type { MempoolTransaction } from '@stacks/stacks-blockchain-api-types';
 
-import { increaseValueByOneMicroStx, isUndefined, microStxToStx } from '@leather.io/utils';
+import { isUndefined } from '@leather.io/utils';
 
 import { useGetTransactionByIdListQuery } from '../transactions/transactions-by-id.query';
 import { useGetAddressMempoolTransactionsQuery } from './mempool.query';
@@ -34,18 +34,4 @@ export function useStacksPendingTransactions(address: string) {
         }) as MempoolTransaction[],
     };
   }, [txs, query]);
-}
-
-export function useStacksValidateFeeByNonce(address: string) {
-  const { transactions } = useStacksPendingTransactions(address);
-
-  function changeFeeByNonce({ nonce, fee }: { nonce: number; fee: number }) {
-    return transactions.reduce((updatedFee, tx) => {
-      if (Number(tx.nonce) === nonce && microStxToStx(tx.fee_rate).toNumber() >= fee) {
-        return increaseValueByOneMicroStx(microStxToStx(tx.fee_rate));
-      }
-      return updatedFee;
-    }, fee);
-  }
-  return { changeFeeByNonce };
 }

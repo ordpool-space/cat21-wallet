@@ -3076,18 +3076,12 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     expect(code('src/app/pages/cat21-list/cat21-list.tsx')).not.toContain('Learn');
   });
 
-  // Goes with the Stacks removal. The list only shrinks.
-  const stacksScreensWithGuide = [
-    'src/app/components/fees-row/components/fees-row.layout.tsx',
-    'src/app/features/dialogs/edit-nonce-dialog/edit-nonce-dialog.tsx',
-  ];
-
-  it('no screen leads to a guide of Leather, except the listed Stacks screens', () => {
+  it('no screen leads to a guide of Leather', () => {
     expect(
       surfaceFilesWith(
         /Getting Started with|LEATHER_(?:GUIDES|LEARN|SUPPORT)_URL|LEATHER_GITBOOK|leather\.io\/(?:guides|learn|contact|support)|leather\.gitbook\.io/u
-      ).sort()
-    ).toEqual(stacksScreensWithGuide);
+      )
+    ).toEqual([]);
   });
 
   it('nothing new of the app asks whether Stacks is switched off', () => {
@@ -3961,26 +3955,10 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
       .sort((a, b) => a.file.localeCompare(b.file));
     expect(found).toEqual([
       { file: 'app/common/cat21-orderbook/cat21-orderbook-client.ts', ways: ['request'] },
-      // The Stacks method of the same name (@stacks/transactions), here and below.
-      { file: 'app/common/hooks/use-submit-stx-transaction.ts', ways: ['client'] },
-      {
-        file: 'app/features/stacks-transaction-request/hooks/use-legacy-stacks-broadcast-transaction.tsx',
-        ways: ['client'],
-      },
       { file: 'background/background.ts', ways: ['post', 'module'] },
       { file: 'background/cat21/post-transaction.ts', ways: ['post', 'url', 'request'] },
       { file: 'shared/cat21/send-messages.ts', ways: ['port'] },
     ]);
-    // A Stacks transaction goes out through that package, not through the bitcoin client.
-    const stacks = found.filter(({ ways }) => ways.includes('client'));
-    for (const { file } of stacks) {
-      const text = read(join(SRC, file));
-      expect({ file, isStacks: /@stacks\/transactions/u.test(text) }).toEqual({
-        file,
-        isStacks: true,
-      });
-      expect(text).not.toMatch(/\btransactionsApi\b/u);
-    }
   });
 
   it('a window sends a bitcoin transaction only through the service worker', () => {
@@ -4550,8 +4528,7 @@ describe('no request reaches Leather’s API: coins and history come address by 
 });
 
 describe('the recipient list shows what BTC the active account can pay only on the Bitcoin form', () => {
-  it('each send form mounts its own list: BTC the Bitcoin one, STX and SIP-10 the Stacks one', () => {
-    // The route decides, not the form's symbol: a SIP-10 token names itself.
+  it('the Bitcoin form mounts it, and no other page does', () => {
     const src = liveCode(
       read(
         join(
@@ -4573,17 +4550,9 @@ describe('the recipient list shows what BTC the active account can pay only on t
         "RouteUrls.SendCryptoAssetForm.replace(':symbol', 'btc')",
         'bitcoinRecipientAccountsSheetRoute',
       ],
-      [
-        "RouteUrls.SendCryptoAssetForm.replace(':symbol', 'stx')",
-        'stacksRecipientAccountsSheetRoute',
-      ],
-      ['RouteUrls.SendSip10Form', 'stacksRecipientAccountsSheetRoute'],
     ]);
     expect(src).toMatch(
       /const bitcoinRecipientAccountsSheetRoute = \([\s\S]{0,120}<RecipientAccountsSheet isBitcoinSend \/>/u
-    );
-    expect(src).toMatch(
-      /const stacksRecipientAccountsSheetRoute = \([\s\S]{0,120}<RecipientAccountsSheet isBitcoinSend=\{false\} \/>/u
     );
   });
 });
@@ -4847,7 +4816,6 @@ describe('a stored wallet stays until the person removes it or another one is st
       making,
     ]);
     expect(filesWith(/\buserRemovesWallet\(/u)).toEqual([
-      'app/features/ledger/hooks/use-ledger-fingerprint-migration.ts',
       'app/store/active/active.actions.ts',
       making,
     ]);
@@ -5011,7 +4979,7 @@ describe('the password page (app/routes/to-unlock.tsx)', () => {
 
   /**
    * By the time a send is over, another page may be open, so a relative address leads elsewhere.
-   * The files named here say why they may.
+   * The file named here says why it may.
    */
   it('has no page behind a gate go to a relative address after a send', () => {
     const relativeAddress =
@@ -5025,19 +4993,16 @@ describe('the password page (app/routes/to-unlock.tsx)', () => {
     const allowed = [
       // Back from the dialog itself, whose result does not wait behind the password page.
       'app/pages/cat21-confirm/cat21-confirm-route.tsx',
-      // No click leads to a send of Stacks.
-      'app/features/stacks-transaction-request/hooks/use-legacy-stacks-broadcast-transaction.tsx',
-      // From the form of such a send to its confirmation, before anything is sent.
-      'app/pages/send/send-crypto-asset-form/hooks/use-send-form-navigate.ts',
     ];
     expect(
       senders
         .filter(({ code }) => relativeAddress.test(code))
         .map(({ file }) => file)
         .sort()
-    ).toEqual([...allowed].sort());
-    // That file sends the person to the page of the result as well, by its whole address.
-    const { code } = sources.find(({ file }) => file === allowed[2]) ?? { code: '' };
+    ).toEqual(allowed);
+    // The send form leads to the page of the result by its whole address.
+    const sendForm = 'app/pages/send/send-crypto-asset-form/hooks/use-send-form-navigate.ts';
+    const { code } = sources.find(({ file }) => file === sendForm) ?? { code: '' };
     expect(code).toMatch(
       /toErrorPage\([^)]*\) \{[^}]*?return navigate\(RouteUrls\.SendBtcError, \{/u
     );
@@ -5436,10 +5401,8 @@ describe('a window writes only the wallet it was opened with', () => {
       'app/pages/rpc-sign-psbt/use-rpc-sign-psbt.tsx',
       'app/store/accounts/blockchain/bitcoin/bitcoin.hooks.ts',
     ]);
-    // Each file that signs with a key of a window goes through the check before and after.
-    expect(filesWith(/\bsignWhileUnlocked\(signedFor, /u)).toEqual([
-      'app/store/transactions/transaction.hooks.ts',
-    ]);
+    // No file signs with a key of a window in a step of its own.
+    expect(filesWith(/\bsignWhileUnlocked\(signedFor, /u)).toEqual([]);
   });
 
   it('a private key and a signer reach only the files that are known', () => {
@@ -5453,7 +5416,6 @@ describe('a window writes only the wallet it was opened with', () => {
     expect(filesWith(/\b(?:stxPrivateKey|dataPrivateKey|appsKey)\b/u)).toEqual([
       'app/store/accounts/blockchain/stacks/stacks-account.models.ts',
       'app/store/accounts/blockchain/stacks/stacks-account.selectors.ts',
-      'app/store/transactions/transaction.hooks.ts',
     ]);
     expect(filesWith(/\bprivateKey\b/u)).toEqual([
       'app/store/accounts/blockchain/bitcoin/bitcoin-keychain.ts',
