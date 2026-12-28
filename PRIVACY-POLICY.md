@@ -4,7 +4,7 @@ CAT-21 wallet has no user accounts, no analytics and no ads. Your seed phrase an
 
 ## What stays on your computer
 
-The wallet stores your seed phrase, encrypted with your password, and the data it needs to work, such as your addresses, balances, activity and settings. Removing the extension deletes everything.
+The wallet stores your seed phrase, encrypted with your password, and the data it needs to work, such as your addresses, balances, activity and settings. Removing the extension deletes this data from your browser.
 
 ## What the wallet sends
 
