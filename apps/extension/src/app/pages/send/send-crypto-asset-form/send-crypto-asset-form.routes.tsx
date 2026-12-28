@@ -18,19 +18,10 @@ import { BtcChooseFee } from './form/btc/btc-choose-fee';
 import { BtcSendForm } from './form/btc/btc-send-form';
 import { BtcSendFormConfirmation } from './form/btc/btc-send-form-confirmation';
 
-/* HACK -- Cat21: the sheet is told whether the Bitcoin form opens it. A token's
-   own symbol cannot decide that: any token may call itself "BTC". Upstream:
 const recipientAccountsSheetRoute = (
   <Route
     path={RouteUrls.SendCryptoAssetFormRecipientAccounts}
     element={<RecipientAccountsSheet />}
-  />
-);
-*/
-const bitcoinRecipientAccountsSheetRoute = (
-  <Route
-    path={RouteUrls.SendCryptoAssetFormRecipientAccounts}
-    element={<RecipientAccountsSheet isBitcoinSend />}
   />
 );
 /* HACK -- Cat21: a send page asks for coins only of a wallet that this window stored or read
@@ -63,7 +54,7 @@ export const sendCryptoAssetFormRoutes = (
         element={<BtcSendForm />}
       >
         {ledgerBitcoinTxSigningRoutes}
-        {bitcoinRecipientAccountsSheetRoute}
+        {recipientAccountsSheetRoute}
       </Route>
       <Route path={RouteUrls.SendBtcDisabled} element={<SendBtcDisabled />} />
       <Route

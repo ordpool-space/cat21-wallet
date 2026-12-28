@@ -21,17 +21,14 @@ import { AccountAvatarItem } from '@app/ui/components/account/account-avatar/acc
 import { ActiveAccountSendBalance } from './active-account-send-balance';
 
 interface AccountListItemProps {
-  stacksAccount: StacksAccount;
+  stacksAccount: StacksAccount | undefined;
   accountId: AccountId;
   onClose(): void;
-  /* HACK -- Cat21: whether the Bitcoin send form opened the list. */
-  isBitcoinSend: boolean;
 }
 export const AccountListItem = memo(function AccountListItem({
   accountId,
   stacksAccount,
   onClose,
-  isBitcoinSend,
 }: AccountListItemProps) {
   const { setFieldValue } = useFormikContext<BitcoinSendFormValues>();
   const currentAccount = useSelector(selectCurrentAccount);
@@ -43,20 +40,17 @@ export const AccountListItem = memo(function AccountListItem({
   const bitcoinSigner = useNativeSegwitPayer(accountId);
   const bitcoinAddress = bitcoinSigner?.({ changeIndex: 0, addressIndex: 0 }).address || '';
 
-  /* HACK -- Cat21: the active account is the one that pays, with its BTC only
-     on the Bitcoin form. */
-  const paysWithBitcoin =
-    isBitcoinSend &&
+  /* HACK -- Cat21: the active account is the one that pays. */
+  const isPaying =
     currentAccount.fingerprint === accountId.fingerprint &&
     currentAccount.accountIndex === accountId.accountIndex;
 
   function onSelectAccount() {
-    /* HACK -- Cat21: the form decides which address is filled in, not its
-       symbol: the SIP-10 form takes that from the token. Upstream:
+    /* HACK -- Cat21: only the Bitcoin form opens the list. Upstream:
     const isBitcoin = values.symbol === 'BTC';
     void setFieldValue('recipient', isBitcoin ? bitcoinAddress : stacksAddress, false);
     */
-    void setFieldValue('recipient', isBitcoinSend ? bitcoinAddress : stacksAddress, false);
+    void setFieldValue('recipient', bitcoinAddress, false);
     onClose();
   }
 
@@ -72,17 +66,12 @@ export const AccountListItem = memo(function AccountListItem({
           publicKey={stacksAccount?.stxPublicKey || ''}
         />
       }
-      /* HACK -- Cat21: on the Bitcoin form the active account shows what that
-         form shows (what it can pay from, or why that is not known); other
-         accounts, and every account on a Stacks form, show their total. Upstream:
+      /* HACK -- Cat21: the active account shows what the form shows (what it can
+         pay from, or why that is not known); other accounts show their total. Upstream:
       balanceLabel={<AccountTotalBalance accountId={accountId} />}
       */
       balanceLabel={
-        paysWithBitcoin ? (
-          <ActiveAccountSendBalance />
-        ) : (
-          <AccountTotalBalance accountId={accountId} />
-        )
+        isPaying ? <ActiveAccountSendBalance /> : <AccountTotalBalance accountId={accountId} />
       }
       isSelected={false}
       isLoading={false}

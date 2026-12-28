@@ -6,9 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AccountListItem } from './account-list-item';
 
-/* HACK -- Cat21: in the Bitcoin form's recipient list only the active account
-   shows the form's state; every other account, and every account on the STX
-   and SIP-10 forms, shows its total. Both labels, the store,
+/* HACK -- Cat21: in the recipient list only the active account shows the
+   form's state; every other account shows its total. Both labels, the store,
    the form and the account hooks are mocked as the row's collaborators; the
    row layout prints the label it is given. */
 
@@ -57,51 +56,30 @@ afterEach(() => {
   setFieldValue.mockClear();
 });
 
-function renderRow(accountIndex: number, isBitcoinSend: boolean) {
+function renderRow(accountIndex: number) {
   render(
     <AccountListItem
       accountId={{ fingerprint: 'f', accountIndex }}
-      stacksAccount={{
-        type: 'ledger',
-        fingerprint: 'f',
-        accountIndex,
-        index: accountIndex,
-        address: 'SP-account',
-        stxPublicKey: '',
-        dataPublicKey: '',
-      }}
+      stacksAccount={undefined}
       onClose={() => undefined}
-      isBitcoinSend={isBitcoinSend}
     />
   );
 }
 
 describe('AccountListItem in the recipient list', () => {
   it('the active account shows the send form state on the Bitcoin form', () => {
-    renderRow(1, true);
+    renderRow(1);
     expect(screen.getByTestId('row').textContent).toBe('send form state');
   });
 
   it('other accounts keep their total', () => {
-    renderRow(2, true);
+    renderRow(2);
     expect(screen.getByTestId('row').textContent).toBe('total 2');
   });
 
-  // The mocked form says "BTC": a token may call itself that.
-  it('the active account keeps its total on a Stacks form, whatever the token is called', () => {
-    renderRow(1, false);
-    expect(screen.getByTestId('row').textContent).toBe('total 1');
-  });
-
   it('picking an account fills in the address of the form that is open', () => {
-    renderRow(2, true);
+    renderRow(2);
     screen.getByTestId('row').click();
     expect(setFieldValue).toHaveBeenCalledWith('recipient', 'bc1q-account', false);
-  });
-
-  it('a token that calls itself "BTC" still gets a Stacks address', () => {
-    renderRow(2, false);
-    screen.getByTestId('row').click();
-    expect(setFieldValue).toHaveBeenCalledWith('recipient', 'SP-account', false);
   });
 });

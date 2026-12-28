@@ -14,13 +14,7 @@ import { AccountListItem } from './account-list-item';
 /* HACK -- Cat21: why the active account's amount is not known, above the list. */
 import { ActiveAccountSendBalanceNotice } from './active-account-send-balance';
 
-/* HACK -- Cat21: the Stacks forms open this sheet too, and there the active
-   account does not pay with BTC. */
-interface RecipientAccountsSheetProps {
-  isBitcoinSend: boolean;
-}
-
-export function RecipientAccountsSheet({ isBitcoinSend }: RecipientAccountsSheetProps) {
+export function RecipientAccountsSheet() {
   const stacksAccounts = useStacksAccounts();
   const navigate = useNavigate();
 
@@ -41,7 +35,7 @@ export function RecipientAccountsSheet({ isBitcoinSend }: RecipientAccountsSheet
     >
       {/* HACK -- Cat21: the active account's reason and "Try again", outside
           the pressable rows. */}
-      {isBitcoinSend && <ActiveAccountSendBalanceNotice />}
+      <ActiveAccountSendBalanceNotice />
       <VirtuosoWrapperSheet>
         <Virtuoso
           itemContent={index => {
@@ -49,12 +43,7 @@ export function RecipientAccountsSheet({ isBitcoinSend }: RecipientAccountsSheet
             if (!account) return null;
             return (
               <Box key={`${account.fingerprint}-${account.index}`} py="space.03" px="space.05">
-                <AccountListItem
-                  stacksAccount={account}
-                  onClose={onGoBack}
-                  accountId={account}
-                  isBitcoinSend={isBitcoinSend}
-                />
+                <AccountListItem stacksAccount={account} onClose={onGoBack} accountId={account} />
               </Box>
             );
           }}

@@ -4546,13 +4546,10 @@ describe('the recipient list shows what BTC the active account can pay only on t
       if (sheet) mounted.push([form, sheet]);
     }
     expect(mounted).toEqual([
-      [
-        "RouteUrls.SendCryptoAssetForm.replace(':symbol', 'btc')",
-        'bitcoinRecipientAccountsSheetRoute',
-      ],
+      ["RouteUrls.SendCryptoAssetForm.replace(':symbol', 'btc')", 'recipientAccountsSheetRoute'],
     ]);
     expect(src).toMatch(
-      /const bitcoinRecipientAccountsSheetRoute = \([\s\S]{0,120}<RecipientAccountsSheet isBitcoinSend \/>/u
+      /const recipientAccountsSheetRoute = \([\s\S]{0,120}<RecipientAccountsSheet \/>/u
     );
   });
 });
