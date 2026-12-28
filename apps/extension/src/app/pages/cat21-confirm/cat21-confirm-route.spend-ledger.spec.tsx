@@ -4780,3 +4780,13 @@ describe('an action an agent asks for and a person confirms', () => {
     }, 30_000);
   });
 });
+
+/**
+ * "My cats" leaves its answer about a cat in this window: under the key the dialog reads too, for
+ * the life of the window, and in the cache of the requests for an hour.
+ */
+describe('a cat that moved after “My cats” was shown in the same window', () => {
+  it.todo('a transfer, a bid and an ask use the coin it is on now');
+  it.todo('Approve waits until the cat is read again, also with an earlier answer at hand');
+  it.todo('an agent without a click waits for that read too');
+});
