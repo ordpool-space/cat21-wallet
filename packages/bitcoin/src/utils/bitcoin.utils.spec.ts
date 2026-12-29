@@ -1,4 +1,5 @@
 import { HDKey } from '@scure/bip32';
+import * as btc from '@scure/btc-signer';
 import { describe, expect, it } from 'vitest';
 
 import { HD_KEY_VERSIONS_BY_NETWORK } from '@leather.io/constants';
@@ -8,9 +9,11 @@ import { testMnemonic } from '@leather.io/test-config';
 import { deriveTaprootAccount } from '../payments/p2tr-address-gen';
 import { deriveNativeSegwitAccountFromRootKeychain } from '../payments/p2wpkh-address-gen';
 import { createBitcoinAddress } from '../validation/bitcoin-address';
+import { getBtcSignerLibNetworkConfigByMode } from './bitcoin.network';
 import {
   deriveAddressIndexZeroFromAccount,
   encodeExtendedPublicKeyForNetwork,
+  getBitcoinInputAddress,
   getNativeSegwitAddress,
   getTaprootAddress,
   inferNetworkFromAddress,
@@ -227,6 +230,21 @@ describe(isNativeSegwitDerivationPath.name, () => {
 });
 
 // HACK -- Cat21: an input whose parent transaction lacks the output has no address.
-describe('getBitcoinInputAddress', () => {
-  it.todo('is null when the parent transaction does not have the output the input names');
+describe(getBitcoinInputAddress.name, () => {
+  const network = getBtcSignerLibNetworkConfigByMode('mainnet');
+  const { address, script } = btc.p2wpkh(new Uint8Array(33).fill(2));
+  const nonWitnessUtxo = {
+    version: 2,
+    inputs: [],
+    outputs: [{ amount: 5_000n, script }],
+    lockTime: 0,
+  };
+
+  it('is the address of the output the input names in its parent transaction', () => {
+    expect(getBitcoinInputAddress({ nonWitnessUtxo, index: 0 }, network)).toBe(address);
+  });
+
+  it('is null when the parent transaction does not have the output the input names', () => {
+    expect(getBitcoinInputAddress({ nonWitnessUtxo, index: 1 }, network)).toBeNull();
+  });
 });

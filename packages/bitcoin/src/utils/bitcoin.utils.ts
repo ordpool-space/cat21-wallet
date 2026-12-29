@@ -256,11 +256,14 @@ export function getHdKeyVersionsFromNetwork(network: NetworkModes) {
 export function getBitcoinInputAddress(input: TransactionInput, bitcoinNetwork: BtcSignerNetwork) {
   if (isDefined(input.witnessUtxo))
     return getAddressFromOutScript(input.witnessUtxo.script, bitcoinNetwork);
+  /* HACK -- Cat21: null when the parent transaction does not have the output. Upstream:
   if (isDefined(input.nonWitnessUtxo) && isDefined(input.index))
     return getAddressFromOutScript(
       input.nonWitnessUtxo.outputs[input.index]?.script,
       bitcoinNetwork
-    );
+    ); */
+  const output = isDefined(input.index) ? input.nonWitnessUtxo?.outputs[input.index] : undefined;
+  if (output) return getAddressFromOutScript(output.script, bitcoinNetwork);
   return null;
 }
 

@@ -45,6 +45,7 @@ import { useRunOnce } from './hooks/use-run-once';
 import { useTellRefusal } from './hooks/use-tell-refusal';
 import { PsbtRefusal, PsbtRequestNetwork } from './psbt-request-network';
 import { PsbtSignerContext, PsbtSignerProvider } from './psbt-signer.context';
+import { readSpentCoin } from './psbt-signing-plan';
 import { unknownFeeCopy } from './unknown-fee';
 
 interface PsbtSignerProps {
@@ -148,6 +149,14 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
   });
 
   const descriptorDetails = useDescriptorPsbtDetails(psbtHex, descriptor ?? '');
+  // HACK -- Cat21: the amounts of the policy come from the coins the request describes. Without
+  // the data of one, or without a coin of the policy, a sum of them says something wrong.
+  const isPolicyDescribed = useMemo(
+    () =>
+      descriptorDetails?.signedInputIndexes.length !== 0 &&
+      psbtTxInputs.every(input => 'coin' in readSpentCoin(input)),
+    [descriptorDetails, psbtTxInputs]
+  );
 
   // HACK -- Cat21: what the wallet will sign, and what the network says about it.
   const ownAddresses = [addressNativeSegwit, addressTaproot];
@@ -476,7 +485,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
           {isRefused ? null : <EarlierTryNotice earlier={earlier} next="signature" />}
           {/* HACK -- Cat21: no amount, not even a folded one, of a request that is refused
               because of its coins: the site alone says it. */}
-          {descriptor && !review.areAmountsUnproven ? (
+          {descriptor && isPolicyDescribed && !review.areAmountsUnproven ? (
             <Psbt.PsbtDescriptorPolicy
               descriptor={descriptor}
               details={descriptorDetails}

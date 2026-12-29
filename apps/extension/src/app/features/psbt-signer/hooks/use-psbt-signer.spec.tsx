@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@tests/unit/jsdom-bytes';
 
-import { bytesToHex } from '@noble/hashes/utils';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
 import { renderHook } from '@testing-library/react';
 import {
@@ -10,6 +10,7 @@ import {
   esploraTxFetch,
   txidNamed,
 } from '@tests/unit/esplora-tx-fetch';
+import { handEncodedPsbt } from '@tests/unit/hand-encoded-psbt';
 import {
   fingerprint,
   foreignKey,
@@ -476,6 +477,29 @@ describe('the Ledger path', () => {
         request: { kind: 'own-inputs' },
       })
     ).rejects.toThrow(coinOnNetworkCopy.mismatch);
+    expect(mocks.toDevice).not.toHaveBeenCalled();
+  });
+
+  // The page of the device lists the value of every input.
+  it.each([
+    ['no data of its coin', false],
+    ['a parent transaction without the output it names', true],
+  ])('does not reach the device for an input with %s', async (_, hasParent) => {
+    const { hex } = handEncodedPsbt({
+      script: segwitScript,
+      sent: amount,
+      told: null,
+      hasParent,
+      index: 7,
+      to: { script: taprootScript, amount: 2_000n },
+    });
+    await expect(
+      signer('ledger').signPsbt({
+        tx: btc.Transaction.fromPSBT(hexToBytes(hex)),
+        approval: approve(nothingShown),
+        request: { kind: 'own-inputs' },
+      })
+    ).rejects.toThrow(signingPlanCopy.noCoinData);
     expect(mocks.toDevice).not.toHaveBeenCalled();
   });
 

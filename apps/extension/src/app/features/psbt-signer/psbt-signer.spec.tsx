@@ -5120,16 +5120,98 @@ describe('a request the wallet sends itself, after a transaction whose outcome i
   });
 });
 
+const sharedDescriptor = `wsh(multi(1,${bytesToHex(foreignKey.publicKey)},${segwitAccount.publicExtendedKey}/0/0))`;
+const sharedCoin = own(policy.script);
+const toShared = { script: policy.script, to: { script: foreignScript, amount: 2_000n } };
+
 describe('the policy of a request whose coins are not known', () => {
-  it.todo('is left out when an input has no data of its coin, and the refusal stays');
-  it.todo('is left out when a coin is described in two different ways, and the refusal stays');
-  it.todo('is left out for a descriptor without our key when an input has no data of its coin');
-  it.todo('is there, with its amounts, when every coin is known');
+  const heading = 'Amount leaving policy';
+  const withoutData = { txid: foreignTxid, index: 0 };
+
+  it.each<[string, string, Request]>([
+    [
+      'the only input has no data of its coin',
+      signingPlanCopy.noCoinData,
+      { inputs: [withoutData], descriptor: sharedDescriptor },
+    ],
+    [
+      'an input beside the one of the policy has no data of its coin',
+      signingPlanCopy.noCoinData,
+      { inputs: [sharedCoin, withoutData], descriptor: sharedDescriptor },
+    ],
+    [
+      'the descriptor is without our key, and an input has no data of its coin',
+      signingPlanCopy.notInDescriptor,
+      {
+        inputs: [own(btc.p2wsh(btc.p2pk(foreignKey.publicKey)).script), withoutData],
+        descriptor: `wsh(pk(${bytesToHex(foreignKey.publicKey)}))`,
+      },
+    ],
+    [
+      'the coin is described in two different ways',
+      signingPlanCopy.describedTwice,
+      {
+        inputs: [],
+        hex: handEncodedPsbt({ ...toShared, sent: amount, told: 9_999n, hasParent: true }).hex,
+        descriptor: sharedDescriptor,
+      },
+    ],
+    [
+      'the coin of the policy is in its parent transaction only',
+      signingPlanCopy.noOwnCoin,
+      {
+        inputs: [],
+        hex: handEncodedPsbt({ ...toShared, sent: amount, told: null, hasParent: true }).hex,
+        descriptor: sharedDescriptor,
+      },
+    ],
+  ])('is left out when %s, and the refusal stays', async (_, sentence, request) => {
+    openRequest(request);
+    await expectRefused(sentence);
+    expect(screen.queryByText(heading)).toBeNull();
+    expect(screen.queryByText('Policy descriptor')).toBeNull();
+  });
+
+  it('is there, with its amounts, when every coin is known', async () => {
+    serveCoins([sharedCoin]);
+    const hex = bytesToHex(psbtOf([sharedCoin], [back]).toPSBT());
+    openRequest({ inputs: [], hex, descriptor: sharedDescriptor });
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    const section = screen.getByText(heading).parentElement;
+    expect(section?.textContent?.replaceAll('\u00a0', ' ')).toBe(`${heading}Total0.00005 BTC`);
+  });
+});
+
+/** Every amount the window names with its inputs and outputs unfolded, `NaN` included. */
+function amountsWithDetails() {
+  fireEvent.click(screen.getAllByText('See details')[0]);
+  const amounts = document.body.textContent?.match(/(?:\d[\d.]*|NaN)\sBTC/gu) ?? [];
+  return amounts.map(text => text.replaceAll('\u00a0', ' '));
+}
+
+it('names no amount of an input without data of its coin, and not 0 either', async () => {
+  openRequest({ inputs: [{ txid: foreignTxid, index: 0 }] });
+  await expectRefused(signingPlanCopy.noCoinData);
+  expect(amountsWithDetails()).toEqual(['0.00001 BTC']);
 });
 
 describe('a parent transaction without the output the input names, and no other data', () => {
-  it.todo('refuses the request, and names no amount of that input');
-  it.todo('refuses it with a descriptor too');
+  it.each([
+    ['', ownScript, undefined],
+    [' with a descriptor', policy.script, sharedDescriptor],
+  ])('refuses the request%s, and names no amount of that input', async (_, script, descriptor) => {
+    const { hex } = handEncodedPsbt({
+      ...toShared,
+      script,
+      sent: amount,
+      told: null,
+      hasParent: true,
+      index: 7,
+    });
+    openRequest({ inputs: [], hex, descriptor });
+    await expectRefused(signingPlanCopy.noCoinData);
+    expect(amountsWithDetails()).toEqual(['0.00002 BTC']);
+  });
 });
 
 describe('outputs above the inputs, with every coin known', () => {
