@@ -929,7 +929,7 @@ describe('every input of a request', () => {
         network[apis.mainnet] = isKnown ? { [from]: [listed] } : {};
         openRequest({ inputs: [], hex });
         await expectRefused(inTwoWays);
-        expect(document.body.textContent).not.toContain('0.00000001');
+        expect(document.body.textContent).not.toMatch(/\d\s*(?:BTC|sats?)\b/u);
       }
     );
 
@@ -980,6 +980,36 @@ describe('every input of a request', () => {
       await confirm();
       expect(signatures(await signedPsbt())).toEqual([1]);
     });
+  });
+
+  // The network has the coin, so that only the request is at fault.
+  it.each([
+    {
+      name: 'no coin',
+      coin: { told: null, hasParent: false },
+      sentence: signingPlanCopy.noCoinData,
+      listed: [],
+    },
+    {
+      name: 'a parent without that output',
+      coin: { told: amount, hasParent: true, index: 7 },
+      sentence: signingPlanCopy.describedTwice,
+      listed: ['5 000 sats'],
+    },
+  ])('refuses an input that carries $name', async ({ coin, sentence, listed }) => {
+    const { script } = segwitPayment();
+    const to = { script: foreignScript, amount: 2_000n };
+    const { hex, txid: from } = handEncodedPsbt({ script, sent: amount, to, ...coin });
+    const outputs: EsploraOutput[] = [];
+    outputs[coin.index ?? 0] = outputOf(own(script));
+    network[apis.mainnet] = { [from]: outputs };
+    openRequest({ inputs: [], hex });
+    await expectRefused(sentence);
+    expect(document.body.textContent).not.toMatch(/\d\s*(?:BTC|sats?)\b/u);
+    // Unfolded, the list names only amounts the request gives.
+    fireEvent.click(screen.getAllByText('See details')[0]);
+    const amounts = document.body.textContent?.match(/\d[\d\s]*sats/gu) ?? [];
+    expect(amounts.map(text => text.replaceAll('\u00a0', ' '))).toEqual([...listed, '2 000 sats']);
   });
 
   it('refuses a parent transaction that is not the one the input names', async () => {
@@ -1449,6 +1479,11 @@ const toTick = 'Tick the box above before you confirm.';
 const toTickAll = 'Tick every box above before you confirm.';
 const checkingCoins = 'Checking your coins.';
 /** What a screen reader reads after the name of the button. */
+/** The price of one BTC in dollars. */
+function knowPrice(usd: number) {
+  const pair = createMarketPair('BTC', 'USD');
+  mocks.price.current = createMarketData(pair, createMoney(usd * 100, 'USD'));
+}
 function descriptionOfConfirm() {
   const id = confirmButton().getAttribute('aria-describedby');
   return id === null ? null : document.getElementById(id)?.textContent;
@@ -1801,6 +1836,34 @@ describe('Confirm after the end of the request was seen', () => {
       await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
       expect(confirmButton()).toHaveProperty('disabled', true);
     }
+  });
+
+  it('keeps the tick when only the price changes, and says the new value', async () => {
+    const inputs = [ordinalsInput];
+    mocks.scan.mockResolvedValue(hasAssets(assetDetails.inscription));
+    serveCoins(inputs);
+    const psbtHex = bytesToHex(
+      psbtOf(inputs, [{ script: foreignScript, amount: 5_000n }]).toPSBT()
+    );
+    function box() {
+      return screen.getByRole<HTMLInputElement>('checkbox', { name: /^I give away /u });
+    }
+    function statement() {
+      return screen
+        .getByTestId('cat21-asset-consent-statement')
+        .textContent?.replaceAll('\u00a0', ' ');
+    }
+    knowPrice(59_273);
+    const { show } = showDialog({ psbtHex });
+    await tickAssets();
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    expect(statement()).toContain('5 000 sats ($2.96)');
+
+    knowPrice(80_000);
+    show({});
+    expect(statement()).toContain('5 000 sats ($4.00)');
+    expect(box().checked).toBe(true);
+    expect(confirmButton()).toHaveProperty('disabled', false);
   });
 
   // The PSBT changes with the address, and either one empties the tick; that the places alone do
@@ -5128,11 +5191,6 @@ describe('every amount of the window', () => {
   const name = 'Inscription abababab…abababi0';
   const inscribed = hasAssets(assetDetails.inscription);
   const nbsp = '\u00a0';
-  /** The price of one BTC in dollars. */
-  function knowPrice(usd: number) {
-    const pair = createMarketPair('BTC', 'USD');
-    mocks.price.current = createMarketData(pair, createMoney(usd * 100, 'USD'));
-  }
   /** The text of the box, with the no-break spaces it has. */
   function statements() {
     return screen
