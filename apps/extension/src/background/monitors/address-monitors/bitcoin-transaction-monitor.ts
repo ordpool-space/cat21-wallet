@@ -350,19 +350,23 @@ export function createBitcoinTransactionMonitor(addresses: MonitoredAddress[]): 
     }
   }
 
-  /* HACK -- Cat21: names the amount only while amounts are shown. Upstream:
+  /* HACK -- Cat21: names the amount only while amounts are shown, and ends with the answer of
+     the browser, so a refusal is logged. Upstream:
   function sendNotification(title: string, message: string) {
   */
   async function sendNotification(title: string, text: string, amount: string) {
     const message = `${text} ${(await areAmountsHidden()) ? 'bitcoin' : amount}`;
     const iconUrl = chrome.runtime.getURL('assets/icons/cat21-icon-128.png');
-    chrome.notifications.create({
-      type: 'basic',
-      iconUrl,
-      title,
-      message,
-      priority: 0,
-    });
+    // The browser answers with a promise, which its types here do not name.
+    await Promise.resolve(
+      chrome.notifications.create({
+        type: 'basic',
+        iconUrl,
+        title,
+        message,
+        priority: 0,
+      })
+    );
   }
 
   return {

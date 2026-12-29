@@ -170,4 +170,12 @@ describe('the notification of a transaction', () => {
       expect(await notified()).toHaveProperty('message', message);
     }
   );
+
+  it('logs that the browser refused it', async () => {
+    const refusal = new Error('refused');
+    create.mockRejectedValue(refusal);
+    tellOf(paidToOwn);
+    await vi.waitFor(() => expect(logged).toHaveBeenCalled());
+    expect(logged.mock.calls).toEqual([['Unable to show a notification, ', refusal]]);
+  });
 });
