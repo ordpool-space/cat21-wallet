@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 
 import { type AccountRequest, emptyUtxos } from '@leather.io/services';
 
-import { useKeptFailures } from '@app/common/hooks/use-kept-failures';
+import { keptFailure } from '@app/common/hooks/use-kept-failures';
 import { retryFailedBtcReads } from '@app/query/common/account-balance/retry-failed-btc-reads';
 import { useAccountRequest } from '@app/services/accounts/use-account-request';
 import { isFirstReadRunning, toFetchState } from '@app/services/fetch-state';
@@ -22,12 +22,13 @@ export type CoinSetState =
   | { state: 'known' };
 
 function useUtxos(request: AccountRequest) {
-  const query = useGetAccountUtxosQuery(request);
+  // HACK -- Cat21: also why it failed last. Upstream: const query = useGetAccountUtxosQuery(request);
+  const { query, lastFailure } = useGetAccountUtxosQuery(request);
   /* HACK -- Cat21: a set that could not be read stays unknown, with its reason,
      while it is read again. Upstream:
   const utxos = toFetchState(query);
   */
-  const failure = useKeptFailures()('coins', query);
+  const failure = keptFailure(query, lastFailure);
   const utxos = toFetchState(
     failure
       ? { isLoading: false, isError: true, error: failure }
@@ -83,7 +84,7 @@ function useUtxos(request: AccountRequest) {
 
 // HACK -- Cat21: the `CoinSetState` of the account's coin query.
 function readCoinSetState(
-  query: ReturnType<typeof useGetAccountUtxosQuery>,
+  query: ReturnType<typeof useGetAccountUtxosQuery>['query'],
   utxos: ReturnType<typeof toFetchState>
 ): CoinSetState {
   if (utxos.state === 'success') return { state: 'known' };

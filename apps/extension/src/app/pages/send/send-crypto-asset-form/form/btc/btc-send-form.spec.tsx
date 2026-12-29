@@ -37,19 +37,25 @@ import { BtcSendForm } from './btc-send-form';
    the page's collaborators, and the form itself is not rendered here. */
 
 const balanceQuery = vi.hoisted(() => {
-  const stub: { current: object } = { current: {} };
+  const stub: { current: { error?: Error | null } } = { current: {} };
   return stub;
 });
 const coinQuery = vi.hoisted(() => {
-  const stub: { current: object } = { current: {} };
+  const stub: { current: { error?: Error | null } } = { current: {} };
   return stub;
 });
 
 vi.mock('@app/query/bitcoin/balance/btc-balance.query', () => ({
-  useGetBtcAccountBalanceWithoutQuoteQuery: () => balanceQuery.current,
+  useGetBtcAccountBalanceWithoutQuoteQuery: () => ({
+    query: balanceQuery.current,
+    lastFailure: balanceQuery.current.error,
+  }),
 }));
 vi.mock('@app/query/bitcoin/utxos/utxos.query', () => ({
-  useGetAccountUtxosQuery: () => coinQuery.current,
+  useGetAccountUtxosQuery: () => ({
+    query: coinQuery.current,
+    lastFailure: coinQuery.current.error,
+  }),
 }));
 vi.mock('@leather.io/services', () => ({
   emptyUtxos: { available: [], confirmed: [], inbound: [], outbound: [] },

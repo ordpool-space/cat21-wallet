@@ -1,6 +1,6 @@
+/* HACK -- Cat21: the sums come from the BTC balance (below). Upstream:
 import { useQuery } from '@tanstack/react-query';
 
-/* HACK -- Cat21: the sums come from the BTC balance (below). Upstream:
 import type { AccountId } from '@leather.io/models';
 import {
   createAccountAvailableBalanceQueryConfig,
@@ -9,18 +9,18 @@ import {
 import type { AccountRequest } from '@leather.io/services';
 */
 import type { AccountId, Money } from '@leather.io/models';
-import { createBtcBalanceWithoutQuoteQueryConfig } from '@leather.io/queries';
 import type { AccountAvailableBalance } from '@leather.io/services';
 
-import { useUserSettings } from '@app/hooks/use-user-settings';
 import { useAccountAddresses } from '@app/services/accounts/use-account-addresses';
 /* HACK -- Cat21: used by the upstream code below. Upstream:
+import { useUserSettings } from '@app/hooks/use-user-settings';
 import { toFetchState } from '@app/services/fetch-state';
 */
 import { useCurrentAccountId } from '@app/store/accounts/account';
 
 import {
   type PricedBtcBalance,
+  useBtcBalanceRead,
   usePricedBtcBalance,
 } from '../../bitcoin/balance/btc-balance.query';
 import { balanceQueryOptions } from '../balance-query-options';
@@ -72,12 +72,7 @@ function availableOf({ btc, quote, unchecked }: PricedBtcBalance): AccountAvaila
 /** The BTC balance of an account, which is not read every 30 seconds: a list shows many. */
 function useAccountBtcBalance<T>(accountId: AccountId, valueOf: (balance: PricedBtcBalance) => T) {
   const account = useAccountAddresses(accountId);
-  const settings = useUserSettings();
-  const query = useQuery({
-    ...createBtcBalanceWithoutQuoteQueryConfig({ account }, settings),
-    ...balanceQueryOptions,
-  });
-  return usePricedBtcBalance({ account }, query, valueOf);
+  return usePricedBtcBalance(useBtcBalanceRead({ account }, balanceQueryOptions), valueOf);
 }
 
 /* HACK -- Cat21: these two need the price. Upstream:

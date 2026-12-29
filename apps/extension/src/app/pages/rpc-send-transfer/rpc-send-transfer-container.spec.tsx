@@ -18,18 +18,24 @@ import { RpcSendTransferContainer } from './rpc-send-transfer-container';
    collaborators. */
 
 const query = vi.hoisted(() => {
-  const stub: { current: object } = { current: {} };
+  const stub: { current: { error?: Error | null } } = { current: {} };
   return stub;
 });
 vi.mock('@app/query/bitcoin/balance/btc-balance.query', () => ({
-  useGetBtcAccountBalanceWithoutQuoteQuery: () => query.current,
+  useGetBtcAccountBalanceWithoutQuoteQuery: () => ({
+    query: query.current,
+    lastFailure: query.current.error,
+  }),
 }));
 const coinQuery = vi.hoisted(() => {
-  const stub: { current: object } = { current: {} };
+  const stub: { current: { error?: Error | null } } = { current: {} };
   return stub;
 });
 vi.mock('@app/query/bitcoin/utxos/utxos.query', () => ({
-  useGetAccountUtxosQuery: () => coinQuery.current,
+  useGetAccountUtxosQuery: () => ({
+    query: coinQuery.current,
+    lastFailure: coinQuery.current.error,
+  }),
 }));
 vi.mock('@leather.io/services', () => ({
   emptyUtxos: { available: [], confirmed: [], inbound: [], outbound: [] },

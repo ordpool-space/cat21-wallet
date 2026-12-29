@@ -6,7 +6,7 @@ import { type QueryKey, hashKey, useQueryClient } from '@tanstack/react-query';
  */
 const lastFailures = new WeakMap<object, Error>();
 
-/** Why the query of `queryKey` failed last, on any screen (see `useKeptFailures`). */
+/** Why the query of `queryKey` failed last, on any screen (see `keptFailure`). */
 export function useLastFailure(queryKey: QueryKey, error: Error | null): Error | null {
   const query = useQueryClient().getQueryCache().get(hashKey(queryKey));
   if (!query) return null;

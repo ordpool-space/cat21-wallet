@@ -35,7 +35,9 @@ const query = vi.hoisted(() => {
    service is the module's IO boundary. */
 const forgetAddressScanFrontiers = vi.hoisted(() => vi.fn());
 vi.mock('@app/query/bitcoin/address-scan', () => ({ forgetAddressScanFrontiers }));
-vi.mock('./utxos.query', () => ({ useGetAccountUtxosQuery: () => query.current }));
+vi.mock('./utxos.query', () => ({
+  useGetAccountUtxosQuery: () => ({ query: query.current, lastFailure: query.current.error }),
+}));
 vi.mock('@leather.io/services', () => ({
   emptyUtxos: { available: [], confirmed: [], inbound: [], outbound: [] },
   getHttpCacheService: () => ({ clear: () => Promise.resolve() }),

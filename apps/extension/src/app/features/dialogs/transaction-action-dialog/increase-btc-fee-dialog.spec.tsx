@@ -22,21 +22,29 @@ import { IncreaseBtcFeeSheet } from './increase-btc-fee-dialog';
    the dialog's collaborators. */
 
 const balanceQuery = vi.hoisted(() => {
-  const stub: { current: object } = { current: {} };
+  const stub: { current: { data?: object; error?: Error | null } } = { current: {} };
   return stub;
 });
 const coinQuery = vi.hoisted(() => {
-  const stub: { current: object; signing: object } = { current: {}, signing: {} };
+  const stub: { current: { error?: Error | null }; signing: { error?: Error | null } } = {
+    current: {},
+    signing: {},
+  };
   return stub;
 });
 
 vi.mock('@app/query/bitcoin/balance/btc-balance.query', () => ({
-  useGetBtcAccountBalanceWithoutQuoteQuery: () => balanceQuery.current,
+  useGetBtcAccountBalanceWithoutQuoteQuery: () => ({
+    query: balanceQuery.current,
+    lastFailure: balanceQuery.current.error,
+  }),
 }));
 // The native segwit request (the replacement's signing coins) excludes taproot.
 vi.mock('@app/query/bitcoin/utxos/utxos.query', () => ({
-  useGetAccountUtxosQuery: (request: { exclusions?: object }) =>
-    request.exclusions ? coinQuery.signing : coinQuery.current,
+  useGetAccountUtxosQuery: (request: { exclusions?: object }) => {
+    const query = request.exclusions ? coinQuery.signing : coinQuery.current;
+    return { query, lastFailure: query.error };
+  },
 }));
 vi.mock('@leather.io/services', () => ({
   emptyUtxos: { available: [], confirmed: [], inbound: [], outbound: [] },
