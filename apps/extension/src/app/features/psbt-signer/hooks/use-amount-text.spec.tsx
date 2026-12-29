@@ -47,3 +47,8 @@ describe('useAmountText', () => {
     );
   });
 });
+
+describe('useValueText', () => {
+  it.todo('gives the value in dollars alone, for a line of its own');
+  it.todo('gives nothing on a public test network, and nothing without a price');
+});

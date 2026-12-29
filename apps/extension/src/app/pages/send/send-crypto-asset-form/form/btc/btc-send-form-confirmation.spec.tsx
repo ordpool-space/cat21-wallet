@@ -490,3 +490,11 @@ describe('BtcSendFormConfirmation', () => {
     );
   });
 });
+
+describe('the amounts of a send in bitcoin, on its review and on the page after it', () => {
+  it.todo('are in sats with their value in dollars, the same on both pages');
+  it.todo('are the ones of the transaction when everything is sent');
+  it.todo('have no value in dollars without a price, or on a public test network');
+  it.todo('keep every digit with several million sats and above 2^53');
+  it.todo('name what the fee is on the page after it, not its rate');
+});

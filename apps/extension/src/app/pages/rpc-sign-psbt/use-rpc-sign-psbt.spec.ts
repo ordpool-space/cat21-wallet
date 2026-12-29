@@ -923,3 +923,9 @@ describe(useRpcSignPsbt.name, () => {
     expect(mocks.closeWindow).toHaveBeenCalled();
   });
 });
+
+describe('what the page after a sent request shows', () => {
+  test.todo('is in sats with the value in dollars, for a request and for one with a policy');
+  test.todo('has no value in dollars without a price, or on a public test network');
+  test.todo('keeps every digit with several million sats and above 2^53');
+});
