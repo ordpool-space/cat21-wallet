@@ -70,6 +70,23 @@ const today = {
   active: { account: { fingerprint: FINGERPRINT, accountIndex: 0 } },
   _persist: { version: 3, rehydrated: true },
 };
+/** With a name for the wallet, and one for its account in a field that its slice does not know. */
+const withNames = {
+  ...today,
+  wallets: {
+    ...today.wallets,
+    entities: { [FINGERPRINT]: { ...today.wallets.entities[FINGERPRINT], name: 'satoshi.btc' } },
+  },
+  chains: {
+    stx: {
+      [FINGERPRINT]: {
+        highestAccountIndex: 1,
+        currentAccountStacksDescriptor: '',
+        names: ['satoshi.btc'],
+      },
+    },
+  },
+};
 const keyOfBefore = {
   ids: ['default'],
   entities: {
@@ -428,6 +445,19 @@ describe('a state that is read', () => {
       settings: { userSelectedTheme: 'light' },
       softwareKeys: { ids: [FINGERPRINT] },
     });
+  });
+
+  it('opens the wallet and keeps the names and the accounts that are stored', async () => {
+    start(withNames);
+    const page = await openWindow();
+    expectWallet(page);
+    page.changeSettings();
+    await page.persistor.flush();
+    const kept = browser.local.all()[ROOT];
+    expect(kept).toHaveProperty('settings.userSelectedTheme', 'light');
+    expect(kept).toHaveProperty('softwareKeys', withNames.softwareKeys);
+    expect(kept).toHaveProperty('wallets', withNames.wallets);
+    expect(kept).toHaveProperty('chains', withNames.chains);
   });
 
   it.each([

@@ -14,7 +14,6 @@
 # number of exceptions stands in idle-specs-ceiling.txt and goes down with it.
 apps/extension/src/background/messaging/window-not-opened.spec.ts|skips 1|one case of a table
 apps/extension/tests/picture-tools/inherited-approvals-pictures.spec.ts|*|not a test
-apps/extension/tests/specs/bns-names/bns-names.spec.ts|*|stacks
 apps/extension/tests/specs/cat21-chain/cat21-two-agent-trade-chain.spec.ts|*|plan
 apps/extension/tests/specs/fund/fund.spec.ts|*|red, needs repair
 apps/extension/tests/specs/ledger/ledger.spec.ts|*|red, needs repair

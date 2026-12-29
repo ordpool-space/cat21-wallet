@@ -2,7 +2,7 @@ import { browserStorage } from '@tests/unit/browser-storage';
 import axios from 'axios';
 import { onTestFinished } from 'vitest';
 
-import { bitcoinClient, bnsV2Client, stacksClient } from '@leather.io/query';
+import { bitcoinClient, stacksClient } from '@leather.io/query';
 
 import { clearChromeStorage } from '@shared/storage/goes-with-wallet';
 import { openStoredWallet, removeOwnWallet } from '@shared/storage/wallet-of-window';
@@ -22,11 +22,11 @@ import { keyActions } from './software-key.actions';
  * ever had a transaction (esplora `/address/<a>`: `chain_stats.tx_count` +
  * `mempool_stats.tx_count`), BIP44's gap rule: an account that only ever held
  * cats or inscriptions on Taproot is found, and so is one whose coins moved
- * on. Stacks is switched off, so neither Hiro nor BNS v2 is asked and their
- * answers cannot change the count.
+ * on. Stacks is switched off, so Hiro is not asked and its answers
+ * cannot change the count.
  *
- * The Stacks and BNS v2 clients are the real ones with axios mocked at the IO
- * boundary; the Bitcoin client is real with its transaction-count read spied.
+ * The Stacks client is the real one with axios mocked at the IO boundary;
+ * the Bitcoin client is real with its transaction-count read spied.
  * The mnemonic encryption and the session store are mocked; the address
  * derivation and the account recursion are the real ones.
  */
@@ -93,7 +93,6 @@ async function restore(addressesWithHistory: string[]) {
   const thunk = keyActions.setWalletEncryptionPassword({
     password: 'password',
     stxClient: stacksClient('https://api.hiro.so'),
-    bnsV2Client: bnsV2Client(),
     btcClient,
     shown: { secretKey: MNEMONIC, isShown: () => true },
     restored: null,
@@ -111,8 +110,8 @@ async function restore(addressesWithHistory: string[]) {
     { timeout: 25_000 }
   );
   const restored = dispatchedActions().find(action => action.type === restoreType);
-  // Hiro and BNS v2 go through axios; it has no answer configured, so any
-  // request to them would also fail the lookup.
+  // Hiro goes through axios; it has no answer configured, so any
+  // request to it would also fail the lookup.
   const requestedUrls = vi.mocked(axios.get).mock.calls.map(([url]) => url);
   return { restored, requestedUrls, probedAddresses };
 }
@@ -154,7 +153,7 @@ describe('restore account lookup', { timeout: 30_000 }, () => {
     expect(restored?.payload).toEqual({ fingerprint: expect.any(String), accountIndex: 5 });
   });
 
-  it('probes both addresses of every checked account and asks neither Hiro nor BNS v2', async () => {
+  it('probes both addresses of every checked account and asks nothing else', async () => {
     const { requestedUrls, probedAddresses } = await restore([taprootAddress(3)]);
     expect(requestedUrls).toEqual([]);
     expect(probedAddresses).toContain(nativeSegwitAddress(3));
@@ -187,7 +186,6 @@ describe('a wallet that was stored', () => {
     const thunk = keyActions.setWalletEncryptionPassword({
       password: 'password',
       stxClient: stacksClient('https://api.hiro.so'),
-      bnsV2Client: bnsV2Client(),
       btcClient,
       shown: { secretKey: MNEMONIC, isShown: () => true },
       restored: null,

@@ -27,7 +27,7 @@ const AccountNameSuspense = memo(function AccountNameSuspense({
   isSwitchAccountOff,
   ...props
 }: BoxProps & CurrentAccountNameProps) {
-  const { data: name = 'Account' } = useCurrentAccountDisplayName();
+  const { data: name } = useCurrentAccountDisplayName();
   // FIXME: The name is truncated here with JS but we could just use CSS to do this
   const nameCharLimit = 18;
   const isLong = name.length > nameCharLimit;
@@ -47,7 +47,7 @@ const AccountNameSuspense = memo(function AccountNameSuspense({
 
 // HACK -- Cat21: upstream: export function CurrentAccountName() {
 export function CurrentAccountName({ isSwitchAccountOff }: CurrentAccountNameProps) {
-  const { data: defaultName = 'Account' } = useCurrentAccountDisplayName();
+  const { data: defaultName } = useCurrentAccountDisplayName();
   const fallback = <AccountNameTitle>{defaultName}</AccountNameTitle>;
   return (
     <Suspense fallback={fallback}>

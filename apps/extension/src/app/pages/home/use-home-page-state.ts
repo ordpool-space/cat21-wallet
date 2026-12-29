@@ -8,7 +8,6 @@ import {
 /* HACK -- Cat21: "Try again" for Home's balances. */
 import { useRetryHomeBalances } from '@app/query/common/account-balance/use-retry-home-balances';
 import { useCurrentAccountId } from '@app/store/accounts/account';
-import { useCurrentStacksAccount } from '@app/store/accounts/blockchain/stacks/stacks-account.hooks';
 import {
   refreshLeatherTabs,
   useOnFinishedOnboarding,
@@ -18,7 +17,6 @@ import { useIsPrivateMode } from '@app/store/settings/settings.selectors';
 
 export function useHomePageState() {
   const { toggleSwitchAccount } = useSwitchAccountSheet();
-  const account = useCurrentStacksAccount();
   const currentAccount = useCurrentAccountId();
   const isPrivateMode = useIsPrivateMode();
   const togglePrivateMode = useTogglePrivateMode();
@@ -26,10 +24,8 @@ export function useHomePageState() {
   useAccountScaledBalanceAnalytics(currentAccount);
   useOnFinishedOnboarding(() => refreshLeatherTabs());
 
-  const { data: name = '', isFetching: isFetchingBnsName } = useAccountDisplayName({
-    address: account?.address || '',
-    index: currentAccount.accountIndex || 0,
-  });
+  // HACK -- Cat21: the name is the number of the account and never loads.
+  const { data: name } = useAccountDisplayName({ index: currentAccount.accountIndex || 0 });
 
   const totalBalance = useCurrentAccountTotalBalance();
   const availableBalance = useCurrentAccountAvailableBalance();
@@ -40,7 +36,6 @@ export function useHomePageState() {
     totalBalance,
     availableBalance,
     balanceRetry,
-    isFetchingBnsName,
     isPrivateMode,
     name,
     togglePrivateMode,

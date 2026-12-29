@@ -2,26 +2,18 @@ import { memo } from 'react';
 
 import { type HTMLStyledProps, styled } from 'leather-styles/jsx';
 
-import { shimmerStyles } from '@leather.io/ui';
+/* HACK -- Cat21: the name of an account is its number, which never loads. */
 
 interface AccountNameLayoutProps extends HTMLStyledProps<'span'> {
   children: React.ReactNode;
-  isLoading?: boolean;
 }
 
 export const AccountNameLayout = memo(function AccountNameLayout({
   children,
-  isLoading,
   ...rest
 }: AccountNameLayoutProps) {
   return (
-    <styled.span
-      className={shimmerStyles}
-      textStyle="label.02"
-      aria-busy={isLoading}
-      data-state={isLoading ? 'loading' : undefined}
-      {...rest}
-    >
+    <styled.span textStyle="label.02" {...rest}>
       {children}
     </styled.span>
   );

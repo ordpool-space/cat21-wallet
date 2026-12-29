@@ -40,11 +40,7 @@ export function SigningAccountCard({
 }: SigningAccountCardProps) {
   const account = useCurrentStacksAccount();
 
-  const stxAddress = account?.address || '';
-  const { data: name = '', isLoading: isLoadingName } = useAccountDisplayName({
-    address: stxAddress,
-    index: account?.accountIndex ?? 0,
-  });
+  const { data: name } = useAccountDisplayName({ index: account?.accountIndex ?? 0 });
 
   /* HACK -- Cat21: an unchecked coin makes the amount unknown: "Unknown",
      why below the row, and "Try again", never a number. Upstream:
@@ -92,7 +88,7 @@ export function SigningAccountCard({
               publicKey={account?.stxPublicKey ?? ''}
             />
           }
-          titleLeft={<AccountNameLayout isLoading={isLoadingName}>{name}</AccountNameLayout>}
+          titleLeft={<AccountNameLayout>{name}</AccountNameLayout>}
           captionLeft={address}
           titleRight={titleRight}
           captionRight={captionRight}

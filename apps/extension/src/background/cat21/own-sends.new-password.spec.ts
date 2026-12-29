@@ -70,14 +70,13 @@ async function openWindow() {
   await removeLeftOver();
 
   async function setPassword(password: string, secretKey = WORDS) {
-    const { bitcoinClient, bnsV2Client, stacksClient } = await import('@leather.io/query');
+    const { bitcoinClient, stacksClient } = await import('@leather.io/query');
     await store.dispatch(
       keyActions.setWalletEncryptionPassword({
         password,
         restored: restoring.phraseToRestore(),
         shown: { secretKey, isShown: () => true },
         btcClient: bitcoinClient({ networkName: 'mainnet', basePath: 'http://localhost' }),
-        bnsV2Client: bnsV2Client(),
         stxClient: stacksClient('http://localhost'),
       })
     );

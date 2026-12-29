@@ -35,10 +35,8 @@ export function SwitchAccountListItem({ accountId, handleClose }: SwitchAccountL
     'SWITCH_ACCOUNTS' + stxAddress || btcAddress
   );
   const { handleSwitchAccount } = useSwitchAccount(handleClose);
-  const { data: name = '', isFetching: isFetchingBnsName } = useAccountDisplayName({
-    address: stxAddress,
-    index: accountId.accountIndex,
-  });
+  // HACK -- Cat21: the name is the number of the account and never loads.
+  const { data: name } = useAccountDisplayName({ index: accountId.accountIndex });
 
   function handleClick() {
     setIsLoading();
@@ -55,7 +53,6 @@ export function SwitchAccountListItem({ accountId, handleClose }: SwitchAccountL
       accountName={
         <AccountNameLayout
           data-testid={getSwitchAccountSheetAccountNameSelector(accountId.accountIndex)}
-          isLoading={isFetchingBnsName}
         >
           {name}
         </AccountNameLayout>

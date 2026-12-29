@@ -70,7 +70,7 @@ async function openWindow() {
   const { OldWindow } = await import('./old-window');
   await vi.waitFor(() => expect(persistor.getState().bootstrapped).toBe(true));
   async function make(phrase: string, password: string) {
-    const { bitcoinClient, bnsV2Client, stacksClient } = await import('@leather.io/query');
+    const { bitcoinClient, stacksClient } = await import('@leather.io/query');
     // As the app notes the words it makes.
     keepMade(phrase);
     store.dispatch(inMemoryKeyActions.generateWalletKey(phrase));
@@ -80,7 +80,6 @@ async function openWindow() {
         shown: { secretKey: phrase, isShown: () => true },
         restored: null,
         btcClient: bitcoinClient({ networkName: 'mainnet', basePath: 'http://localhost' }),
-        bnsV2Client: bnsV2Client(),
         stxClient: stacksClient('http://localhost'),
       })
     );

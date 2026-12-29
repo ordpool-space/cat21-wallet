@@ -84,7 +84,6 @@ vi.mock('@app/common/theme-provider', () => ({
 vi.mock('@app/features/container/headers/unlock.header', () => ({ UnlockHeader: () => null }));
 vi.mock('@app/query/bitcoin/address-scan', () => ({ forgetAddressScanFrontiers: () => undefined }));
 vi.mock('@app/query/bitcoin/clients/bitcoin-client', () => ({ useBitcoinClient: () => null }));
-vi.mock('@app/query/stacks/bns/bns-v2-client', () => ({ useBnsV2Client: () => null }));
 vi.mock('@app/store/common/api-clients.hooks', () => ({ useStacksClient: () => null }));
 vi.mock('@app/store/accounts/blockchain/stacks/stacks-account.hooks', () => ({
   useStacksAccounts: () => [],

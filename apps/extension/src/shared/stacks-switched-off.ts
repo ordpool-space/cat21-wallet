@@ -6,10 +6,10 @@
  * address by address, and sends no descriptor to anyone.
  *
  * At the source, marked `HACK -- Cat21: Stacks off in cat21-wallet`: no Stacks
- * address in the account addresses, the BNS name queries disabled, the restore
- * lookup BTC-only, and the Stacks card of the empty collectibles gated on
- * `stacksSwitchedOff`. So the screens stay deterministic and no Stacks number
- * is shown.
+ * address in the account addresses, the restore lookup BTC-only, and the Stacks
+ * card of the empty collectibles gated on `stacksSwitchedOff`. An account is
+ * named by its index alone. So the screens stay deterministic and no Stacks
+ * number is shown.
  *
  * What the upstream Stacks code in the bundle would still ask, `server-guard.ts`
  * and the policy of the extension refuse: none of these servers is on the

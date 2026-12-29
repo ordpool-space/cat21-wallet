@@ -32,11 +32,7 @@ export const AccountListItem = memo(function AccountListItem({
 }: AccountListItemProps) {
   const { setFieldValue } = useFormikContext<BitcoinSendFormValues>();
   const currentAccount = useSelector(selectCurrentAccount);
-  const stacksAddress = stacksAccount?.address || '';
-  const { data: name = '' } = useAccountDisplayName({
-    address: stacksAddress,
-    index: accountId.accountIndex,
-  });
+  const { data: name } = useAccountDisplayName({ index: accountId.accountIndex });
   const bitcoinSigner = useNativeSegwitPayer(accountId);
   const bitcoinAddress = bitcoinSigner?.({ changeIndex: 0, addressIndex: 0 }).address || '';
 

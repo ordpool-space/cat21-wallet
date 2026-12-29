@@ -1,4 +1,4 @@
-/* HACK -- Cat21: no query for a raw Stacks transaction or a fungible token is exported. */
+/* HACK -- Cat21: no query for a raw Stacks transaction, a fungible token or the names of an address is exported. */
 export * from './bitcoin/address/address.utils';
 export * from './bitcoin/address/transactions-by-address.query';
 export * from './bitcoin/clients/bitcoin-client';
@@ -16,8 +16,6 @@ export * from './query-config';
 export * from './query-prefixes';
 export * from './rate-limiter/hiro-rate-limiter';
 export * from './stacks/balance/address-balances.query';
-export * from './stacks/bns/bns.query';
-export * from './stacks/bns/bns.utils';
 export * from './stacks/fees/fees.query';
 export * from './stacks/fees/fees.utils';
 export * from './stacks/hiro-api-types';
@@ -44,5 +42,4 @@ export * from './types/utxo';
 export * from './stacks/bns/bns-v2-client';
 export * from './stacks/bns/bns.utils';
 export * from './stacks/bns/bns.schemas';
-export * from './stacks/bns/bns.query';
 export * from './stacking/stacking.query';

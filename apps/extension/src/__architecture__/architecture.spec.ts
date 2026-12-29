@@ -3045,11 +3045,6 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     );
   });
 
-  it('both BNS account-name queries are disabled', () => {
-    const src = code('src/app/common/hooks/account/use-account-names.ts');
-    expect(src.match(/enabled: false,/g)).toHaveLength(2);
-  });
-
   /** Every file a screen is drawn from: the app and the shared components. */
   const surfaceFiles = findFiles(
     [join(EXTENSION_ROOT, 'src/app'), join(REPO_ROOT, 'packages/ui/src')],

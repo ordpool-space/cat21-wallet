@@ -72,7 +72,7 @@ async function openWindow() {
   await vi.waitFor(() => expect(persistor.getState().bootstrapped).toBe(true));
 
   async function setPassword(password: string) {
-    const { bitcoinClient, bnsV2Client, stacksClient } = await import('@leather.io/query');
+    const { bitcoinClient, stacksClient } = await import('@leather.io/query');
     const restored = restoring.phraseToRestore();
     const [made = ''] = Object.values(store.getState().inMemoryKeys.keys);
     await store.dispatch(
@@ -81,7 +81,6 @@ async function openWindow() {
         restored,
         shown: { secretKey: restored?.secretKey ?? decodeText(made), isShown: () => true },
         btcClient: bitcoinClient({ networkName: 'mainnet', basePath: 'http://localhost' }),
-        bnsV2Client: bnsV2Client(),
         stxClient: stacksClient('http://localhost'),
       })
     );

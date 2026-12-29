@@ -14,7 +14,7 @@ import { SigningAccountCard } from './signing-account-card';
    query client, the boundary mocked here. */
 
 vi.mock('@app/common/hooks/account/use-account-names', () => ({
-  useAccountDisplayName: () => ({ data: 'Account 1', isLoading: false }),
+  useAccountDisplayName: () => ({ data: 'Account 1' }),
 }));
 vi.mock('@app/store/accounts/blockchain/stacks/stacks-account.hooks', () => ({
   useCurrentStacksAccount: () => undefined,

@@ -24,17 +24,14 @@ export function CurrentAccountDisplayer({ onSelectAccount }: CurrentAccountDispl
 
   const currentAccount = useSelector(selectCurrentAccount);
   const stacksAccount = useStacksAccount(currentAccount);
-  const { data: name = '' } = useAccountDisplayName({
-    address: stacksAccount?.address || '',
-    index: current.accountIndex,
-  });
+  const { data: name } = useAccountDisplayName({ index: current.accountIndex });
   return (
     <AccountListItemLayout
       withChevron
       fingerprint={currentAccount.fingerprint}
       accountIndex={current.accountIndex}
       accountAddresses={<AccountAddresses accountId={current} />}
-      accountName={<AccountNameLayout isLoading={false}>{name}</AccountNameLayout>}
+      accountName={<AccountNameLayout>{name}</AccountNameLayout>}
       avatar={
         <AccountAvatarItem
           index={current.accountIndex}

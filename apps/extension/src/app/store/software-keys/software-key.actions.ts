@@ -18,7 +18,7 @@ import {
   fetchNamesForAddress,
 } from '@leather.io/query';
 */
-import { type BitcoinClient, type BnsV2Client, type StacksClient } from '@leather.io/query';
+import { type BitcoinClient, type StacksClient } from '@leather.io/query';
 // HACK -- Cat21: see setWalletEncryptionPassword.
 import { resetWallet } from '@leather.io/state';
 import { fingerprintMigration, userAddsWallet, userRemovesWallet } from '@leather.io/state/wallet';
@@ -89,14 +89,13 @@ function setWalletEncryptionPassword(args: {
   password: string;
   stxClient: StacksClient;
   btcClient: BitcoinClient;
-  bnsV2Client: BnsV2Client;
   /** HACK -- Cat21: only this one is stored, and only while the page shows it. */
   shown: ShownSecretKey;
   /** HACK -- Cat21: what takes the place of the stored wallet; without it none may be stored. */
   restored: ReturnType<typeof phraseToRestore>;
 }): AppThunk<Promise<void>> {
-  /* HACK -- Cat21: Stacks off in cat21-wallet; the Stacks clients stay in the
-     signature for the callers and are not used. Upstream:
+  /* HACK -- Cat21: Stacks off in cat21-wallet; the Stacks client stays in the
+     signature for the callers and is not used. Upstream:
   const { password, stxClient, btcClient, bnsV2Client } = args;
   */
   const { password, btcClient, shown, restored } = args;

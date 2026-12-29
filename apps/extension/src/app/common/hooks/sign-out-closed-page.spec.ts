@@ -17,7 +17,6 @@ vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => undefined 
 vi.mock('@app/common/persistence', () => ({ queryClient: { clear: () => undefined } }));
 vi.mock('@app/query/bitcoin/address-scan', () => ({ forgetAddressScanFrontiers: () => undefined }));
 vi.mock('@app/query/bitcoin/clients/bitcoin-client', () => ({ useBitcoinClient: () => null }));
-vi.mock('@app/query/stacks/bns/bns-v2-client', () => ({ useBnsV2Client: () => null }));
 vi.mock('@app/store/common/api-clients.hooks', () => ({ useStacksClient: () => null }));
 vi.mock('@app/store/accounts/account', () => ({ useCurrentAccountId: () => null }));
 vi.mock('@app/store/active/active.slice', () => ({ userSwitchesAccount: () => null }));

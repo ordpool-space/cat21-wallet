@@ -24,7 +24,7 @@ vi.mock('@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks', ()
   useNativeSegwitPayer: () => undefined,
 }));
 vi.mock('@app/common/hooks/account/use-account-names', () => ({
-  useAccountDisplayName: () => ({ data: 'Account 1', isFetching: false }),
+  useAccountDisplayName: () => ({ data: 'Account 1' }),
 }));
 vi.mock('@app/common/hooks/account/use-switch-account', () => ({
   useSwitchAccount: () => ({ handleSwitchAccount: () => undefined }),

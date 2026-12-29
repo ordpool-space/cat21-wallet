@@ -1,4 +1,4 @@
-/* HACK -- Cat21: raw transactions and fungible tokens have no query, so no prefix. */
+/* HACK -- Cat21: raw transactions, fungible tokens and names have no query, so no prefix. */
 /**
  * These values are used as the first item in some query keys, allowing the
  * queries they are used in to be read from any part of the app.
@@ -21,11 +21,6 @@ export enum StacksQueryPrefixes {
   GetContractInterface = 'get-contract-interface',
   GetStxAddressBalance = 'get-stx-address-balance',
   GetSip10AddressBalances = 'get-sip10-address-balances',
-}
-
-export enum BnsV2QueryPrefixes {
-  GetBnsNamesByAddress = 'get-bns-names-by-address',
-  GetBnsV2ZoneFileData = 'get-bns-v2-zone-file-data',
 }
 
 export enum StackingQueryPrefixes {

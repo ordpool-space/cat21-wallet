@@ -34,7 +34,7 @@ async function openPage(entered = secretKey) {
   const { persistor, store } = await import('@app/store');
   await vi.waitFor(() => expect(persistor.getState().bootstrapped).toBe(true));
   const { walletIdOf } = await import('@shared/storage/wallet-of-window');
-  const { bitcoinClient, bnsV2Client, stacksClient } = await import('@leather.io/query');
+  const { bitcoinClient, stacksClient } = await import('@leather.io/query');
   const { inMemoryKeyActions } = await import('../in-memory-key/in-memory-key.actions');
   const { keyActions } = await import('./software-key.actions');
   const btcClient = bitcoinClient({ networkName: 'mainnet', basePath: 'http://localhost' });
@@ -50,7 +50,6 @@ async function openPage(entered = secretKey) {
         keyActions.setWalletEncryptionPassword({
           password,
           btcClient,
-          bnsV2Client: bnsV2Client(),
           stxClient: stacksClient('http://localhost'),
           shown: { secretKey: entered, isShown: () => true },
           restored:

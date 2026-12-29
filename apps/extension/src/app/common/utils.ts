@@ -1,4 +1,4 @@
-import { toUnicode } from 'punycode';
+/* HACK -- Cat21: no name comes from a server, so none is decoded here. */
 
 export function truncateString(str: string, maxLength: number) {
   if (str.length <= maxLength) {
@@ -44,14 +44,6 @@ export function whenPageMode<T>(pageModeMap: WhenPageModeMap<T>) {
 
 export function isPopupMode() {
   return pageMode === 'popup';
-}
-
-export function parseIfValidPunycode(s: string) {
-  try {
-    return toUnicode(s);
-  } catch {
-    return s;
-  }
 }
 
 export function capitalize(val: string) {

@@ -25,7 +25,6 @@ import { forgetAddressScanFrontiers } from '@app/query/bitcoin/address-scan';
 import { useBitcoinClient } from '@app/query/bitcoin/clients/bitcoin-client';
 */
 import { mainnetBitcoinClient } from '@app/query/bitcoin/clients/mainnet-bitcoin-client';
-import { useBnsV2Client } from '@app/query/stacks/bns/bns-v2-client';
 import { useAppDispatch } from '@app/store';
 import { useCurrentAccountId } from '@app/store/accounts/account';
 import { userSwitchesAccount } from '@app/store/active/active.slice';
@@ -47,7 +46,6 @@ export function useKeyActions() {
   */
   const btcClient = mainnetBitcoinClient;
   const stxClient = useStacksClient();
-  const bnsV2Client = useBnsV2Client();
 
   return useMemo(
     () => ({
@@ -64,7 +62,6 @@ export function useKeyActions() {
             password,
             stxClient,
             btcClient,
-            bnsV2Client,
             shown,
             restored: phraseToRestore(),
           })
@@ -137,6 +134,6 @@ export function useKeyActions() {
         window.location.reload();
       },
     }),
-    [activeAccount, bnsV2Client, btcClient, activeSoftwareKey, dispatch, stxClient]
+    [activeAccount, btcClient, activeSoftwareKey, dispatch, stxClient]
   );
 }
