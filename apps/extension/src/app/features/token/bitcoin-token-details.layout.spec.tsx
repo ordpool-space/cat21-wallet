@@ -19,6 +19,11 @@ vi.mock('./token-details.layout', () => ({
     <div>{balancesContent}</div>
   ),
 }));
+// The private-mode text needs the store and a tooltip provider this spec does
+// not build; it shows its children when private mode is off.
+vi.mock('@app/components/privacy/private-text', () => ({
+  PrivateText: ({ children }: { children: ReactNode }) => children,
+}));
 const retry = vi.hoisted(() => vi.fn());
 vi.mock('@app/query/common/account-balance/use-retry-btc-reads', () => ({
   useRetryBtcReads: () => ({ isRetrying: false, retry }),
