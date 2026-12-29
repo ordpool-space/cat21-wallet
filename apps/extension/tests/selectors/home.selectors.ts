@@ -1,4 +1,4 @@
-/* HACK -- Cat21: Home has no swap, no sale and no token management. */
+/* HACK -- Cat21: Home has no swap, no sale, no token management and no network badge. */
 export enum HomePageSelectors {
   AssetList = 'asset-list',
   AvailableBalance = 'available-balance',

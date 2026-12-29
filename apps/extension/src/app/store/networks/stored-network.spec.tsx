@@ -55,22 +55,26 @@ describe('a stored wallet with an old network', () => {
     }
   );
 
-  it.each(['mainnet', 'testnet3', 'testnet4', 'signet', 'regtest'])(
-    'opens on its own network with its own bitcoin server, on %s',
-    bitcoinNetwork => {
-      const bitcoinUrl = 'https://bitcoin.example/api';
-      const { current, all } = openStored({
-        currentNetworkId: ownNode.id,
-        ids: [ownNode.id],
-        entities: { [ownNode.id]: { ...ownNode, bitcoinNetwork, bitcoinUrl } },
-      });
-      expect(current.id).toBe(ownNode.id);
-      expect(current.name).toBe(ownNode.name);
-      expect(current.chain.bitcoin.bitcoinNetwork).toBe(bitcoinNetwork);
-      expect(current.chain.bitcoin.bitcoinUrl).toBe(bitcoinUrl);
-      expect(all).toEqual({ ...defaultNetworksKeyedById, [ownNode.id]: current });
-    }
-  );
+  it.each([
+    ['mainnet', 'mainnet'],
+    ['testnet3', 'testnet'],
+    ['testnet4', 'testnet'],
+    ['signet', 'signet'],
+    ['regtest', 'regtest'],
+  ])('opens on its own network with its own bitcoin server, on %s', (bitcoinNetwork, mode) => {
+    const bitcoinUrl = 'https://bitcoin.example/api';
+    const { current, all } = openStored({
+      currentNetworkId: ownNode.id,
+      ids: [ownNode.id],
+      entities: { [ownNode.id]: { ...ownNode, bitcoinNetwork, bitcoinUrl } },
+    });
+    expect(current.id).toBe(ownNode.id);
+    expect(current.name).toBe(ownNode.name);
+    expect(current.chain.bitcoin.bitcoinNetwork).toBe(bitcoinNetwork);
+    expect(current.chain.bitcoin.mode).toBe(mode);
+    expect(current.chain.bitcoin.bitcoinUrl).toBe(bitcoinUrl);
+    expect(all).toEqual({ ...defaultNetworksKeyedById, [ownNode.id]: current });
+  });
 
   it.each(Object.keys(defaultNetworksKeyedById))('opens on the built-in network %s', id => {
     const { current, all } = openStored({ currentNetworkId: id, ids: [], entities: {} });

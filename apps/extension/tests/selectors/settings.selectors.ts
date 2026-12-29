@@ -1,9 +1,6 @@
 // HACK -- Cat21: no list of networks, so no selector for one.
 export enum SettingsSelectors {
   ToggleTheme = 'change-theme',
-  MainnetNetworkItem = 'mainnet-network-item',
-  TestNetworkItem = 'test-network-item',
-  DevNetworkItem = 'dev-network-item',
   ChangeNetworkAction = 'settings-change-network',
   CurrentNetwork = 'current-network',
   CurrentAccountDisplayName = 'current-account-display-name',
@@ -30,6 +27,5 @@ export enum SettingsSelectors {
   ResetProtectionBtn = 'reset-protection-btn',
   AllowSpendingBtn = 'allow-spending-btn',
   ToggleNotifications = 'toggle-notifications',
-  ToggleNetworkBadge = 'toggle-network-badge',
   SettingsPage = 'settings-page',
 }
