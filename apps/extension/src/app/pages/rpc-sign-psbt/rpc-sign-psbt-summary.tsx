@@ -54,7 +54,7 @@ export function RpcSignPsbtSummary() {
             fiatValue={txFiatValue}
             icon={<CheckmarkIcon height={36} width={36} />}
             mb="space.05"
-            value={txValue}
+            value={txValue.replaceAll('\u00a0', ' ')}
           />
         ) : (
           <Flex justifyContent="center" mb="space.05" py="space.05" width="100%">
@@ -66,13 +66,9 @@ export function RpcSignPsbtSummary() {
           <InfoCardRow title="Total spend" value={totalSpend} />
           <InfoCardRow title="Sending" value={sendingValue} />
           <InfoCardRow title="Fee" value={fee} /> */}
-          {totalSpend && (
-            <InfoCardRow title="Total spend" isValueBelowWhenWide value={totalSpend} />
-          )}
-          {sendingValue && (
-            <InfoCardRow title="Sending" isValueBelowWhenWide value={sendingValue} />
-          )}
-          {fee && <InfoCardRow title="Fee" isValueBelowWhenWide value={fee} />}
+          {totalSpend && <InfoCardRow title="Total spend" value={totalSpend} />}
+          {sendingValue && <InfoCardRow title="Sending" value={sendingValue} />}
+          {fee && <InfoCardRow title="Fee" value={fee} />}
         </Stack>
         <InfoCardFooter>
           <HStack gap="space.04" width="100%">
