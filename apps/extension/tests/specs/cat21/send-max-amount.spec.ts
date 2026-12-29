@@ -1,5 +1,5 @@
 import { type Page, expect } from '@playwright/test';
-import { readReview, shownBtc, textOf } from '@tests/fixtures/shown-send';
+import { readReview, shownSats, textOf } from '@tests/fixtures/shown-send';
 import {
   RECIPIENT,
   mockPlainSendAccount,
@@ -52,11 +52,11 @@ async function openFeePage(
   await expect(sendPage.feesListItem).toHaveCount(3);
 }
 
-/** The amount the review page reads from the transaction. */
+/** The amount the review page reads from the transaction, in BTC like the page before it. */
 async function reviewedAmount(sendPage: SendPage) {
   await expect(sendPage.confirmationDetails).toBeVisible();
   const { sending } = await readReview(sendPage.page);
-  return Number(sending.replace(' BTC', ''));
+  return Number(sending.replace(/\D/g, '')) / 1e8;
 }
 
 async function headline(page: Page) {
@@ -123,9 +123,9 @@ test('the amount at the top is the reviewed one for every rate, there and back',
   expect(outputs).toEqual([{ address: RECIPIENT, sats: Math.round(customAmount * 1e8) }]);
   // Everything is spent: the amount and the fee, and no change is left to mention.
   expect(review).toEqual({
-    sending: shownBtc(outputs[0].sats),
-    fee: shownBtc(paidFee(sent[0], [coin])),
-    totalSpend: shownBtc(100_000),
+    sending: shownSats(outputs[0].sats),
+    fee: shownSats(paidFee(sent[0], [coin])),
+    totalSpend: shownSats(100_000),
     chosenRate: 'Chosen rate: 20 sat/vB',
     droppedChange: null,
   });

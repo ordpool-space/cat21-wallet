@@ -26,7 +26,7 @@ const mocks = vi.hoisted(() => ({
   useRpcSignPsbtParams: vi.fn(),
   useDescriptorPsbtDetails: vi.fn(),
   useCryptoCurrencyMarketDataMeanAverage: vi.fn(),
-  calculateBitcoinFiatValue: vi.fn(),
+  network: { mode: 'mainnet' },
   getDefaultSigningConfig: vi.fn(),
   signDescriptorPsbt: vi.fn(),
   signPsbt: vi.fn(),
@@ -55,10 +55,6 @@ vi.mock('@shared/utils', async importOriginal => {
 
 vi.mock('@shared/utils/analytics', () => ({
   analytics: { track: mocks.track },
-}));
-
-vi.mock('@app/common/currency-formatter', () => ({
-  formatCurrency: () => 'formatted',
 }));
 
 vi.mock('@app/common/made-for', () => ({ useSignedFor: () => 'signed for' }));
@@ -96,7 +92,7 @@ vi.mock('@app/features/psbt-signer/hooks/use-request-end', () => ({
 }));
 
 vi.mock('@app/features/psbt-signer/hooks/use-signing-network', () => ({
-  useSigningNetwork: () => ({ bitcoinUrl: 'https://main.example/api' }),
+  useSigningNetwork: () => ({ bitcoinUrl: 'https://main.example/api', ...mocks.network }),
 }));
 
 vi.mock('@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction', () => ({
@@ -116,7 +112,6 @@ vi.mock('@app/common/persistence', () => ({
 
 vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
   useCryptoCurrencyMarketDataMeanAverage: mocks.useCryptoCurrencyMarketDataMeanAverage,
-  useCalculateBitcoinFiatValue: () => mocks.calculateBitcoinFiatValue,
 }));
 
 vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin.hooks', () => ({
@@ -270,7 +265,6 @@ describe(useRpcSignPsbt.name, () => {
     mocks.useCryptoCurrencyMarketDataMeanAverage.mockReturnValue({
       price: createMoney(0, 'USD'),
     });
-    mocks.calculateBitcoinFiatValue.mockReturnValue(createMoney(0, 'USD'));
     mocks.getDefaultSigningConfig.mockReturnValue([]);
     await keepRequest(requestKey, keptRequest);
   });
@@ -922,10 +916,129 @@ describe(useRpcSignPsbt.name, () => {
     );
     expect(mocks.closeWindow).toHaveBeenCalled();
   });
-});
 
-describe('what the page after a sent request shows', () => {
-  test.todo('is in sats with the value in dollars, for a request and for one with a policy');
-  test.todo('has no value in dollars without a price, or on a public test network');
-  test.todo('keeps every digit with several million sats and above 2^53');
+  describe('what the page after a sent request shows', () => {
+    afterEach(() => {
+      mocks.network.mode = 'mainnet';
+    });
+    const paths = ['a request', 'a request with a policy'] as const;
+    interface Sent {
+      amount: bigint;
+      fee: bigint;
+      mode?: string;
+      dollars?: number;
+    }
+
+    /** Readies the request, and gives what the window hands over with Confirm. */
+    function given(path: (typeof paths)[number], { amount, fee, mode = 'mainnet', dollars }: Sent) {
+      mocks.network.mode = mode;
+      mocks.useCryptoCurrencyMarketDataMeanAverage.mockReturnValue(
+        dollars === undefined ? null : { price: createMoney(dollars * 100, 'USD') }
+      );
+      mockBroadcastSuccess('the-txid');
+      if (path === 'a request') {
+        const psbtHex = bytesToHex(buildTransferTx({ signed: false }).toPSBT());
+        setRpcSignPsbtParams({ broadcast: true, psbtHex });
+        mocks.signPsbt.mockResolvedValue(buildTransferTx({ signed: true }));
+        return {
+          inputs: [],
+          amountSent: createMoney(amount, 'BTC'),
+          fee: createMoney(fee, 'BTC'),
+        };
+      } else {
+        const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
+        setRpcSignPsbtParams({ broadcast: true, descriptor: singleSigDescriptor, psbtHex });
+        mocks.signDescriptorPsbt.mockResolvedValue(buildPolicyTx(singleSigDescriptor, [1]));
+        // The policy pays two addresses.
+        mocks.useDescriptorPsbtDetails.mockReturnValue({
+          destinations: [1n, amount - 1n].map(value => ({
+            address: null,
+            value: createMoney(value, 'BTC'),
+          })),
+          fee: createMoney(fee, 'BTC'),
+        });
+        return { inputs: [] };
+      }
+    }
+    /** What the page after sending is opened with. */
+    function page() {
+      const [[route, { state }]] = mocks.navigate.mock.calls;
+      expect(route).toBe(RouteUrls.RpcSignPsbtSummary);
+      expect(state.txLink).toEqual({ blockchain: 'bitcoin', txId: 'the-txid' });
+      return state;
+    }
+    /** The texts with spaces that do not break: every one but the space before a bracket. */
+    function inOnePiece(texts: Record<string, string>) {
+      return Object.fromEntries(
+        Object.entries(texts).map(([key, text]) => [key, text.replace(/ (?!\()/gu, '\u00a0')])
+      );
+    }
+
+    describe.each(paths)('for %s', path => {
+      test('is in sats with the value in dollars', async () => {
+        const sent = given(path, { amount: 5_000n, fee: 500n, dollars: 59_273 });
+        await useRpcSignPsbt().onSignPsbt(sent);
+        expect(page()).toMatchObject(
+          inOnePiece({
+            txValue: '5 000 sats',
+            txFiatValue: '$2.96',
+            txFiatValueSymbol: 'USD',
+            sendingValue: '5 000 sats ($2.96)',
+            fee: '500 sats ($0.30)',
+          })
+        );
+      });
+
+      test('has several million sats with their value', async () => {
+        const large = { amount: 8_400_000n, fee: 1_200_000n, dollars: 59_273 };
+        const sent = given(path, large);
+        await useRpcSignPsbt().onSignPsbt(sent);
+        expect(page()).toMatchObject(
+          inOnePiece({
+            txValue: '8 400 000 sats',
+            txFiatValue: '$4,978.93',
+            sendingValue: '8 400 000 sats ($4,978.93)',
+            fee: '1 200 000 sats ($711.28)',
+          })
+        );
+      });
+
+      test.each([
+        ['without a price', {}],
+        ['on testnet', { mode: 'testnet', dollars: 59_273 }],
+        ['on signet', { mode: 'signet', dollars: 59_273 }],
+      ])('has no value in dollars %s', async (_, other) => {
+        const sent = given(path, { amount: 5_000n, fee: 500n, ...other });
+        await useRpcSignPsbt().onSignPsbt(sent);
+        expect(page()).toMatchObject(
+          inOnePiece({
+            txValue: '5 000 sats',
+            txFiatValue: '',
+            sendingValue: '5 000 sats',
+            fee: '500 sats',
+          })
+        );
+      });
+
+      test('keeps every digit above 2^53', async () => {
+        const large = 2n ** 53n + 1n;
+        const sent = given(path, { amount: large, fee: large });
+        await useRpcSignPsbt().onSignPsbt(sent);
+        expect(page()).toMatchObject(
+          inOnePiece({
+            txValue: '9 007 199 254 740 993 sats',
+            sendingValue: '9 007 199 254 740 993 sats',
+            fee: '9 007 199 254 740 993 sats',
+          })
+        );
+      });
+    });
+
+    test('names as the total of a policy what its addresses get, and the fee', async () => {
+      const path = 'a request with a policy';
+      const sent = given(path, { amount: 5_000n, fee: 500n, dollars: 59_273 });
+      await useRpcSignPsbt().onSignPsbt(sent);
+      expect(page().totalSpend).toBe('5\u00a0500\u00a0sats ($3.26)');
+    });
+  });
 });

@@ -69,6 +69,7 @@ export function useCalculateBitcoinFiatValue() {
   );
 }
 */
+/** @knipignore -- upstream; read by its spec. */
 export function useCalculateBitcoinFiatValue() {
   const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
 

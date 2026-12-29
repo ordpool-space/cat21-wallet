@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createMoney } from '@leather.io/utils';
 
-import { satsOf, useAmountText } from './use-amount-text';
+import { satsOf, useAmountText, useValueText } from './use-amount-text';
 
 const given = vi.hoisted(() => ({ mode: 'mainnet', dollars: null as number | null }));
 vi.mock('./use-signing-network', () => ({ useSigningNetwork: () => ({ mode: given.mode }) }));
@@ -49,6 +49,26 @@ describe('useAmountText', () => {
 });
 
 describe('useValueText', () => {
-  it.todo('gives the value in dollars alone, for a line of its own');
-  it.todo('gives nothing on a public test network, and nothing without a price');
+  function valueOf(sats: bigint, mode: string, dollars: number | null) {
+    Object.assign(given, { mode, dollars });
+    return renderHook(() => useValueText()).result.current(sats);
+  }
+
+  it.each([
+    [5_000n, '$2.96'],
+    [8_400_000n, '$4,978.93'],
+    [0n, '$0.00'],
+  ])('gives the value in dollars alone, for a line of its own: %s', (sats, text) => {
+    expect(valueOf(sats, 'mainnet', 59_273)).toBe(text);
+    expect(valueOf(sats, 'regtest', 59_273)).toBe(text);
+  });
+
+  it.each([
+    ['testnet', 59_273],
+    ['signet', 59_273],
+    ['mainnet', null],
+    ['mainnet', 0],
+  ])('gives nothing on %s with a price of %s', (mode, dollars) => {
+    expect(valueOf(5_000n, mode, dollars)).toBe('');
+  });
 });
