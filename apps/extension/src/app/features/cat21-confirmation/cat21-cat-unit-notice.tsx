@@ -77,8 +77,8 @@ export function Cat21CatUnitNotice({ view, consent, onTryAgain }: Cat21CatUnitNo
         {view.items.length > 0 ? (
           <Flex direction="column" gap="space.01">
             <styled.span textStyle="label.02">On this coin:</styled.span>
-            {view.items.map(item => (
-              <CatUnitItemLine key={item.label} item={item} />
+            {view.items.map((item, index) => (
+              <CatUnitItemLine key={index} item={item} />
             ))}
           </Flex>
         ) : null}
@@ -117,8 +117,8 @@ export function Cat21CatUnitNotice({ view, consent, onTryAgain }: Cat21CatUnitNo
         {view.items.length > 0 ? (
           <Flex direction="column" gap="space.01" data-testid="cat21-cat-unit-refused-items">
             <styled.span textStyle="label.02">On this coin:</styled.span>
-            {view.items.map(item => (
-              <CatUnitItemLine key={item.label} item={item} />
+            {view.items.map((item, index) => (
+              <CatUnitItemLine key={index} item={item} />
             ))}
           </Flex>
         ) : null}
@@ -129,8 +129,8 @@ export function Cat21CatUnitNotice({ view, consent, onTryAgain }: Cat21CatUnitNo
   return (
     <Flex direction="column" gap="space.01" data-testid="cat21-cat-unit-moves">
       <styled.span textStyle="label.02">{view.heading}</styled.span>
-      {view.items.map(item => (
-        <CatUnitItemLine key={item.label} item={item} />
+      {view.items.map((item, index) => (
+        <CatUnitItemLine key={index} item={item} />
       ))}
       {consent}
     </Flex>

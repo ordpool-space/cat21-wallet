@@ -17,7 +17,7 @@ import {
   within,
 } from '@testing-library/react';
 import { hold } from '@tests/unit/approve-without-hold';
-import { cat21OrdBase, ordOutputFetch } from '@tests/unit/ord-output-fetch';
+import { cat21OrdBase, ordBase, ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import { lockManager } from '@tests/unit/request-window';
 import { storedRoot } from '@tests/unit/stored-root';
 import axios from 'axios';
@@ -2942,11 +2942,10 @@ describe('a rare sat on the cat’s coin, by hand', () => {
       return input === `${cat21OrdBase}/output/${CAT_ID}:0` ? answer(asBefore) : asBefore;
     });
   }
-  const halfRead: [string, () => void, string][] = [
+  const halfRead: [string, () => void][] = [
     [
       'one index does not answer for',
       () => cat21OrdAnswers(() => Promise.resolve(new Response('busy', { status: 503 }))),
-      'This coin could not be read, so we cannot say what is on it. Try again, or confirm below.',
     ],
     [
       'one index has not indexed yet',
@@ -2954,32 +2953,37 @@ describe('a rare sat on the cat’s coin, by hand', () => {
         cat21OrdAnswers(async asBefore =>
           Response.json({ ...(await asBefore.json()), indexed: false })
         ),
-      'The content of this coin is not known yet, so we cannot say what is on it. Try again once the indexes have caught up, or confirm below.',
     ],
   ];
-  const whatIsUnread: [string, () => Partial<RouteMocks['request']>, string, string][] = [
+  // An index that is behind may still name the cat; one without an answer does not.
+  const whatIsUnread: [string, () => Partial<RouteMocks['request']>, string, string[]][] = [
     [
       ...leaving[0],
-      `I know that the contents of this coin could not be checked, so the cat may not be on it, and whatever is on it goes to the recipient (${RECIPIENT}).`,
+      [
+        `I know that this coin carries more than 1 000 rare sats, that the rest of its contents could not be checked, so the cat may not be on it, and that all of it goes to the recipient (${RECIPIENT}).`,
+        `I know that this coin carries more than 1 000 rare sats, that the rest of its contents could not be checked, and that all of it goes to the recipient (${RECIPIENT}).`,
+      ],
     ],
     [
       ...leaving[1],
-      `I know that the contents of this coin could not be checked, and whatever is on it goes to the buyer (${RECIPIENT}).`,
+      halfRead.map(
+        () =>
+          `I know that this coin carries more than 1 000 rare sats, that the rest of its contents could not be checked, and that whatever of it leaves goes to the buyer (${RECIPIENT}).`
+      ),
     ],
   ];
-  const halfReadCases = whatIsUnread.flatMap(([name, request, where, tick]) =>
-    halfRead.map(([how, readHalf, sentence]) => ({
+  const halfReadCases = whatIsUnread.flatMap(([name, request, where, ticks]) =>
+    halfRead.map(([how, readHalf], i) => ({
       name,
       how,
       request,
       where,
-      tick,
+      tick: ticks[i],
       readHalf,
-      sentence,
     }))
   );
   /** One box and one statement, `tick`, not ticked, and Approve books and signs nothing. */
-  async function expectOnlyTheUnreadBox(tick: string, sentence: string) {
+  async function expectOnlyTheUnreadBox(tick: string) {
     await waitFor(
       () =>
         expect(
@@ -2990,8 +2994,10 @@ describe('a rare sat on the cat’s coin, by hand', () => {
       SETTLED
     );
     await everythingButTheLedgerIn();
-    expect(screen.getByTestId('cat21-cat-unit-confirm').textContent).toContain(sentence);
-    expect(document.body.textContent).not.toContain('I know that this coin carries');
+    expect(screen.getByTestId('cat21-cat-unit-confirm').textContent).toContain(
+      'Not everything on this coin could be read, so there may be more on it than is named below. Try again in a moment, or confirm below.'
+    );
+    expect(document.body.textContent).not.toContain('and whatever of them leaves');
     expect(screen.getAllByTestId('cat21-asset-consent-checkbox')).toHaveLength(1);
     expect(screen.getByTestId('cat21-asset-consent-checkbox')).toHaveProperty('checked', false);
     expect(isHeld()).toBe(true);
@@ -3002,12 +3008,12 @@ describe('a rare sat on the cat’s coin, by hand', () => {
   }
 
   it.each(halfReadCases)(
-    '$name of more rare sats than a scan lists on a coin $how: one box, for what could not be checked',
-    async ({ request, tick, sentence, readHalf }) => {
+    '$name of more rare sats than a scan lists on a coin $how: one box, for the count and for what could not be checked',
+    async ({ request, tick, readHalf }) => {
       moreThanAScanLists();
       readHalf();
       await open(request());
-      await expectOnlyTheUnreadBox(tick, sentence);
+      await expectOnlyTheUnreadBox(tick);
       fireEvent.click(screen.getByTestId('cat21-asset-consent-checkbox'));
       await waitFor(() => expect(isHeld()).toBe(false), SETTLED);
       await signsOnClick();
@@ -3017,7 +3023,7 @@ describe('a rare sat on the cat’s coin, by hand', () => {
 
   it.each(halfReadCases)(
     '$name ticked for the count, then a coin $how: the tick does not carry over',
-    async ({ request, where, tick, sentence, readHalf }) => {
+    async ({ request, where, tick, readHalf }) => {
       moreThanAScanLists();
       await open(request());
       fireEvent.click(await boxOfMoreThanListed(where));
@@ -3031,18 +3037,18 @@ describe('a rare sat on the cat’s coin, by hand', () => {
           SETTLED
         )
       ).toBeDefined();
-      await expectOnlyTheUnreadBox(tick, sentence);
+      await expectOnlyTheUnreadBox(tick);
     },
     30_000
   );
 
   it.each(halfReadCases)(
     '$name ticked for a coin $how, which then reads as more than the scan lists: the tick does not carry over',
-    async ({ request, where, tick, sentence, readHalf }) => {
+    async ({ request, where, tick, readHalf }) => {
       moreThanAScanLists();
       readHalf();
       await open(request());
-      await expectOnlyTheUnreadBox(tick, sentence);
+      await expectOnlyTheUnreadBox(tick);
       fireEvent.click(screen.getByTestId('cat21-asset-consent-checkbox'));
       await waitFor(() => expect(isHeld()).toBe(false), SETTLED);
       moreThanAScanLists();
@@ -5606,14 +5612,413 @@ describe('a cat that moved after “My cats” was shown in the same window', ()
 });
 
 describe('a cat’s coin of which only a part could be read, by hand', () => {
-  it.todo(
-    'a transfer and an accepted bid: the tick names what was read, with the cat and without it'
+  const SETTLED = { timeout: 8_000 };
+  const CLEAN = { txid: 'ab'.repeat(32), vout: 0, value: 100_000, address: PAYMENT };
+  const SECOND_CAT = 'dd'.repeat(32);
+  const INSCRIPTION = `${'ee'.repeat(32)}i0`;
+  const RUNE = 'Rune UNCOMMON•GOODS 2500\u00a0¤';
+  /** Block 814800's first sat: an uncommon one. */
+  const FIRST_OF_BLOCK = 1_953_000_000_000_000;
+  /** The bid sends 546 sats of the coin to the buyer: all of this one, a part of the larger. */
+  const SMALL = 546;
+  const LARGE = 10_000;
+
+  type Index = 'answers' | 'busy' | 'behind';
+  /** The cat's coin, and how each source answers for it at the moment. */
+  interface CatCoin {
+    sats: number;
+    ord: Index;
+    cat21Ord: Index;
+    /** The cats on it beside the one of the request. */
+    otherCats: string[];
+    inscriptions: string[];
+    runes: string[];
+    satRanges: [number, number][] | null;
+    /** The assets whose own record gets no answer. */
+    withoutRecord: string[];
+  }
+  let coin: CatCoin;
+
+  /** The sats of a coin with the first ones of `count` blocks, behind common ones. */
+  function uncommon(count: number, sats: number): [number, number][] {
+    return [
+      [FIRST_OF_BLOCK + 1_000, FIRST_OF_BLOCK + 1_000 + sats - count],
+      ...Array.from({ length: count }, (_, i): [number, number] => {
+        const sat = (i + 2) * 5_000_000_000;
+        return [sat, sat + 1];
+      }),
+    ];
+  }
+
+  function answerAs(how: Index, body: object) {
+    if (how === 'busy') return new Response('busy', { status: 503 });
+    return Response.json({ spent: false, ...body, indexed: how === 'answers' });
+  }
+
+  beforeEach(() => {
+    coin = {
+      sats: SMALL,
+      ord: 'answers',
+      cat21Ord: 'answers',
+      otherCats: [],
+      inscriptions: [],
+      runes: [],
+      satRanges: null,
+      withoutRecord: [],
+    };
+    policy({ dailyCapSats: 1_000_000, maxSpendPerActionSats: 1_000_000 });
+    mocks.fetchCat21 = key =>
+      Promise.resolve({
+        id: key,
+        number: 21,
+        satpoint: `${CAT_ID}:0:0`,
+        address: ORDINALS,
+        value: coin.sats,
+      });
+    const clean = ordOutputFetch({
+      [`${CLEAN.txid}:0`]: answersFor(CLEAN.value, PAYMENT, [], []),
+    });
+    vi.stubGlobal('fetch', (input: string) => {
+      const { pathname } = new URL(input);
+      const cats = [CAT_ID, ...coin.otherCats].map(cat => `${cat}i0`);
+      // An index that is behind does not know the coin, so it lists nothing on it.
+      const answers = answersFor(
+        coin.sats,
+        ORDINALS,
+        coin.ord === 'behind' ? [] : coin.inscriptions,
+        coin.cat21Ord === 'behind' ? [] : cats,
+        coin.ord === 'behind' ? [] : coin.runes
+      );
+      const sats = coin.satRanges ? { sat_ranges: coin.satRanges } : {};
+      if (input === `${ordBase}/output/${CAT_ID}:0`)
+        return Promise.resolve(answerAs(coin.ord, { ...answers.ord, ...sats }));
+      if (input === `${cat21OrdBase}/output/${CAT_ID}:0`)
+        return Promise.resolve(answerAs(coin.cat21Ord, { ...answers.cat21Ord, ...sats }));
+      if (pathname === `/api/tx/${CAT_ID}/outspend/0`)
+        return Promise.resolve(Response.json({ spent: false }));
+      const records = new Map([
+        [`${CAT_ID}i0`, { number: 21, satpoint: `${CAT_ID}:0:0` }],
+        [`${SECOND_CAT}i0`, { number: 30, satpoint: `${CAT_ID}:0:200` }],
+        [INSCRIPTION, { number: 7, satpoint: `${CAT_ID}:0:100` }],
+      ]);
+      const id = pathname.replace('/inscription/', '');
+      const record = records.get(id);
+      if (!record) return clean(input);
+      if (coin.withoutRecord.includes(id))
+        return Promise.resolve(new Response('busy', { status: 503 }));
+      return Promise.resolve(Response.json({ id, ...record }));
+    });
+  });
+
+  function approve() {
+    return screen.getByTestId('cat21-confirmation-approve');
+  }
+  function isHeld() {
+    return approve().hasAttribute('disabled');
+  }
+  function statements() {
+    return screen
+      .queryAllByTestId('cat21-asset-consent-statement')
+      .map(({ textContent }) => textContent);
+  }
+  function onTheCoin() {
+    return screen.queryAllByTestId('cat21-cat-unit-item').map(({ textContent }) => textContent);
+  }
+  /** The window for the request, with the limits read. */
+  async function open(request: Partial<RouteMocks['request']>) {
+    mocks.request = { mode: 'manual', transport: 'popup', ...request };
+    mocks.coins = [CLEAN];
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+  }
+
+  /** One box, empty, for this one statement; Approve is held, and a press on it does nothing. */
+  async function expectEmptyBox(statement: string) {
+    await waitFor(() => expect(statements()).toEqual([keepNumbersOnOneLine(statement)]), SETTLED);
+    await everythingButTheLedgerIn();
+    const [box, ...others] = screen.getAllByTestId('cat21-asset-consent-checkbox');
+    expect(others).toEqual([]);
+    expect(box).toHaveProperty('checked', false);
+    expect(isHeld()).toBe(true);
+    fireEvent.click(approve());
+    await everythingButTheLedgerIn();
+    expectNothingDone();
+    return box;
+  }
+  /** Nothing is booked, signed or sent. */
+  function expectNothingDone() {
+    expect(mocks.ledger?.request).toMatchObject({ kind: 'spent-today' });
+    expect(mocks.sign).not.toHaveBeenCalled();
+    expect(mocks.send).not.toHaveBeenCalled();
+  }
+  async function tick(box: HTMLElement) {
+    fireEvent.click(box);
+    await waitFor(() => expect(isHeld()).toBe(false), SETTLED);
+  }
+  /** The click books on the day's limit, then signs. */
+  async function expectSignsOnClick() {
+    fireEvent.click(approve());
+    await waitFor(
+      () => expect(mocks.ledger?.request).toMatchObject({ kind: 'book-manual' }),
+      SETTLED
+    );
+    expect(mocks.sign).not.toHaveBeenCalled();
+    await answerLedger({ ok: true, sats: 0 });
+    await waitFor(() => expect(mocks.sign).toHaveBeenCalledTimes(1), SETTLED);
+  }
+
+  const PART_READ =
+    'Not everything on this coin could be read, so there may be more on it than is named below. Try again in a moment, or confirm below.';
+  const NOTHING_READ =
+    'This coin could not be read, so we cannot say what is on it. Try again, or confirm below.';
+  const NOTHING_KNOWN_YET =
+    'The content of this coin is not known yet, so we cannot say what is on it. Try again once the indexes have caught up, or confirm below.';
+
+  interface Action {
+    name: string;
+    request(): Partial<RouteMocks['request']>;
+    sats: number;
+    where: string;
+    /** What the statement says of a cat that was not read: only a transfer is about the cat. */
+    catUnread: string;
+    /** What the statement says goes there. */
+    all: string;
+  }
+  const transfer: Action = {
+    name: 'a transfer',
+    request: () => ({ catId: CAT_ID }),
+    sats: LARGE,
+    where: `the recipient (${RECIPIENT})`,
+    catUnread: ', so the cat may not be on it,',
+    all: 'all of it',
+  };
+  const accept: Action = {
+    name: 'an accepted bid',
+    request: () => ({ bid: bidToAccept({}, SMALL) }),
+    sats: SMALL,
+    where: `the buyer (${RECIPIENT})`,
+    catUnread: ',',
+    all: 'all of it',
+  };
+  const acceptOfAPart: Action = {
+    ...accept,
+    name: 'an accepted bid that brings a part of the coin back',
+    request: () => ({ bid: bidToAccept({}, LARGE) }),
+    sats: LARGE,
+    all: 'whatever of it leaves',
+  };
+  const actions = [transfer, accept, acceptOfAPart];
+
+  /** What the tick says when `read` was read on the coin beside the cat. */
+  function partRead(read: string, { where, catUnread, all }: Action, isCatRead: boolean) {
+    return `I know that this coin carries ${read}, that the rest of its contents could not be checked${isCatRead ? ',' : catUnread} and that ${all} goes to ${where}.`;
+  }
+  function nothingRead({ where, catUnread }: Action, isCatRead: boolean) {
+    return `I know that the contents of this coin could not be checked${isCatRead ? ',' : catUnread} and whatever is on it goes to ${where}.`;
+  }
+
+  interface PartRead {
+    how: string;
+    coin: Partial<CatCoin>;
+    /** The line above the tick; null where a case of its own is about it. */
+    line: string | null;
+    tick(action: Action): string;
+    /** The list under "On this coin:". */
+    items: string[];
+  }
+  const partReads: PartRead[] = [
+    {
+      how: 'ord does not answer, the cat is read',
+      coin: { ord: 'busy' },
+      line: null,
+      tick: action => nothingRead(action, true),
+      items: ['Cat #21'],
+    },
+    {
+      how: 'ord is behind, the cat is read',
+      coin: { ord: 'behind' },
+      line: null,
+      tick: action => nothingRead(action, true),
+      items: ['Cat #21'],
+    },
+    {
+      how: 'ord does not answer, a second cat is read',
+      coin: { ord: 'busy', otherCats: [SECOND_CAT] },
+      line: PART_READ,
+      tick: action => partRead('Cat #30', action, true),
+      items: ['Cat #21', 'Cat #30'],
+    },
+    {
+      how: 'the cat index does not answer, a rune is read',
+      coin: { cat21Ord: 'busy', runes: ['UNCOMMON•GOODS'] },
+      line: PART_READ,
+      tick: action => partRead(RUNE, action, false),
+      items: [RUNE],
+    },
+    {
+      how: 'the cat index is behind, a rune is read',
+      coin: { cat21Ord: 'behind', runes: ['UNCOMMON•GOODS'] },
+      line: PART_READ,
+      tick: action => partRead(RUNE, action, false),
+      items: [RUNE],
+    },
+    {
+      how: 'the cat index does not answer, a rune and an inscription are read',
+      coin: { cat21Ord: 'busy', runes: ['UNCOMMON•GOODS'], inscriptions: [INSCRIPTION] },
+      line: PART_READ,
+      tick: action => partRead(`${RUNE} and Inscription ${INSCRIPTION}`, action, false),
+      items: [`inscription ${INSCRIPTION}`, RUNE],
+    },
+    {
+      how: 'the cat index does not answer, ord finds nothing',
+      coin: { cat21Ord: 'busy' },
+      line: NOTHING_READ,
+      tick: action => nothingRead(action, false),
+      items: [],
+    },
+    {
+      how: 'neither index answers',
+      coin: { ord: 'busy', cat21Ord: 'busy' },
+      line: NOTHING_READ,
+      tick: action => nothingRead(action, false),
+      items: [],
+    },
+    {
+      how: 'both indexes are behind',
+      coin: { ord: 'behind', cat21Ord: 'behind' },
+      line: NOTHING_KNOWN_YET,
+      tick: action => nothingRead(action, false),
+      items: [],
+    },
+    {
+      how: 'the record of an inscription gets no answer, so it has no place',
+      coin: { inscriptions: [INSCRIPTION], withoutRecord: [INSCRIPTION] },
+      line: PART_READ,
+      tick: action => partRead(`Inscription ${INSCRIPTION}`, action, true),
+      items: ['Cat #21', `inscription ${INSCRIPTION}`],
+    },
+    {
+      how: 'the record of the cat gets no answer, so it has neither a number nor a place',
+      coin: { withoutRecord: [`${CAT_ID}i0`] },
+      line: null,
+      tick: action => nothingRead(action, true),
+      items: ['a cat whose number is not known'],
+    },
+  ];
+  const cases = actions.flatMap(action =>
+    partReads.map(read => ({ name: action.name, action, ...read }))
   );
-  it.todo('an accepted bid of which a part comes back: the tick speaks of what leaves');
-  it.todo('a full ord, a cat index, or both without an answer: nothing is signed before the tick');
-  it.todo('an inscription and a cat without a place and a number stand in the tick');
-  it.todo(
-    'ticked, then a rune or a second cat shows: an empty box, nothing signed, booked or sent'
+  it.each(cases)(
+    '$name, $how: the tick names what was read, and nothing is signed before it',
+    async ({ action, coin: over, line, tick: statement, items }) => {
+      coin = { ...coin, sats: action.sats, ...over };
+      await open(action.request());
+      const box = await expectEmptyBox(statement(action));
+      if (line) {
+        const [message] = screen.getByTestId('cat21-cat-unit-confirm').children;
+        expect(message.textContent).toBe(line);
+      }
+      expect(onTheCoin()).toEqual(items);
+      await tick(box);
+      await expectSignsOnClick();
+    },
+    30_000
   );
-  it.todo('ticked, then a few rare sats become more than listed: the same');
+
+  it.each(actions)(
+    '$name of a second cat whose record gets no answer: the tick says that its number is not known',
+    async action => {
+      coin = {
+        ...coin,
+        sats: action.sats,
+        otherCats: [SECOND_CAT],
+        withoutRecord: [`${SECOND_CAT}i0`],
+      };
+      await open(action.request());
+      await waitFor(() => expect(statements()).toHaveLength(1), SETTLED);
+      await everythingButTheLedgerIn();
+      expect(statements()[0]?.toLowerCase()).toBe(
+        partRead('a cat whose number is not known', action, true).toLowerCase()
+      );
+      expect(onTheCoin()).toEqual(['Cat #21', 'a cat whose number is not known']);
+      expect(isHeld()).toBe(true);
+      expectNothingDone();
+      await tick(screen.getByTestId('cat21-asset-consent-checkbox'));
+      await expectSignsOnClick();
+    },
+    30_000
+  );
+
+  interface Change {
+    how: string;
+    before(action: Action): Partial<CatCoin>;
+    ticked(action: Action): string;
+    after(action: Action): Partial<CatCoin>;
+    told(action: Action): string;
+  }
+  const FEW = 'the uncommon sat from block 2 and the uncommon sat from block 3';
+  const changes: Change[] = [
+    {
+      how: 'a rune shows',
+      before: () => ({ cat21Ord: 'busy' }),
+      ticked: action => nothingRead(action, false),
+      after: () => ({ runes: ['UNCOMMON•GOODS'] }),
+      told: action => partRead(RUNE, action, false),
+    },
+    {
+      how: 'a second rune shows',
+      before: () => ({ cat21Ord: 'busy', runes: ['UNCOMMON•GOODS'] }),
+      ticked: action => partRead(RUNE, action, false),
+      after: () => ({ runes: ['UNCOMMON•GOODS', 'SECOND•RUNE'] }),
+      told: action => partRead(`${RUNE} and Rune SECOND•RUNE 2500\u00a0¤`, action, false),
+    },
+    {
+      how: 'a second cat shows',
+      before: () => ({ ord: 'busy' }),
+      ticked: action => nothingRead(action, true),
+      after: () => ({ otherCats: [SECOND_CAT] }),
+      told: action => partRead('Cat #30', action, true),
+    },
+    {
+      how: 'the cat is not read again',
+      before: () => ({ ord: 'busy' }),
+      ticked: action => nothingRead(action, true),
+      after: () => ({ cat21Ord: 'busy' }),
+      told: action => nothingRead(action, false),
+    },
+    {
+      how: 'two rare sats are more than listed',
+      before: ({ sats }) => ({ cat21Ord: 'busy', satRanges: uncommon(2, sats) }),
+      ticked: action => partRead(FEW, action, false),
+      after: ({ sats }) => ({ satRanges: uncommon(1_100, sats) }),
+      told: action => partRead('more than 1 000 rare sats', action, false),
+    },
+  ];
+  // 1,100 rare sats do not fit on a coin of 546, so the bid for all of it has a larger one.
+  const changed = changes.flatMap(change =>
+    [transfer, acceptOfAPart].map(action => ({ name: action.name, action, ...change }))
+  );
+  it.each(changed)(
+    '$name ticked for a coin read in part, then $how: the box is empty, nothing booked, signed or sent',
+    async ({ action, before, ticked, after, told }) => {
+      coin = { ...coin, sats: action.sats, ...before(action) };
+      await open(action.request());
+      await tick(await expectEmptyBox(ticked(action)));
+      coin = { ...coin, ...after(action) };
+      fireEvent.click(approve());
+      expect(
+        await screen.findByText(
+          /^What goes along with this transaction changed after you confirmed it\./u,
+          undefined,
+          SETTLED
+        )
+      ).toBeDefined();
+      const box = await expectEmptyBox(told(action));
+      // A tick for the new request is all that is missing.
+      await tick(box);
+      await expectSignsOnClick();
+    },
+    30_000
+  );
 });

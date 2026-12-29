@@ -322,6 +322,40 @@ describe('a request that counts', () => {
     expect(approve().hasAttribute('disabled')).toBe(false);
   });
 
+  /** What was read on a coin whose rest could not be: the listed rare sats are not all of them. */
+  const readInPart: NonNullable<AssetConsentRequest['unchecked']> = {
+    destinations: [output('recipient', 0)],
+    known: [RARE_SAT],
+    moved: [],
+    moreRareSats: true,
+  };
+  function partRequest(unchecked: Partial<typeof readInPart>, over: Partial<typeof input> = {}) {
+    return assetConsentRequest({
+      ...input,
+      items: [],
+      ...over,
+      unchecked: { ...readInPart, ...unchecked },
+    });
+  }
+
+  it('a coin read in part with more rare sats than are listed can be confirmed', async () => {
+    const request = partRequest({});
+    expect(request.statementDetails[0].counts.map(({ complete }) => complete)).toEqual([false]);
+    await renderTransfer(request);
+    expect(screen.queryByTestId('cat21-asset-consent-unread')).toBeNull();
+    expect(statements()).toEqual([
+      keepNumbersOnOneLine(
+        `I know that this coin carries more than 1 rare sat, that the rest of its contents could not be checked, so the cat may not be on it, and that all of it goes to the recipient (${RECIPIENT}).`
+      ),
+    ]);
+    const [label] = screen.getAllByTestId('cat21-asset-consent-count-label');
+    expect(isBefore(label, box())).toBe(true);
+    expect(box()).toHaveProperty('checked', false);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    fireEvent.click(box());
+    expect(approve().hasAttribute('disabled')).toBe(false);
+  });
+
   const open: [string, AssetConsentRequest][] = [
     [
       'a coin nobody could read that counts more than it lists',
@@ -348,10 +382,33 @@ describe('a request that counts', () => {
         moreRareSats: null,
       },
     ],
+    [
+      'a coin read in part that does not say that there are more rare sats',
+      { ...partRequest({}), unchecked: { ...readInPart, moreRareSats: undefined } },
+    ],
+    ['a coin read in part with more rare sats, none listed', partRequest({ known: [] })],
+    [
+      'a coin read in part with an open count of anything but rare sats',
+      withOpen(
+        'inscription',
+        partRequest({
+          known: [
+            ...Array.from({ length: HUNDREDS }, (_, position) => inscription(position + 1)),
+            RARE_SAT,
+          ],
+        })
+      ),
+    ],
+    [
+      'a coin read in part whose request speaks of more rare sats twice',
+      { ...partRequest({}), moreRareSats: moreThanListed },
+    ],
   ];
   /** The request for more rare sats than are listed, with a second count that is open too. */
   function withAnOpenCount(kind: NamedAsset['kind']): AssetConsentRequest {
-    const request = assetConsentRequest({ ...input, moreRareSats: moreThanListed });
+    return withOpen(kind, assetConsentRequest({ ...input, moreRareSats: moreThanListed }));
+  }
+  function withOpen(kind: NamedAsset['kind'], request: AssetConsentRequest): AssetConsentRequest {
     return {
       ...request,
       statementDetails: request.statementDetails.map(statement => ({
@@ -373,9 +430,6 @@ describe('a request that counts', () => {
       expect(approve().hasAttribute('disabled')).toBe(true);
     }
   );
-
-  it.todo('a coin read in part with more rare sats than are listed can be confirmed');
-  it.todo('a coin read in part with any other open count cannot');
 
   it('is confirmed only by its own token: the one of the first form of tokens gives nothing', () => {
     const request = transferRequest();

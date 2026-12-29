@@ -141,7 +141,9 @@ interface Cat21RpcBroadcastSuccess {
    * What moved with the cat: every cat and ord inscription on the cat's sat,
    * as the SDK read it before signing (`CatUtxoContent.assets`). Set on a
    * transfer and an accept; a mint moves no cat UTXO and has none. A person
-   * sees the same list in the dialog before approving.
+   * sees the same list in the dialog before approving. Of a coin that could only
+   * partly be read it is the part that was read: a person confirmed that the rest
+   * goes along, too.
    */
   catUtxoAssets?: CatUtxoAsset[];
 }
@@ -231,12 +233,16 @@ interface Cat21CatUtxoRefusal {
   outpoint: string;
   reason: CatUtxoRefusalReason;
   message: string;
-  /** Every asset read on the coin; empty when the read itself failed. */
+  /**
+   * Every asset read on the coin. With `content-unknown` that is what was read before
+   * the read failed, so there may be more on it, and one whose own record could not be
+   * read has neither a number nor a place (`number` and `satpoint` are null).
+   */
   assets: CatUtxoAsset[];
   runeNames: string[];
   /** How much of each rune sits on the coin; null when ord reported no runes map. */
   runeBalances: CatUtxoContent['runeBalances'];
-  /** Every rare sat read on the coin, with its place on it; empty when the read itself failed. */
+  /** Every rare sat read on the coin, with its place on it, also when the rest could not be read. */
   rareSats: CatUtxoContent['rareSats'];
   /** The coin carries more rare sats than `rareSats` lists. */
   moreRareSats: boolean;
