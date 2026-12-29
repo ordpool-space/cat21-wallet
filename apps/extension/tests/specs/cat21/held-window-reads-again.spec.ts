@@ -1,5 +1,8 @@
 import { type BrowserContext, type Page, expect } from '@playwright/test';
+import { TEST_ACCOUNT_1_TAPROOT_ADDRESS } from '@tests/mocks/constants';
+import { mockCatRecord, stashAcceptedBid } from '@tests/mocks/mock-accepted-bid';
 import {
+  catCoin,
   mockPlainSendAccount,
   openSendRequest,
   paymentCoin,
@@ -8,6 +11,7 @@ import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { closeOnceAnswered } from '../../fixtures/close-once-answered';
 import { test } from '../../fixtures/fixtures';
 import { requestReady } from '../../fixtures/request-ready';
 
@@ -21,6 +25,9 @@ type Coins = Parameters<typeof mockPlainSendAccount>[1];
 const MINT_RECIPIENT = 'bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0';
 /** Two repeats and the reads they start. */
 const BY_ITSELF = { timeout: 45_000 };
+
+/** An empty runestone, which says itself where runes go, whatever the outputs are. */
+const RUNESTONE = '6a5d0100';
 
 const outDir =
   process.env.CAT21_UX_CAPTURE_DIR ??
@@ -37,12 +44,19 @@ interface Network {
   coinReadsFail: boolean;
   /** The ords do not know this coin yet. */
   unknownCoin: string | null;
+  /** ord gives no answer for this coin. */
+  silentCoin: string | null;
   /** Every content read, by outpoint. */
   contentReads: string[];
 }
 
 async function routeNetwork(context: BrowserContext): Promise<Network> {
-  const network: Network = { coinReadsFail: false, unknownCoin: null, contentReads: [] };
+  const network: Network = {
+    coinReadsFail: false,
+    unknownCoin: null,
+    silentCoin: null,
+    contentReads: [],
+  };
   await context.route('**/api/address/**', route =>
     network.coinReadsFail
       ? route.fulfill({ status: 503, body: 'Service Unavailable' })
@@ -53,6 +67,8 @@ async function routeNetwork(context: BrowserContext): Promise<Network> {
     route => {
       const outpoint = decodeURIComponent(new URL(route.request().url()).pathname.slice(8));
       network.contentReads.push(outpoint);
+      if (outpoint === network.silentCoin)
+        return route.fulfill({ status: 503, body: 'Service Unavailable' });
       return outpoint === network.unknownCoin
         ? route.fulfill({ status: 404, body: 'unknown output' })
         : route.fallback();
@@ -192,4 +208,45 @@ test('a mint whose funds are found by a read the next one fails after', async ({
   network.coinReadsFail = false;
   await expect(approve).toBeEnabled(BY_ITSELF);
   await expect(reason).toHaveCount(0);
+});
+
+// Runes that ord did not tell about could leave with this bid, so there is nothing to tick.
+test("an accepted bid with a runestone while ord does not answer for the cat's coin", async ({
+  context,
+  page,
+  extensionId,
+}) => {
+  const cat = catCoin('c4', TEST_ACCOUNT_1_TAPROOT_ADDRESS);
+  coins.push(cat);
+  network.silentCoin = outpointOf(cat);
+  await mockCatRecord(context, cat);
+
+  // Only an agent asks to accept a bid, and the service worker opens this window for it.
+  const confirmPage = await stashAcceptedBid(page, 'held-bid', cat, RUNESTONE);
+  const [worker] = context.serviceWorkers();
+  const opened = context.waitForEvent('page');
+  await worker.evaluate(
+    url => chrome.windows.create({ url, type: 'popup', width: 390, height: 756, focused: true }),
+    `chrome-extension://${extensionId}/popup.html#${confirmPage}`
+  );
+  const popup = await opened;
+
+  const approve = popup.getByTestId('cat21-confirmation-approve');
+  const box = popup.getByTestId('cat21-asset-consent-checkbox');
+  const reason = popup.getByText(
+    'This coin could not be read (the index answered 503), so it cannot be moved safely. Try again.'
+  );
+  // The first read can go out before its route is there, and then ends for another reason.
+  await expect(reason).toBeVisible(BY_ITSELF);
+  await expect(approve).toBeDisabled();
+  await expect(box).toHaveCount(0);
+  await capture(popup, 'accepted-bid-coin-unread');
+
+  network.silentCoin = null;
+  await expect(approve).toBeEnabled(BY_ITSELF);
+  await expect(popup.getByTestId('cat21-cat-unit-moves')).toBeVisible();
+  await expect(reason).toHaveCount(0);
+  await expect(box).toHaveCount(0);
+  await capture(popup, 'accepted-bid-coin-read');
+  await closeOnceAnswered(popup);
 });
