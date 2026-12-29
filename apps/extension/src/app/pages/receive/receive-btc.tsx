@@ -1,6 +1,8 @@
-import { Box } from 'leather-styles/jsx';
+import type { ReactNode } from 'react';
 
-import { Callout } from '@leather.io/ui';
+import { Box, Flex, styled } from 'leather-styles/jsx';
+
+import { InfoCircleIcon } from '@leather.io/ui';
 
 // HACK -- Cat21: the sentence for the payment address.
 import { sendAndReceiveTexts } from '@shared/send-and-receive-texts';
@@ -26,23 +28,61 @@ import { ReceiveTokensLayout } from './components/receive-tokens.layout';
  * standing note stays quiet so the two read as different things.
  */
 const catsOnlyReceiveNote = (
-  <Box px="space.05" pt="space.05">
-    <Callout variant="info" title="This wallet only indexes cats">
+  <Box>
+    <styled.span display="block" textStyle="label.02">
+      This wallet only indexes cats
+    </styled.span>
+    <styled.span display="block" textStyle="caption.01">
       So it can't see inscriptions, runes, rare sats or stamps. Send one of those to this address
       and it could be spent by accident, so keep them in a wallet built for them.
-    </Callout>
+    </styled.span>
   </Box>
 );
 
-/** The payment address: My cats sends and offers a cat from the Taproot address alone. */
-const paymentAddressReceiveNotes = (
-  <>
-    <Box px="space.05" pt="space.05">
-      <Callout variant="info">{sendAndReceiveTexts.paymentAddress}</Callout>
-    </Box>
-    {catsOnlyReceiveNote}
-  </>
+/**
+ * HACK -- Cat21: a paragraph above the note for both pages. The payment address: My cats sends
+ * and offers a cat from the Taproot address alone.
+ */
+const paymentAddressReceiveNote = (
+  <styled.span display="block" mb="space.02" textStyle="caption.01">
+    {sendAndReceiveTexts.paymentAddress}
+  </styled.span>
 );
+
+interface ReceiveNotesProps {
+  children: ReactNode;
+}
+/**
+ * HACK -- Cat21: the notes above the QR code, a paragraph each. They look like the info Callout
+ * and take less height, so that the code and the address below them are in view in a window of
+ * 600 px. The icon stands within the first line, and the lines below it use the whole width.
+ */
+function ReceiveNotes({ children }: ReceiveNotesProps) {
+  return (
+    <Box px="space.05">
+      <Box
+        role="status"
+        bg="blue.background-secondary"
+        color="ink.text-primary"
+        px="space.03"
+        py="space.02"
+      >
+        <Flex
+          aria-hidden="true"
+          alignItems="center"
+          float="right"
+          height="20px"
+          justifyContent="flex-end"
+          ml="space.03"
+          width="24px"
+        >
+          <InfoCircleIcon variant="small" />
+        </Flex>
+        {children}
+      </Box>
+    </Box>
+  );
+}
 
 interface ReceiveBtcModalProps {
   type?: 'btc' | 'btc-taproot';
@@ -67,7 +107,12 @@ export function ReceiveBtcModal({ type = 'btc' }: ReceiveBtcModalProps) {
   return (
     <ReceiveTokensLayout
       address={address}
-      warning={type === 'btc-taproot' ? catsOnlyReceiveNote : paymentAddressReceiveNotes}
+      warning={
+        <ReceiveNotes>
+          {type === 'btc' && paymentAddressReceiveNote}
+          {catsOnlyReceiveNote}
+        </ReceiveNotes>
+      }
       onCopyAddressToClipboard={async () => {
         analytics.track('copy_btc_address_to_clipboard', { type });
         await copyToClipboard(address);
