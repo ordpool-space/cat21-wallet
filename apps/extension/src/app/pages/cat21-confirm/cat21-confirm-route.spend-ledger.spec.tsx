@@ -6117,10 +6117,7 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
     30_000
   );
 
-  it.todo('a transfer to the own ordinals address: no box, and the click signs');
   describe('a mint paid by a coin read in part', () => {
-    it.todo('all was read but where the inscription sits: the tick claims nothing more');
-    it.todo('the silent index answers at the click: nothing is signed, a new empty box names it');
     /** Picks the coin in the list, which stands open while no coin is recommended. */
     async function pick(txid: string) {
       const rows = await screen.findAllByTestId('cat21-funding-picker-row', undefined, SETTLED);
@@ -6195,6 +6192,28 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
         paying = { ...paying, ...on };
         fireEvent.click(approve());
         await tick(await expectOneEmptyBox(told));
+        await expectSignsOnClick();
+      },
+      30_000
+    );
+
+    it.each<[string, Partial<ReadCoin>, string]>([
+      [
+        'an inscription without a known place',
+        { inscriptions: [PAYING_INSCRIPTION], withoutRecord: [PAYING_INSCRIPTION] },
+        NAMED_INSCRIPTION,
+      ],
+      ['a rune', { runes: ['UNCOMMON•GOODS'] }, RUNE_LEAVES],
+    ])(
+      'the silent index answers at the click with %s: nothing is signed, and the new empty box names it',
+      async (_what, on, told) => {
+        paying = { ...paying, cat21Ord: 'busy' };
+        await open({});
+        await pick(CLEAN.txid);
+        await tick(await expectOneEmptyBox([UNREAD_REST]));
+        paying = { ...paying, cat21Ord: 'answers', ...on };
+        fireEvent.click(approve());
+        await tick(await expectOneEmptyBox([told]));
         await expectSignsOnClick();
       },
       30_000
