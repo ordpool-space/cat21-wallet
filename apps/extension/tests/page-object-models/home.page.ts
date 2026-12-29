@@ -4,6 +4,9 @@ import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { createTestSelector } from '@tests/utils';
 
+// HACK -- Cat21: names the entry in the sheet of "Transfer".
+import { sendAndReceiveTexts } from '@shared/send-and-receive-texts';
+
 export class HomePage {
   readonly page: Page;
   readonly availableBalance: Locator;
@@ -50,6 +53,16 @@ export class HomePage {
   async goToReceiveDialog() {
     await this.page.getByTestId(HomePageSelectors.ReceiveCryptoAssetBtn).click();
     await this.page.waitForSelector('[data-state="open"]');
+  }
+
+  // HACK -- Cat21: a narrow Home has one button, "Transfer", and its sheet leads to sending.
+  async goToSendFromTransfer() {
+    await this.page.getByRole('button', { name: 'Transfer', exact: true }).click();
+    await this.page
+      .getByRole('dialog')
+      .getByRole('button')
+      .filter({ hasText: sendAndReceiveTexts.send })
+      .click();
   }
 
   // Open issue with Playwright's ability to copyToClipboard from legacy tests:

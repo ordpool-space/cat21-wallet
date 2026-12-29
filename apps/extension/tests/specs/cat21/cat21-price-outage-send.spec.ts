@@ -1,5 +1,8 @@
 import { expect } from '@playwright/test';
+import { HomePageSelectors } from '@tests/selectors/home.selectors';
+import { CoreAssetSelectors } from '@tests/selectors/mocked-tokens.selectors';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -53,5 +56,51 @@ test.describe('A BTC price outage', () => {
     await expect(page.getByTestId(SendCryptoAssetSelectors.SendForm)).not.toContainText('$');
     await expect(page.getByTestId(SendCryptoAssetSelectors.SendFiatValue)).toHaveCount(0);
     await page.screenshot({ path: path.join(OUT_DIR, 'preis-unbekannt-senden-nachher.png') });
+  });
+
+  test('leaves the balance on Home in BTC, and bitcoin can be chosen for sending', async ({
+    context,
+    page,
+    extensionId,
+    homePage,
+    onboardingPage,
+    sendPage,
+  }) => {
+    let failedPriceReads = 0;
+    await context.route('**/api/v1/prices', route => {
+      failedPriceReads += 1;
+      return route.fulfill({ status: 503, body: 'unavailable' });
+    });
+    await context.route('**/v1/fees/precise', route =>
+      route.fulfill({ json: preciseFeesFixture() })
+    );
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInWithTestAccount(extensionId);
+    await page.setViewportSize({ width: 390, height: 760 });
+
+    const row = homePage.assetList.getByTestId(CoreAssetSelectors.BtcAsset);
+    const amounts = [
+      page.getByTestId(SharedComponentsSelectors.AccountCardBalanceText),
+      page.getByTestId(HomePageSelectors.AvailableBalance),
+    ];
+    for (const amount of amounts) {
+      await expect(amount).toContainText(/\d\sBTC/u, { timeout: 20_000 });
+      await expect(amount).not.toContainText('$');
+    }
+    // The row names the unit below "Bitcoin", beside the amount.
+    await expect(row).toHaveText(/^BitcoinBTC[\d.]+\s*$/u);
+    await page.screenshot({ path: path.join(OUT_DIR, 'preis-unbekannt-home-nachher.png') });
+
+    await homePage.goToSendFromTransfer();
+    const choice = page.getByTestId(SendCryptoAssetSelectors.ChooseAssetToSendPage);
+    await expect(choice.getByTestId(CoreAssetSelectors.BtcAsset)).toHaveText(
+      /^BitcoinBTC[\d.]+\s*$/u
+    );
+    await expect(choice).not.toContainText('$');
+    await page.screenshot({ path: path.join(OUT_DIR, 'preis-unbekannt-auswahl-nachher.png') });
+    await sendPage.selectBtcAndGoToSendForm();
+    expect(failedPriceReads).toBeGreaterThan(0);
   });
 });

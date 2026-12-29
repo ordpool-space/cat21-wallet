@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test';
+import { CoreAssetSelectors } from '@tests/selectors/mocked-tokens.selectors';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -50,5 +51,28 @@ test.describe('An unread BTC balance is unknown, never 0', () => {
     await expect(page.getByTestId(SendCryptoAssetSelectors.SendForm)).toHaveCount(0);
     expect(failedReads).toBeGreaterThan(0);
     await page.screenshot({ path: path.join(OUT_DIR, 'guthaben-unbekannt-senden-nachher.png') });
+  });
+
+  test('the choice before sending says it too, and bitcoin cannot be chosen', async ({
+    context,
+    page,
+    extensionId,
+    homePage,
+    onboardingPage,
+  }) => {
+    await context.route('**/api/address/**', route =>
+      route.fulfill({ status: 503, body: 'unavailable' })
+    );
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInWithTestAccount(extensionId);
+    await page.setViewportSize({ width: 390, height: 760 });
+
+    await homePage.goToSendFromTransfer();
+    const choice = page.getByTestId(SendCryptoAssetSelectors.ChooseAssetToSendPage);
+    await expect(choice.getByTestId('btc-row-balance-unknown')).toHaveText('Balance unknown', {
+      timeout: 20_000,
+    });
+    await expect(choice.getByTestId('btc-row-balance-retry')).toHaveText('Try again');
+    await expect(choice.getByTestId(CoreAssetSelectors.BtcAsset)).toHaveCount(0);
   });
 });
