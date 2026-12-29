@@ -6180,7 +6180,7 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
       {
         how: 'an inscription',
         on: { cat21Ord: 'busy', inscriptions: [PAYING_INSCRIPTION] },
-        told: [NAMED_INSCRIPTION],
+        told: [NAMED_INSCRIPTION, UNREAD_REST],
       },
       {
         how: 'a rune',
