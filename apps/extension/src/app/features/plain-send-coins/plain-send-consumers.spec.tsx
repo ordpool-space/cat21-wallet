@@ -370,6 +370,22 @@ describe('plain-send consumers never select a kept-out coin', () => {
   });
 });
 
+describe('the amount of the send form', () => {
+  it('the send form refuses a negative amount and takes the same amount without the sign', async () => {
+    mocks.spendableBtc.mockReturnValue(1);
+    const { result } = renderHook(
+      () => useBtcSendForm(createBtcBalance(createMoney(TOTAL_SATS, 'BTC')), false),
+      { wrapper }
+    );
+    await waitFor(() => expect(result.current.sendCoins.status).toBe('ready'));
+    const { validationSchema } = result.current;
+    await expect(validationSchema.validateAt('amount', { amount: '-0.5' })).rejects.toThrow(
+      'Enter the amount in BTC with a point, for example 0.5.'
+    );
+    await expect(validationSchema.validateAt('amount', { amount: '0.5' })).resolves.toBe(0.5);
+  });
+});
+
 describe('a shortfall while a transaction holds coins', () => {
   const inUse = coin('2', paymentAddress, 50_000);
   const reason =

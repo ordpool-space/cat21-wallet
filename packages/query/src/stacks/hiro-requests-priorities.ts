@@ -1,3 +1,4 @@
+/* HACK -- Cat21: the priorities of raw transactions and fungible tokens are absent, nothing asks for them. */
 export const hiroApiRequestsPriorityLevels = {
   createWalletGaiaConfig: 15,
   makeAuthResponse: 15,
@@ -13,14 +14,12 @@ export const hiroApiRequestsPriorityLevels = {
   getNameInfo: 4,
   getNftHoldings: 4,
   getAddressMempoolTransactions: 4,
-  getRawTransactionById: 4,
   getTransactionById: 4,
   getContractInterface: 4,
 
   getNetworkBlockTimes: 3,
 
   postFeeTransaction: 2,
-  getFtMetadata: 2,
   getNftMetadata: 2,
   callReadOnlyFunction: 2,
 };

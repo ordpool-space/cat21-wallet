@@ -1,10 +1,10 @@
-import { FtMetadataResponse, NftMetadataResponse } from '@hirosystems/token-metadata-api-client';
+/* HACK -- Cat21: this client reads neither raw transactions nor fungible token metadata. */
+import { NftMetadataResponse } from '@hirosystems/token-metadata-api-client';
 import type {
   AddressNonces,
   AddressTransactionsWithTransfersListResponse,
   BnsGetNameInfoResponse,
   BnsNamesOwnByAddressResponse,
-  GetRawTransactionResult,
   MempoolTransaction,
   MempoolTransactionListResponse,
   NetworkBlockTimesResponse,
@@ -170,18 +170,6 @@ export function stacksClient(basePath: string) {
       );
       return resp.data;
     },
-    async getRawTransactionById(txid: string, signal: AbortSignal) {
-      const resp = await rateLimiter.add(
-        () =>
-          axios.get<GetRawTransactionResult>(`${basePath}/extended/v1/tx/${txid}/raw`, { signal }),
-        {
-          priority: hiroApiRequestsPriorityLevels.getRawTransactionById,
-          signal,
-          throwOnTimeout: true,
-        }
-      );
-      return resp.data;
-    },
     async getTransactionById(txid: string, signal: AbortSignal) {
       const resp = await rateLimiter.add(
         () =>
@@ -193,13 +181,6 @@ export function stacksClient(basePath: string) {
           signal,
           throwOnTimeout: true,
         }
-      );
-      return resp.data;
-    },
-    async getFtMetadata(address: string, signal: AbortSignal) {
-      const resp = await rateLimiter.add(
-        () => axios.get<FtMetadataResponse>(`${basePath}/metadata/v1/ft/${address}`, { signal }),
-        { priority: hiroApiRequestsPriorityLevels.getFtMetadata, signal, throwOnTimeout: true }
       );
       return resp.data;
     },

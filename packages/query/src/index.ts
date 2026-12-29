@@ -1,3 +1,4 @@
+/* HACK -- Cat21: no query for a raw Stacks transaction or a fungible token is exported. */
 export * from './bitcoin/address/address.utils';
 export * from './bitcoin/address/transactions-by-address.query';
 export * from './bitcoin/clients/bitcoin-client';
@@ -29,11 +30,9 @@ export * from './stacks/nonce/account-nonces.query';
 export * from './stacks/nonce/account-nonces.utils';
 export * from './stacks/sip10/sip10-tokens.utils';
 export * from './stacks/stacks-client';
-export * from './stacks/token-metadata/fungible-tokens/fungible-token-metadata.query';
 export * from './stacks/token-metadata/non-fungible-tokens/non-fungible-token-holdings.query';
 export * from './stacks/token-metadata/non-fungible-tokens/non-fungible-token-metadata.query';
 export * from './stacks/token-metadata/token-metadata.utils';
-export * from './stacks/transactions/raw-transaction-by-id.query';
 export * from './stacks/transactions/transactions-by-id.query';
 export * from './stacks/transactions/transactions-with-transfers.query';
 export * from './utils';

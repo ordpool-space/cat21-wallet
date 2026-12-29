@@ -15,10 +15,12 @@ import { createTxDateFormatList } from './transaction-list.utils';
 // dayjs.tz(), and the two day strings disagree.
 const FROZEN_NOW = new Date('2026-06-15T12:00:00Z');
 
-function createFakeTx(blockTime: number) {
+function createFakeTx(blockTime: number, blockHeight?: number) {
   return {
     blockchain: 'bitcoin',
-    transaction: { status: { confirmed: true, block_time: blockTime } },
+    transaction: {
+      status: { confirmed: true, block_time: blockTime, block_height: blockHeight },
+    },
   } as TransactionListBitcoinTx;
 }
 
@@ -41,6 +43,18 @@ describe(createTxDateFormatList.name, () => {
         displayDate: 'Feb 8th, 1991',
         txs: [laterTx, earlierTx],
       },
+    ]);
+  });
+
+  test('puts the newest day on top and the highest block on top of its day', () => {
+    const day = 86_400;
+    const older = createFakeTx(666020883, 100);
+    const lowerBlock = createFakeTx(666020883 + day, 101);
+    const higherBlock = createFakeTx(666020883 + day, 102);
+    const result = createTxDateFormatList([older, lowerBlock, higherBlock]);
+    expect(result.map(({ date, txs }) => ({ date, txs }))).toEqual([
+      { date: '1991-02-09', txs: [higherBlock, lowerBlock] },
+      { date: '1991-02-08', txs: [older] },
     ]);
   });
 

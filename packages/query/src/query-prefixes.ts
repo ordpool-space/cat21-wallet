@@ -1,3 +1,4 @@
+/* HACK -- Cat21: raw transactions and fungible tokens have no query, so no prefix. */
 /**
  * These values are used as the first item in some query keys, allowing the
  * queries they are used in to be read from any part of the app.
@@ -10,8 +11,6 @@ export enum BitcoinQueryPrefixes {
 export enum StacksQueryPrefixes {
   GetNftMetadata = 'get-nft-metadata',
   GetNftHoldings = 'get-nft-holdings',
-  GetFtMetadata = 'get-ft-metadata',
-  GetRawTransactionById = 'get-raw-transaction-by-id',
   GetTransactionById = 'get-transaction-by-id',
   GetAccountTxsWithTransfers = 'get-account-txs-with-transfers',
   GetAccountNonces = 'get-account-nonces',

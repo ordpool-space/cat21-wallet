@@ -139,12 +139,6 @@ export function createNullArrayOfLength(length: number) {
   return new Array(length).fill(null);
 }
 
-export function safelyFormatHexTxid(id: string) {
-  const prefix = '0x';
-  if (id.startsWith(prefix)) return id;
-  return prefix + id;
-}
-
 function kebabCase(str: string) {
   return str.replace(KEBAB_REGEX, match => '-' + match.toLowerCase());
 }
@@ -227,10 +221,6 @@ export function capitalize(val: string) {
 
 export function uniqueArray<T>(arr: T[]) {
   return Array.from(new Set(arr));
-}
-
-export function removeTrailingNullCharacters(s: string) {
-  return s.replace(/\0*$/g, '');
 }
 
 export function isNumberOrNumberList(value: unknown): value is number | number[] {

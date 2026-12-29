@@ -1,3 +1,4 @@
+/* HACK -- Cat21: the amount of a SIP-10 transfer is not read from its arguments. */
 import {
   ClarityAbi,
   ClarityType,
@@ -44,24 +45,6 @@ export function isSip10Transfer({
     return true;
   }
   return false;
-}
-
-export function getSip10TransferAmount({
-  functionName,
-  functionArgs,
-  contractInterfaceData,
-}: {
-  functionName: string;
-  functionArgs: ClarityValue[];
-  contractInterfaceData: ClarityAbi;
-}) {
-  if (
-    isSip10Transfer({ functionName, contractInterfaceData }) &&
-    functionArgs[0]?.type === ClarityType.UInt
-  ) {
-    return Number(functionArgs[0].value);
-  }
-  return null;
 }
 
 export function getSip10TransferRecipient({
