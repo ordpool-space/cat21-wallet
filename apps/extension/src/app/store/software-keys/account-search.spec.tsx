@@ -198,6 +198,25 @@ async function signOut() {
   fireEvent.click(confirm);
   await screen.findByTestId(OnboardingSelectors.SignInLink);
 }
+/**
+ * The entries that leave the storage from here on. The window stores its empty state soon after
+ * a removal, so what is stored then does not show whether the wallet was removed.
+ */
+function noteRemovals() {
+  const removals: string[] = [];
+  browser.chromeStorage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    for (const [key, change] of Object.entries(changes)) {
+      if (change.newValue === undefined) removals.push(key);
+    }
+  });
+  return removals;
+}
+/** Whether a text is anywhere in what the browser stores for the wallet. */
+function isStored(text: string | undefined) {
+  const stored = [browser.local.all(), browser.session.all(), { ...localStorage }];
+  return text !== undefined && JSON.stringify(stored).includes(text);
+}
 /** The window a site opens for a request that names testnet4. */
 async function requestOfSite() {
   const { createRequestEncoder, getAddresses } = await import('@leather.io/rpc');
@@ -490,9 +509,16 @@ describe('a search for accounts', { timeout: 180_000 }, () => {
   it('is noted when the words of a wallet made here are entered after signing out', async () => {
     server.does = 'is down';
     const { store, secretKey } = await makeWallet();
-    const [made] = store.getState().softwareKeys.ids;
+    const { ids, entities, salt } = store.getState().softwareKeys;
+    const [made] = ids;
+    // The accounts are stored under the fingerprint of the wallet.
+    const marks = [made, entities[made]?.encryptedSecretKey, salt];
+    expect(marks.map(isStored)).toEqual([true, true, true]);
+    const removals = noteRemovals();
     await signOut();
-    expect(browser.local.all()).not.toHaveProperty(ROOT);
+    expect(removals).toContain(ROOT);
+    await quiet();
+    expect([...marks, secretKey].map(isStored)).toEqual([false, false, false, false]);
     fireEvent.click(screen.getByTestId(OnboardingSelectors.SignInLink));
     await screen.findByTestId('mnemonic-input-1');
     await paste(secretKey);
