@@ -60,6 +60,8 @@ function cats(count: number, unnumbered = 0) {
 
 interface Request {
   type?: number;
+  /** No signature is made for the coin. */
+  isUnsigned?: boolean;
   /** What the coin holds. */
   value?: bigint;
   /** Another coin of ours, before it. */
@@ -71,7 +73,7 @@ interface Request {
 const wholeCoin: Request = { outputs: [[foreign, 5_000n]] };
 
 function onTheWay(carried: Partial<UtxoAssetDetail>, request: Request) {
-  const { before, outputs, paid, type = ALL, value = 5_000n } = request;
+  const { before, isUnsigned, outputs, paid, type = ALL, value = 5_000n } = request;
   const inputValues = [before, value, paid].flatMap(amount => amount ?? []);
   const assets = { ...unnamedAssetDetail, ...carried };
   const position = before === undefined ? 0 : 1;
@@ -80,7 +82,7 @@ function onTheWay(carried: Partial<UtxoAssetDetail>, request: Request) {
     coins: [
       {
         ...{ position, outpoint: 'the coin', isOurs: true, signedFor: null },
-        scope: signatureScopeOf(type),
+        scope: isUnsigned ? null : signatureScopeOf(type),
         carries: assetsCarried({ state: 'assets', assets }),
       },
     ],
@@ -739,8 +741,8 @@ describe('the words for outputs without an address', () => {
   const rune = { runeNames, runeBalances };
   const runeName = `Rune ${runeNames[0]} 1 ⧉`;
   const one = 'a script without an address';
-  const another = 'another script without an address';
-  const several = 'scripts without an address';
+  const [script1, script2] = [1, 2].map(number => `script ${number} without an address`);
+  const both = 'scripts 1 and 2 without an address';
   const notOurs = 'which is not an address of this wallet';
   const noneOurs = 'which are not addresses of this wallet';
   type Output = Request['outputs'][number][0];
@@ -773,11 +775,28 @@ describe('the words for outputs without an address', () => {
     ]);
   });
 
-  it.each([2, 4])('%i scripts, without their number', count => {
+  it.each([
+    [2, both],
+    [3, 'scripts 1, 2 and 3 without an address'],
+    [4, '4 scripts without an address'],
+  ])('%i scripts in one place', (count, several) => {
     expect(catTo(...scripts.slice(0, count))).toEqual([
       `Part of this coin goes to ${several}, ${noneOurs}. Cat #1 may be on that part.`,
       `I know that Cat #1 may go to ${several}.`,
     ]);
+  });
+
+  it('a script that two outputs pay has one number, by the first of them', () => {
+    expect(catTo(scripts[1], scripts[0], scripts[1])).toEqual([
+      `Part of this coin goes to ${both}, ${noneOurs}. Cat #1 may be on that part.`,
+      `I know that Cat #1 may go to ${both}.`,
+    ]);
+    expect(
+      said(
+        { ...cats(1), ...rune },
+        { outputs: [scripts[1], scripts[0], scripts[1]].map(each => [each, 1_000n]) }
+      )[1]
+    ).toBe(`${runeName} goes to ${script1}, ${notOurs}.`);
   });
 
   it('behind the real addresses, which alone are counted', () => {
@@ -788,15 +807,15 @@ describe('the words for outputs without an address', () => {
       `I know that Cat #1 may go to 4 addresses that are not of this wallet, or go to ${one}.`
     );
     expect(catTo(scripts[0], scripts[1], strangers[0]).at(-1)).toBe(
-      `I know that Cat #1 may go to ${first}, or go to ${several}.`
+      `I know that Cat #1 may go to ${first}, or go to ${both}.`
     );
   });
 
   it('an inscription and a rune to different scripts, and to the same one', () => {
     const carried = { ...inscriptions(1), ...rune };
     expect(said(carried, runesAndSatsTo(scripts[0], scripts[1]))).toEqual([
-      `${a} and ${runeName} go to ${several}, ${noneOurs}.`,
-      `I know that ${a} and ${runeName} go to ${several}.`,
+      `${a} and ${runeName} go to ${both}, ${noneOurs}.`,
+      `I know that ${a} and ${runeName} go to ${both}.`,
     ]);
     expect(said(carried, runesAndSatsTo(scripts[0], scripts[0]))).toEqual([
       `${a} and ${runeName} go to ${one}, ${notOurs}.`,
@@ -804,20 +823,73 @@ describe('the words for outputs without an address', () => {
     ]);
   });
 
-  it('another script in another part of the text', () => {
+  it('one number for a script in every line and in the tick, in the order of the outputs', () => {
     expect(said({ ...cats(1), ...rune }, runesAndSatsTo(scripts[0], scripts[1], 4_000n))).toEqual([
       'Part of this coin goes to the miner as fee. Cat #1 may be on that part.',
-      `${runeName} goes to ${one}, ${notOurs}.`,
-      `Part of this coin goes to ${another}, ${notOurs}. Cat #1 may be on that part.`,
-      `I know that Cat #1 may go to the miner as fee and be lost, or go to ${one}, and that ${runeName} goes to ${another}.`,
+      `${runeName} goes to ${script1}, ${notOurs}.`,
+      `Part of this coin goes to ${script2}, ${notOurs}. Cat #1 may be on that part.`,
+      `I know that Cat #1 may go to the miner as fee and be lost, or go to ${script2}, and that ${runeName} goes to ${script1}.`,
     ]);
   });
 
-  it('another script that only unread runes would go to', () => {
+  it('one number for a script that stands in two parts of a tick, beside another one', () => {
+    const carried = { ...cats(1), ...rune, ...manyRareSats };
+    expect(said(carried, runesAndSatsTo(scripts[0], scripts[1], 4_000n)).at(-1)).toBe(
+      `I know that Cat #1 may go to the miner as fee and be lost, or go to ${script2}, that ${runeName} goes to ${script1}, that this coin carries ${many}, and that any of them may go to the miner as fee and be lost, or go to ${script2}.`
+    );
+  });
+
+  it('one number for a script in three lines, beside content nobody read', () => {
+    const carried = { ...inscriptions(1), ...rune, ...unread };
+    const content = `${a} and whatever else is on this coin`;
+    expect(said(carried, runesAndSatsTo(scripts[0], scripts[1], 4_000n))).toEqual([
+      `Part of this coin goes to the miner as fee. ${content} may be on that part.`,
+      `Part of this coin goes to ${script2}, ${notOurs}. ${content} may be on that part.`,
+      `${runeName} goes to ${script1}, ${notOurs}.`,
+      `If runes are on this coin, they go to ${script1}, ${notOurs}.`,
+      `I know that ${content} may go to the miner as fee and be lost, or go to ${script2}, and that ${runeName} goes to ${script1}.`,
+    ]);
+  });
+
+  it('the same script in two parts of a tick, and a tick where no part shares one', () => {
+    const carried = { ...cats(1), ...rune };
+    const shared: Request = {
+      outputs: [
+        [scripts[0], 2_000n],
+        [scripts[1], 3_000n],
+      ],
+    };
+    const apart: Request = {
+      before: 1_000n,
+      outputs: [
+        [scripts[0], 1_000n],
+        [scripts[1], 2_000n],
+        [scripts[2], 3_000n],
+      ],
+    };
+    expect([shared, apart].map(request => said(carried, request).at(-1))).toEqual([
+      `I know that ${runeName} goes to ${script1}, and that Cat #1 may go to ${both}.`,
+      `I know that ${runeName} goes to ${script1}, and that Cat #1 may go to scripts 2 and 3 without an address.`,
+    ]);
+  });
+
+  it('a script that only unread runes would go to', () => {
     expect(said(unread, runesAndSatsTo(scripts[0], scripts[1]))).toEqual([
-      `Whatever is on this coin goes to ${one}, ${notOurs}.`,
-      `If runes are on this coin, they go to ${another}, ${notOurs}.`,
-      `I give away whatever is on this coin and the 5000 sats it sits on to ${one}, and I know that runes on this coin, if there are any, go to ${another}.`,
+      `Whatever is on this coin goes to ${script2}, ${notOurs}.`,
+      `If runes are on this coin, they go to ${script1}, ${notOurs}.`,
+      `I give away whatever is on this coin and the 5000 sats it sits on to ${script2}, and I know that runes on this coin, if there are any, go to ${script1}.`,
+    ]);
+    expect(said(unread, runesAndSatsTo(scripts[0], scripts[1], 4_000n)).at(-1)).toBe(
+      `I know that whatever is on this coin may go to the miner as fee and be lost, or go to ${script2}, and that runes on this coin, if there are any, go to ${script1}.`
+    );
+  });
+
+  it('the lines of a coin without a signature, which need no tick', () => {
+    const request = { ...runesAndSatsTo(scripts[0], scripts[1], 4_000n), isUnsigned: true };
+    expect(said({ ...cats(1), ...rune }, request)).toEqual([
+      'Part of this coin goes to the miner as fee. Cat #1 may be on that part.',
+      `${runeName} goes to ${script1}, ${notOurs}.`,
+      `Part of this coin goes to ${script2}, ${notOurs}. Cat #1 may be on that part.`,
     ]);
   });
 });

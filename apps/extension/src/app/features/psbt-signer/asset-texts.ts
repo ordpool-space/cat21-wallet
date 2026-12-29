@@ -10,20 +10,29 @@ type FormatAmount = (amount: bigint) => string;
 const maxNamedAssets = 3;
 const unknownBesideNames = 'whatever else is on this coin';
 
-/** The words for scripts without an address, by what a text has told of them. */
+/** Up to this many addresses, or scripts without one, are told one by one; more as a count. */
+const maxNamedTakers = 3;
+
+/** The words for the scripts without an address that one place of a text names. */
 type NameScripts = (scripts: string[]) => string;
 
 /**
- * "a script without an address", "another" for one that the text has not told beside one it has,
- * and the plural without a number for several, so that no two of them read as one taker.
+ * "a script without an address" where the assets of a coin go to one. Where they go to more,
+ * each has its number, in the order of the outputs: "script 2 without an address", "scripts 1
+ * and 3 without an address". The number depends on the coin alone, so every line and the tick
+ * of its box call a script the same.
  */
-function scriptNamer(): NameScripts {
-  const told = new Set<string>();
+function scriptNamer(assets: AssetOnTheWay[]): NameScripts {
+  const inOrder = assets
+    .flatMap(({ targets }) => targets)
+    .sort((x, y) => (x.output?.vout ?? 0) - (y.output?.vout ?? 0));
+  const ofCoin = scriptsOf(inOrder);
   return scripts => {
-    const isAnother = told.size > 0 && scripts.every(script => !told.has(script));
-    scripts.forEach(script => told.add(script));
-    if (unique(scripts).length > 1) return 'scripts without an address';
-    return `${isAnother ? 'another' : 'a'} script without an address`;
+    if (ofCoin.length === 1) return 'a script without an address';
+    const named = ofCoin.flatMap((script, index) => (scripts.includes(script) ? [index + 1] : []));
+    if (named.length === 1) return `script ${named[0]} without an address`;
+    if (named.length > maxNamedTakers) return `${named.length} scripts without an address`;
+    return `scripts ${named.slice(0, -1).join(', ')} and ${named.at(-1)} without an address`;
   };
 }
 
@@ -179,8 +188,8 @@ type Shorten = (address: string) => string;
 type NameTaker = (places: AssetTarget[]) => string;
 
 /** An address in a statement takes no tap. */
-function takerNamer(shorten: Shorten): NameTaker {
-  const nameScripts = scriptNamer();
+function takerNamer(shorten: Shorten, assets: AssetOnTheWay[]): NameTaker {
+  const nameScripts = scriptNamer(assets);
   return places => {
     const address = addressOf(places[0]);
     return address === null ? nameScripts(scriptsOf(places)) : shorten(address);
@@ -230,13 +239,10 @@ function takerOf({ output, reason }: AssetTarget): string {
   return reason === 'foreign' ? `${reason} ${output?.address ?? output?.script}` : reason;
 }
 
-/** One key for each place that the sentences tell apart: scripts without an address read alike. */
+/** One key for each place that has words of its own: scripts without an address share theirs. */
 function placeKey(target: AssetTarget): string {
   return JSON.stringify([target.reason, addressOf(target), target.isCertain]);
 }
-
-/** Up to this many addresses are written out in a tick; more are told as a count. */
-const maxNamedAddresses = 3;
 
 /**
  * The places after "may": "go to the miner as fee and be lost, or go to <address>". From four
@@ -257,7 +263,7 @@ function placesOf(places: AssetTarget[], nameTaker: NameTaker): string {
           ? 'go to the miner as fee and be lost'
           : `go to an output nobody can spend${comma} and be lost`
       ),
-    ...(withAddress.length > maxNamedAddresses
+    ...(withAddress.length > maxNamedTakers
       ? [`go to ${withAddress.length} addresses that are not of this wallet`]
       : withAddress.map(place => `go to ${nameTaker([place])}`)),
     ...(isToScripts
@@ -304,7 +310,7 @@ function thatEach(start: string, parts: string[]): string {
   return `${start} ${each.slice(0, -1).join(', ')}, and ${each.at(-1)}.`;
 }
 
-/** What stands behind the parts of a tick, each once. It names its script after they named theirs. */
+/** What stands behind the parts of a tick, each once. */
 function endingsOf(ticked: Ticked[], nameTaker: NameTaker): string[] {
   const endings = new Set<string>();
   const named = ticked.flatMap(asset => asset.places.map(takerOf));
@@ -336,7 +342,7 @@ function statementOf(
   { formatAmount, shorten }: StatementArgs
 ): string {
   const groups = new Map<string, TickedTogether>();
-  const nameTaker = takerNamer(shorten);
+  const nameTaker = takerNamer(shorten, assets);
   const ticked = assets.map(asset => ({ asset, ...tickedOf(asset) }));
   for (const { asset, places } of ticked) {
     const { isSeveral, kind, name } = asset;
@@ -399,7 +405,7 @@ export function assetsText(
     ];
     return { lines: [line], statement };
   }
-  const nameScripts = scriptNamer();
+  const nameScripts = scriptNamer(assets);
   const groups = together(assets, ({ targets }) => targets);
   const paid = price === null ? null : formatAmount(price);
   return { lines: groups.map(group => lineOf(group, paid, nameScripts)), statement };
@@ -407,6 +413,6 @@ export function assetsText(
 
 /** What the window says about assets that need no tick. */
 export function infoText({ assets }: AssetsInfo): TextPart[][] {
-  const nameScripts = scriptNamer();
+  const nameScripts = scriptNamer(assets);
   return together(assets, ({ targets }) => targets).map(group => lineOf(group, null, nameScripts));
 }
