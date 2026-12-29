@@ -47,3 +47,19 @@ describe('Cat21CatUnitNotice: a refused bid says why before the click', () => {
     expect(screen.queryByTestId('cat21-cat-unit-refused-items')).toBeNull();
   });
 });
+
+it('shows two assets of the same words as two lines, also when the list changes', () => {
+  const unnumbered = { label: 'a cat whose number is not known', href: null };
+  function noticeOf(items: { label: string; href: null }[]) {
+    return (
+      <Cat21CatUnitNotice onTryAgain={null} view={{ kind: 'confirm', message: 'More.', items }} />
+    );
+  }
+  function lines() {
+    return screen.getAllByTestId('cat21-cat-unit-item').map(({ textContent }) => textContent);
+  }
+  const { rerender } = render(noticeOf([{ label: 'Cat #12', href: null }, unnumbered, unnumbered]));
+  expect(lines()).toEqual(['Cat #12', unnumbered.label, unnumbered.label]);
+  rerender(noticeOf([unnumbered, unnumbered]));
+  expect(lines()).toEqual([unnumbered.label, unnumbered.label]);
+});
