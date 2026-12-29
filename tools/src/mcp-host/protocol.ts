@@ -179,6 +179,14 @@ const RESULT_UNKNOWN_NOTE =
   ' Where a detail counts assets ("12 inscriptions"), detailCounts lists every one of them.';
 
 /**
+ * Said on the two tools whose cat leaves with its whole coin, which a person can
+ * confirm although the wallet could not read all of it.
+ */
+const READ_IN_PART_NOTE =
+  ' If value has catUtxoReadInPart: true, the coin could not be read completely: there may ' +
+  'have been more on it than catUtxoAssets lists.';
+
+/**
  * The names a bid tool takes, ord's repeatable `offer accept --inscription`
  * as two lists: the seller's coin goes to the buyer with everything on it, so
  * every cat (by cat id, its mint txid) and every ord inscription (by
@@ -301,6 +309,7 @@ export const CAT21_MCP_TOOLS = [
       'Transfer an owned cat to a recipient. The wallet builds a transfer tx ' +
       'that preserves the cat on output 0. On success value is ' +
       "{ kind: 'broadcast', txid, channel, catUtxoAssets }." +
+      READ_IN_PART_NOTE +
       RESULT_SHAPE_NOTE +
       RESULT_UNKNOWN_NOTE,
     inputSchema: {
@@ -358,6 +367,7 @@ export const CAT21_MCP_TOOLS = [
       "checks the buyer PSBT against your cat's coin, the price and your own payment " +
       "address, signs only your cat's input and broadcasts; the buyer pays the fee. " +
       "On success value is { kind: 'broadcast', txid, channel, catUtxoAssets }." +
+      READ_IN_PART_NOTE +
       RESULT_SHAPE_NOTE +
       RESULT_UNKNOWN_NOTE,
     inputSchema: {

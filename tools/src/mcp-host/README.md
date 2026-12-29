@@ -170,10 +170,12 @@ in the popup for any other call. The agent never touches the keys.
 
 The text of each mutating call's answer is the JSON of the whole result, one of:
 
-- `{ ok: true, value: { kind: 'broadcast', txid, channel, catUtxoAssets? } }`
+- `{ ok: true, value: { kind: 'broadcast', txid, channel, catUtxoAssets?, catUtxoReadInPart? } }`
   (`channel` is always `'mempool'`; `catUtxoAssets` on a transfer and an
   accept: every cat and ord inscription on the coin, which moved with it; of a
-  coin a person confirmed although it could only partly be read, the part read)
+  coin a person confirmed although it could only partly be read, the part read;
+  `catUtxoReadInPart: true` only then: there may have been more on the coin than
+  `catUtxoAssets` lists)
 - `{ ok: true, value: { kind: 'ask', ask: { catId, sellerUtxo, priceSats, paymentAddress } } }`:
   only for `cat21_create_ask`; no Bitcoin tx is broadcast, the wallet has
   published the ask to the Orderbook (an ask the orderbook does not take is

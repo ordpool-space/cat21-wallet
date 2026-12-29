@@ -425,7 +425,12 @@ interface ReadInscription {
   offset: number;
 }
 
-function ordReaderPort(cats: ReadCat[], inscriptions: ReadInscription[] = []) {
+function ordReaderPort(
+  cats: ReadCat[],
+  inscriptions: ReadInscription[] = [],
+  /** The server that answers nothing but HTTP 503. */
+  silent?: string
+) {
   return {
     inspectCatUtxo(outpoint: string) {
       const [txid, vout] = outpoint.split(':');
@@ -481,6 +486,8 @@ function ordReaderPort(cats: ReadCat[], inscriptions: ReadInscription[] = []) {
       vi.stubGlobal(
         'fetch',
         vi.fn((url: string) => {
+          if (silent && String(url).startsWith(silent))
+            return Promise.resolve(new Response('busy', { status: 503 }));
           const body = answers[String(url)];
           return Promise.resolve(
             body === undefined
@@ -4616,6 +4623,89 @@ describe('Cat21RpcService.acceptBid', () => {
       expect(deps.signBidInputs).not.toHaveBeenCalled();
     });
   });
+
+  describe('an answer about a cat’s coin that was read only in part', () => {
+    const CATS: ReadCat[] = [{ catId: VALID_CAT_ID, number: 2, offset: 0 }];
+    /** An index and the bitcoin API, silent one at a time; each leaves the cat read. */
+    const silences: [string, string][] = [
+      ['ord', ORD_BASE],
+      ['the bitcoin API', ESPLORA_BASE],
+    ];
+
+    /** The confirmation of the one request the window shows. */
+    function confirmed(request: { token: string } | null | undefined) {
+      if (!request) throw new Error('expected a request to confirm');
+      return [{ token: request.token }];
+    }
+    /** A transfer asks for what sits beside the cat's sat, an accept for what the bid does not name. */
+    const onAnotherSat = LOCKTIME_21_INSCRIPTION.map(read => ({ ...read, offset: 100 }));
+    async function transferred(silent?: string) {
+      const d = makeDeps({ catUtxoContent: ordReaderPort(CATS, onAnotherSat, silent) });
+      const intent = makeTransferIntent();
+      const state = await simulateFundingPreview(intent, d, null);
+      if (!('picker' in state)) throw new Error(`expected a preview, got ${state.status}`);
+      const request = state.assetConsentRequest;
+      return new Cat21RpcService(d).transfer(
+        intent,
+        'popup',
+        fundingPreviewCoin(state),
+        confirmed(request)
+      );
+    }
+    async function accepted(silent?: string) {
+      const d = makeAcceptDeps({
+        catUtxoContent: ordReaderPort(CATS, LOCKTIME_21_INSCRIPTION, silent),
+      });
+      const service = new Cat21RpcService(d);
+      // The inscription is not named, so the seller confirms it when it is read.
+      const intent = makeAcceptBidIntent({ expectedCatIds: [VALID_CAT_ID] });
+      const consent = await service.acceptBidConsent(intent);
+      return service.acceptBid(intent, 'popup', confirmed(consent?.request));
+    }
+    const actions: [string, (silent?: string) => Promise<Cat21RpcResult>][] = [
+      ['a transfer', transferred],
+      ['an accepted bid', accepted],
+    ];
+
+    describe.each(actions)('%s', (_, act) => {
+      it.each(silences)('says so when %s was silent', async (_silent, base) => {
+        const result = await act(base);
+        expect(result).toMatchObject({
+          ok: true,
+          value: { kind: 'broadcast', catUtxoReadInPart: true },
+        });
+        if (!result.ok || result.value.kind !== 'broadcast') throw new Error('expected success');
+        expect(result.value.catUtxoAssets?.map(assetIdOf)).toContain(VALID_CAT_ID);
+      });
+
+      it('does not say so of a coin read completely, also after a confirmation', async () => {
+        const result = await act();
+        if (!result.ok || result.value.kind !== 'broadcast') throw new Error('expected success');
+        expect(result.value.catUtxoAssets?.map(assetIdOf)).toEqual([
+          VALID_CAT_ID,
+          OTHER_SAT_INSCRIPTION_ID,
+        ]);
+        expect(Object.keys(result.value)).not.toContain('catUtxoReadInPart');
+      });
+    });
+
+    it.each(silences)(
+      'a bid on such a coin is refused before anything is signed or posted: %s silent',
+      async (_silent, base) => {
+        const d = makeDeps({ catUtxoContent: ordReaderPort(CATS, [], base) });
+        const result = await new Cat21RpcService(d).placeBid(
+          makeBuyIntent({ catNumber: 2 }),
+          'popup'
+        );
+        expect(result).toMatchObject({
+          ok: false,
+          value: { reason: 'cat-utxo-refused', catUtxoRefused: { reason: 'content-unknown' } },
+        });
+        expect(d.signBidInputs).not.toHaveBeenCalled();
+        expect(d.postBid).not.toHaveBeenCalled();
+      }
+    );
+  });
 });
 
 describe('Cat21RpcService.buy', () => {
@@ -6602,10 +6692,4 @@ describe('every error and every code of the SDK has a decision here', () => {
       said.map(() => decision === 'add funds')
     );
   });
-});
-
-describe('an answer about a cat’s coin that was read only in part', () => {
-  it.todo('a transfer says so beside the assets, and only then');
-  it.todo('an accepted bid says so beside the assets, and only then');
-  it.todo('a bid on such a coin is refused, so its answer never has to say it');
 });
