@@ -1449,6 +1449,9 @@ describe('the amounts on the page after a signPsbt with broadcast', () => {
       expect(await pageAfter(spent, paid, { descriptor })).toEqual({});
     });
 
+    it.todo('are not there when a coin of this account is spent too');
+    it.todo('are not there when a coin of another account is spent too');
+
     it.each([
       ['of the policy', txid],
       ['of others', foreignTxid],
