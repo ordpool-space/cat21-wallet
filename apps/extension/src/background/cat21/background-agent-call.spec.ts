@@ -4091,6 +4091,171 @@ describe('an autonomous call for a cat whose coin carries a rare sat', () => {
       }
     }
   );
+
+  // Nothing on the coin leaves the account, so there is nothing to confirm.
+  it.each<[string, CatCoin, string[]]>([
+    ['ord does not answer', { ...COMMON, value: 2_000, silent: ORD }, [CAT_ID]],
+    ['the cat index does not answer', { ...COMMON, value: 2_000, silent: CAT21_ORD }, []],
+    ['the bitcoin API does not answer', { ...COMMON, value: 2_000, silent: ESPLORA }, [CAT_ID]],
+    [
+      'the cat index does not answer, more rare sats than a scan lists',
+      { ...MORE_THAN_LISTED, silent: CAT21_ORD },
+      [],
+    ],
+  ])(
+    'a transfer to the own ordinals address, %s: signed once, the whole coin stays with the account',
+    async (_how, coin, cats) => {
+      const { wires, broadcast, ledger } = await harness({ cat: { ...CAT, value: coin.value } });
+      const { signerFor } = wires;
+      const signSilently = vi.fn();
+      wires.signerFor = (...args) => {
+        const signer = signerFor(...args);
+        signSilently.mockImplementation(signer.signSilently);
+        return { ...signer, signSilently };
+      };
+      wires.contentPorts = () => ({
+        classifyOutpoint: () => Promise.resolve('clean' as const),
+        catUtxoContent: { inspectCatUtxo: outpoint => readCatCoin(outpoint, coin) },
+      });
+      const transfer = {
+        type: 'cat21_transfer',
+        payload: {
+          catId: CAT_ID,
+          recipient: BIP86_FIRST_ADDRESS,
+          feeRate: 2,
+          mode: 'autonomous' as const,
+        },
+      };
+      const result = await runAutonomousCat21Call(transfer, wires);
+      expect(result).toMatchObject({ ok: true, value: { catUtxoReadInPart: true } });
+      if (!result.ok || result.value.kind !== 'broadcast') throw new Error('expected a send');
+      const named = result.value.catUtxoAssets ?? [];
+      expect(named.map(asset => asset.kind === 'cat' && asset.catId)).toEqual(cats);
+
+      expect(signSilently).toHaveBeenCalledTimes(1);
+      expect(broadcast).toHaveBeenCalledTimes(1);
+      const sent = btc.Transaction.fromRaw(hex.decode(broadcast.mock.calls[0][0]));
+      const inputs = Array.from({ length: sent.inputsLength }, (_, i) => sent.getInput(i));
+      expect(
+        inputs.map(({ txid, index }) => [hex.encode(txid ?? new Uint8Array()), index])
+      ).toEqual([
+        [CAT_TXID, 0],
+        [FUNDING.txid, FUNDING.vout],
+      ]);
+      // The cat's coin comes back whole, so the paying coin alone bears the fee.
+      const change = sent.getOutput(1).amount ?? 0n;
+      const fee = FUNDING.value - Number(change);
+      expect(fee).toBeGreaterThan(0);
+      const ordinals = btc.OutScript.encode(btc.Address(btc.NETWORK).decode(BIP86_FIRST_ADDRESS));
+      expect(sent.outputsLength).toBe(2);
+      expect(sent.getOutput(0)).toEqual({ script: ordinals, amount: BigInt(coin.value) });
+      expect(sent.getOutput(1).script).toEqual(PAYMENT);
+      expect(await ledger.spentToday(ACCOUNT_ID)).toBe(coin.value + fee);
+    }
+  );
+});
+
+describe('an autonomous mint and a paying coin that was read only in part', () => {
+  const ORD = 'https://ord.ordpool.space';
+  const CAT21_ORD = 'https://ord.cat21.space';
+  const OTHER = { ...FUNDING, txid: 'ac'.repeat(32) };
+  const mint = {
+    type: 'cat21_mint',
+    payload: { recipient: BIP84_SECOND_ADDRESS, feeRate: 2, mode: 'autonomous' as const },
+  };
+  /** The first sats of 1,100 blocks, more than a scan lists, then common ones. */
+  const MORE_THAN_LISTED = [
+    ...Array.from({ length: 1_100 }, (_, i) => [
+      (i + 2) * 5_000_000_000,
+      (i + 2) * 5_000_000_000 + 1,
+    ]),
+    [5_000_000_100, 5_000_000_100 + FUNDING.value - 1_100],
+  ];
+  interface PayingCoin {
+    /** The server that does not answer for the coin. */
+    silent?: string;
+    satRanges?: number[][];
+  }
+
+  /** The account pays with these coins; the wallet's own reads ask the servers for them. */
+  async function mintPaidBy(paying: PayingCoin, coins = [FUNDING]) {
+    const { wires, broadcast, ledger } = await harness();
+    const { signerFor } = wires;
+    const signSilently = vi.fn();
+    wires.signerFor = (...args) => {
+      const signer = signerFor(...args);
+      signSilently.mockImplementation(signer.signSilently);
+      return { ...signer, signSilently };
+    };
+    vi.mocked(wires.availableUtxos).mockResolvedValue(coins);
+    wires.contentPorts = network => ordContentPorts(network, () => undefined);
+    vi.stubGlobal('fetch', (url: string) => {
+      const isPaying = url.includes(FUNDING.txid);
+      if (isPaying && paying.silent && url.startsWith(paying.silent))
+        return Promise.resolve(new Response('busy', { status: 503 }));
+      if (url.includes('/outspend/')) return Promise.resolve(Response.json({ spent: false }));
+      return Promise.resolve(
+        Response.json({
+          address: BIP84_FIRST_ADDRESS,
+          indexed: true,
+          spent: false,
+          value: FUNDING.value,
+          sat_ranges: (isPaying && paying.satRanges) || [
+            [5_000_000_100, 5_000_000_100 + FUNDING.value],
+          ],
+          ...(url.startsWith(ORD) ? { inscriptions: [], runes: {} } : { cats: [], runes: null }),
+        })
+      );
+    });
+    const result = await runAutonomousCat21Call(mint, wires);
+    return { result, broadcast, signSilently, booked: await ledger.spentToday(ACCOUNT_ID) };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const inPart: [string, PayingCoin][] = [
+    ['ord does not answer', { silent: ORD }],
+    ['the cat index does not answer', { silent: CAT21_ORD }],
+    [
+      'the cat index does not answer, more rare sats than a scan lists',
+      { silent: CAT21_ORD, satRanges: MORE_THAN_LISTED },
+    ],
+  ];
+
+  it.each(inPart)('%s: refused, nothing signed, sent or booked', async (_how, paying) => {
+    const { result, broadcast, signSilently, booked } = await mintPaidBy(paying);
+    expect(result).toMatchObject({
+      ok: false,
+      value: {
+        reason: 'intent-invariant-violated',
+        funding: {
+          code: 'funding-blocked',
+          cause: 'unknown-content',
+          recommendation: { recommended: { txid: FUNDING.txid, bucket: 'failed' } },
+        },
+      },
+    });
+    expect(signSilently).not.toHaveBeenCalled();
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(booked).toBe(0);
+  });
+
+  it.each(inPart)('%s: another coin, read to the end, pays', async (_how, paying) => {
+    const { result, broadcast, signSilently } = await mintPaidBy(paying, [FUNDING, OTHER]);
+    expect(result).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
+    expect(signSilently).toHaveBeenCalledTimes(1);
+    const sent = btc.Transaction.fromRaw(hex.decode(broadcast.mock.calls[0][0]));
+    expect(sent.inputsLength).toBe(1);
+    expect(hex.encode(sent.getInput(0).txid ?? new Uint8Array())).toBe(OTHER.txid);
+  });
+
+  it('the same coin pays once it is read to the end', async () => {
+    const { result, broadcast } = await mintPaidBy({});
+    expect(result).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
+    expect(broadcast).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('an autonomous call for a cat whose coin the indexes do not tell about', () => {
