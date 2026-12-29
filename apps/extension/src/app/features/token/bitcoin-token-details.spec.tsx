@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import '@tests/unit/jsdom-bytes';
+
 import { MemoryRouter } from 'react-router';
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
