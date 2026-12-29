@@ -3080,17 +3080,14 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
   });
 
   it('nothing new of the app asks whether Stacks is switched off', () => {
-    // Each switch hides a piece of Stacks that is still there and goes with it, so the list
-    // only shrinks. The import counts too.
+    // A switch would hide a piece of Stacks, and the app has none. The import counts too.
     const app = findFiles([join(EXTENSION_ROOT, 'src/app')], SOURCE_EXTS)
       .filter(file => !/\.spec\.tsx?$/u.test(file))
       .map(file => relative(EXTENSION_ROOT, file));
     const mentions = app
       .map(file => [file, code(file).match(/\bstacksSwitchedOff\b/gu)?.length ?? 0] as const)
       .filter(([, count]) => count > 0);
-    expect(Object.fromEntries(mentions)).toEqual({
-      'src/app/features/collectibles/components/collectibles-empty.tsx': 2,
-    });
+    expect(Object.fromEntries(mentions)).toEqual({});
   });
 
   it('no screen carries an sBTC or Stacking guide', () => {
@@ -3115,13 +3112,6 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     expect(src).toContain('return hasNativeSegwitHistory || hasTaprootHistory;');
     expect(src).not.toContain('getStxAddressBalance');
     expect(src).not.toContain('fetchNamesForAddress');
-  });
-
-  it.each([
-    // [file, how many Stacks surfaces it gates]
-    ['src/app/features/collectibles/components/collectibles-empty.tsx', 1],
-  ])('%s gates its Stacks surfaces on the switch', (path, count) => {
-    expect(code(path).match(/\{!stacksSwitchedOff &&/g)).toHaveLength(count);
   });
 
   // The Home action row's one Stacks surface was the Swap button; the swap is

@@ -6,15 +6,16 @@
  * address by address, and sends no descriptor to anyone.
  *
  * At the source, marked `HACK -- Cat21: Stacks off in cat21-wallet`: no Stacks
- * address in the account addresses, the restore lookup BTC-only, and the Stacks
- * card of the empty collectibles gated on `stacksSwitchedOff`. An account is
- * named by its index alone. So the screens stay deterministic and no Stacks
- * number is shown.
+ * address in the account addresses, and the restore lookup BTC-only. No screen
+ * has a piece of Stacks that `stacksSwitchedOff` would hide. An account is named
+ * by its index alone. So the screens stay deterministic and no Stacks number is
+ * shown.
  *
  * What the upstream Stacks code in the bundle would still ask, `server-guard.ts`
  * and the policy of the extension refuse: none of these servers is on the
  * wallet's list.
  */
 
-/** The central switch the Stacks code that is still there is gated on. */
+/** Says that Stacks is off. No code asks it: `architecture.spec.ts` reads it as text. */
+// ts-unused-exports:disable-next-line
 export const stacksSwitchedOff = true;

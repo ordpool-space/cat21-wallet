@@ -1,3 +1,4 @@
+// HACK -- Cat21: no page receives a Stacks asset, and no page looks up the name of a recipient.
 export enum RouteUrls {
   // Onboarding routes
   Onboarding = '/get-started',
@@ -80,7 +81,6 @@ export enum RouteUrls {
   Activity = '/activity',
   Collectibles = '/collectibles',
   Receive = 'receive',
-  ReceiveStx = 'receive/stx',
   ReceiveBtc = 'receive/btc',
   ReceiveBtcTaproot = 'receive/btc-taproot',
   ReceiveCollectible = 'receive/collectible',
@@ -94,7 +94,6 @@ export enum RouteUrls {
   SendCryptoAsset = '/send',
   SendCryptoAssetForm = '/send/:symbol',
   SendCryptoAssetFormRecipientAccounts = 'recipient-accounts',
-  SendCryptoAssetFormRecipientBns = 'recipient-bns',
   SendBtcChooseFee = '/send/btc/choose-fee',
   SendBtcError = '/send/btc/error',
   SendBtcConfirmation = '/send/btc/confirm',

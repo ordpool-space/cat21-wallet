@@ -76,10 +76,6 @@ const uncheckedAddresses: Record<string, { addresses: string[]; from: string }> 
     addresses: ['catImageSrc'],
     from: 'the picture of a cat the wallet draws',
   },
-  'apps/extension/src/app/features/collectibles/components/collectibles-empty.tsx': {
-    addresses: ['item.image'],
-    from: 'a file of the extension',
-  },
   'apps/extension/src/app/features/in-app-messages/components/in-app-message-item.tsx': {
     addresses: ['img'],
     from: 'the picture of a message in the bundled config',
