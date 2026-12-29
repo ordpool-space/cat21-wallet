@@ -179,8 +179,9 @@ const RESULT_UNKNOWN_NOTE =
   ' Where a detail counts assets ("12 inscriptions"), detailCounts lists every one of them.';
 
 /**
- * Said on the two tools whose cat leaves with its whole coin, which a person can
- * confirm although the wallet could not read all of it.
+ * Said on the two tools whose cat moves with its whole coin, which can happen although
+ * the wallet could not read all of it: after a person confirmed it, or when all of the
+ * coin stays with the account.
  */
 const READ_IN_PART_NOTE =
   ' If value has catUtxoReadInPart: true, the coin could not be read completely: there may ' +
