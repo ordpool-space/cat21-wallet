@@ -16,9 +16,9 @@ import {
   useTaprootBtcAccountBalance,
 } from '@app/query/bitcoin/balance/btc-balance.hooks';
 
+import { BitcoinBalanceNotRead } from './bitcoin-balance-not-read';
 import { BitcoinTokenDetailsLayout } from './bitcoin-token-details.layout';
 import { useTokenMarketInfo } from './hooks/use-token-market-info';
-import { TokenDetailsError } from './token-details-error';
 import { TokenDetailsLoading } from './token-details-loading';
 
 /* HACK -- Cat21: the activity the page shows: what it read, the reason a
@@ -76,14 +76,22 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
     marketInfo.hasError;
   */
   const isLoading = nativeSegwitBalance.state === 'loading' || taprootBalance.state === 'loading';
-  const hasError = nativeSegwitBalance.state === 'error' || taprootBalance.state === 'error';
 
   if (isLoading) {
     return <TokenDetailsLoading title="Bitcoin" />;
   }
 
+  /* HACK -- Cat21: coins that could not be read are named so, with why and a way to read them
+     again; the page itself exists. Upstream:
   if (hasError) {
     return <TokenDetailsError title="Bitcoin" />;
+  }
+  */
+  if (nativeSegwitBalance.state === 'error') {
+    return <BitcoinBalanceNotRead errorMessage={nativeSegwitBalance.errorMessage} />;
+  }
+  if (taprootBalance.state === 'error') {
+    return <BitcoinBalanceNotRead errorMessage={taprootBalance.errorMessage} />;
   }
 
   if (nativeSegwitBalance.state !== 'success' || taprootBalance.state !== 'success') {

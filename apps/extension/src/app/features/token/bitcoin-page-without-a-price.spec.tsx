@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import '@tests/unit/jsdom-bytes';
+
 import { MemoryRouter } from 'react-router';
 
 import * as RadixTooltip from '@radix-ui/react-tooltip';
