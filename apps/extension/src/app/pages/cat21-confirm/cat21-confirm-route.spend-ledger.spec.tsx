@@ -6019,4 +6019,9 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
     },
     30_000
   );
+
+  it.todo('an accepted bid that names an inscription that was read');
+  it.todo('the bitcoin API is silent while both indexes answer');
+  it.todo('a mint paid by a coin read in part: the tick names what was read and is bound to it');
+  it.todo('a mint paid by a coin read in part with more rare sats than listed: another coin pays');
 });
