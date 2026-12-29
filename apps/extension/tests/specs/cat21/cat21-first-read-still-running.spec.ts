@@ -3,10 +3,19 @@ import { waitForOpenRequests } from '@tests/fixtures/close-once-answered';
 import { mockPlainSendAccount, paymentCoin } from '@tests/mocks/mock-plain-send-account';
 import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { CoreAssetSelectors } from '@tests/selectors/mocked-tokens.selectors';
+import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+import { SettingsSelectors } from '@tests/selectors/settings.selectors';
+import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { TokenDetailsSelectors } from '@tests/selectors/token-details.selectors';
 
 import { test } from '../../fixtures/fixtures';
 import { requestReady } from '../../fixtures/request-ready';
+
+// Real answer of https://api.ordpool.space, captured 2026-12-08 with curl:
+// /api/v1/historical-price?currency=USD&timestamp=1796677204 at 21:41:30Z. The page of bitcoin
+// asks for it.
+const capturedHistoricalPrice =
+  '{"prices":[{"time":1796677200,"USD":47714}],"exchangeRates":{"USDEUR":0.92,"USDGBP":0.77,"USDCAD":1.43,"USDCHF":0.86,"USDAUD":1.52,"USDJPY":161.27}}';
 
 /** Where the test keeps what `followWhatIsShown` finds, on the page's root element. */
 const notKnownAttribute = 'data-shown-not-known';
@@ -32,24 +41,30 @@ async function followWhatIsShown(context: BrowserContext) {
 
 /**
  * The bitcoin API takes its time: from `hold` on, no read of an address has an answer until
- * `answer`. No request of the wallet gives up before, so a read does not fail by itself.
+ * `answer`. No request of the wallet gives up before, so a read does not fail by itself. From
+ * `fail` on, every read of an address fails.
  */
 async function serveCoins(context: BrowserContext) {
   await mockPlainSendAccount(context, [paymentCoin('a1', 100_000)]);
   await context.addInitScript(() => {
     AbortSignal.timeout = () => new AbortController().signal;
   });
+  await context.route('**/api/v1/historical-price**', route =>
+    route.fulfill({ contentType: 'application/json', body: capturedHistoricalPrice })
+  );
   const held: Route[] = [];
-  let isHeld = false;
+  let api: 'answers' | 'holds' | 'fails' = 'answers';
   await context.route('**/api/address/**', async route => {
-    if (isHeld) held.push(route);
+    if (api === 'holds') held.push(route);
+    else if (api === 'fails') await route.fulfill({ status: 503, body: 'unavailable' });
     else await route.fallback();
   });
   return {
-    hold: () => void (isHeld = true),
+    hold: () => void (api = 'holds'),
+    fail: () => void (api = 'fails'),
     reads: () => held.length,
     async answer() {
-      isHeld = false;
+      api = 'answers';
       // A read that was given up waits for no answer.
       const waiting = held.filter(route => route.request().failure() === null);
       await Promise.all(waiting.map(route => route.fallback()));
@@ -132,6 +147,89 @@ test.describe('While the coins are read for the first time', () => {
     await coins.answer();
     await expect(overview).toHaveText('0.001 BTC', requestReady);
     await expectNothingSaidUnknown(page);
+    await waitForOpenRequests(page, []);
+  });
+
+  test('Home goes on loading when an account is chosen that the list still reads', async ({
+    context,
+    extensionId,
+    onboardingPage,
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await followWhatIsShown(context);
+    const coins = await serveCoins(context);
+
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInWithTestAccount(extensionId);
+    const row = page
+      .getByTestId(HomePageSelectors.AssetList)
+      .getByTestId(CoreAssetSelectors.BtcAsset);
+    await expect(row).toContainText('0.001', requestReady);
+    await waitForOpenRequests(page, []);
+
+    coins.hold();
+    const selector = page.getByTestId(SettingsSelectors.SigningAccountCard);
+    await selector.click();
+    const second = page.getByTestId(
+      SettingsSelectors.SwitchAccountItemIndex.replace('[index]', '1')
+    );
+    await expect(second).toContainText('Not loaded yet');
+    await expect.poll(() => coins.reads(), requestReady).toBeGreaterThan(0);
+    await expectNothingSaidUnknown(page);
+
+    await second.click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(selector).toContainText('Account 2');
+    await expect(row).toHaveCount(0);
+
+    // The list reads the account Home shows, and says so.
+    await selector.click();
+    await expect(second).toContainText('Scanning addresses');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    await coins.answer();
+    await expect(row).toBeVisible(requestReady);
+    await expectNothingSaidUnknown(page);
+    await waitForOpenRequests(page, []);
+  });
+});
+
+test.describe('When the coins could not be read', () => {
+  test('the next page says why at once, while they are read again', async ({
+    context,
+    extensionId,
+    homePage,
+    onboardingPage,
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const why = '503 Service Unavailable';
+    const coins = await serveCoins(context);
+    coins.fail();
+
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInWithTestAccount(extensionId);
+    await page.setViewportSize({ width: 390, height: 760 });
+    const total = SharedComponentsSelectors.AccountCardBalanceText;
+    await expect(page.getByTestId(`${total}-reason`)).toContainText(why, requestReady);
+    await expect(page.getByTestId(`${total}-unknown`)).toHaveText('Balance unknown');
+
+    coins.hold();
+    await homePage.goToSendFromTransfer();
+    const choice = page.getByTestId(SendCryptoAssetSelectors.ChooseAssetToSendPage);
+    await expect(choice.getByTestId('btc-row-balance-unknown')).toHaveText('Balance unknown');
+    await expect(choice.getByTestId('btc-row-balance-retry')).toHaveText('Try again');
+    await expect.poll(() => coins.reads(), requestReady).toBeGreaterThan(0);
+    await expect(choice.getByTestId('btc-row-balance-reason')).toContainText(why);
+
+    await coins.answer();
+    await expect(choice.getByTestId(CoreAssetSelectors.BtcAsset)).toContainText(
+      '0.001',
+      requestReady
+    );
+    await expect(choice.getByTestId('btc-row-balance-reason')).toHaveCount(0);
     await waitForOpenRequests(page, []);
   });
 });
