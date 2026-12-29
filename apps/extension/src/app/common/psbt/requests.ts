@@ -9,11 +9,13 @@ import type {
   ShownRequest,
   SigningWait,
 } from '@app/features/psbt-signer/psbt-signing.types';
+import type { SentAmounts } from '@app/features/psbt-signer/sent-amounts';
 
 export interface SignPsbtArgs {
-  /* HACK -- Cat21: what the person gives, net of what comes back. Upstream: the totals
-   * of the account's two addresses, `addressNativeSegwitTotal` and `addressTaprootTotal`. */
-  amountSent?: Money;
+  /* HACK -- Cat21: what the page after sending names, `null` when it names no amount. Upstream:
+   * the totals of the account's two addresses, `addressNativeSegwitTotal` and
+   * `addressTaprootTotal`. */
+  sent?: SentAmounts | null;
   fee?: Money;
   inputs: TransactionInput[];
   /** HACK -- Cat21: the coins the dialog named; the signer signs no other. */
