@@ -28,8 +28,10 @@ interface TokenMarketInfo {
   changePercent: number | undefined;
   priceChangeDelta?: string;
   descriptionText: string;
+  /* HACK -- Cat21: the page waits for no price, and a missing one is no error of it. Upstream:
   isLoading: boolean;
-  // HACK -- Cat21: a missing price is no error of the page. Upstream: hasError: boolean;
+  hasError: boolean;
+  */
 }
 
 export function useTokenMarketInfo(asset: FungibleCryptoAsset): TokenMarketInfo {
@@ -37,8 +39,10 @@ export function useTokenMarketInfo(asset: FungibleCryptoAsset): TokenMarketInfo 
   const description = useAssetDescription(asset);
   const priceChange = usePriceChangePercentage(asset);
 
+  /* HACK -- Cat21: see `TokenMarketInfo`. Upstream:
   const isLoading = marketData.state === 'loading';
-  // HACK -- Cat21: upstream: const hasError = marketData.state === 'error';
+  const hasError = marketData.state === 'error';
+  */
 
   const price = marketData.state === 'success' ? marketData.value.price : undefined;
   /* HACK -- Cat21: a failed read is no change of 0%. Upstream:
@@ -63,7 +67,9 @@ export function useTokenMarketInfo(asset: FungibleCryptoAsset): TokenMarketInfo 
     changePercent,
     priceChangeDelta,
     descriptionText,
+    /* HACK -- Cat21: see `TokenMarketInfo`. Upstream:
     isLoading,
-    // HACK -- Cat21: upstream: hasError,
+    hasError,
+    */
   };
 }

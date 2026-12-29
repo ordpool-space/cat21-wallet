@@ -54,23 +54,19 @@ function twoCoins() {
 const crypto = createMoney(40_000, 'BTC');
 
 describe('the history of bitcoin', () => {
-  it('has the amounts in BTC and in dollars, from one read of the price', async () => {
+  it('has the amounts in BTC, and reads no price', async () => {
     const { priceReads, values } = await historyOf(twoCoins, () => Promise.resolve(price));
-    const value = { crypto, quote: createMoney(20_00, 'USD') };
-    expect(values).toEqual([value, value]);
-    expect(priceReads).toBe(1);
+    expect(values).toStrictEqual([{ crypto }, { crypto }]);
+    expect(priceReads).toBe(0);
   });
 
-  it('has the amounts in BTC alone, from one read of the price, when that read fails', async () => {
+  it('has the amounts in BTC, and reads no price, when the price cannot be read', async () => {
     const { priceReads, values } = await historyOf(twoCoins, () =>
       Promise.reject(new Error('ordpool prices: HTTP 503'))
     );
     expect(values).toStrictEqual([{ crypto }, { crypto }]);
-    expect(priceReads).toBe(1);
+    expect(priceReads).toBe(0);
   });
-
-  it.todo('has the amounts in BTC, and reads no price');
-  it.todo('has the amounts in BTC, and reads no price, when the price cannot be read');
 
   it('is not known when the transactions cannot be read', async () => {
     const history = historyOf(

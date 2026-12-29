@@ -64,17 +64,18 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
     void navigate(`/${RouteUrls.ReceiveBtc}`, { state: { backgroundLocation: location } });
   }
 
+  /* HACK -- Cat21: the page needs no price and waits for none. Upstream:
   const isLoading =
     nativeSegwitBalance.state === 'loading' ||
     taprootBalance.state === 'loading' ||
     marketInfo.isLoading;
 
-  /* HACK -- Cat21: the page needs no price. Upstream:
   const hasError =
     nativeSegwitBalance.state === 'error' ||
     taprootBalance.state === 'error' ||
     marketInfo.hasError;
   */
+  const isLoading = nativeSegwitBalance.state === 'loading' || taprootBalance.state === 'loading';
   const hasError = nativeSegwitBalance.state === 'error' || taprootBalance.state === 'error';
 
   if (isLoading) {

@@ -235,13 +235,22 @@ describe('the balances of an account', () => {
     expect(textOf(home.current)).toEqual(inBtc);
   });
 
-  it.todo('are in BTC while the first read of the price has not ended');
-
-  it('are loading until the first read of the price has ended', async () => {
+  it('are in BTC while the first read of the price has not ended', async () => {
     serve({ price: never });
     const home = open(useHome);
     await pass();
     expect(isKnown(home.current.form)).toBe(true);
+    expect(statesOf(home.current)).toEqual(['success', 'success', 'success']);
+    expect(textOf(home.current)).toEqual(inBtc);
+  });
+
+  it.each([
+    ['is known', known],
+    ['is still read', never],
+  ])('are loading until the coins are read, when the price %s', async (_, price) => {
+    serve({ coins: never, price });
+    const home = open(useHome);
+    await pass();
     expect(statesOf(home.current)).toEqual(['loading', 'loading', 'loading']);
   });
 
@@ -493,13 +502,14 @@ describe('the balances and the price on the page of bitcoin', () => {
     expect(page.current.other.state).toBe('error');
   });
 
-  it.todo('are known in BTC while the first read of the price has not ended');
-
-  it('are loading until the first read of the price has ended', async () => {
+  it('are known in BTC while the first read of the price has not ended', async () => {
     serve({ price: never });
     const page = open(usePage);
     await pass();
-    expect(page.current.segwit.state).toBe('loading');
+    for (const { value } of [page.current.segwit, page.current.taproot]) {
+      expect(value && formatCurrency(value.btc.totalBalance)).toBe(inBtc.btc);
+      expect(value?.quote).toBeNull();
+    }
     expect(page.current.price.state).toBe('loading');
   });
 });

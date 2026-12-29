@@ -17,9 +17,12 @@ import { BitcoinTokenDetails } from './bitcoin-token-details';
 
 interface Reads {
   dollarsPerBtc: number | null;
+  isPriceLoading: boolean;
   coins: 'read' | 'failed';
 }
-const reads = vi.hoisted((): Reads => ({ dollarsPerBtc: 50_000, coins: 'read' }));
+const reads = vi.hoisted(
+  (): Reads => ({ dollarsPerBtc: 50_000, isPriceLoading: false, coins: 'read' })
+);
 
 vi.mock('@app/query/bitcoin/balance/btc-balance.hooks', () => {
   function balance(sats: number) {
@@ -41,6 +44,7 @@ vi.mock('@app/query/bitcoin/balance/btc-balance.hooks', () => {
 });
 vi.mock('@app/query/common/market-data/market-data.query', () => ({
   useMarketData: () => {
+    if (reads.isPriceLoading) return { state: 'loading' };
     const price = dollars(100_000_000);
     return price ? { state: 'success', value: { price } } : { state: 'error', errorMessage: '' };
   },
@@ -118,6 +122,7 @@ function paymentOf(title: string) {
 
 beforeEach(() => {
   reads.dollarsPerBtc = 50_000;
+  reads.isPriceLoading = false;
   reads.coins = 'read';
 });
 afterEach(cleanup);
@@ -131,8 +136,12 @@ describe('the page of bitcoin', () => {
     expect(screen.getByTestId('token-details-price-change').textContent).toContain('2');
   });
 
-  it('has the balance in BTC, and nothing about dollars or a price, without one', () => {
+  it.each([
+    ['without one', false],
+    ['while its first read has not ended', true],
+  ])('has the balance in BTC, and nothing about dollars or a price, %s', (_, isPriceLoading) => {
     reads.dollarsPerBtc = null;
+    reads.isPriceLoading = isPriceLoading;
     const page = openPage();
     expect(screen.getByTestId('token-overview-amount').textContent).toBe('0.0012 BTC');
     expect(balanceOf('Native Segwit')).toBe('0.00100000\u00a0BTC');
@@ -142,8 +151,6 @@ describe('the page of bitcoin', () => {
     expect(page.textContent).not.toMatch(/price|unknown/iu);
     expect(screen.queryByTestId('token-overview-fiat-amount')).toBeNull();
   });
-
-  it.todo('is shown in BTC while the first read of the price has not ended');
 
   it('is not shown when the coins cannot be read, with a price and without', () => {
     reads.coins = 'failed';

@@ -55,9 +55,9 @@ interface BtcBalanceRead {
 
 /**
  * HACK -- Cat21: what `valueOf` makes of the balance of `request` and its value in dollars. Only a
- * failed read of the coins is an error; it is loading until the first read of the price has ended
- * too, so an amount does not change from BTC to dollars in front of the person. A balance once read
- * stays when a later read fails, and a failure stays while the coins are read again.
+ * failed read of the coins is an error, and only their first read is loading: the balance is there
+ * in BTC as soon as the coins are read, and its value in dollars joins it with the price. A balance
+ * once read stays when a later read fails, and a failure stays while the coins are read again.
  */
 export function usePricedBtcBalance<T>(
   request: AccountRequest,
@@ -69,7 +69,7 @@ export function usePricedBtcBalance<T>(
   const { queryKey } = createBtcBalanceWithoutQuoteQueryConfig(request, settings);
   const lastFailure = useKeptFailures()(hashKey(queryKey), read);
   const failure = read.data ? null : lastFailure;
-  const { isLoading, price } = useBtcPrice();
+  const { price } = useBtcPrice();
   function priced({ btc, unchecked }: BtcAccountBalanceWithoutQuote): PricedBtcBalance {
     const quote = price && {
       totalBalance: baseCurrencyAmountInQuote(btc.totalBalance, price),
@@ -79,7 +79,7 @@ export function usePricedBtcBalance<T>(
   }
   return toFetchState({
     data: read.data && valueOf(priced(read.data)),
-    isLoading: !failure && (read.isLoading || isLoading),
+    isLoading: !failure && read.isLoading,
     isError: failure !== null,
     error: failure,
   });
