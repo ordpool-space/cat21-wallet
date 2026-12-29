@@ -84,7 +84,7 @@ export function ActivityListLegacy() {
   const isUnavailable =
     (nsBitcoinAddress !== '' && !nsQuery.data) || (trBitcoinAddress !== '' && !trQuery.data);
   const unavailable = isUnavailable && (
-    <ActivityUnavailable errorMessage={(nsFailure ?? trFailure)?.message ?? ''} />
+    <ActivityUnavailable errorMessage={nsFailure?.message || trFailure?.message || ''} />
   );
 
   const transactionListBitcoinTxs = useMemo(() => {
