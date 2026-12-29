@@ -436,8 +436,11 @@ describe('initial placholder target asset reconciliation', () => {
       expect(result.current.targetAssetsQuery.status).toBe('success');
     });
 
-    expect(result.current.state.targetSwapAsset).toBeNull();
-    expect(result.current.state.baseSwapAsset).toEqual(realBaseAsset);
+    // HACK -- Cat21: the state follows an answer one step later, so the test waits for it.
+    await waitFor(() => {
+      expect(result.current.state.targetSwapAsset).toBeNull();
+      expect(result.current.state.baseSwapAsset).toEqual(realBaseAsset);
+    });
     expect(result.current.state.pairReconciliation.target).toBe('pending');
   });
 
