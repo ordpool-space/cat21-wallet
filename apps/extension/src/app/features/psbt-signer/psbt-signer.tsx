@@ -521,8 +521,9 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
             </>
           )}
           {/* HACK -- Cat21: a figure only when every coin is known, because the amounts
-          of all inputs make the fee. Upstream: <Psbt.PsbtRequestFee fee={fee} /> */}
-          {review.fee === 'known' ? (
+          of all inputs make the fee. Without a figure only what others can change is left to
+          say. Upstream: <Psbt.PsbtRequestFee fee={fee} /> */}
+          {review.fee === 'known' && (fee !== null || change.open !== null) ? (
             <Psbt.PsbtRequestFee fee={fee} canChange={change.open !== null} />
           ) : null}
           {review.fee === 'reading' ? <Psbt.PsbtFeeReading /> : null}

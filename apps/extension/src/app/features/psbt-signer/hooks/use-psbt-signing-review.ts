@@ -6,7 +6,13 @@ import type { TransactionInput, TransactionOutput } from '@scure/btc-signer/psbt
 
 import { useContentsOfCoins } from '@app/features/plain-send-coins/psbt-signed-inputs-content';
 
-import { inputsOnNetwork, isFeeKnownBy, mayReadAgain, refusalAfterRead } from '../coin-on-network';
+import {
+  inputsOnNetwork,
+  isFeeKnownBy,
+  mayReadAgain,
+  refusalAfterRead,
+  refusalOfAmounts,
+} from '../coin-on-network';
 import { refusalOfExistingSignatures } from '../existing-signature';
 import { highFeeFrom, highFeeOf } from '../high-fee';
 import { possibleTransactions } from '../possible-transactions';
@@ -146,7 +152,16 @@ export function usePsbtSigningReview({
   const areCoinsFixed = areCoinsFixedFor(ofOurs, outputs.length);
   const refusalOfCoins = refusalAfterRead({ ...plan, areCoinsFixed }, coins.coinOf, network);
   const refusal =
-    plan.refusal ?? existingRefusal ?? addresses.failure ?? refusalOfCoins ?? standing.refusal;
+    plan.refusal ??
+    existingRefusal ??
+    addresses.failure ??
+    refusalOfCoins ??
+    standing.refusal ??
+    refusalOfAmounts(
+      plan,
+      outputs.map(({ amount = 0n }) => amount),
+      coins.coinOf
+    );
   const contents = useContentsOfCoins(
     [...plan.targets.map(({ position }) => position), ...unsigned].map(
       position => plan.coins[position].outpoint

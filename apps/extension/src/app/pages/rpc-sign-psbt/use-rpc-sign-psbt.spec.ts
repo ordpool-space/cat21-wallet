@@ -866,6 +866,25 @@ describe(useRpcSignPsbt.name, () => {
     );
   });
 
+  test('names no fee and no total on the page after sending when the fee is not known', async () => {
+    const psbtHex = bytesToHex(buildTransferTx({ signed: false }).toPSBT());
+    setRpcSignPsbtParams({ broadcast: true, psbtHex });
+    mocks.getPsbtAsTransaction.mockImplementation((hex: string) =>
+      btc.Transaction.fromPSBT(hexToBytes(hex))
+    );
+    mocks.signPsbt.mockResolvedValue(buildTransferTx({ signed: true }));
+    mockBroadcastSuccess('txid-456');
+
+    await useRpcSignPsbt().onSignPsbt({ inputs: [], ...transferTotals, fee: null });
+
+    expect(mocks.navigate).toHaveBeenCalledWith(
+      RouteUrls.RpcSignPsbtSummary,
+      expect.objectContaining({
+        state: expect.objectContaining({ txId: 'txid-456', fee: null, totalSpend: null }),
+      })
+    );
+  });
+
   test('navigates to an error when the non-descriptor psbt cannot be finalized', async () => {
     const psbtHex = bytesToHex(buildTransferTx({ signed: false }).toPSBT());
     setRpcSignPsbtParams({ broadcast: true, psbtHex });

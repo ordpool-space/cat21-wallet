@@ -14,7 +14,8 @@ export interface SignPsbtArgs {
   /* HACK -- Cat21: what the person gives, net of what comes back. Upstream: the totals
    * of the account's two addresses, `addressNativeSegwitTotal` and `addressTaprootTotal`. */
   amountSent?: Money;
-  fee?: Money;
+  /** HACK -- Cat21: null when the outputs take more than the inputs hold. Upstream: fee?: Money; */
+  fee?: Money | null;
   inputs: TransactionInput[];
   /** HACK -- Cat21: the coins the dialog named; the signer signs no other. */
   approvedCoins?: ApprovedCoin[];

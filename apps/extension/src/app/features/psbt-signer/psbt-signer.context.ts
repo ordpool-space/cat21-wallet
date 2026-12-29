@@ -9,7 +9,8 @@ import type { SignedAmounts } from './signed-amounts';
 export interface PsbtSignerContext {
   /** HACK -- Cat21: what the signatures give and bring back. Upstream: one total per address. */
   amounts: SignedAmounts;
-  fee: Money;
+  /** HACK -- Cat21: null when the outputs take more than the inputs hold. Upstream: fee: Money; */
+  fee: Money | null;
   psbtInputs: PsbtInput[];
   psbtOutputs: PsbtOutput[];
   shouldDefaultToAdvancedView: boolean;

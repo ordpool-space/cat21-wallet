@@ -55,9 +55,14 @@ export function RpcSignPsbtSummary() {
           value={txValue}
         />
         <Stack pb="space.06" width="100%">
+          {/* HACK -- Cat21: no row for an amount that is not known. Upstream:
           <InfoCardRow title="Total spend" value={totalSpend} />
           <InfoCardRow title="Sending" value={sendingValue} />
           <InfoCardRow title="Fee" value={fee} />
+          */}
+          {totalSpend ? <InfoCardRow title="Total spend" value={totalSpend} /> : null}
+          <InfoCardRow title="Sending" value={sendingValue} />
+          {fee ? <InfoCardRow title="Fee" value={fee} /> : null}
         </Stack>
         <InfoCardFooter>
           <HStack gap="space.04" width="100%">

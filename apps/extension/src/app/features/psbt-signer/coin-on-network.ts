@@ -38,6 +38,7 @@ export const coinOnNetworkCopy = {
     'A coin in this request could no longer be checked on the network, so nothing was signed. Start the request again from the site.',
   feeKnownAfterConfirm:
     'The fee of this request is known now, and you have not seen it yet, so nothing was signed. Start the request again from the site.',
+  paysTooMuch: 'This request pays out more than its coins hold, so nothing was signed.',
   pickedCoinUnknown:
     'The network does not know a coin this transaction would spend, so nothing was signed.',
 };
@@ -305,6 +306,23 @@ export function isFeeKnownBy(
   coinOf: (outpoint: string) => CoinOnNetwork | undefined
 ): boolean {
   return coins.every(({ isProven, outpoint }) => isProven || coinOf(outpoint)?.state === 'found');
+}
+
+/**
+ * Why a request is refused whose outputs take more than its coins hold, or `null`. One signature
+ * of ours that fixes every input is enough: no coin can be added to that transaction, so the
+ * network never takes it. While the value of a coin is not known the request may still add up.
+ */
+export function refusalOfAmounts(
+  { coins, targets }: PsbtSigningPlan,
+  outputAmounts: readonly bigint[],
+  coinOf: (outpoint: string) => CoinOnNetwork | undefined
+): string | null {
+  if (!isFeeKnownBy(coins, coinOf)) return null;
+  if (!targets.some(({ scope }) => scope.inputs === 'every')) return null;
+  const spent = coins.reduce((sum, { amount }) => sum + amount, 0n);
+  const paid = outputAmounts.reduce((sum, amount) => sum + amount, 0n);
+  return paid > spent ? coinOnNetworkCopy.paysTooMuch : null;
 }
 
 /** The page after Confirm has no button to read again, so these name the way that is left. */

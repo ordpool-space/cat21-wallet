@@ -17,7 +17,12 @@ import { useSignedFor } from '@app/common/made-for';
 import { useCurrentAccountId } from '@app/store/accounts/account';
 import { noteSigning } from '@app/store/unlock-id';
 
-import { assertCoinsApproved, coinOnNetworkCopy, signingWaitMs } from '../coin-on-network';
+import {
+  assertCoinsApproved,
+  coinOnNetworkCopy,
+  refusalOfAmounts,
+  signingWaitMs,
+} from '../coin-on-network';
 import { refusalAfterConfirm } from '../coin-standing';
 import { refusalOfExistingSignatures } from '../existing-signature';
 import { type SigningRequest, planPsbtSigning } from '../psbt-signing-plan';
@@ -53,8 +58,8 @@ interface PassedSigningGate {
  * showed and is read afresh from the network, none is spent by another
  * transaction or signed for since the dialog said so, the window's wallet is still the
  * stored one, on the account and the network that are set where the request
- * names none, and the dialog is still open after these reads. Throws the
- * sentence that says why nothing is signed.
+ * names none, the dialog is still open after these reads, and the outputs take
+ * no more than the coins hold. Throws the sentence that says why nothing is signed.
  */
 export function usePsbtSigningGate() {
   const { accountIndex } = useCurrentAccountId();
@@ -70,13 +75,8 @@ export function usePsbtSigningGate() {
       approval,
     }: PassSigningGateArgs): Promise<PassedSigningGate> => {
       const keys = { segwit, taproot };
-      const plan = planPsbtSigning(
-        getPsbtTxInputs(tx),
-        getPsbtTxOutputs(tx),
-        keys,
-        request,
-        allowedSighash
-      );
+      const outputs = getPsbtTxOutputs(tx);
+      const plan = planPsbtSigning(getPsbtTxInputs(tx), outputs, keys, request, allowedSighash);
       if (plan.refusal) throw new Error(plan.refusal);
       async function readApproved() {
         const { coins, isOpen, wait } = approval;
@@ -124,7 +124,13 @@ export function usePsbtSigningGate() {
       await assertSigningOwnWallet(signedFor);
       if (!approval.isOpen()) throw new RequestClosedError();
       approval.wait?.over();
-      const refusal = refusalOfExistingSignatures(tx, plan.signedBefore, keys);
+      const refusal =
+        refusalOfExistingSignatures(tx, plan.signedBefore, keys) ??
+        refusalOfAmounts(
+          plan,
+          outputs.map(({ amount = 0n }) => amount),
+          outpoint => coins.get(outpoint)
+        );
       if (refusal) throw new Error(refusal);
       // What the person approves here is sent only within this unlock, also when
       // the request came with every signature of ours.

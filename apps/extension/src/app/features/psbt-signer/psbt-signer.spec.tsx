@@ -5214,18 +5214,185 @@ describe('a parent transaction without the output the input names, and no other 
   });
 });
 
-describe('outputs above the inputs, with every coin known', () => {
-  it.todo('are refused, with no fee, when a signature fixes every input: none named, ALL, SINGLE');
-  it.todo('are refused when one signature of several fixes every input');
-  it.todo('are refused with a descriptor');
-  it.todo('are refused by the signer too');
-  it.todo('are signed when every signature has ANYONECANPAY, with no figure for the fee');
-  it.todo('are signed for a sale above the value of its coin, with no figure for the fee');
-  it.todo('go back to the site with no figure for the fee when nothing is left to sign');
-  it.todo('keep the box, and no figure for the fee, while a coin of others is not known');
-  it.todo('are refused with NONE for the reason it always has');
+/** The part of the window about the fee, as it is read; none is an empty list. */
+function feeSection() {
+  return screen
+    .queryAllByText('Transaction fee')
+    .map(heading => heading.parentElement?.parentElement?.textContent?.replaceAll('\u00a0', ' '));
+}
+const paysTooMuch = 'This request pays out more than its coins hold, so nothing was signed.';
+/** The kinds of signature that fix every input, so that no coin can be added. */
+const fixingInputs: [string, btc.SigHash | undefined][] = [
+  ['no named type', undefined],
+  ['ALL', ALL],
+  ['SINGLE', SINGLE],
+];
+const ownCoins: [string, Input][] = [
+  ['payment coin', paymentInput],
+  ['ordinals coin', ordinalsInput],
+];
+/** Two coins of 5 000 sats, one of them ours, and an output above both. */
+const oneSatMore = [{ ...away, amount: 10_001n }];
+
+describe.each(ownCoins)('outputs above the inputs, with a %s signed', (_, coin) => {
+  it.each(fixingInputs)('are refused by one sat: %s', async (_name, sighashType) => {
+    const inputs = [{ ...coin, sighashType }, foreign(0)];
+    serveCoins(inputs);
+    openTyped({ inputs, outputs: oneSatMore });
+    await expectRefused(paysTooMuch);
+    expect(screen.queryByText('0.00 BTC')).toBeNull();
+  });
+
+  it.each(fixingInputs)('are signed when they are as high: %s', async (_name, sighashType) => {
+    const inputs = [{ ...coin, sighashType }, foreign(0)];
+    serveCoins(inputs);
+    openTyped({ inputs, outputs: [{ ...away, amount: 10_000n }] });
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    const [fee] = feeSection();
+    expect(fee).toMatch(/^Transaction fee0\.00\sBTC/u);
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1, 0]);
+  });
+
+  it.each([
+    ['ALL with ANYONECANPAY', ALL_ANYONECANPAY],
+    ['SINGLE with ANYONECANPAY, as for a sale above the value of the coin', SINGLE_ANYONECANPAY],
+  ])('are signed with no figure for the fee: %s', async (_name, sighashType) => {
+    const inputs = [{ ...coin, sighashType }];
+    serveCoins(inputs);
+    openTyped({ inputs, outputs: [{ script: ownScript, amount: 92_000n }] });
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    expect(feeSection()).toEqual([`Transaction fee${feeCanChange[0]}`]);
+    expect(document.body.textContent).not.toMatch(/(?<![\d.])0(?:\.0+)?\sBTC/u);
+    await confirm();
+    expect(signedTypes(await signedPsbt(), 0)).toEqual([sighashType]);
+  });
 });
 
-describe('outputs as high as the inputs', () => {
-  it.todo('are signed, and the fee is 0');
+describe('outputs above the inputs', () => {
+  it.each([
+    ['ALL', 'ALL with ANYONECANPAY', ALL, ALL_ANYONECANPAY],
+    ['SINGLE with ANYONECANPAY', 'SINGLE', SINGLE_ANYONECANPAY, SINGLE],
+  ])('are refused with two signatures of ours, %s and %s', async (...row) => {
+    const [, , first, second] = row;
+    const inputs = [
+      { ...paymentInput, sighashType: first },
+      { ...ordinalsInput, sighashType: second },
+    ];
+    serveCoins(inputs);
+    openTyped({ inputs, outputs: [back, ...oneSatMore] });
+    await expectRefused(paysTooMuch);
+  });
+
+  it('are signed with two signatures of ours that both have ANYONECANPAY', async () => {
+    const inputs = [
+      { ...paymentInput, sighashType: ALL_ANYONECANPAY },
+      { ...ordinalsInput, sighashType: SINGLE_ANYONECANPAY },
+    ];
+    serveCoins(inputs);
+    openTyped({ inputs, outputs: [back, ...oneSatMore] });
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    expect(feeSection()).toEqual([`Transaction fee${feeCanChange[0]}`]);
+    await confirm();
+    const tx = await signedPsbt();
+    expect([...signedTypes(tx, 0), ...signedTypes(tx, 1)]).toEqual([
+      ALL_ANYONECANPAY,
+      SINGLE_ANYONECANPAY,
+    ]);
+  });
+
+  it('are refused for a coin the network does not have, and its parent transaction proves', async () => {
+    const inputs = [withParent(paymentInput)];
+    openTyped({ inputs, outputs: oneSatMore });
+    await expectRefused(paysTooMuch);
+  });
+
+  it('are refused with a descriptor', async () => {
+    serveCoins([sharedCoin]);
+    const hex = bytesToHex(psbtOf([sharedCoin], oneSatMore).toPSBT());
+    openRequest({ inputs: [], hex, descriptor: sharedDescriptor });
+    await expectRefused(paysTooMuch);
+  });
+
+  it.each([
+    ['', false],
+    [' and to send', true],
+  ])('are not signed in a request to sign%s, and the site hears so', async (_, broadcast) => {
+    const inputs = [paymentInput];
+    serveCoins(inputs);
+    const hex = bytesToHex(psbtOf(inputs, oneSatMore).toPSBT());
+    openRequest({ inputs, hex, broadcast });
+    await expectRefused(paysTooMuch);
+    fireEvent.click(screen.getByTestId('sign-psbt-deny-button'));
+    await waitFor(expectNoSignature);
+    expect(mocks.broadcast).not.toHaveBeenCalled();
+  });
+
+  it('are not sent when the wallet is to send them, whatever the signature leaves open', async () => {
+    const inputs = [{ ...paymentInput, sighashType: ALL_ANYONECANPAY }];
+    serveCoins(inputs);
+    const hex = bytesToHex(psbtOf(inputs, oneSatMore).toPSBT());
+    openRequest({ inputs, hex, broadcast: true, allowed: [ALL_ANYONECANPAY] });
+    await confirm();
+    const error = await screen.findByTestId('error');
+    expect(error.textContent).toContain('Outputs spends more than inputs amount');
+    expect(mocks.broadcast).not.toHaveBeenCalled();
+  });
+
+  it('go back to the site as they came when nothing is left to sign, with nothing about a fee', async () => {
+    const inputs = [paymentInput];
+    serveCoins(inputs);
+    const before = psbtOf(inputs, oneSatMore);
+    before.signIdx(segwitKey.privateKey, 0);
+    openRequest({ inputs, hex: bytesToHex(before.toPSBT()) });
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    expect(feeSection()).toEqual([]);
+    await confirm();
+    expect((await signedPsbt()).getInput(0).partialSig).toEqual(before.getInput(0).partialSig);
+  });
+
+  // What the request says of a coin (`witnessUtxo`) does not prove it.
+  it('are signed after the tick for the fee while nobody knows a coin of others', async () => {
+    serveCoins([ordinalsInput]);
+    openTyped({ inputs: [ordinalsInput, foreign(0)], outputs: oneSatMore });
+    await tickFee();
+    const [fee, ...others] = feeSection();
+    expect(fee).toContain(feeUnknown);
+    expect(fee).not.toMatch(/\sBTC/u);
+    expect(others).toEqual([]);
+    expect(textOf(SendCryptoAssetSelectors.PsbtFeeNamed)).toEqual([]);
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1, 0]);
+  });
+
+  describe('are refused for the other reason when there is one', () => {
+    it('of the kind of signature', async () => {
+      const inputs = [{ ...paymentInput, sighashType: btc.SigHash.NONE }];
+      serveCoins(inputs);
+      const hex = bytesToHex(psbtOf(inputs, oneSatMore).toPSBT());
+      openRequest({ inputs, hex, allowed: [btc.SigHash.NONE] });
+      await expectRefused(signingPlanCopy.noFixedOutput);
+    });
+
+    it('of a coin the network contradicts', async () => {
+      serveCoins([paymentInput]);
+      const inputs = [differing(paymentInput, { amount: 9_999n })];
+      openTyped({ inputs, outputs: oneSatMore });
+      await expectRefused(differently);
+    });
+
+    it('of a coin that is spent', async () => {
+      serveCoins([paymentInput]);
+      spenders.mockImplementation((_, outpoints) =>
+        Promise.resolve(
+          new Map(outpoints.map(spent => [spent, { txid: 'ef'.repeat(32), isConfirmed: true }]))
+        )
+      );
+      openTyped({ inputs: [paymentInput], outputs: oneSatMore });
+      const spent = 'This coin has already been spent, so nothing was signed.';
+      await waitFor(async () => expect(await refusalText()).toContain(spent));
+      expect(await refusalText()).not.toContain(paysTooMuch);
+      await expectRefused(spent);
+    });
+  });
 });

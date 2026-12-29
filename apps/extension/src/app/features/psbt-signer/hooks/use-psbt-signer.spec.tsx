@@ -279,6 +279,52 @@ describe('the signer', () => {
     expect(signature?.at(-1)).toBe(sighashType);
   });
 
+  describe('with outputs above the inputs', () => {
+    const outputs = [{ script: segwitScript, amount: amount + 1n }];
+    function requestOf(sighashType: number | undefined) {
+      const inputs = [inputOf(0, segwitScript, { sighashType })];
+      serve(inputs.map(outputOf));
+      const tx = psbtOf(inputs, outputs);
+      const allowedSighash = sighashType === undefined ? undefined : [sighashType];
+      const request = { kind: 'own-inputs' as const };
+      return { tx, request, allowedSighash };
+    }
+
+    it.each([
+      ['software', 'no named type', undefined],
+      ['software', 'ALL', btc.SigHash.ALL],
+      ['software', 'SINGLE', btc.SigHash.SINGLE],
+      ['ledger', 'no named type', undefined],
+    ] as const)('signs nothing that fixes every input (%s, %s)', async (type, _, sighashType) => {
+      const args = requestOf(sighashType);
+      const shown = shownOf(args.tx, args.request, args.allowedSighash);
+      await expect(signer(type).signPsbt({ ...args, approval: approve(shown, 0) })).rejects.toThrow(
+        coinOnNetworkCopy.paysTooMuch
+      );
+      expect(signatures(args.tx)).toEqual([0]);
+      expect(mocks.toDevice).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['ALL', btc.SigHash.ALL_ANYONECANPAY],
+      ['SINGLE', btc.SigHash.SINGLE_ANYONECANPAY],
+    ])('signs %s with ANYONECANPAY', async (_, sighashType) => {
+      const args = requestOf(sighashType);
+      const shown = shownOf(args.tx, args.request, args.allowedSighash);
+      const signed = await signer().signPsbt({ ...args, approval: approve(shown, 0) });
+      expect(signed.getInput(0).partialSig?.[0][1].at(-1)).toBe(sighashType);
+    });
+
+    it('names the coin that differs from the network first', async () => {
+      const args = requestOf(undefined);
+      const shown = shownOf(args.tx);
+      serve([{ ...outputOf(inputOf(0, segwitScript)), scriptpubkey_address: 'another' }]);
+      await expect(signer().signPsbt({ ...args, approval: approve(shown, 0) })).rejects.toThrow(
+        coinOnNetworkCopy.mismatch
+      );
+    });
+  });
+
   it('hands out no signature the dialog did not show', async () => {
     const tx = requestFor([inputOf(0, segwitScript), inputOf(1, segwitScript)]);
     const args = { tx, request: { kind: 'own-inputs' as const } };

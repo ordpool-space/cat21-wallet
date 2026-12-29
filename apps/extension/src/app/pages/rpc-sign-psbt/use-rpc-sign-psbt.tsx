@@ -58,7 +58,8 @@ import { useSignDescriptorPsbt } from './descriptor-psbt.hooks';
 
 interface BroadcastSignedPsbtTxArgs {
   amountSent: Money;
-  fee: Money;
+  /** HACK -- Cat21: null when it is not known. Upstream: fee: Money; */
+  fee: Money | null;
   tx: string;
   psbt: string;
   /** HACK -- Cat21: the wallet, account and network it is sent from. */
@@ -154,9 +155,13 @@ export function useRpcSignPsbt() {
         });
 
         const psbtTxSummaryState = {
+          /* HACK -- Cat21: no fee and no total without a known fee. Upstream:
           fee: formatCurrency(fee, { preset: 'pad-decimals' }),
-          sendingValue: formatCurrency(amountSent),
           totalSpend: formatCurrency(sumMoney([amountSent, fee])),
+          */
+          fee: fee ? formatCurrency(fee, { preset: 'pad-decimals' }) : null,
+          sendingValue: formatCurrency(amountSent),
+          totalSpend: fee ? formatCurrency(sumMoney([amountSent, fee])) : null,
           /* HACK -- Cat21: no fiat value (and no symbol) when no price is
              known. Upstream:
           txFiatValue: formatCurrency(calculateBitcoinFiatValue(amountSent)),
@@ -404,7 +409,9 @@ export function useRpcSignPsbt() {
 
         // Optional args are handled here bc we support two request apis,
         // but we only support broadcasting using the rpc request method
-        if (broadcast && amountSent && fee) {
+        // HACK -- Cat21: a fee of null still ends on a page. Upstream:
+        // if (broadcast && amountSent && fee) {
+        if (broadcast && amountSent && fee !== undefined) {
           try {
             // HACK -- Cat21: an input can come final already. Upstream: signedTx.finalize();
             finalizeOpenInputs(signedTx);
