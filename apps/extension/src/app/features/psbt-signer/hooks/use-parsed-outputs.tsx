@@ -14,6 +14,8 @@ import { useCurrentAccountTaprootIndexZeroPayer } from '@app/store/accounts/bloc
 export interface PsbtOutput {
   address: string | null;
   toSign: boolean;
+  // HACK -- Cat21: a bigint, which keeps every digit of the amount. Upstream:
+  // value: number;
   value: bigint;
 }
 

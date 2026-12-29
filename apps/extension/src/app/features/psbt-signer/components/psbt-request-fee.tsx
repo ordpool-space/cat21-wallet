@@ -17,6 +17,8 @@ export function PsbtRequestFee(props: { fee: Money }) {
   const { fee } = props; */
 export function PsbtRequestFee(props: PsbtRequestFeeProps) {
   const { canChange, fee } = props;
+  // HACK -- Cat21: the text of an amount in sats. Upstream:
+  // const calculateBitcoinFiatValue = useCalculateBitcoinFiatValue();
   const amountText = useAmountText();
 
   return (

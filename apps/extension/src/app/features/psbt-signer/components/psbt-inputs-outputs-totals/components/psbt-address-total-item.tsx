@@ -9,6 +9,8 @@ interface PsbtAddressTotalItemProps {
   hoverLabel?: string;
   image?: React.JSX.Element;
   subtitle?: string;
+  // HACK -- Cat21: the value in dollars stands behind the amount, in `value`. Upstream:
+  // subValue?: string;
   title?: string;
   value: string;
   valueAction?(): void;
@@ -17,6 +19,8 @@ export function PsbtAddressTotalItem({
   hoverLabel,
   image,
   subtitle,
+  // HACK -- Cat21: see PsbtAddressTotalItemProps. Upstream:
+  // subValue,
   title,
   value,
   valueAction,
@@ -58,6 +62,12 @@ export function PsbtAddressTotalItem({
             </BasicTooltip>
           </HStack>
         ) : null}
+        {/* HACK -- Cat21: no second line for the value in dollars. Upstream:
+        {subValue ? (
+          <styled.span mr="space.01" textStyle="caption.01">
+            {subValue}
+          </styled.span>
+        ) : null} */}
       </HStack>
     </Flag>
   );

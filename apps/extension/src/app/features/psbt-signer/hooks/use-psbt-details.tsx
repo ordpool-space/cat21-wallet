@@ -27,6 +27,12 @@ export function usePsbtDetails({ inputs, indexesToSign, outputs }: UsePsbtDetail
 
   // HACK -- Cat21: what leaves and arrives per address comes from the inputs the wallet
   // signs (`signedAmounts`). Upstream sums both up here by the account's two addresses.
+  // The fee is added up as a bigint, so it keeps every digit. Upstream:
+  // const fee = useMemo(() => {
+  //   if (psbtInputsTotal.amount.isGreaterThan(psbtOutputsTotal.amount))
+  //     return subtractMoney(psbtInputsTotal, psbtOutputsTotal);
+  //   return createMoney(0, 'BTC');
+  // }, [psbtInputsTotal, psbtOutputsTotal]);
   const fee = useMemo(() => {
     const spent = parsedInputs.reduce((sum, { value }) => sum + value, 0n);
     const paid = parsedOutputs.reduce((sum, { value }) => sum + value, 0n);
