@@ -5,6 +5,8 @@ import {
   keyFor,
   loadPasswordWorker,
 } from '@tests/unit/password-worker';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -113,6 +115,18 @@ describe('a request for the key of a password', () => {
     next.dispatchEvent(new Event('error'));
     await left;
     expect(next.listenerCounts()).toEqual(before);
+  });
+
+  it('leaves no listener either when memory is cleaned up while it waits', async () => {
+    const { deriveEncryptionKey, workers } = await loadPasswordWorker();
+    const before = workers[0].listenerCounts();
+    const both = outcomes(...['one', 'two'].map(salt => deriveEncryptionKey({ password, salt })));
+    await derivationAt(1);
+    setFlagsFromString('--expose-gc');
+    runInNewContext('gc()');
+    answerAtOnce();
+    expect(await both).toEqual(['one', 'two'].map(salt => keyFor(password, salt)));
+    expect(workers[0].listenerCounts()).toEqual(before);
   });
 
   it('goes to another worker after a failed one, and what waits at the first still ends', async () => {

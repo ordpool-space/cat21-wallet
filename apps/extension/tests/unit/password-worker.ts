@@ -95,6 +95,19 @@ export class PageWorker extends EventTarget {
   constructor(private readonly scope: WorkerScope) {
     super();
   }
+  /**
+   * Node 22 keeps only the last listener with a signal for each target. A garbage collection
+   * takes the others out of its sight, and they stay when the signal is aborted. A browser
+   * removes every one, so this does too.
+   */
+  override addEventListener(
+    type: string,
+    listener: EventListener,
+    options?: AddEventListenerOptions
+  ) {
+    super.addEventListener(type, listener, options);
+    options?.signal?.addEventListener('abort', () => this.removeEventListener(type, listener));
+  }
   postMessage(message: unknown) {
     const data = structuredClone(message);
     setImmediate(() => {
