@@ -39,7 +39,8 @@ import { useRetryHomeBalances } from './use-retry-home-balances';
    balance service in a real query client. Only the coins and the price are given. */
 
 const network = vi.hoisted(() => ({
-  coins: (_index?: number) => Promise.reject<unknown>(new Error('not set')),
+  coins: (_index?: number, _exclusions?: AccountRequest['exclusions']) =>
+    Promise.reject<unknown>(new Error('not set')),
   price: () => Promise.reject<{ time: number; USD: number }>(new Error('not set')),
 }));
 
@@ -60,7 +61,8 @@ vi.mock('@leather.io/services', async importOriginal => {
     services.MarketDataService.prototype
   );
   Object.assign(utxos, {
-    getAccountUtxos: (request: AccountRequest) => network.coins(request.account.id.accountIndex),
+    getAccountUtxos: ({ account, exclusions }: AccountRequest) =>
+      network.coins(account.id.accountIndex, exclusions),
   });
   Object.assign(market, {
     getMarketData: async () => priceInCents((await network.price()).USD),
@@ -144,12 +146,9 @@ function never() {
 }
 
 const reads = { coins: 0, price: 0 };
-function serve(answers: {
-  coins?(index?: number): Promise<unknown>;
-  price?: typeof network.price;
-}) {
+function serve(answers: { coins?: typeof network.coins; price?: typeof network.price }) {
   const { coins, price } = answers;
-  if (coins) network.coins = index => (reads.coins++, coins(index));
+  if (coins) network.coins = (...asked) => (reads.coins++, coins(...asked));
   if (price) network.price = () => (reads.price++, price());
 }
 
@@ -457,6 +456,28 @@ describe('the balances and the price on the page of bitcoin', () => {
     }
     expect(price.state).toBe('error');
     expect(reads).toEqual({ coins: 2, price: 1 });
+  });
+
+  it('are the coins of each address type alone', async () => {
+    const coinsAt = {
+      segwit: coin('1'.repeat(64), 100_000),
+      taproot: coin('2'.repeat(64), 30_000),
+    };
+    serve({
+      coins: (_, exclusions) => {
+        const available = [
+          ...(exclusions?.nativeSegwitAddresses ? [] : [coinsAt.segwit]),
+          ...(exclusions?.taprootAddresses ? [] : [coinsAt.taproot]),
+        ];
+        const none = { inbound: [], outbound: [], protected: [], dust: [], unspendable: [] };
+        return Promise.resolve({ ...none, confirmed: available, available, unchecked: [] });
+      },
+    });
+    const page = open(usePage);
+    await pass();
+    const { segwit, taproot } = page.current;
+    expect(segwit.value && formatCurrency(segwit.value.btc.totalBalance)).toBe('0.001\u00a0BTC');
+    expect(taproot.value && formatCurrency(taproot.value.btc.totalBalance)).toBe('0.0003\u00a0BTC');
   });
 
   it('have the same price, and change with it', async () => {
