@@ -103,8 +103,8 @@ function isOrdOutputLookup(url: URL) {
 const firstSatOfBlock814800 = 1_953_000_000_000_000;
 /** The subsidy of each block from 630 000 to 839 999. */
 const satsPerBlock = 625_000_000;
-/** It has the rare palindrome 1953359119533591. */
-const blockWithPalindrome = 815_374;
+/** They have rare palindromes, such as 1953359119533591. The next such block is after 816 499. */
+const blocksWithPalindromes = [815_374, 815_518];
 
 /**
  * Common sats: from the sat 1 000 of block 814 800 on, and where a coin holds more than the rest of
@@ -115,7 +115,7 @@ function commonSatRanges(value: number) {
   const ranges: [from: number, to: number][] = [];
   let left = value;
   for (let block = 814_800; left > 0; block++) {
-    if (block === blockWithPalindrome) continue;
+    if (blocksWithPalindromes.includes(block)) continue;
     const start = firstSatOfBlock814800 + (block - 814_800) * satsPerBlock;
     const from = start + 1_000;
     const to = Math.min(from + left, start + satsPerBlock);
