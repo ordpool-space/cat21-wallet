@@ -374,6 +374,9 @@ describe('a request that counts', () => {
     }
   );
 
+  it.todo('a coin read in part with more rare sats than are listed can be confirmed');
+  it.todo('a coin read in part with any other open count cannot');
+
   it('is confirmed only by its own token: the one of the first form of tokens gives nothing', () => {
     const request = transferRequest();
     // The same request, bound the way tokens of version 1 bound it.
