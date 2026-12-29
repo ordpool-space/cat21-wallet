@@ -7,9 +7,13 @@ import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { TokenDetailsSelectors } from '@tests/selectors/token-details.selectors';
+import fs from 'node:fs';
+import path from 'node:path';
 
 import { test } from '../../fixtures/fixtures';
 import { requestReady } from '../../fixtures/request-ready';
+
+const dir = process.env.CAT21_UX_CAPTURE_DIR ?? 'test-results/ux-capture';
 
 // Real answer of https://api.ordpool.space, captured 2026-12-08 with curl:
 // /api/v1/historical-price?currency=USD&timestamp=1796677204 at 21:41:30Z. The page of bitcoin
@@ -230,6 +234,94 @@ test.describe('When the coins could not be read', () => {
       requestReady
     );
     await expect(choice.getByTestId('btc-row-balance-reason')).toHaveCount(0);
+    await waitForOpenRequests(page, []);
+  });
+
+  test('the send form says why at once when it is opened again', async ({
+    context,
+    extensionId,
+    homePage,
+    onboardingPage,
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const why = '503 Service Unavailable';
+    const coins = await serveCoins(context);
+
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInWithTestAccount(extensionId);
+    await page.setViewportSize({ width: 390, height: 760 });
+    await expect(
+      page.getByTestId(HomePageSelectors.AssetList).getByTestId(CoreAssetSelectors.BtcAsset)
+    ).toContainText('0.001', requestReady);
+    await waitForOpenRequests(page, []);
+
+    coins.fail();
+    await homePage.goToSendFromTransfer();
+    const bitcoin = page
+      .getByTestId(SendCryptoAssetSelectors.ChooseAssetToSendPage)
+      .getByTestId(CoreAssetSelectors.BtcAsset);
+    await bitcoin.click();
+    const notice = page.getByTestId(SendCryptoAssetSelectors.BtcBalanceUnknown);
+    const reason = page.getByTestId(SendCryptoAssetSelectors.BtcBalanceUnknownReason);
+    await expect(notice).toContainText('Coins unknown', requestReady);
+    await expect(reason).toContainText(why);
+
+    await page.goBack();
+    await expect(bitcoin).toBeVisible();
+    coins.hold();
+    await bitcoin.click();
+    await expect(notice).toContainText('Coins unknown');
+    await expect.poll(() => coins.reads(), requestReady).toBeGreaterThan(0);
+    await expect(reason).toContainText(why);
+
+    await coins.answer();
+    await expect(page.getByTestId(SendCryptoAssetSelectors.SendForm)).toBeVisible(requestReady);
+    await expect(notice).toHaveCount(0);
+    await waitForOpenRequests(page, []);
+  });
+
+  test('the page of bitcoin says why, and reads them again with one press', async ({
+    context,
+    extensionId,
+    onboardingPage,
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const coins = await serveCoins(context);
+
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInWithTestAccount(extensionId);
+    const row = page
+      .getByTestId(HomePageSelectors.AssetList)
+      .getByTestId(CoreAssetSelectors.BtcAsset);
+    await expect(row).toContainText('0.001', requestReady);
+    await waitForOpenRequests(page, []);
+
+    coins.fail();
+    await row.click();
+    const notRead = page.getByTestId(TokenDetailsSelectors.TokenDetailsError);
+    await expect(notRead).toBeVisible(requestReady);
+    fs.mkdirSync(dir, { recursive: true });
+    for (const width of [360, 390]) {
+      await page.setViewportSize({ width, height: 760 });
+      await expect(notRead).toBeVisible();
+      const file = path.join(dir, `bitcoin-page-not-read-${width}.png`);
+      await page.screenshot({ path: file, animations: 'disabled' });
+    }
+
+    await expect(notRead).toContainText('Balance unknown');
+    await expect(notRead).toContainText('503 Service Unavailable');
+    await expect(notRead).not.toContainText('Lost in the stack');
+    await expect(notRead.getByRole('button', { name: 'Go back' })).toBeVisible();
+
+    await coins.answer();
+    await notRead.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByTestId(TokenDetailsSelectors.TokenOverviewAmount)).toHaveText(
+      '0.001 BTC',
+      requestReady
+    );
+    await expect(notRead).toHaveCount(0);
     await waitForOpenRequests(page, []);
   });
 });
