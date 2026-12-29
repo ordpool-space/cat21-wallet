@@ -6117,6 +6117,29 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
     30_000
   );
 
+  // Nothing on the coin leaves the account, so there is nothing to confirm.
+  it.each<[string, Partial<ReadCoin>]>([
+    ['ord does not answer', { ord: 'busy' }],
+    ['ord is behind', { ord: 'behind' }],
+    ['the cat index does not answer', { cat21Ord: 'busy' }],
+    ['the bitcoin API does not answer', { electrs: 'busy' }],
+    ['neither index answers', { ord: 'busy', cat21Ord: 'busy' }],
+  ])(
+    'a transfer to the own ordinals address, %s: no box, and the click signs',
+    async (_how, on) => {
+      coin = { ...coin, sats: LARGE, ...on };
+      await open({
+        path: RouteUrls.Cat21TransferConfirm,
+        bid: { mode: 'manual', catId: CAT_ID, recipient: ORDINALS, feeRate: 2 },
+      });
+      await waitFor(() => expect(isHeld()).toBe(false), SETTLED);
+      expect(screen.queryAllByTestId('cat21-asset-consent-checkbox')).toEqual([]);
+      expectNothingDone();
+      await expectSignsOnClick();
+    },
+    30_000
+  );
+
   describe('a mint paid by a coin read in part', () => {
     /** Picks the coin in the list, which stands open while no coin is recommended. */
     async function pick(txid: string) {
@@ -6196,6 +6219,17 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
       },
       30_000
     );
+
+    it('all was read but where the inscription sits: the tick names it and claims nothing more', async () => {
+      paying = {
+        ...paying,
+        inscriptions: [PAYING_INSCRIPTION],
+        withoutRecord: [PAYING_INSCRIPTION],
+      };
+      await open({});
+      await tick(await expectOneEmptyBox([NAMED_INSCRIPTION]));
+      await expectSignsOnClick();
+    }, 30_000);
 
     it.each<[string, Partial<ReadCoin>, string]>([
       [
