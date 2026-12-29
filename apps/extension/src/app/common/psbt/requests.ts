@@ -1,7 +1,5 @@
 import type { TransactionInput } from '@scure/btc-signer/psbt';
 
-import type { Money } from '@leather.io/models';
-
 import type { StandingAnswer } from '@shared/cat21/spent-outpoints';
 
 import type {
@@ -13,10 +11,11 @@ import type { SentAmounts } from '@app/features/psbt-signer/sent-amounts';
 
 export interface SignPsbtArgs {
   /* HACK -- Cat21: what the page after sending names, `null` when it names no amount. Upstream:
-   * the totals of the account's two addresses, `addressNativeSegwitTotal` and
-   * `addressTaprootTotal`. */
-  sent?: SentAmounts | null;
+  addressNativeSegwitTotal?: Money;
+  addressTaprootTotal?: Money;
   fee?: Money;
+  */
+  sent?: SentAmounts | null;
   inputs: TransactionInput[];
   /** HACK -- Cat21: the coins the dialog named; the signer signs no other. */
   approvedCoins?: ApprovedCoin[];

@@ -1243,12 +1243,30 @@ describe('the amounts on the page after a signPsbt with broadcast', () => {
     btc.p2wpkh(foreignKey.publicKey).script,
   ];
   type Coin = [script: Uint8Array, sats: bigint];
+  const secondAccount = btc.p2wpkh(secondAccountKeys.segwit.publicKey).script;
+  const further = segwitAccount.deriveChild(0).deriveChild(1);
+  if (!further.publicKey || !further.privateKey) throw new Error('The test key is not complete');
+  const furtherAddress = btc.p2wpkh(further.publicKey).script;
+  /** Whose key has signed for these coins before the wallet does. */
+  const signedBefore = new Map([
+    [others, foreignKey.privateKey],
+    [secondAccount, secondAccountKeys.segwit.privateKey],
+    [furtherAddress, further.privateKey],
+  ]);
+  interface Steps {
+    ticks?: (() => Promise<void>)[];
+    descriptor?: string;
+  }
 
   /** Has the wallet send a transaction, whose other coins are signed, and reads its page. */
-  async function pageAfter(spent: Coin[], paid: Coin[], ticks: (() => Promise<void>)[] = []) {
+  async function pageAfter(spent: Coin[], paid: Coin[], { ticks = [], descriptor }: Steps = {}) {
     knowPrice(59_273);
     const inputs = spent.map(([script, value], index) =>
-      own(script, { index, witnessUtxo: { script, amount: value } })
+      own(script, {
+        index,
+        witnessUtxo: { script, amount: value },
+        ...(script === policy.script && { witnessScript: policy.witnessScript }),
+      })
     );
     if (ticks.length === 0) serveCoins(inputs);
     const tx = psbtOf(
@@ -1256,9 +1274,12 @@ describe('the amounts on the page after a signPsbt with broadcast', () => {
       paid.map(([script, value]) => ({ script, amount: value }))
     );
     spent.forEach(([script], index) => {
-      if (script === others) tx.signIdx(foreignKey.privateKey, index);
+      const key = signedBefore.get(script);
+      if (!key) return;
+      tx.signIdx(key, index);
+      tx.finalizeIdx(index);
     });
-    openRequest({ inputs, hex: bytesToHex(tx.toPSBT()), broadcast: true });
+    openRequest({ inputs, hex: bytesToHex(tx.toPSBT()), broadcast: true, descriptor });
     for (const tick of ticks) await tick();
     mocks.broadcast.mockImplementationOnce((args: { onSuccess(id: string): Promise<void> }) =>
       args.onSuccess(txid)
@@ -1331,7 +1352,9 @@ describe('the amounts on the page after a signPsbt with broadcast', () => {
   it('are not there when the value of a coin is not known', async () => {
     network[apis.mainnet] = { [txid]: 503 };
     const paid: Coin[] = [[others, 4_000n]];
-    expect(await pageAfter([[ordinals, 5_000n]], paid, [tickFee, tickAssets])).toEqual({});
+    expect(await pageAfter([[ordinals, 5_000n]], paid, { ticks: [tickFee, tickAssets] })).toEqual(
+      {}
+    );
   });
 
   it('are the fee when everything comes back but the fee', async () => {
@@ -1345,14 +1368,100 @@ describe('the amounts on the page after a signPsbt with broadcast', () => {
     });
   });
 
-  it.todo('are not there when a coin of another account is spent');
-  it.todo('are not there when a coin of another address of this account is spent');
-  it.todo('are not there when a coin is spent that a key of others can spend too');
+  it.each([
+    ['another account', secondAccount],
+    ['another address of this account', furtherAddress],
+  ])('are not there when a coin of %s is spent', async (_, elsewhere) => {
+    const spent: Coin[] = [
+      [payment, 10_000n],
+      [elsewhere, 100_000n],
+    ];
+    const paid: Coin[] = [
+      [payment, 5_000n],
+      [elsewhere, 99_500n],
+      [others, 5_000n],
+    ];
+    expect(await pageAfter(spent, paid)).toEqual({});
+  });
+
+  it('are not there when a coin is spent that a key of others can spend too', async () => {
+    const spent: Coin[] = [
+      [payment, 10_000n],
+      [policy.script, 5_000n],
+    ];
+    const paid: Coin[] = [
+      [payment, 9_000n],
+      [others, 5_500n],
+    ];
+    expect(await pageAfter(spent, paid)).toEqual({});
+  });
+
   describe('of a request with a policy', () => {
-    it.todo('are who is paid, the fee and both together when only the policy spends');
-    it.todo('are what leaves the policy alone when others spend coins too');
-    it.todo('are not there when others spend coins too and nothing leaves the policy');
-    it.todo('are not there when the value of a coin is not known');
+    const descriptor = `wsh(pk(${segwitAccount.publicExtendedKey}/0/0))`;
+    const locked = btc.p2wsh(btc.p2pk(segwitKey.publicKey)).script;
+
+    it('are who is paid, the fee and both together when only the policy spends', async () => {
+      const spent: Coin[] = [
+        [locked, 7_000n],
+        [locked, 3_000n],
+      ];
+      const paid: Coin[] = [
+        [others, 3_000n],
+        [payment, 2_000n],
+        [locked, 4_500n],
+      ];
+      expect(await pageAfter(spent, paid, { descriptor })).toEqual({
+        txValue: '5 000 sats',
+        txFiatValue: '$2.96',
+        txFiatValueSymbol: 'USD',
+        totalSpend: '5 500 sats ($3.26)',
+        sendingValue: '5 000 sats ($2.96)',
+        fee: '500 sats ($0.30)',
+      });
+    });
+
+    it('are what leaves the policy alone when others spend coins too', async () => {
+      const spent: Coin[] = [
+        [locked, 10_000n],
+        [others, 600n],
+      ];
+      const paid: Coin[] = [
+        [others, 5_600n],
+        [locked, 4_500n],
+      ];
+      expect(await pageAfter(spent, paid, { descriptor })).toEqual({
+        txValue: '5 500 sats',
+        txFiatValue: '$3.26',
+        txFiatValueSymbol: 'USD',
+        totalSpend: '5 500 sats ($3.26)',
+      });
+    });
+
+    it('are not there when others spend coins too and nothing leaves the policy', async () => {
+      const spent: Coin[] = [
+        [locked, 5_000n],
+        [others, 3_000n],
+      ];
+      const paid: Coin[] = [
+        [locked, 5_000n],
+        [others, 2_500n],
+      ];
+      expect(await pageAfter(spent, paid, { descriptor })).toEqual({});
+    });
+
+    it.each([
+      ['of the policy', txid],
+      ['of others', foreignTxid],
+    ])('have no page when the value of a coin %s is not known', async (_, notRead) => {
+      const inputs = [own(locked), foreign(0)];
+      serveCoins(inputs);
+      network[apis.mainnet][notRead] = 503;
+      openRequest({ inputs, descriptor, broadcast: true });
+      await expectRefused(
+        'The coins in this request could not be checked just now, so nothing was signed. Try again in a moment.'
+      );
+      expect(mocks.broadcast).not.toHaveBeenCalled();
+    });
   });
 });
 

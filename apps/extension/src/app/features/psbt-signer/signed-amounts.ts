@@ -3,6 +3,7 @@ import type { TransactionInput } from '@scure/btc-signer/psbt';
 import { type OutputsFixed, outputsFixedBySignatures } from './carried-signatures';
 import { inputFormOf } from './input-form';
 import type { PsbtSigningPlan, SigningTarget, WalletAddresses } from './psbt-signing.types';
+import type { SpentCoins } from './sent-amounts';
 import { isOutputFixed } from './signature-scope';
 import type { CoinContents } from './what-can-change';
 
@@ -74,11 +75,6 @@ function coinsOfOurs({ plan, wallet, addressOf }: CoinsOfOursArgs): number[] {
   });
 }
 
-/** Whether the transaction spends no coin but ours. */
-export function isEveryCoinOurs(args: CoinsOfOursArgs): boolean {
-  return coinsOfOurs(args).length === args.plan.coins.length;
-}
-
 /** Positions of the coins a key of any account can sign for next to others. */
 function coinsWithOwnRules({ plan, inputs, wallet }: CoinsOfOursArgs): number[] {
   return plan.coins.flatMap(({ script }, position) =>
@@ -87,6 +83,18 @@ function coinsWithOwnRules({ plan, inputs, wallet }: CoinsOfOursArgs): number[] 
       ? [position]
       : []
   );
+}
+
+/** Whose coins the transaction spends; `home` is the payment and ordinals address of the account. */
+export function whoseCoins(args: CoinsOfOursArgs): SpentCoins {
+  const { plan, wallet, addressOf } = args;
+  const elsewhere = plan.coins.flatMap(({ script }, position) => {
+    const address = addressOf(script);
+    return address !== null && wallet.home.includes(address) ? [] : [position];
+  });
+  const withOurKey = [...coinsOfOurs(args), ...coinsWithOwnRules(args)];
+  if (elsewhere.some(position => withOurKey.includes(position))) return 'elsewhere';
+  return elsewhere.length > 0 ? 'with-others' : 'home';
 }
 
 /** Positions of the coins of ours, or that a key of ours signs for, which the request leaves unsigned. */
