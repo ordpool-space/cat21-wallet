@@ -239,16 +239,21 @@ function sendable(coin: SeededCatCoin) {
 }
 
 /**
- * What leaves with the coin besides the cat, named as a statement names it,
- * from the seed and from stock ord's own answer for the coin before it moves
- * (not from the wallet's reader): each ord inscription by its full id, each
- * rune by its name and its amount as ord displays it (`formatRunePile`).
+ * What leaves with the coin besides the cat, named in full, from the seed and
+ * from stock ord's own answer for the coin before it moves (not from the
+ * wallet's reader): each ord inscription by its full id, which a statement
+ * shortens (`asInStatement`) and the list above it writes out, each rune by its name and its amount as ord displays it (`formatRunePile`).
  */
 function leavingItemsOf(coin: SeededCatCoin, before: StockOrdOutput): string[] {
   const runes = Object.entries(before.runes ?? {}).map(
     ([name, pile]) => `Rune ${name} ${formatRunePile(pile)}`
   );
   return [...coin.inscriptions.map(i => `Inscription ${i.id}`), ...runes];
+}
+
+/** The item as a statement names it: an inscription by the first and last eight characters of its id. */
+function asInStatement(item: string): string {
+  return item.replace(/^(Inscription .{8}).+(.{8})$/u, '$1…$2');
 }
 
 /** Stock ord's answer for the seeded coin, read before it moves; it carries what the seed put on it. */
@@ -426,11 +431,17 @@ test.describe('the asset-safety matrix, the wallet’s rows (regtest chain truth
 
       await sendFromMyCats(page, extensionId, sendable(coin), recipient);
 
-      // The text: the SDK's statement names the extra and the recipient in full.
+      // The text: the SDK's statement names the extra, and the recipient in full.
       await expect(page.getByTestId('cat21-asset-consent-statement')).toHaveText(
         items.map(item =>
-          keepNumbersOnOneLine(`I know that ${item} goes to the recipient (${recipient}).`)
+          keepNumbersOnOneLine(
+            `I know that ${asInStatement(item)} goes to the recipient (${recipient}).`
+          )
         )
+      );
+      // The id a statement shortens stands whole in the list above the box.
+      await expect(page.getByTestId('cat21-asset-consent-count-row')).toHaveText(
+        extra === 'inscription' ? items : []
       );
       // The gate: one unticked box, Approve held until it is ticked.
       const box = page.getByTestId('cat21-asset-consent-checkbox');

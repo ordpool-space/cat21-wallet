@@ -402,6 +402,19 @@ function MintDialog({
 function approve() {
   return screen.getByTestId('cat21-confirmation-approve');
 }
+/** The rows above the boxes: every inscription the statements shorten, with its whole id. */
+function namedInFull() {
+  return screen
+    .queryAllByTestId('cat21-asset-consent-count-row')
+    .map(({ textContent }) => textContent);
+}
+/** The whole id behind every name the statements shorten. */
+function shortenedIdsOf({ requests }: Pick<ReturnType<typeof landingOrThrow>, 'requests'>) {
+  return requests
+    .flatMap(({ statementDetails }) => statementDetails)
+    .flatMap(({ counts }) => counts)
+    .flatMap(({ items }) => items.map(({ id }) => id));
+}
 function boxes() {
   return screen.queryAllByTestId('cat21-asset-consent-checkbox');
 }
@@ -498,8 +511,11 @@ describe('the mint’s landing in the confirm dialog', () => {
     const consent = screen.getByTestId('cat21-mint-landing-consent');
     const message = screen.getByTestId('cat21-mint-landing-message');
     expect(message.textContent).toBe(landing.message);
-    // A neutral line directly above the boxes, not in a notice box.
-    expect(message.nextElementSibling).toBe(screen.getAllByTestId('cat21-asset-consent')[0]);
+    // A neutral line directly above the whole id and the box, not in a notice box.
+    const inFull = screen.getByTestId('cat21-asset-consent-count');
+    expect(message.nextElementSibling).toBe(inFull);
+    expect(inFull.nextElementSibling).toBe(screen.getAllByTestId('cat21-asset-consent')[0]);
+    expect(namedInFull()).toEqual([`Inscription ${INSCRIPTION_ID}`]);
     expect(inNoticeBox(message)).toBe(false);
     expect(boxes()).toHaveLength(1);
     expect(boxes()[0]).toHaveProperty('checked', false);
@@ -674,13 +690,14 @@ describe('the mint’s landing in the confirm dialog', () => {
     expect(landing.requests.map(request => request.statements)).toEqual([
       [
         keepNumbersOnOneLine(
-          `I know that Inscription ${SECOND_INSCRIPTION} goes to the recipient (${OTHER_ADDR}), together with the new cat on its sat.`
+          `I know that Inscription cdcdcdcd…cdcdcdi0 goes to the recipient (${OTHER_ADDR}), together with the new cat on its sat.`
         ),
       ],
     ]);
     render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
     // The text and the gate, each asserted on its own.
     expect(screen.getByTestId('cat21-mint-landing-message').textContent).toBe(sentence);
+    expect(namedInFull()).toEqual([`Inscription ${SECOND_INSCRIPTION}`]);
     expect(screen.queryByText(STALE_SENTENCE)).toBeNull();
     expect(
       screen.getAllByTestId('cat21-asset-consent-statement').map(node => node.textContent)
@@ -843,7 +860,7 @@ describe('the mint’s landing on the SDK’s refusal codes', () => {
     expect(landing.requests.map(request => request.statements)).toEqual([
       [
         keepNumbersOnOneLine(
-          `I know that this coin carries Inscription ${INSCRIPTION_ID}, but not on which of its sats, so the new cat may go onto it, and it goes to the recipient (${OTHER_ADDR}) and the miner as fee, where it is lost.`
+          `I know that this coin carries Inscription 192146ab…0c6da7i0, but not on which of its sats, so the new cat may go onto it, and it goes to the recipient (${OTHER_ADDR}) and the miner as fee, where it is lost.`
         ),
       ],
     ]);
@@ -852,6 +869,7 @@ describe('the mint’s landing on the SDK’s refusal codes', () => {
     expect(
       screen.getAllByTestId('cat21-asset-consent-statement').map(node => node.textContent)
     ).toEqual(landing.requests[0].statements);
+    expect(namedInFull()).toEqual([`Inscription ${INSCRIPTION_ID}`]);
     expect(approve().hasAttribute('disabled')).toBe(true);
   });
 
@@ -1236,7 +1254,7 @@ describe('what leaves from elsewhere on the funding coin', () => {
     expect(refusal?.code).toBe('funding-assets-leave');
   });
 
-  it('to an address that is not the wallet’s: the box names it in full, with the inscription in full', async () => {
+  it('to an address that is not the wallet’s: the box names it in full, and the list above it the inscription', async () => {
     // The tip output follows the new cat's 546 sats, so a sat just past them
     // goes to the tip address.
     const intent: Cat21MintIntent = {
@@ -1252,7 +1270,7 @@ describe('what leaves from elsewhere on the funding coin', () => {
     expect(landing.requests.map(request => request.statements)).toEqual([
       [
         keepNumbersOnOneLine(
-          `I know that Inscription ${DD_ID} goes to an address that is not yours (${OTHER_ADDR}).`
+          `I know that Inscription dddddddd…ddddddi0 goes to an address that is not yours (${OTHER_ADDR}).`
         ),
       ],
     ]);
@@ -1260,6 +1278,7 @@ describe('what leaves from elsewhere on the funding coin', () => {
     expect(
       screen.getAllByTestId('cat21-asset-consent-statement').map(node => node.textContent)
     ).toEqual(landing.requests[0].statements);
+    expect(namedInFull()).toEqual([`Inscription ${DD_ID}`]);
     expect(approve().hasAttribute('disabled')).toBe(true);
   });
 
@@ -1272,12 +1291,13 @@ describe('what leaves from elsewhere on the funding coin', () => {
     expect(landing.requests.map(request => request.statements)).toEqual([
       [
         keepNumbersOnOneLine(
-          `I know that Inscription ${DD_ID} goes to the recipient (${OTHER_ADDR}).`
+          `I know that Inscription dddddddd…ddddddi0 goes to the recipient (${OTHER_ADDR}).`
         ),
       ],
     ]);
     render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
     expect(boxes()).toHaveLength(1);
+    expect(namedInFull()).toEqual([`Inscription ${DD_ID}`]);
     expect(approve().hasAttribute('disabled')).toBe(true);
   });
 
@@ -1309,10 +1329,11 @@ describe('what leaves from elsewhere on the funding coin', () => {
       [
         keepNumbersOnOneLine('I know that Cat #7 goes to the miner as fee and is lost.'),
         keepNumbersOnOneLine(
-          `I know that Inscription ${DD_ID} goes to the miner as fee and is lost.`
+          'I know that Inscription dddddddd…ddddddi0 goes to the miner as fee and is lost.'
         ),
       ],
     ]);
+    expect(shortenedIdsOf(landing)).toEqual([DD_ID]);
   });
 
   it('one on the landing sat and one from elsewhere: the sentence names the landing sat first', async () => {
@@ -1324,10 +1345,11 @@ describe('what leaves from elsewhere on the funding coin', () => {
     expect(landing.requests.map(request => request.statements)).toEqual([
       [
         keepNumbersOnOneLine(
-          `I know that Inscription ${DD_ID} goes to the recipient (${OTHER_ADDR}), together with the new cat on its sat.`
+          `I know that Inscription dddddddd…ddddddi0 goes to the recipient (${OTHER_ADDR}), together with the new cat on its sat.`
         ),
         keepNumbersOnOneLine('I know that Cat #7 goes to the miner as fee and is lost.'),
       ],
     ]);
+    expect(shortenedIdsOf(landing)).toEqual([DD_ID]);
   });
 });

@@ -25,8 +25,8 @@ interface Cat21CountedListProps {
 }
 
 /**
- * The assets behind a count ("12 inscriptions"), closed until the person opens
- * it. The heading and the rows are the SDK's. Nothing is loaded for a row; a
+ * The assets behind a count ("12 inscriptions"), or the one inscription whose
+ * id a sentence shortens, closed until the person opens it. The heading and the rows are the SDK's. Nothing is loaded for a row; a
  * link opens its page on a click.
  */
 export function Cat21CountedList({ label, lines, testId }: Cat21CountedListProps) {

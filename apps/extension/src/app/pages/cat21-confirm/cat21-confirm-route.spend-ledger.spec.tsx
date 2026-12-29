@@ -1132,11 +1132,11 @@ function answersFor(
 }
 
 /** A buyer's bid for the cat on a coin of `coinSats`, as the seller's window gets it. */
-function bidToAccept(over: Record<string, unknown> = {}, coinSats = 546) {
+function bidToAccept(over: Record<string, unknown> = {}, coinSats = 546, runestone = '') {
   function scriptOf(address: string) {
     return btc.OutScript.encode(btc.Address(btc.NETWORK).decode(address));
   }
-  const bid = new btc.Transaction({ lockTime: 21 });
+  const bid = new btc.Transaction({ lockTime: 21, allowUnknownOutputs: true });
   bid.addInput({
     txid: CAT_ID,
     index: 0,
@@ -1150,6 +1150,7 @@ function bidToAccept(over: Record<string, unknown> = {}, coinSats = 546) {
   bid.addOutputAddress(RECIPIENT, 546n, btc.NETWORK);
   // The price and what the seller's coin held.
   bid.addOutputAddress(PAYMENT, BigInt(100_000 + coinSats), btc.NETWORK);
+  if (runestone) bid.addOutput({ script: hex.decode(runestone), amount: 0n });
   // The buyer's input is final, set last: it freezes the outputs.
   bid.updateInput(1, {
     finalScriptWitness: [new Uint8Array([0x30, 0x01]), new Uint8Array(33)],
@@ -5620,6 +5621,9 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
   const INSCRIPTION = `${'ee'.repeat(32)}i0`;
   /** On the coin that pays a mint. */
   const PAYING_INSCRIPTION = `${'fa'.repeat(32)}i0`;
+  /** The two as a sentence writes them. */
+  const INSCRIPTION_IN_SHORT = 'Inscription eeeeeeee…eeeeeei0';
+  const PAYING_INSCRIPTION_IN_SHORT = 'Inscription fafafafa…fafafai0';
   const RUNE = 'Rune UNCOMMON•GOODS 2500\u00a0¤';
   /** Block 814800's first sat: an uncommon one. */
   const FIRST_OF_BLOCK = 1_953_000_000_000_000;
@@ -5757,6 +5761,15 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
       .queryAllByTestId('cat21-asset-consent-statement')
       .map(({ textContent }) => textContent);
   }
+  /** The rows above the tick: every inscription the statements shorten, with its whole id and its page. */
+  function inFull() {
+    return screen
+      .queryAllByTestId('cat21-asset-consent-count-row')
+      .map(({ textContent, title, tagName }) => ({ textContent, title, tagName }));
+  }
+  function rowInFull(id: string) {
+    return { textContent: `Inscription ${id}`, title: id, tagName: 'BUTTON' };
+  }
   function onTheCoin() {
     return screen.queryAllByTestId('cat21-cat-unit-item').map(({ textContent }) => textContent);
   }
@@ -5862,6 +5875,8 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
     tick(action: Action): string;
     /** The list under "On this coin:". */
     items: string[];
+    /** The inscriptions the tick names in short. */
+    shortened?: string[];
   }
   const partReads: PartRead[] = [
     {
@@ -5903,8 +5918,9 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
       how: 'the cat index does not answer, a rune and an inscription are read',
       coin: { cat21Ord: 'busy', runes: ['UNCOMMON•GOODS'], inscriptions: [INSCRIPTION] },
       line: PART_READ,
-      tick: action => partRead(`${RUNE} and Inscription ${INSCRIPTION}`, action, false),
+      tick: action => partRead(`${RUNE} and ${INSCRIPTION_IN_SHORT}`, action, false),
       items: [`inscription ${INSCRIPTION}`, RUNE],
+      shortened: [INSCRIPTION],
     },
     {
       how: 'the cat index does not answer, ord finds nothing',
@@ -5931,8 +5947,9 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
       how: 'the record of an inscription gets no answer, so it has no place',
       coin: { inscriptions: [INSCRIPTION], withoutRecord: [INSCRIPTION] },
       line: PART_READ,
-      tick: action => partRead(`Inscription ${INSCRIPTION}`, action, true),
+      tick: action => partRead(INSCRIPTION_IN_SHORT, action, true),
       items: ['Cat #21', `inscription ${INSCRIPTION}`],
+      shortened: [INSCRIPTION],
     },
     {
       how: 'the record of the cat gets no answer, so it has neither a number nor a place',
@@ -5947,13 +5964,14 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
   );
   it.each(cases)(
     '$name, $how: the tick names what was read, and nothing is signed before it',
-    async ({ action, coin: over, line, tick: statement, items }) => {
+    async ({ action, coin: over, line, tick: statement, items, shortened = [] }) => {
       coin = { ...coin, sats: action.sats, ...over };
       await open(action.request());
       const box = await expectEmptyBox(statement(action));
       const [message] = screen.getByTestId('cat21-cat-unit-confirm').children;
       expect(message.textContent).toBe(line);
       expect(onTheCoin()).toEqual(items);
+      expect(inFull()).toEqual(shortened.map(rowInFull));
       await tick(box);
       await expectSignsOnClick();
     },
@@ -5972,9 +5990,7 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
       await open(action.request());
       await waitFor(() => expect(statements()).toHaveLength(1), SETTLED);
       await everythingButTheLedgerIn();
-      expect(statements()[0]?.toLowerCase()).toBe(
-        partRead('a cat whose number is not known', action, true).toLowerCase()
-      );
+      expect(statements()).toEqual([partRead('a cat whose number is not known', action, true)]);
       expect(onTheCoin()).toEqual(['Cat #21', 'a cat whose number is not known']);
       expect(isHeld()).toBe(true);
       expectNothingDone();
@@ -6117,6 +6133,58 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
     30_000
   );
 
+  describe('a bid that says itself where the runes go', () => {
+    /** An empty runestone, which overrides where runes go without one. */
+    const RUNESTONE = '6a5d0100';
+    function bid() {
+      return { bid: bidToAccept({}, SMALL, RUNESTONE) };
+    }
+
+    it.each<[string, Partial<ReadCoin>, string]>([
+      [
+        'does not answer',
+        { ord: 'busy' },
+        'This coin could not be read (the index answered 503), so it cannot be moved safely. Try again.',
+      ],
+      [
+        'is behind',
+        { ord: 'behind' },
+        'The content of this coin is not known yet, so it cannot be moved safely. Try again once the indexes have caught up.',
+      ],
+      [
+        'finds nothing and the cat index does not answer',
+        { cat21Ord: 'busy' },
+        'This coin could not be read (the index answered 503), so it cannot be moved safely. Try again.',
+      ],
+    ])(
+      'ord %s: no box, nothing signed, until both indexes answer',
+      async (_how, on, sentence) => {
+        coin = { ...coin, ...on };
+        await open(bid());
+        expect(await screen.findByText(sentence, undefined, SETTLED)).toBeDefined();
+        await everythingButTheLedgerIn();
+        expect(screen.queryAllByTestId('cat21-asset-consent-checkbox')).toEqual([]);
+        expect(isHeld()).toBe(true);
+        fireEvent.click(approve());
+        await everythingButTheLedgerIn();
+        expectNothingDone();
+        coin = READ;
+        fireEvent.click(screen.getByTestId('cat21-cat-unit-try-again'));
+        await waitFor(() => expect(isHeld()).toBe(false), SETTLED);
+        await expectSignsOnClick();
+      },
+      30_000
+    );
+
+    it('ord read an inscription and no runes, the cat index does not answer: the box as without a runestone', async () => {
+      coin = { ...coin, cat21Ord: 'busy', inscriptions: [INSCRIPTION] };
+      await open(bid());
+      await tick(await expectEmptyBox(partRead(INSCRIPTION_IN_SHORT, accept, false)));
+      expect(inFull()).toEqual([rowInFull(INSCRIPTION)]);
+      await expectSignsOnClick();
+    }, 30_000);
+  });
+
   // Nothing on the coin leaves the account, so there is nothing to confirm.
   it.each<[string, Partial<ReadCoin>]>([
     ['ord does not answer', { ord: 'busy' }],
@@ -6154,7 +6222,7 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
       fireEvent.click(await screen.findByTestId('cat21-cost-change-coin'));
     }
     const UNREAD_REST = `I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (${RECIPIENT}) and the miner as fee, where it is lost.`;
-    const NAMED_INSCRIPTION = `I know that this coin carries Inscription ${PAYING_INSCRIPTION}, but not on which of its sats, so the new cat may go onto it, and it goes to the recipient (${RECIPIENT}) and the miner as fee, where it is lost.`;
+    const NAMED_INSCRIPTION = `I know that this coin carries ${PAYING_INSCRIPTION_IN_SHORT}, but not on which of its sats, so the new cat may go onto it, and it goes to the recipient (${RECIPIENT}) and the miner as fee, where it is lost.`;
     const RUNE_LEAVES = `I know that ${RUNE} goes to the recipient (${RECIPIENT}).`;
     const RARE_LEAVES = [2, 3].map(
       block =>
@@ -6165,6 +6233,8 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
     async function expectOneEmptyBox(told: string[]) {
       await waitFor(() => expect(statements()).toEqual(told.map(keepNumbersOnOneLine)), SETTLED);
       await everythingButTheLedgerIn();
+      const isShortened = told.includes(NAMED_INSCRIPTION);
+      expect(inFull()).toEqual(isShortened ? [rowInFull(PAYING_INSCRIPTION)] : []);
       const [box, ...others] = screen.getAllByTestId('cat21-asset-consent-checkbox');
       expect(others).toEqual([]);
       expect(box).toHaveProperty('checked', false);
