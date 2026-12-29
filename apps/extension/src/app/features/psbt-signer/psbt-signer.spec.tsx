@@ -1479,14 +1479,14 @@ const toTick = 'Tick the box above before you confirm.';
 const toTickAll = 'Tick every box above before you confirm.';
 const checkingCoins = 'Checking your coins.';
 /** What a screen reader reads after the name of the button. */
+function descriptionOfConfirm() {
+  const id = confirmButton().getAttribute('aria-describedby');
+  return id === null ? null : document.getElementById(id)?.textContent;
+}
 /** The price of one BTC in dollars. */
 function knowPrice(usd: number) {
   const pair = createMarketPair('BTC', 'USD');
   mocks.price.current = createMarketData(pair, createMoney(usd * 100, 'USD'));
-}
-function descriptionOfConfirm() {
-  const id = confirmButton().getAttribute('aria-describedby');
-  return id === null ? null : document.getElementById(id)?.textContent;
 }
 
 describe('Confirm of a request that leaves something open', () => {
