@@ -29,15 +29,9 @@ import { useRpcSignPsbtParams } from '@app/common/psbt/use-psbt-request-params';
 import { requestKeyOfPage } from '@app/common/request-key';
 import { nothingSpent } from '@app/features/psbt-signer/coin-standing';
 import { finalizeOpenInputs } from '@app/features/psbt-signer/existing-signature';
-import {
-  satsOf,
-  useAmountText,
-  useValueText,
-} from '@app/features/psbt-signer/hooks/use-amount-text';
-import {
-  type DescriptorPsbtDetails,
-  useDescriptorPsbtDetails,
-} from '@app/features/psbt-signer/hooks/use-descriptor-psbt-details';
+import { useAmountText, useValueText } from '@app/features/psbt-signer/hooks/use-amount-text';
+// HACK -- Cat21: the window works out the amounts of a policy too. Upstream:
+// import { useDescriptorPsbtDetails } from '@app/features/psbt-signer/hooks/use-descriptor-psbt-details';
 import { useOpenRequest } from '@app/features/psbt-signer/hooks/use-open-request';
 import { useOwnPublicKeys } from '@app/features/psbt-signer/hooks/use-own-public-keys';
 import { usePsbtSigner } from '@app/features/psbt-signer/hooks/use-psbt-signer';
@@ -76,14 +70,6 @@ interface BroadcastSignedPsbtTxArgs {
   of: string;
 }
 
-/** HACK -- Cat21: what the addresses besides the policy's own get, and the fee, make up the total. */
-function sentFromPolicy({ destinations, fee }: DescriptorPsbtDetails): SentAmounts | null {
-  const sending = destinations.reduce((sum, { value }) => sum + satsOf(value), 0n);
-  const parts = { sending, fee: satsOf(fee) };
-  const total = parts.sending + parts.fee;
-  return total === 0n ? null : { total, parts };
-}
-
 export function useRpcSignPsbt() {
   const navigate = useNavigate();
   const {
@@ -103,7 +89,8 @@ export function useRpcSignPsbt() {
   const { isOpen, close } = useOpenRequest();
   // HACK -- Cat21: a request that ended is not approved again, also after a reload.
   const requestEnd = useRequestEnd();
-  const descriptorDetails = useDescriptorPsbtDetails(psbtHex ?? '', descriptor ?? '');
+  // HACK -- Cat21: `sent` comes from the window. Upstream:
+  // const descriptorDetails = useDescriptorPsbtDetails(psbtHex ?? '', descriptor ?? '');
   /* HACK -- Cat21: no server hears of an address of the account for a request. What the inputs
      carry is looked up by their outpoints. Upstream:
   const { broadcastTx, isBroadcasting } = useBitcoinBroadcastTransaction();
@@ -335,8 +322,19 @@ export function useRpcSignPsbt() {
             });
             */
             if (rawTx) {
+              /* HACK -- Cat21: the window worked out what leaves the policy. Upstream:
+              const destinations = descriptorDetails?.destinations ?? [];
+              const amountSentFromPolicy = destinations.length
+                ? sumMoney(destinations.map(destination => destination.value))
+                : createMoney(0, 'BTC');
+
+              await broadcastSignedPsbtTx({
+                addressNativeSegwitTotal: amountSentFromPolicy,
+                addressTaprootTotal: createMoney(0, 'BTC'),
+                fee: descriptorDetails?.fee ?? createMoney(0, 'BTC'),
+              */
               await broadcastSignedPsbtTx(approved, {
-                sent: descriptorDetails && sentFromPolicy(descriptorDetails),
+                sent: sent ?? null,
                 tx: rawTx,
                 psbt: signedPsbtHex,
                 of,

@@ -20,7 +20,7 @@ import type { SignedInputContent } from '@app/features/plain-send-coins/plain-se
 
 import { signingPlanCopy, signingRequestOf } from './psbt-signing-plan';
 import type { ShownRequest } from './psbt-signing.types';
-import { isEveryCoinOurs } from './signed-amounts';
+import { whoseCoins } from './signed-amounts';
 import { assertSignedAsShown, signedAsShownCopy } from './signed-as-shown';
 import { assetsCarried } from './what-can-change';
 
@@ -1249,23 +1249,31 @@ describe('an asset on a coin, by the sighash type of its signature', () => {
   );
 });
 
-describe('whether every coin is ours', () => {
-  function isEveryOneOurs(...scripts: Uint8Array[]) {
+describe('whose coins are spent', () => {
+  function whose(...scripts: Uint8Array[]) {
     const { plan, tx } = requestOf(
       scripts.map(script => spend(script, 1_000n)),
       [{ script: foreign, amount: 900n }],
       [0]
     );
-    return isEveryCoinOurs({ plan, inputs: getPsbtTxInputs(tx), wallet, addressOf });
+    return whoseCoins({ plan, inputs: getPsbtTxInputs(tx), wallet, addressOf });
   }
 
-  it('is so with coins of the payment and ordinals address, and of another account', () => {
-    expect(isEveryOneOurs(payment)).toBe(true);
-    expect(isEveryOneOurs(payment, ordinals, secondPayment)).toBe(true);
+  it('is home alone with coins of the payment and ordinals address', () => {
+    expect(whose(payment)).toBe('home');
+    expect(whose(payment, ordinals)).toBe('home');
   });
 
-  it('is not so with a coin of others, or one that a key of others can spend too', () => {
-    expect(isEveryOneOurs(payment, foreign)).toBe(false);
-    expect(isEveryOneOurs(payment, policy.script)).toBe(false);
+  it('is with others when no key of ours can spend one', () => {
+    expect(whose(payment, foreign)).toBe('with-others');
+  });
+
+  it.each([
+    ['of another account', secondPayment],
+    ['of another form of address of this account', nested.script],
+    ['that a key of others can spend too', policy.script],
+  ])('is elsewhere with one %s, whoever spends coins too', (_, script) => {
+    expect(whose(payment, script)).toBe('elsewhere');
+    expect(whose(payment, foreign, script)).toBe('elsewhere');
   });
 });

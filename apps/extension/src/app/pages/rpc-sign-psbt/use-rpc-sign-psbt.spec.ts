@@ -24,7 +24,6 @@ const mocks = vi.hoisted(() => ({
   track: vi.fn(),
   sendMessage: vi.fn(),
   useRpcSignPsbtParams: vi.fn(),
-  useDescriptorPsbtDetails: vi.fn(),
   useCryptoCurrencyMarketDataMeanAverage: vi.fn(),
   network: { mode: 'mainnet' },
   getDefaultSigningConfig: vi.fn(),
@@ -66,10 +65,6 @@ vi.mock('@app/common/request-key', () => ({ requestKeyOfPage: () => 'request-key
 
 vi.mock('@app/common/psbt/use-psbt-request-params', () => ({
   useRpcSignPsbtParams: mocks.useRpcSignPsbtParams,
-}));
-
-vi.mock('@app/features/psbt-signer/hooks/use-descriptor-psbt-details', () => ({
-  useDescriptorPsbtDetails: mocks.useDescriptorPsbtDetails,
 }));
 
 vi.mock('@app/features/psbt-signer/hooks/use-psbt-signer', () => ({
@@ -240,7 +235,6 @@ const approvedCoins: ApprovedCoin[] = [{ outpoint: `${'00'.repeat(32)}:0`, shown
 
 const transferTotals = {
   sent: { total: 20_000n, parts: { sending: 18_000n, fee: 2_000n } },
-  fee: createMoney(2_000, 'BTC'),
 };
 
 describe(useRpcSignPsbt.name, () => {
@@ -261,7 +255,6 @@ describe(useRpcSignPsbt.name, () => {
       ...browser.chrome,
       tabs: { sendMessage: mocks.sendMessage },
     });
-    mocks.useDescriptorPsbtDetails.mockReturnValue(null);
     mocks.useCryptoCurrencyMarketDataMeanAverage.mockReturnValue({
       price: createMoney(0, 'USD'),
     });
@@ -940,24 +933,12 @@ describe(useRpcSignPsbt.name, () => {
         const psbtHex = bytesToHex(buildTransferTx({ signed: false }).toPSBT());
         setRpcSignPsbtParams({ broadcast: true, psbtHex });
         mocks.signPsbt.mockResolvedValue(buildTransferTx({ signed: true }));
-        return {
-          inputs: [],
-          sent: { total: amount + fee, parts: { sending: amount, fee } },
-        };
       } else {
         const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
         setRpcSignPsbtParams({ broadcast: true, descriptor: singleSigDescriptor, psbtHex });
         mocks.signDescriptorPsbt.mockResolvedValue(buildPolicyTx(singleSigDescriptor, [1]));
-        // The policy pays two addresses.
-        mocks.useDescriptorPsbtDetails.mockReturnValue({
-          destinations: [1n, amount - 1n].map(value => ({
-            address: null,
-            value: createMoney(value, 'BTC'),
-          })),
-          fee: createMoney(fee, 'BTC'),
-        });
-        return { inputs: [] };
       }
+      return { inputs: [], sent: { total: amount + fee, parts: { sending: amount, fee } } };
     }
     /** What the page after sending is opened with. */
     function page() {
@@ -1035,24 +1016,27 @@ describe(useRpcSignPsbt.name, () => {
           })
         );
       });
-    });
 
-    test('names as the total of a policy what its addresses get, and the fee', async () => {
-      const path = 'a request with a policy';
-      const sent = given(path, { amount: 5_000n, fee: 500n, dollars: 59_273 });
-      await useRpcSignPsbt().onSignPsbt(sent);
-      expect(page().totalSpend).toBe('5\u00a0500\u00a0sats ($3.26)');
-    });
-
-    test('has no amount for a policy that gives nothing away, not even a fee', async () => {
-      const path = 'a request with a policy';
-      const nothing = given(path, { amount: 0n, fee: 0n });
-      mocks.useDescriptorPsbtDetails.mockReturnValue({
-        destinations: [],
-        fee: createMoney(0, 'BTC'),
+      test('has the total alone when that is all the window names', async () => {
+        const { inputs, sent } = given(path, { amount: 5_000n, fee: 500n, dollars: 59_273 });
+        await useRpcSignPsbt().onSignPsbt({ inputs, sent: { ...sent, parts: null } });
+        expect(page()).toEqual({
+          ...inOnePiece({
+            txValue: '5 500 sats',
+            txFiatValue: '$3.26',
+            txFiatValueSymbol: 'USD',
+            totalSpend: '5 500 sats ($3.26)',
+          }),
+          txId: 'the-txid',
+          txLink: { blockchain: 'bitcoin', txId: 'the-txid' },
+        });
       });
-      await useRpcSignPsbt().onSignPsbt(nothing);
-      expect(Object.keys(page())).toEqual(['txId', 'txLink']);
+
+      test('has no amount when the window names none', async () => {
+        const { inputs } = given(path, { amount: 5_000n, fee: 500n });
+        await useRpcSignPsbt().onSignPsbt({ inputs, sent: null });
+        expect(Object.keys(page())).toEqual(['txId', 'txLink']);
+      });
     });
   });
 });

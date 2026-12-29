@@ -300,15 +300,24 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     onCancel({ isRefused });
   }
 
+  /** HACK -- Cat21: what the page after sending names; with a descriptor it is about the policy. */
+  function amountsAfterSending() {
+    const known = { fee: satsOf(fee), isFeeKnown: review.fee === 'known' };
+    if (!descriptor) {
+      return sentAmounts({ ...known, sent: amounts.sent, coins: review.spentCoins });
+    }
+    if (!descriptorDetails) return null;
+    const { amountLeavingPolicy, signedInputIndexes } = descriptorDetails;
+    return sentAmounts({
+      ...known,
+      sent: satsOf(amountLeavingPolicy),
+      coins: signedInputIndexes.length === psbtTxInputs.length ? 'home' : 'with-others',
+    });
+  }
+
   function sign(approved: Pick<SignPsbtArgs, 'approvedCoins' | 'wait'>) {
     return onSignPsbt({
-      sent: sentAmounts({
-        sent: amounts.sent,
-        fee: satsOf(fee),
-        isFeeKnown: review.fee === 'known',
-        isEveryCoinOurs: review.isEveryCoinOurs,
-      }),
-      fee,
+      sent: amountsAfterSending(),
       inputs: psbtTxInputs,
       // HACK -- Cat21: the coins of this dialog, for the signer.
       ...approved,
