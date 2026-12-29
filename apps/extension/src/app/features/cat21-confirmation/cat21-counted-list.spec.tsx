@@ -8,6 +8,7 @@ import {
   Network,
   type SentenceCount,
   type UtxoAssetDetail,
+  assetConsentRequest,
   assetDetailOfClassification,
   classifyOutpoint,
   coinAssetLines,
@@ -88,6 +89,46 @@ describe('the list behind a count', () => {
     expect(openInNewTab.mock.calls).toEqual([[defaultCoinLink('inscription', inscriptionId(2))]]);
     expect(openInNewTab.mock.calls[0][0]).toMatch(/^https:\/\/ordpool\.space\//u);
     expect(vi.mocked(fetch).mock.calls).toEqual([]);
+  });
+
+  it('holds the whole id of an inscription that a statement shortens, and opens its page', () => {
+    const id = `${'d3'.repeat(32)}i0`;
+    const { statementDetails } = assetConsentRequest({
+      network: Network.Mainnet,
+      action: 'transfer',
+      role: 'cat-utxo',
+      outpoint: `${'ab'.repeat(32)}:0`,
+      reason: 'additional-inscriptions',
+      items: [
+        {
+          kind: 'inscription',
+          id,
+          text: `Inscription ${id}`,
+          link: { kind: 'inscription', ref: id },
+          destination: { kind: 'fee', vout: null, script: null, address: null },
+        },
+      ],
+      moreRareSats: null,
+      unchecked: null,
+      reinscription: null,
+    });
+    expect(statementDetails.map(({ text }) => text)).toEqual([
+      expect.stringContaining('Inscription d3d3d3d3…d3d3d3i0'),
+    ]);
+    render(
+      <Cat21SentenceCounts
+        counts={statementDetails.flatMap(({ counts }) => counts)}
+        linkFor={linkFor}
+        testId="probe"
+      />
+    );
+    expect(screen.getByTestId('probe-label').textContent).toBe('Inscription d3d3d3d3…d3d3d3i0');
+    const [row, ...others] = screen.getAllByTestId('probe-row');
+    expect(others).toEqual([]);
+    expect(row.textContent).toBe(`Inscription ${id}`);
+    expect(row.title).toBe(id);
+    fireEvent.click(row);
+    expect(openInNewTab.mock.calls).toEqual([[defaultCoinLink('inscription', id)]]);
   });
 
   it('shows a name from the chain as text, without the characters nobody sees', () => {

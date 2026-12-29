@@ -13,6 +13,7 @@ import {
   NBSP,
   Network,
   OrdHttpStatusError,
+  type ToldSentence,
   type UtxoClassification,
   cat21OrdKeyOfCat,
   catUtxoAssetLabel,
@@ -224,10 +225,19 @@ const ASKS_THE_OWNER_AGAIN =
   'What was confirmed has changed since, so nothing was signed. The person who owns the wallet has to confirm again: ';
 
 /** What `denial` asks to be confirmed, as an agent reads it: with plain spaces. */
+/** A statement with the whole id where the window shortens it. */
+function statementInFull({ text, counts }: ToldSentence): string {
+  return counts
+    .filter(({ items, complete }) => complete && items.length === 1)
+    .reduce(
+      (told, { label, items: [{ name }] }) => told.replace(label, keepNumbersOnOneLine(name)),
+      text
+    );
+}
 function statementsForAgent({ consentFacts }: Pick<Cat21RpcDenied, 'consentFacts'>): string {
   if (!consentFacts) throw new Error('expected something to confirm');
   return consentFacts.requests
-    .flatMap(({ statements }) => statements)
+    .flatMap(({ statementDetails }) => statementDetails.map(statementInFull))
     .join(' ')
     .replaceAll(NBSP, ' ');
 }
@@ -1411,13 +1421,16 @@ describe('Cat21RpcService.transfer', () => {
       const { request, coin } = await previewed(deps);
       expect(request.statements).toEqual([
         keepNumbersOnOneLine(
-          `I know that Inscription ${RECORDED_OTHER_SAT_INSCRIPTION_ID} goes to the recipient (${recordedTransferIntent().recipient}).`
+          `I know that Inscription 7539e40d…9b1756i0 goes to the recipient (${recordedTransferIntent().recipient}).`
         ),
         // The recorded coin begins with block 4's first sat.
         keepNumbersOnOneLine(
           `I know that the uncommon sat from block 4 goes to the recipient (${recordedTransferIntent().recipient}).`
         ),
       ]);
+      expect(request.statementDetails.map(statementInFull)[0]).toContain(
+        keepNumbersOnOneLine(`Inscription ${RECORDED_OTHER_SAT_INSCRIPTION_ID} goes to`)
+      );
       const result = await service.transfer(recordedTransferIntent(), 'popup', coin, [
         { token: request.token },
       ]);
@@ -1479,7 +1492,7 @@ describe('Cat21RpcService.transfer', () => {
         ...refused.assets.map(asset => capitalized(catUtxoAssetLabel(asset))),
         ...refused.rareSats.map(rareSatInSentence),
       ];
-      for (const statement of request.statements) {
+      for (const statement of request.statementDetails.map(statementInFull)) {
         const named = agentLabels.find(label =>
           statement.startsWith(keepNumbersOnOneLine(`I know that ${label} goes to `))
         );
