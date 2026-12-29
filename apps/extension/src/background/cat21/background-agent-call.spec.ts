@@ -3813,10 +3813,15 @@ describe('an autonomous call for a cat whose coin carries a rare sat', () => {
   const CAT21_ORD = 'https://cat21-ord.example';
   const ESPLORA = 'https://esplora.example';
   const RARE_SAT = 'the uncommon sat from block 9';
+  const SECOND_CAT_ID = parseCatId('dd'.repeat(32));
 
   interface CatCoin {
     value: number;
     satRanges: [number, number][];
+    /** The index that does not answer for the coin. */
+    silent?: string;
+    /** A second cat on it. */
+    hasSecondCat?: boolean;
   }
   /** Block 9's first sat lies 300 sats into it. */
   const ONE_RARE_SAT: CatCoin = {
@@ -3839,11 +3844,16 @@ describe('an autonomous call for a cat whose coin carries a rare sat', () => {
    * The cat's coin as the SDK's own reader finds it over the answers the SDK builds
    * from its captured ones.
    */
-  function readCatCoin(outpoint: string, { value, satRanges }: CatCoin) {
+  function readCatCoin(outpoint: string, { value, satRanges, silent, hasSecondCat }: CatCoin) {
     const { ord, cat21Ord, ...others } = builtCoinAnswers({
       outpoint,
       value,
-      cats: [{ key: cat21OrdKeyOfCat(CAT_ID), number: 7, offset: 0 }],
+      cats: [
+        { key: cat21OrdKeyOfCat(CAT_ID), number: 7, offset: 0 },
+        ...(hasSecondCat
+          ? [{ key: cat21OrdKeyOfCat(SECOND_CAT_ID), number: 30, offset: 200 }]
+          : []),
+      ],
     });
     const routes = routesForCoinAnswers(
       {
@@ -3853,11 +3863,13 @@ describe('an autonomous call for a cat whose coin carries a rare sat', () => {
       },
       { ordApiUrl: ORD, cat21OrdApiUrl: CAT21_ORD, esploraApiUrl: ESPLORA }
     );
-    vi.stubGlobal('fetch', (url: string) =>
-      Promise.resolve(
+    vi.stubGlobal('fetch', (url: string) => {
+      if (silent && url.startsWith(silent))
+        return Promise.resolve(new Response('busy', { status: 503 }));
+      return Promise.resolve(
         url in routes ? Response.json(routes[url]) : new Response('not found', { status: 404 })
-      )
-    );
+      );
+    });
     return inspectCatUtxoViaOrd(outpoint, {
       ordApiUrl: ORD,
       cat21OrdApiUrl: CAT21_ORD,
@@ -3983,6 +3995,102 @@ describe('an autonomous call for a cat whose coin carries a rare sat', () => {
       expect(refusal.detail).toContain(field);
     }
   });
+
+  /** The value and the sats of a coin with nothing but the cat. */
+  const COMMON: CatCoin = { value: 546, satRanges: [[5_000_000_100, 5_000_000_646]] };
+  interface PartRead {
+    how: string;
+    coin: CatCoin;
+    /** The cats and rare sats read on it, as the refusal lists them. */
+    cats: string[];
+    rareSats: number;
+    /** What the statement names beside the cat; null when nothing was read. */
+    read: string | null;
+  }
+  const partReads: PartRead[] = [
+    {
+      how: 'ord is silent, only the cat is read',
+      coin: { ...COMMON, silent: ORD },
+      cats: [CAT_ID],
+      rareSats: 0,
+      read: null,
+    },
+    {
+      how: 'ord is silent, a second cat is read',
+      coin: { ...COMMON, silent: ORD, hasSecondCat: true },
+      cats: [CAT_ID, SECOND_CAT_ID],
+      rareSats: 0,
+      read: 'Cat #30',
+    },
+    {
+      how: 'the cat index is silent, a rare sat is read',
+      coin: { ...ONE_RARE_SAT, silent: CAT21_ORD },
+      cats: [],
+      rareSats: 1,
+      read: RARE_SAT,
+    },
+    {
+      how: 'the cat index is silent, more rare sats than a scan lists',
+      coin: { ...MORE_THAN_LISTED, silent: CAT21_ORD },
+      cats: [],
+      rareSats: 1_000,
+      read: 'more than 1 000 rare sats',
+    },
+  ];
+  const partReadCalls = partReads.flatMap(part =>
+    calls.map(([name, call, where]) => ({ name, call, where, ...part }))
+  );
+  it.each(partReadCalls)(
+    '$name of a coin read in part, $how: refused with what was read, nothing signed, sent or booked',
+    async ({ name, call, where, coin, cats, rareSats, read }) => {
+      const refusal = await refusalOf(call(coin.value), coin);
+      expect(refusal).toMatchObject({
+        reason: 'cat-utxo-refused',
+        catUtxoRefused: {
+          reason: 'content-unknown',
+          unknownCause: { kind: 'http-status', status: 503 },
+          moreRareSats: rareSats === 1_000,
+        },
+      });
+      const { assets, rareSats: listed } = refusal.catUtxoRefused ?? {};
+      expect(assets?.map(asset => asset.kind === 'cat' && asset.catId)).toEqual(cats);
+      expect(listed).toHaveLength(rareSats);
+
+      // What the person finds beside the box, word for word.
+      const [request, ...others] = refusal.consentFacts?.requests ?? [];
+      expect(others).toEqual([]);
+      const isCatUnread = name === 'a transfer' && cats.length === 0;
+      const rest = `could not be checked${isCatUnread ? ', so the cat may not be on it,' : ','} and `;
+      const [statement] = request.statements;
+      expect(statement).toContain(
+        keepNumbersOnOneLine(
+          read
+            ? `I know that this coin carries ${read}, that the rest of its contents ${rest}that `
+            : `I know that the contents of this coin ${rest}whatever is on it `
+        )
+      );
+      expect(statement).toContain(`${where} (`);
+      expect(keepNumbersOnOneLine(refusal.detail ?? '')).toContain(statement);
+      expect(refusal.detail).not.toContain('confirm below');
+    }
+  );
+
+  it.each(partReadCalls)(
+    '$name of a coin read in part, $how: no field of the request confirms it',
+    async ({ call, coin }) => {
+      const { type, payload } = call(coin.value);
+      const { consentFacts } = await refusalOf({ type, payload }, coin);
+      const [request] = consentFacts?.requests ?? [];
+      if (!request) throw new Error('expected the refusal to carry what has to be confirmed');
+      for (const field of ['assetConsents', 'consents', 'assetConsentRequests', 'requests']) {
+        const refusal = await refusalOf(
+          { type, payload: { ...payload, [field]: [{ token: request.token }] } },
+          coin
+        );
+        expect(refusal.detail).toContain(field);
+      }
+    }
+  );
 });
 
 describe('an autonomous call for a cat whose coin the indexes do not tell about', () => {
@@ -4031,9 +4139,4 @@ describe('an autonomous call for a cat whose coin the indexes do not tell about'
     expect(JSON.stringify(result)).not.toContain('confirm below');
     expect(broadcast).not.toHaveBeenCalled();
   });
-});
-
-describe('an autonomous call for a cat whose coin could only partly be read', () => {
-  it.todo('is refused with everything that was read, and signs, sends and books nothing');
-  it.todo('is told what a person has to confirm, and no field of the request confirms it');
 });

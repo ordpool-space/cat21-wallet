@@ -6415,7 +6415,9 @@ describe('every error and every code of the SDK has a decision here', () => {
       says: outcomeUnknownText.line,
     },
     // No action of this wallet ends with one of these: they belong to a wallet beside a
-    // page, to a pasted transaction, to a watched key, or a port answers them before.
+    // page, to a pasted transaction, to a watched key, to an inscription that cannot be
+    // finished, or a port answers them before.
+    AmountBackError: { error: new sdk.AmountBackError('Any words.', 'any words'), says: GENERAL },
     BroadcastNotSentError: { error: new sdk.BroadcastNotSentError(null), says: GENERAL },
     CoinSpentUnsureError: {
       error: new sdk.CoinSpentUnsureError('mint', 'any words'),
