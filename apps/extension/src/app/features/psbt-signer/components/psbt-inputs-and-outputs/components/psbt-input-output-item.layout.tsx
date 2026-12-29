@@ -31,7 +31,7 @@ export function PsbtInputOutputItemLayout({
       has its own line. The address gets the room first, up to its one line. Upstream:
       <HStack alignItems="center" justifyContent="space-between">
         <Flex alignItems="center"> */}
-      <HStack alignItems="center" flexWrap="wrap" justifyContent="space-between">
+      <HStack alignItems="center" justifyContent="space-between">
         <Flex alignItems="center" width="min-content" maxWidth="max-content" flexGrow={1000}>
           <styled.span mr="space.02" textStyle="caption.01">
             {address}
