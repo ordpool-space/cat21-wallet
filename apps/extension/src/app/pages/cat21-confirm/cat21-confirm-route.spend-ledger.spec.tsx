@@ -6117,7 +6117,10 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
     30_000
   );
 
+  it.todo('a transfer to the own ordinals address: no box, and the click signs');
   describe('a mint paid by a coin read in part', () => {
+    it.todo('all was read but where the inscription sits: the tick claims nothing more');
+    it.todo('the silent index answers at the click: nothing is signed, a new empty box names it');
     /** Picks the coin in the list, which stands open while no coin is recommended. */
     async function pick(txid: string) {
       const rows = await screen.findAllByTestId('cat21-funding-picker-row', undefined, SETTLED);
