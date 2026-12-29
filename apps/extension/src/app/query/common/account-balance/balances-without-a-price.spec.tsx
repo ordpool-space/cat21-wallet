@@ -644,6 +644,26 @@ describe('why the coins could not be read', () => {
     expect(shown.current).toEqual({});
   });
 
+  it('is not that of another network, which failed before and is read again', async () => {
+    serve({ coins: () => Promise.reject(new Error(`${settingsOf.networkId}: HTTP 503`)) });
+    function wrapper({ children }: { children: ReactNode }) {
+      return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    }
+    settingsOf.networkId = 'testnet4';
+    renderHook(useReasons, { wrapper });
+    await pass();
+    settingsOf.networkId = 'mainnet';
+    const { result, rerender } = renderHook(useReasons, { wrapper });
+    await pass(20_000);
+    expect(result.current).toEqual(why);
+    serve({ coins: never });
+    await pass(10_000);
+    settingsOf.networkId = 'testnet4';
+    rerender();
+    await pass();
+    expect(Object.values(result.current)).not.toContain(why.row);
+  });
+
   it('is not that of another network', async () => {
     serve({ coins: () => Promise.reject(new Error('mainnet: HTTP 503')) });
     const { result, rerender } = renderHook(useReasons, {
