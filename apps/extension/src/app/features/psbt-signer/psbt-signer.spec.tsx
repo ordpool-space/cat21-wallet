@@ -1274,7 +1274,8 @@ describe('the amounts on the page after a signPsbt with broadcast', () => {
       paid.map(([script, value]) => ({ script, amount: value }))
     );
     spent.forEach(([script], index) => {
-      const key = signedBefore.get(script);
+      const key =
+        descriptor && script === payment ? segwitKey.privateKey : signedBefore.get(script);
       if (!key) return;
       tx.signIdx(key, index);
       tx.finalizeIdx(index);
@@ -1449,8 +1450,20 @@ describe('the amounts on the page after a signPsbt with broadcast', () => {
       expect(await pageAfter(spent, paid, { descriptor })).toEqual({});
     });
 
-    it.todo('are not there when a coin of this account is spent too');
-    it.todo('are not there when a coin of another account is spent too');
+    it.each([
+      ['this account', payment],
+      ['another account', secondAccount],
+    ])('are not there when a coin of %s is spent too', async (_, ours) => {
+      const spent: Coin[] = [
+        [locked, 10_000n],
+        [ours, 100_000n],
+      ];
+      const paid: Coin[] = [
+        [others, 105_000n],
+        [locked, 4_500n],
+      ];
+      expect(await pageAfter(spent, paid, { descriptor })).toEqual({});
+    });
 
     it.each([
       ['of the policy', txid],
