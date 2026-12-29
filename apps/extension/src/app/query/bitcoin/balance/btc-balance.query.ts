@@ -15,6 +15,7 @@ import type { AccountRequest, BtcAccountBalanceWithoutQuote } from '@leather.io/
 import { baseCurrencyAmountInQuote } from '@leather.io/utils';
 
 import { useKeptFailures } from '@app/common/hooks/use-kept-failures';
+import { useLastFailure } from '@app/common/hooks/use-last-failure';
 import { useUserSettings } from '@app/hooks/use-user-settings';
 import { balanceQueryOptionsWithRefetch } from '@app/query/common/balance-query-options';
 import { useBtcPrice } from '@app/query/common/market-data/market-data.hooks';
@@ -34,10 +35,10 @@ export function useGetBtcAccountBalanceQuery(request: AccountRequest) {
    while the price service is down. */
 export function useGetBtcAccountBalanceWithoutQuoteQuery(request: AccountRequest) {
   const settings = useUserSettings();
-  return useQuery({
-    ...createBtcBalanceWithoutQuoteQueryConfig(request, settings),
-    ...balanceQueryOptionsWithRefetch,
-  });
+  const config = createBtcBalanceWithoutQuoteQueryConfig(request, settings);
+  const query = useQuery({ ...config, ...balanceQueryOptionsWithRefetch });
+  const lastFailure = useLastFailure(config.queryKey, query.error);
+  return { ...query, lastFailure };
 }
 
 /** HACK -- Cat21: a BTC balance with its value in dollars, which is `null` without a price. */
@@ -54,6 +55,7 @@ interface BtcBalanceRead {
   isError: boolean;
   error: Error | null;
   errorUpdateCount: number;
+  lastFailure?: Error | null;
 }
 
 /**
