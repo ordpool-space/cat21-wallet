@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@tests/unit/jsdom-bytes';
-// Without it the window has no wallet and signs nothing.
+// Without it the window has not read what is stored, and signs nothing.
 import '@tests/unit/window-reads-wallet';
 
 import type { ReactNode } from 'react';

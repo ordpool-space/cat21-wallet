@@ -1,3 +1,2 @@
-// The store reads the stored wallet when it loads. A window without that read has no wallet
-// of its own and signs nothing.
+// The store reads what is stored when it loads. A window without that read signs nothing.
 import '@app/store';
