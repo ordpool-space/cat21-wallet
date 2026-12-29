@@ -1,11 +1,15 @@
 import { useMemo } from 'react';
 import { Outlet } from 'react-router';
 
+import { Box } from 'leather-styles/jsx';
 import uniqby from 'lodash.uniqby';
 
 import { LoadingSpinner } from '@app/components/loading-spinner';
 import { useBitcoinPendingTransactions } from '@app/query/bitcoin/address/transactions-by-address.hooks';
-import { useGetBitcoinTransactionsByAddressListQuery } from '@app/query/bitcoin/address/transactions-by-address.query';
+import {
+  useBitcoinTransactionsFailure,
+  useGetBitcoinTransactionsByAddressListQuery,
+} from '@app/query/bitcoin/address/transactions-by-address.query';
 import { isFirstReadRunning } from '@app/services/fetch-state';
 import {
   useHasCurrentBitcoinAccount,
@@ -15,6 +19,7 @@ import { useCurrentAccountNativeSegwitIndexZeroPayer } from '@app/store/accounts
 
 import { convertBitcoinTxsToListType } from './activity-list.utils';
 import { ActivityEmpty } from './components/activity-empty';
+import { ActivityUnavailable } from './components/activity-unavailable';
 import { PendingTransactionList } from './components/pending-transaction-list/pending-transaction-list';
 import { ActivityListTabWrapper } from './components/tab-wrapper';
 import { TransactionList } from './components/transaction-list/transaction-list';
@@ -69,7 +74,18 @@ export function ActivityListLegacy() {
   /* HACK -- Cat21: Upstream:
   const isLoading = isLoadingNsBitcoinTransactions || isLoadingTrBitcoinTransactions;
   */
-  const isLoading = isFirstReadRunning(nsQuery) || isFirstReadRunning(trQuery);
+  const nsFailure = useBitcoinTransactionsFailure(nsBitcoinAddress, nsQuery);
+  const trFailure = useBitcoinTransactionsFailure(trBitcoinAddress, trQuery);
+  const isLoading =
+    (!nsFailure && isFirstReadRunning(nsQuery)) || (!trFailure && isFirstReadRunning(trQuery));
+
+  /* HACK -- Cat21: an address of the account whose transactions are not known. Without a
+     connection there is no failure to name. */
+  const isUnavailable =
+    (nsBitcoinAddress !== '' && !nsQuery.data) || (trBitcoinAddress !== '' && !trQuery.data);
+  const unavailable = isUnavailable && (
+    <ActivityUnavailable errorMessage={(nsFailure ?? trFailure)?.message ?? ''} />
+  );
 
   const transactionListBitcoinTxs = useMemo(() => {
     return convertBitcoinTxsToListType(
@@ -91,7 +107,8 @@ export function ActivityListLegacy() {
       </ActivityListTabWrapper>
     );
 
-  if (!hasTxs)
+  // HACK -- Cat21: a history that could not be read is not an empty one. Upstream: if (!hasTxs)
+  if (!hasTxs && !unavailable)
     return (
       <ActivityListTabWrapper padContent>
         <ActivityEmpty />
@@ -102,6 +119,8 @@ export function ActivityListLegacy() {
   return (
     <>
       <ActivityListTabWrapper>
+        {/* HACK -- Cat21: says so when the list lacks what could not be read. */}
+        {unavailable && <Box pb="space.05">{unavailable}</Box>}
         {hasPendingTransactions && (
           <PendingTransactionList bitcoinTxs={hasBitcoinAccounts ? bitcoinPendingTxs : []} />
         )}
