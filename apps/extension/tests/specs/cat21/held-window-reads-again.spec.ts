@@ -223,7 +223,7 @@ test("an accepted bid with a runestone while ord does not answer for the cat's c
 
   // Only an agent asks to accept a bid, and the service worker opens this window for it.
   const confirmPage = await stashAcceptedBid(page, 'held-bid', cat, RUNESTONE);
-  const [worker] = context.serviceWorkers();
+  const worker = context.serviceWorkers().at(0) ?? (await context.waitForEvent('serviceworker'));
   const opened = context.waitForEvent('page');
   await worker.evaluate(
     url => chrome.windows.create({ url, type: 'popup', width: 390, height: 756, focused: true }),

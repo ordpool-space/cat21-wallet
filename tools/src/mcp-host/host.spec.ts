@@ -239,6 +239,15 @@ describe('MCP host request handler', () => {
     }
   });
 
+  it('tells an agent on every mutating tool where the whole inscription id is', () => {
+    for (const name of CAT21_MUTATING_TOOLS) {
+      const tool = CAT21_MCP_TOOLS.find(t => t.name === name);
+      expect(tool?.description).toContain(
+        'Where a statement shortens an inscription id, statementDetails has the whole one, in counts[].items[].id.'
+      );
+    }
+  });
+
   it('tells an agent on every mutating tool where the assets behind a count are', () => {
     for (const name of CAT21_MUTATING_TOOLS) {
       const tool = CAT21_MCP_TOOLS.find(t => t.name === name);

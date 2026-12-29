@@ -224,7 +224,6 @@ const ASKS_TO_READ_AGAIN =
 const ASKS_THE_OWNER_AGAIN =
   'What was confirmed has changed since, so nothing was signed. The person who owns the wallet has to confirm again: ';
 
-/** What `denial` asks to be confirmed, as an agent reads it: with plain spaces. */
 /** A statement with the whole id where the window shortens it. */
 function statementInFull({ text, counts }: ToldSentence): string {
   return counts
@@ -234,6 +233,7 @@ function statementInFull({ text, counts }: ToldSentence): string {
       text
     );
 }
+/** What `denial` asks to be confirmed, as an agent reads it: with plain spaces. */
 function statementsForAgent({ consentFacts }: Pick<Cat21RpcDenied, 'consentFacts'>): string {
   if (!consentFacts) throw new Error('expected something to confirm');
   return consentFacts.requests

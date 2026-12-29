@@ -201,7 +201,9 @@ The text of each mutating call's answer is the JSON of the whole result, one of:
   facts the dialog shows), `consentFacts: { code, userMessage, requests }` on
   every refusal a person's confirmation lifts (a cat coin's transfer or accept,
   a mint's landing: the requests the dialog shows, statements word for word,
-  which only a person in the wallet confirms), `detailCounts` (every asset
+  which only a person in the wallet confirms; a statement shortens an
+  inscription id, and `statementDetails[].counts[].items[].id` has the whole
+  one), `detailCounts` (every asset
   behind a count in `detail`, such as "12 inscriptions", in the dialog's
   order), and `broadcastNotSent`. A
   `broadcast-failed` denial carries `broadcastNotSent: { retryAfterSeconds }`

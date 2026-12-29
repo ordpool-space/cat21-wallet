@@ -6425,6 +6425,24 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
       30_000
     );
 
+    it('the ticked coin is gone at the click: nothing is signed, no tick is left, and another coin pays', async () => {
+      paying = { ...paying, cat21Ord: 'busy' };
+      await open({}, [CLEAN, OTHER_COIN]);
+      await openTheList();
+      await pick(CLEAN.txid);
+      await tick(await expectOneEmptyBox([UNREAD_REST]));
+      mocks.coins = [OTHER_COIN];
+      fireEvent.click(approve());
+      await waitFor(
+        () => expect(screen.queryAllByTestId('cat21-asset-consent-checkbox')).toEqual([]),
+        SETTLED
+      );
+      await everythingButTheLedgerIn();
+      expectNothingDone();
+      await waitFor(() => expect(isHeld()).toBe(false), SETTLED);
+      await expectSignsOnClick();
+    }, 30_000);
+
     it('more rare sats than listed: no box, nothing is signed, and another coin pays', async () => {
       paying = { ...paying, cat21Ord: 'busy', satRanges: uncommon(1_100, CLEAN.value) };
       await open({}, [CLEAN, OTHER_COIN]);
