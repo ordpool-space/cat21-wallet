@@ -50,7 +50,7 @@
     "bignumber.js": "9.1.2",
     "inversify": "7.1.0",
     "openapi-fetch": "0.13.5",
-    "ordpool-sdk": "github:ordpool-space/ordpool-sdk#6f00bc4aca956f2dbd3eaee0d20035aa04c2fea5",
+    "ordpool-sdk": "github:ordpool-space/ordpool-sdk#9eaec2170f6a43e21e251185ef3ca19aee65509e",
     "p-queue": "8.1.1",
     "reflect-metadata": "0.2.2",
     "remeda": "2.21.2",
