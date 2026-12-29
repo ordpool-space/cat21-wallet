@@ -146,6 +146,12 @@ interface Cat21RpcBroadcastSuccess {
    * goes along, too.
    */
   catUtxoAssets?: CatUtxoAsset[];
+  /**
+   * Set only when the coin could not be read completely: there may have been more on it
+   * than `catUtxoAssets` lists. A bid has no such field, because a bid on a coin that
+   * could not be read completely is refused.
+   */
+  catUtxoReadInPart?: true;
 }
 
 /**

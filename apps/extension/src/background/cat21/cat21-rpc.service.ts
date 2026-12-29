@@ -16,6 +16,7 @@ import {
   Cat21OperationGateConfig,
   Cat21TransferCatInput,
   type CatId,
+  type CatUtxoAsset,
   type CatUtxoContent,
   type CatUtxoContentPort,
   CatUtxoRefusedError,
@@ -676,7 +677,7 @@ export class Cat21RpcService {
         kind: 'broadcast',
         txid: out.txid,
         channel: out.channel,
-        catUtxoAssets: out.catUtxoContent.assets,
+        ...movedWithTheCat(out.catUtxoContent),
       },
     };
   }
@@ -909,7 +910,7 @@ export class Cat21RpcService {
       },
     });
     if (!result.ok || result.value.kind !== 'broadcast') return result;
-    return { ok: true, value: { ...result.value, catUtxoAssets: catUtxoContent.assets } };
+    return { ok: true, value: { ...result.value, ...movedWithTheCat(catUtxoContent) } };
   }
 
   /**
@@ -1642,6 +1643,18 @@ function bundleUnknownDetail(bundle: {
       return unhandled;
     }
   }
+}
+
+/**
+ * What a success answer says of the cat's coin. The SDK reports a coin that it could
+ * not read to the end as not indexed, also after a person confirmed it.
+ */
+function movedWithTheCat({ assets, indexed }: CatUtxoContent): {
+  catUtxoAssets: CatUtxoAsset[];
+  catUtxoReadInPart?: true;
+} {
+  if (indexed) return { catUtxoAssets: assets };
+  return { catUtxoAssets: assets, catUtxoReadInPart: true };
 }
 
 /**
