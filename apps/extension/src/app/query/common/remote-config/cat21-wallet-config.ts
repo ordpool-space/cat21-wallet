@@ -25,7 +25,7 @@ interface Cat21WalletConfigExtras {
  *
  * - BTC send and Bitcoin on.
  * - No in-app messages, no promo cards.
- * - The wallet has no Stacks, so sBTC, its sponsorships and swaps are off,
+ * - The wallet offers no Stacks, so sBTC, its sponsorships and swaps are off,
  *   and no sBTC contract or Emily API is named.
  * - The spam filter's whitelist is the one Leather's config carries
  *   (`config/wallet-config.json`), token names the filter would otherwise hide.

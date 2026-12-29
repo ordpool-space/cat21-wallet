@@ -61,9 +61,6 @@ import {
   getTaprootMainnetAddress,
   getTaprootMainnetAddressFromMnemonic,
 } from '../accounts/blockchain/bitcoin/taproot-account.hooks';
-/* HACK -- Cat21: Stacks off in cat21-wallet; used only by the Stacks restore checks.
-import { getStacksAddressByIndex } from '../accounts/blockchain/stacks/stacks-keychain';
-*/
 import { stxChainSlice } from '../chains/stx-chain.slice';
 import { selectActiveWalletKey } from '../in-memory-key/in-memory-key.selectors';
 import { inMemoryKeySlice } from '../in-memory-key/in-memory-key.slice';

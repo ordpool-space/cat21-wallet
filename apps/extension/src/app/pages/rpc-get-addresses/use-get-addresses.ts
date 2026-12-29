@@ -1,5 +1,4 @@
 import { bytesToHex } from '@stacks/common';
-import { z } from 'zod';
 
 /* HACK -- Cat21: no account descriptor in the answer (see useGetDescriptors below).
 import { ecdsaPublicKeyToSchnorr, encodeExtendedPublicKeyForNetwork } from '@leather.io/bitcoin';
@@ -16,7 +15,6 @@ import {
   createRpcErrorResponse,
   createRpcSuccessResponse,
   getAddresses,
-  stxGetAddresses,
 } from '@leather.io/rpc';
 
 import { logger } from '@shared/logger';
@@ -52,10 +50,8 @@ import { useCurrentAccountTaprootPayer } from '@app/store/accounts/blockchain/bi
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 */
 
-// We reuse this flow for both of these requests, so here we make a union of two
-// possible requests
-const getAddressesRequests = z.union([getAddresses.request, stxGetAddresses.request]);
-const { decode } = createRequestEncoder(getAddressesRequests);
+// HACK -- Cat21: no request asks for Stacks addresses.
+const { decode } = createRequestEncoder(getAddresses.request);
 
 function useGetAddressesParams() {
   const { documentId, tabId, origin } = useRpcRequestParams();

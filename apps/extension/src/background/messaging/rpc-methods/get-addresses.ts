@@ -1,4 +1,4 @@
-import { type RpcRequest, encodeBase64Json, getAddresses, stxGetAddresses } from '@leather.io/rpc';
+import { type RpcRequest, encodeBase64Json, getAddresses } from '@leather.io/rpc';
 
 import { RouteUrls } from '@shared/route-urls';
 
@@ -11,9 +11,10 @@ import {
 } from '../rpc-request-utils';
 
 /* HACK -- Cat21: carries the requesting document's documentId (upstream 2fd3af365 carries the
- * frameId) so the answer reaches only that document, not every frame of the tab. */
+ * frameId) so the answer reaches only that document, not every frame of the tab. No request asks
+ * for Stacks addresses. */
 async function sharedGetAddressesHandler(
-  request: RpcRequest<typeof getAddresses> | RpcRequest<typeof stxGetAddresses>,
+  request: RpcRequest<typeof getAddresses>,
   port: chrome.runtime.Port
 ) {
   const { documentId, origin, urlParams, tabId } = createConnectingAppMetadataSearchParams(port, [
@@ -42,13 +43,5 @@ async function sharedGetAddressesHandler(
 
 export const getAddressesHandler = defineRpcRequestHandler(
   getAddresses.method,
-  sharedGetAddressesHandler
-);
-
-// HACK -- Cat21: removed `export` (upstream Stacks/Ledger/Network/Swap surface unrouted by ADR-1 BTC-L1-only scope). HARD RULE #5 — restore on consumer wire-up.
-// @ts-expect-error TS6133 -- HACK keeps declaration alive; remove with the `export` restore.
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- HACK companion to the @ts-expect-error above.
-const stxGetAddressesHandler = defineRpcRequestHandler(
-  stxGetAddresses.method,
   sharedGetAddressesHandler
 );
