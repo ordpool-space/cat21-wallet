@@ -3197,12 +3197,35 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
   it('the balance and the service worker take the BTC price from the same ordpool source', () => {
     const service = read(join(REPO_ROOT, 'packages/services/src/market/market-data.service.ts'));
     expect(service.match(/await fetchOrdpoolPrices\(\)/g)).toHaveLength(2);
-    expect(code('src/background/monitors/address-monitors/bitcoin-transaction-monitor.ts')).toMatch(
-      /fetchOrdpoolPrices\(\)\s*\.then\(prices =>\s*sendNotification\(title, `\$\{text\} \(\$\$\{\(btcValue \* prices\.USD\)\.toFixed\(2\)\}\)`\)/
+    const monitor = code('src/background/monitors/address-monitors/bitcoin-transaction-monitor.ts');
+    expect(monitor).toMatch(
+      /fetchOrdpoolPrices\(\)\s*\.then\(prices => ` \(\$\$\{\(btcValue \* prices\.USD\)\.toFixed\(2\)\}\)`\)/
+    );
+    expect(monitor).toMatch(
+      /\.then\(dollars => sendNotification\(title, text, `\$\{btcValue\} BTC\$\{dollars\}`\)\)/
     );
     expect(
       code('src/background/monitors/address-monitors/bitcoin-transaction-monitor.ts')
     ).not.toContain('readMempooWsBtcPriceUsd');
+  });
+
+  it('one place shows notifications, and it asks whether amounts are hidden', () => {
+    const calls = findFiles([join(EXTENSION_ROOT, 'src')], SOURCE_EXTS)
+      .filter(file => !/\.spec\.tsx?$/u.test(file))
+      .flatMap(file =>
+        Array.from(
+          liveCode(read(file)).matchAll(
+            /\bchrome\??\.notifications\b[^(]*\(|\bshowNotification\(|\bnew Notification\(/gu
+          ),
+          ([call]) => `${relative(EXTENSION_ROOT, file)}: ${call}`
+        )
+      );
+    expect(calls).toEqual([
+      'src/background/monitors/address-monitors/bitcoin-transaction-monitor.ts: chrome.notifications.create(',
+    ]);
+    expect(code('src/background/monitors/address-monitors/bitcoin-transaction-monitor.ts')).toMatch(
+      /const message = `\$\{text\} \$\{\(await areAmountsHidden\(\)\) \? 'bitcoin' : amount\}`;/
+    );
   });
 
   it('the wallet config is bundled: nothing is fetched from Leather’s GitHub', () => {
@@ -5107,9 +5130,11 @@ describe('a window writes only the wallet it was opened with', () => {
       'background/cat21/stored-root.ts',
     ]);
     expect(filesWith(/new StateUnreadableError\(/u)).toEqual(['background/cat21/stored-root.ts']);
-    // The site's: the connection read before a window opens.
+    // The site's: the connection read before a window opens. The monitor reads the setting to
+    // hide amounts, and says neither sentence.
     expect(filesWith(/\bgetRootState\(/u)).toEqual([
       'background/messaging/connected-sites.ts',
+      'background/monitors/address-monitors/bitcoin-transaction-monitor.ts',
       'shared/storage/get-root-state.ts',
     ]);
     expect(filesWith(/\bconnectionOf\(/u)).toEqual([

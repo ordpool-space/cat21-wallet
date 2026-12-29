@@ -9,6 +9,8 @@ import { isDefined } from '@leather.io/utils';
 import { DEBUG_TX_MONITOR } from '@shared/environment';
 import { logger } from '@shared/logger';
 import { recordMonitorSocket, startMonitorSocketLog } from '@shared/monitor-socket-log';
+// HACK -- Cat21: whether the person hides amounts.
+import { RootStateUnreadableError, getRootState } from '@shared/storage/get-root-state';
 
 import type { AddressMonitor, MonitoredAddress } from '../address-monitor';
 /* HACK -- Cat21: `MempoolWsBtcPrice` and `readMempooWsBtcPriceUsd` served
@@ -303,7 +305,8 @@ export function createBitcoinTransactionMonitor(addresses: MonitoredAddress[]): 
 
         /* HACK -- Cat21: the price is read when the notification goes out (one
            shared answer a minute), and without one the dollar part is left
-           out rather than shown as $0.00. Upstream:
+           out rather than shown as $0.00. The amount goes apart from the text, see
+           `sendNotification`. Upstream:
         if (result.satValue > 0) {
           const btcValue = result.satValue / 100_000_000;
           const usdValue = btcValue * _btcPriceUsd;
@@ -316,15 +319,15 @@ export function createBitcoinTransactionMonitor(addresses: MonitoredAddress[]): 
         if (result.satValue > 0) {
           const btcValue = result.satValue / 100_000_000;
           const title = `You ${result.isSender ? 'sent' : 'received'} Bitcoin!`;
-          const text = `Account ${address.accountIndex + 1} ${result.isSender ? 'sent' : 'received'} ${btcValue} BTC`;
+          const text = `Account ${address.accountIndex + 1} ${result.isSender ? 'sent' : 'received'}`;
           fetchOrdpoolPrices()
-            .then(prices =>
-              sendNotification(title, `${text} ($${(btcValue * prices.USD).toFixed(2)})`)
-            )
+            .then(prices => ` ($${(btcValue * prices.USD).toFixed(2)})`)
             .catch((e: unknown) => {
               logTxMonitorEvent('Unable to fetch BTC price, ', e);
-              sendNotification(title, text);
-            });
+              return '';
+            })
+            .then(dollars => sendNotification(title, text, `${btcValue} BTC${dollars}`))
+            .catch((e: unknown) => logger.error('Unable to show a notification, ', e));
         }
       }
     } catch (e) {
@@ -332,7 +335,26 @@ export function createBitcoinTransactionMonitor(addresses: MonitoredAddress[]): 
     }
   }
 
+  /* HACK -- Cat21: a notification stands outside the wallet, where others can read it. The
+     setting counts as it is when the notification appears; one that cannot be read hides the
+     amount. The log names the kind of error alone, never what is stored. */
+  async function areAmountsHidden() {
+    try {
+      const root = await getRootState();
+      if (root === null) throw new RootStateUnreadableError();
+      return root.settings.isPrivateMode ?? false;
+    } catch (e) {
+      const kind = e instanceof Error ? e.name : typeof e;
+      logger.error('Unable to read whether amounts are hidden, ', kind);
+      return true;
+    }
+  }
+
+  /* HACK -- Cat21: names the amount only while amounts are shown. Upstream:
   function sendNotification(title: string, message: string) {
+  */
+  async function sendNotification(title: string, text: string, amount: string) {
+    const message = `${text} ${(await areAmountsHidden()) ? 'bitcoin' : amount}`;
     const iconUrl = chrome.runtime.getURL('assets/icons/cat21-icon-128.png');
     chrome.notifications.create({
       type: 'basic',
