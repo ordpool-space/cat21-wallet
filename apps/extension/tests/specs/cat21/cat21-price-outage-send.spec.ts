@@ -3,6 +3,7 @@ import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { CoreAssetSelectors } from '@tests/selectors/mocked-tokens.selectors';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
+import { TokenDetailsSelectors } from '@tests/selectors/token-details.selectors';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -102,5 +103,40 @@ test.describe('A BTC price outage', () => {
     await page.screenshot({ path: path.join(OUT_DIR, 'preis-unbekannt-auswahl-nachher.png') });
     await sendPage.selectBtcAndGoToSendForm();
     expect(failedPriceReads).toBeGreaterThan(0);
+  });
+
+  test('leaves the page of bitcoin with its balance and its history in BTC', async ({
+    context,
+    page,
+    extensionId,
+    homePage,
+    onboardingPage,
+  }) => {
+    let failedPriceReads = 0;
+    await context.route('**/api/v1/prices', route => {
+      failedPriceReads += 1;
+      return route.fulfill({ status: 503, body: 'unavailable' });
+    });
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInWithTestAccount(extensionId);
+    await page.setViewportSize({ width: 390, height: 1400 });
+    await homePage.assetList.getByTestId(CoreAssetSelectors.BtcAsset).click();
+
+    const overview = page.getByTestId(TokenDetailsSelectors.TokenOverviewAmount);
+    await expect(overview).toHaveText(/^[\d.]+ BTC$/u, { timeout: 20_000 });
+    await expect(page.getByTestId(TokenDetailsSelectors.TokenDetailsName)).toBeVisible();
+    await expect(page.getByTestId(TokenDetailsSelectors.TokenOverviewFiatAmount)).toHaveCount(0);
+    await expect(page.getByTestId(TokenDetailsSelectors.TokenDetailsPrice)).toHaveCount(0);
+    await expect(page.getByTestId(TokenDetailsSelectors.TokenDetailsPriceChange)).toHaveCount(0);
+    await expect(page.getByText('Activity', { exact: true }).last()).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.getByText('Activity unavailable')).toHaveCount(0);
+    await expect(page.getByText(/^[+\u2212] [\d.]+\sBTC$/u).first()).toBeVisible();
+    await expect(page.getByText('$')).toHaveCount(0);
+    expect(failedPriceReads).toBeGreaterThan(0);
+    await page.screenshot({ path: path.join(OUT_DIR, 'preis-unbekannt-bitcoin-nachher.png') });
   });
 });
