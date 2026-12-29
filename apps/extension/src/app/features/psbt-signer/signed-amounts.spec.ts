@@ -1250,13 +1250,16 @@ describe('an asset on a coin, by the sighash type of its signature', () => {
 });
 
 describe('whose coins are spent', () => {
-  function whose(...scripts: Uint8Array[]) {
+  function whoseWith(policyInputs: number[] | undefined, ...scripts: Uint8Array[]) {
     const { plan, tx } = requestOf(
       scripts.map(script => spend(script, 1_000n)),
       [{ script: foreign, amount: 900n }],
       [0]
     );
-    return whoseCoins({ plan, inputs: getPsbtTxInputs(tx), wallet, addressOf });
+    return whoseCoins({ plan, inputs: getPsbtTxInputs(tx), wallet, addressOf, policyInputs });
+  }
+  function whose(...scripts: Uint8Array[]) {
+    return whoseWith(undefined, ...scripts);
   }
 
   it('is home alone with coins of the payment and ordinals address', () => {
@@ -1275,5 +1278,23 @@ describe('whose coins are spent', () => {
   ])('is elsewhere with one %s, whoever spends coins too', (_, script) => {
     expect(whose(payment, script)).toBe('elsewhere');
     expect(whose(payment, foreign, script)).toBe('elsewhere');
+  });
+
+  it('is home alone when the policy of the request locks every one', () => {
+    expect(whoseWith([0, 1], policy.script, policy.script)).toBe('home');
+  });
+
+  it('is with others when no key of ours can spend the one the policy does not lock', () => {
+    expect(whoseWith([0], policy.script, foreign)).toBe('with-others');
+  });
+
+  it.each([
+    ['of the payment address', payment],
+    ['of the ordinals address', ordinals],
+    ['of another account', secondPayment],
+    ['that a key of others can spend too', policy.script],
+  ])('is elsewhere with one %s that the policy does not lock', (_, script) => {
+    expect(whoseWith([0], policy.script, script)).toBe('elsewhere');
+    expect(whoseWith([0], policy.script, foreign, script)).toBe('elsewhere');
   });
 });

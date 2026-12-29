@@ -302,16 +302,12 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
 
   /** HACK -- Cat21: what the page after sending names; with a descriptor it is about the policy. */
   function amountsAfterSending() {
-    const known = { fee: satsOf(fee), isFeeKnown: review.fee === 'known' };
-    if (!descriptor) {
-      return sentAmounts({ ...known, sent: amounts.sent, coins: review.spentCoins });
-    }
-    if (!descriptorDetails) return null;
-    const { amountLeavingPolicy, signedInputIndexes } = descriptorDetails;
+    if (descriptor && !descriptorDetails) return null;
     return sentAmounts({
-      ...known,
-      sent: satsOf(amountLeavingPolicy),
-      coins: signedInputIndexes.length === psbtTxInputs.length ? 'home' : 'with-others',
+      sent: descriptorDetails ? satsOf(descriptorDetails.amountLeavingPolicy) : amounts.sent,
+      fee: satsOf(fee),
+      isFeeKnown: review.fee === 'known',
+      coins: review.spentCoins,
     });
   }
 

@@ -265,7 +265,7 @@ export function usePsbtSigningReview({
     readFeeNow,
     networkInputs,
     approvedCoins,
-    spentCoins: whoseCoins(ofOurs),
+    spentCoins: whoseCoins({ ...ofOurs, policyInputs: descriptorIndexes }),
     fastestRate,
     shown: {
       inputs: plan.targets.map(({ position, outpoint, amount, sighashType }) => ({
