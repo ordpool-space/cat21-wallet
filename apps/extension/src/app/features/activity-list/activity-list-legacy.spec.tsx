@@ -172,6 +172,17 @@ it.each(['bc1qsegwit', 'bc1ptaproot'])(
   }
 );
 
+it('says why the address was never read, not why a later read of the other one failed', async () => {
+  given.read = address => (address === 'bc1qsegwit' ? Promise.resolve([paid]) : fail());
+  render(screenOf('first'));
+  await pass();
+  given.read = address =>
+    address === 'bc1qsegwit' ? Promise.reject(new Error('HTTP 500')) : fail();
+  await pass(10_000);
+  expect(given.reads).toHaveLength(4);
+  expect(shown()).toBe(`${unavailable}Confirmed: paid`);
+});
+
 it('is not called empty when only one address was read, and has nothing', async () => {
   given.read = address => (address === 'bc1qsegwit' ? Promise.resolve([]) : fail());
   render(screenOf('first'));

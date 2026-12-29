@@ -10,10 +10,10 @@ import {
 import type { Money } from '@leather.io/models';
 
 import { formatCurrency } from '@app/common/currency-formatter';
-// HACK -- Cat21: a failed read's reason without the account in its URL.
-import { readFailureReason } from '@app/common/read-failure-reason';
 
 import { ActivityItem } from '../activity-list/components/activity-item';
+// HACK -- Cat21: a failed read with its reason, without the account in its URL.
+import { ActivityUnavailable } from '../activity-list/components/activity-unavailable';
 import { TokenDetailsActionsRow } from './components/token-details-actions';
 import { TokenDetailsRow } from './components/token-details-row';
 import { TokenDetailsScreen } from './components/token-details-screen';
@@ -133,17 +133,7 @@ export function TokenDetailsLayout({
       {'unavailable' in activity ? (
         <TokenDetailsSection title="Activity">
           <Box px="space.05" pb="space.03" data-testid="token-details-activity-unavailable">
-            <styled.p textStyle="label.02" margin="0">
-              Activity unavailable
-            </styled.p>
-            <styled.p
-              textStyle="caption.02"
-              color="ink.text-subdued"
-              margin="0"
-              overflowWrap="anywhere"
-            >
-              Reason: {readFailureReason(activity.unavailable)}
-            </styled.p>
+            <ActivityUnavailable errorMessage={activity.unavailable} />
           </Box>
         </TokenDetailsSection>
       ) : null}
