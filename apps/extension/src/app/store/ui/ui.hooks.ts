@@ -3,6 +3,8 @@ import { useDispatch, useSelector } from 'react-redux';
 import { uiActions } from './ui.actions';
 import { selectHasSwitched, selectLoadingState } from './ui.selectors';
 
+/* HACK -- Cat21: there is no loading key for a Stacks transaction or a swap. */
+
 export function useLoading(key: string) {
   const loadingState = useSelector(selectLoadingState);
   const dispatch = useDispatch();

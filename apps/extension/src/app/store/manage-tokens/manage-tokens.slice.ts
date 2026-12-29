@@ -6,6 +6,8 @@ import { resetWallet } from '@leather.io/state';
 
 import type { RootState } from '..';
 
+/* HACK -- Cat21: stored token choices stay readable, no screen changes them. */
+
 interface TokenUserSetting {
   id: string;
   enabled: boolean;

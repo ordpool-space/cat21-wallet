@@ -6,6 +6,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NetworkConfiguration, NetworkModes } from '@leather.io/models';
 import type { RemoteConfig } from '@leather.io/query';
 
+/* HACK -- Cat21: every chain id other than mainnet counts as a test network. */
+
 interface LeatherEnvironment {
   env: string;
   github: {

@@ -1,3 +1,4 @@
+/* HACK -- Cat21: no transaction request of a Stacks website is kept here. */
 export const SECRET_KEY =
   'invite helmet save lion indicate chuckle world pride afford hard broom draft';
 

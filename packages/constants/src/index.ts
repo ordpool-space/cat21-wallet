@@ -10,6 +10,8 @@ import type {
   StxAsset,
 } from '@leather.io/models';
 
+/* HACK -- Cat21: mainnet transactions open on ordpool.space. */
+
 export const ZERO_INDEX = 0;
 
 export const HIRO_EXPLORER_URL = 'https://explorer.hiro.so';

@@ -2,6 +2,8 @@ import { useMemo } from 'react';
 
 import { analytics } from '@shared/utils/analytics';
 
+/* HACK -- Cat21: a Ledger signs no Stacks transaction here. */
+
 export function useLedgerAnalytics() {
   return useMemo(
     () => ({

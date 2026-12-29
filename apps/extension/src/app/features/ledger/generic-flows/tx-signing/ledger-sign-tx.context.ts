@@ -6,6 +6,8 @@ import type { SupportedBlockchains } from '@leather.io/models';
 
 import { BaseLedgerOperationContext } from '../../utils/generic-ledger-utils';
 
+/* HACK -- Cat21: the context is that of a bitcoin transaction. */
+
 interface BaseLedgerTxSigningContext extends BaseLedgerOperationContext {
   chain: SupportedBlockchains;
   signTransaction(): Promise<void> | void;

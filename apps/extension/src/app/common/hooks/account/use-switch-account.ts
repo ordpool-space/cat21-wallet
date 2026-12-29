@@ -10,6 +10,8 @@ import { useHasSwitchedAccounts } from '@app/store/ui/ui.hooks';
 import { trackSwitchAccount } from '../../analytics/track-switch-account';
 import { useKeyActions } from '../use-key-actions';
 
+/* HACK -- Cat21: no website request chooses the account. */
+
 export function useSwitchAccount(callback?: () => void) {
   const { switchAccount } = useKeyActions();
   const currentAccount = useCurrentStacksAccount();

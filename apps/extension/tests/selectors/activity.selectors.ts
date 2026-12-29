@@ -1,3 +1,4 @@
+/* HACK -- Cat21: the activity list has no menu for Stacks transactions. */
 export enum ActivitySelectors {
   ActivityList = 'activity-list',
 

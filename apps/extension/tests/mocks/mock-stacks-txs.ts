@@ -2,6 +2,8 @@ import type { Page } from '@playwright/test';
 
 import { TEST_ACCOUNT_1_STX_ADDRESS } from './constants';
 
+/* HACK -- Cat21: no raw Stacks transaction is served. */
+
 const mockedStacksConfirmedTransactions = [
   {
     tx: {

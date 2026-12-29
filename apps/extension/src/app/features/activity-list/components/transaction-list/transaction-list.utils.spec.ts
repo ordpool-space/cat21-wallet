@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import type { TransactionListBitcoinTx } from './transaction-list.model';
 import { createTxDateFormatList } from './transaction-list.utils';
 
+/* HACK -- Cat21: the cases cover bitcoin transactions, the only ones in the list. */
+
 // Pin "now" to a safe-from-tz-boundaries instant (mid-morning UTC, which
 // is the same calendar day in every IANA-named tz). Without this, the
 // "Today"/"Yesterday" assertions flake whenever the host clock crosses

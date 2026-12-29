@@ -1,3 +1,4 @@
+/* HACK -- Cat21: the second account has a bitcoin address here and no Stacks address. */
 export const STANDARD_BIP_FAKE_MNEMONIC =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon cactus';
 

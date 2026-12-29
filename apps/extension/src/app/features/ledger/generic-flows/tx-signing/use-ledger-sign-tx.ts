@@ -15,6 +15,8 @@ import {
   useLedgerResponseState,
 } from '../../utils/generic-ledger-utils';
 
+/* HACK -- Cat21: a Ledger signs bitcoin transactions only. */
+
 interface UseLedgerSignTxArgs {
   chain: SupportedBlockchains;
   isAppOpen({ name }: { name: string }): boolean;

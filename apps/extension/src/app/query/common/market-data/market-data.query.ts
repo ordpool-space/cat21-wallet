@@ -7,6 +7,8 @@ import { getAssetId } from '@leather.io/utils';
 import { useUserSettings } from '@app/hooks/use-user-settings';
 import { toFetchState } from '@app/services/fetch-state';
 
+/* HACK -- Cat21: callers name the asset, the lookup by id is local. */
+
 function useMarketDataByAssetId(assetId: FungibleAssetId) {
   const settings = useUserSettings();
   return toFetchState(useQuery(createMarketDataByAssetIdQueryConfig(assetId, settings)));

@@ -1,5 +1,7 @@
 import type { Page } from '@playwright/test';
 
+/* HACK -- Cat21: no feature flag is switched on for a test. */
+
 const launchDarklyGoals = '**/sdk/goals/**';
 const launchDarklyEvalx = '**/sdk/evalx/**';
 const launchDarklyStream = '**/eval/**';

@@ -2,6 +2,8 @@ import type { BitcoinTx } from '@leather.io/models';
 
 import type { TransactionListBitcoinTx } from './components/transaction-list/transaction-list.model';
 
+/* HACK -- Cat21: the activity list holds bitcoin transactions only. */
+
 function createBitcoinTxTypeWrapper(tx: BitcoinTx): TransactionListBitcoinTx {
   return {
     blockchain: 'bitcoin',

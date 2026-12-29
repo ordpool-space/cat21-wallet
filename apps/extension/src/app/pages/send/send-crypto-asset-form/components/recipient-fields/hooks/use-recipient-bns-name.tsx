@@ -11,6 +11,8 @@ import { BitcoinSendFormValues } from '@shared/models/form.model';
 import { useBnsV2Client } from '@app/query/stacks/bns/bns-v2-client';
 import { useCurrentStacksAccountAddress } from '@app/store/accounts/blockchain/stacks/stacks-account.hooks';
 
+/* HACK -- Cat21: the form values are those of a bitcoin send. */
+
 // Handles validating the BNS name lookup
 export function useRecipientBnsName() {
   const { setFieldError, setFieldValue, values } = useFormikContext<BitcoinSendFormValues>();

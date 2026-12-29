@@ -10,6 +10,8 @@ import { RouteUrls } from '@shared/route-urls';
 
 import { immediatelyAttemptLedgerConnection } from './use-when-reattempt-ledger-connection';
 
+/* HACK -- Cat21: no step leads to signing for Stacks. */
+
 export function useLedgerNavigate() {
   const navigate = useNavigate();
   const location = useLocation();

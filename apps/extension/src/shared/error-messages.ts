@@ -1,3 +1,4 @@
+/* HACK -- Cat21: no message for a memo, a token without decimals or a token balance. */
 export enum FormErrorMessages {
   AmountRequired = 'Enter an amount',
   BnsAddressNotFound = 'Address not found',

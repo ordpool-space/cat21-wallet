@@ -11,6 +11,8 @@ import { RecipientAddressTypeField } from '@app/pages/send/send-crypto-asset-for
 import { RecipientAddressDisplayer } from './components/recipient-address-displayer';
 import { useRecipientBnsName } from './hooks/use-recipient-bns-name';
 
+/* HACK -- Cat21: the field belongs to the bitcoin send form. */
+
 interface RecipientBnsNameTypeFieldProps {
   fetchFn(client: BnsV2Client, name: string, isTestnet?: boolean): Promise<string | null>;
   topInputOverlay: React.JSX.Element;

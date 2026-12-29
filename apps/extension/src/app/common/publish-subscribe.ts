@@ -1,5 +1,7 @@
 import type { Transaction } from '@scure/btc-signer';
 
+/* HACK -- Cat21: the Ledger events are those of bitcoin transactions. */
+
 type PubTypeFn<E> = <Key extends string & keyof E>(
   event: Key,
   // Ensures if we have an event with no payload, the second arg can be empty,

@@ -12,6 +12,8 @@ import {
   versionObjectToVersionString,
 } from './generic-ledger-utils';
 
+/* HACK -- Cat21: the Stacks app gives public keys, it signs nothing here. */
+
 /** @knipignore -- HACK Cat21: consumer file is knip-ignored, retain export for typecheck. */
 export function requestPublicKeyForStxAccount(app: StacksApp) {
   return async (index: number) =>

@@ -16,6 +16,8 @@ import { BasicTooltip } from '@app/ui/components/tooltip/basic-tooltip';
 
 import { parseCryptoAssetBalance } from './crypto-asset-item.layout.utils';
 
+/* HACK -- Cat21: the props type is local, bitcoin is the only asset listed. */
+
 interface CryptoAssetItemLayoutProps {
   availableBalance: Money;
   balanceSuffix?: string;

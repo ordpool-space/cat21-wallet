@@ -9,6 +9,8 @@ import { RpcSignPsbt } from '@app/pages/rpc-sign-psbt/rpc-sign-psbt';
 import { RpcSignPsbtSummary } from '@app/pages/rpc-sign-psbt/rpc-sign-psbt-summary';
 import { AccountGate } from '@app/routes/account-gate';
 
+/* HACK -- Cat21: websites have no Stacks requests. */
+
 export const rpcRequestRoutes = (
   <>
     <Route

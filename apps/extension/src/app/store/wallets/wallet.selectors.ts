@@ -4,6 +4,8 @@ import { walletAdapter } from '@leather.io/state/wallet';
 
 import type { RootState } from '..';
 
+/* HACK -- Cat21: useWalletEntities is read only by a file knip ignores. */
+
 function selectWalletsState(state: RootState) {
   return state.wallets;
 }

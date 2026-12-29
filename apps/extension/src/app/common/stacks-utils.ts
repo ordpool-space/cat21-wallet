@@ -10,6 +10,8 @@ import { abbreviateNumber } from '@app/common/utils';
 
 import { convertUnicodeToAscii } from './string-utils';
 
+/* HACK -- Cat21: no amount of a Stacks token is formatted here. */
+
 export function stacksValue({
   value,
   fixedDecimals = true,

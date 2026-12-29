@@ -3,6 +3,8 @@ import { mockBnsV2NameLookup, mockBnsV2ZoneFileLookup } from '@tests/mocks/mock-
 
 import { test } from '../../fixtures/fixtures';
 
+/* HACK -- Cat21: sending Stacks is not tested, this case looks up a name. */
+
 // Those that can should be migrated to testnet tests
 test.describe('send stx: tests on mainnet', () => {
   test.beforeEach(async ({ extensionId, globalPage, onboardingPage, homePage, sendPage }) => {

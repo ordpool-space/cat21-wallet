@@ -8,6 +8,8 @@ import { RootState } from '@app/store';
 import { useCurrentAccountId } from '../../account';
 import { selectStacksAccountById, selectStacksAccountState } from './stacks-account.selectors';
 
+/* HACK -- Cat21: the current account never comes from a website request. */
+
 export function useStacksAccounts() {
   return useSelector(selectStacksAccountState);
 }
