@@ -100,6 +100,31 @@ function isOrdOutputLookup(url: URL) {
   return contentIndexes.includes(url.origin) && url.pathname.startsWith('/output/');
 }
 
+const firstSatOfBlock814800 = 1_953_000_000_000_000;
+/** The subsidy of each block from 630 000 to 839 999. */
+const satsPerBlock = 625_000_000;
+/** It has the rare palindrome 1953359119533591. */
+const blockWithPalindrome = 815_374;
+
+/**
+ * Common sats: from the sat 1 000 of block 814 800 on, and where a coin holds more than the rest of
+ * a block, from the sat 1 000 of each block after it. So no range has the first sat of a block,
+ * which is a rare one.
+ */
+function commonSatRanges(value: number) {
+  const ranges: [from: number, to: number][] = [];
+  let left = value;
+  for (let block = 814_800; left > 0; block++) {
+    if (block === blockWithPalindrome) continue;
+    const start = firstSatOfBlock814800 + (block - 814_800) * satsPerBlock;
+    const from = start + 1_000;
+    const to = Math.min(from + left, start + satsPerBlock);
+    ranges.push([from, to]);
+    left -= to - from;
+  }
+  return ranges;
+}
+
 /** Both ords' answers for `coins`; a read of any other output is left to the next route. */
 export async function mockOrdOutputs(context: BrowserContext, coins: PlainSendCoin[]) {
   await context.route(isOrdOutputLookup, route => {
@@ -113,8 +138,7 @@ export async function mockOrdOutputs(context: BrowserContext, coins: PlainSendCo
       // ord looks into the mempool too.
       spent: coin.spentBy !== undefined,
       value: coin.value,
-      // Common sats, inside one block's subsidy.
-      sat_ranges: [[1953000000001000, 1953000000001000 + coin.value]],
+      sat_ranges: commonSatRanges(coin.value),
     };
     if (catIndexes.includes(url.origin)) {
       return route.fulfill({
