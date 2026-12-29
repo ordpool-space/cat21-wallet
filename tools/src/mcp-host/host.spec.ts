@@ -246,7 +246,15 @@ describe('MCP host request handler', () => {
     }
   });
 
-  it.todo('tells an agent on transfer and accept what catUtxoReadInPart in value means');
+  it('tells an agent on transfer and accept what catUtxoReadInPart in value means', () => {
+    const naming = CAT21_MCP_TOOLS.filter(tool => tool.description.includes('catUtxoReadInPart'));
+    expect(naming.map(({ name }) => name)).toEqual(['cat21_transfer', 'cat21_accept_bid']);
+    for (const { description } of naming) {
+      expect(description).toContain(
+        ' If value has catUtxoReadInPart: true, the coin could not be read completely: there may have been more on it than catUtxoAssets lists.'
+      );
+    }
+  });
 
   it('tells an agent on every mutating tool that the answer is the whole { ok, value } result', () => {
     for (const name of CAT21_MUTATING_TOOLS) {

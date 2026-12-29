@@ -302,9 +302,11 @@ lockTime-21 reveal is in both.
 The text of each mutating call's answer is the JSON of the whole result,
 one of:
 
-- `{ ok: true, value: { kind: 'broadcast', txid, channel, catUtxoAssets? } }`
+- `{ ok: true, value: { kind: 'broadcast', txid, channel, catUtxoAssets?, catUtxoReadInPart? } }`
   (`channel` is always `'mempool'`; `catUtxoAssets` on a transfer and an
-  accept: every cat and ord inscription on the coin, which moved with it)
+  accept: every cat and ord inscription on the coin, which moved with it;
+  `catUtxoReadInPart: true` only when the coin could not be read completely:
+  there may have been more on it than `catUtxoAssets` lists)
 - `{ ok: true, value: { kind: 'ask', ask: { catId, sellerUtxo, priceSats, paymentAddress } } }`
   (`cat21_create_ask` only, no broadcast)
 - `{ ok: true, value: { kind: 'bid', catNumber, bidSats, catTxid, catVout, psbtBase64, catUtxoAssets } }`
