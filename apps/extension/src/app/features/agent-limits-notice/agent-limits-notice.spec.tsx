@@ -116,6 +116,7 @@ describe('the request to check the spending limits', () => {
       { timeout: 4000 }
     );
     expect(worker.local.writes).toHaveLength(0);
+    expect(await worker.limits.read()).toMatchObject({ toCheck: [KEY, OTHER] });
     expect(notice()).not.toBeNull();
 
     fireEvent.click(screen.getByTestId('cat21-check-limits-close'));
@@ -124,5 +125,5 @@ describe('the request to check the spending limits', () => {
       accounts: { [KEY]: LIMITS },
       toCheck: [OTHER],
     });
-  });
+  }, 10_000);
 });

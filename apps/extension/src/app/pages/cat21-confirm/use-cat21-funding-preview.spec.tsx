@@ -1255,45 +1255,50 @@ describe('useCat21FundingPreview', () => {
       expect(classify).toHaveBeenCalledTimes(3);
     });
 
-    it('an inscription the index cannot find is looked up again, and its answer ends the repeats', async () => {
-      const carrying = coin('c', 100_000);
-      let isFound = false;
-      const inspectCatUtxo = vi.fn(() =>
-        Promise.resolve({
-          indexed: true,
-          spent: false,
-          assets: [
-            {
-              kind: 'inscription' as const,
-              inscriptionId: normalizeInscriptionId(INSCRIPTION_ID),
-              number: 9,
-              satpoint: isFound ? `${outpointOf(carrying)}:50000` : null,
-              sat: null,
-              ...(isFound ? {} : { notFound: true as const }),
-            },
-          ],
-          runeNames: [],
-          runeBalances: null,
-          rareSats: [],
-          moreRareSats: false,
-        })
-      );
-      const { until, untilNotRefused, repeat, settle, result } = openPreview(MINT, {
-        ...previewDeps([carrying], () => Promise.resolve(NAMED)),
-        catUtxoContent: { inspectCatUtxo },
-      });
-      await until('asset-notice');
-      expect(mintLandingOf(result.current)?.refusal).toContain('cannot find it right now');
+    it(
+      'an inscription the index cannot find is looked up again, and its answer ends the repeats',
+      async () => {
+        const carrying = coin('c', 100_000);
+        let isFound = false;
+        const inspectCatUtxo = vi.fn(() =>
+          Promise.resolve({
+            indexed: true,
+            spent: false,
+            assets: [
+              {
+                kind: 'inscription' as const,
+                inscriptionId: normalizeInscriptionId(INSCRIPTION_ID),
+                number: 9,
+                satpoint: isFound ? `${outpointOf(carrying)}:50000` : null,
+                sat: null,
+                ...(isFound ? {} : { notFound: true as const }),
+              },
+            ],
+            runeNames: [],
+            runeBalances: null,
+            rareSats: [],
+            moreRareSats: false,
+          })
+        );
+        const { until, untilNotRefused, repeat, settle, result } = openPreview(MINT, {
+          ...previewDeps([carrying], () => Promise.resolve(NAMED)),
+          catUtxoContent: { inspectCatUtxo },
+        });
+        await until('asset-notice');
+        expect(mintLandingOf(result.current)?.refusal).toContain('cannot find it right now');
 
-      isFound = true;
-      repeat();
-      await untilNotRefused();
+        isFound = true;
+        repeat();
+        await untilNotRefused();
 
-      const looksWhenFound = inspectCatUtxo.mock.calls.length;
-      repeat();
-      await settle();
-      expect(inspectCatUtxo).toHaveBeenCalledTimes(looksWhenFound);
-    });
+        const looksWhenFound = inspectCatUtxo.mock.calls.length;
+        repeat();
+        await settle();
+        expect(inspectCatUtxo).toHaveBeenCalledTimes(looksWhenFound);
+        expect(mintLandingOf(result.current)?.refusal).toBeNull();
+      },
+      TWO_SIMULATIONS_MS
+    );
 
     it('"Check again" after a repeat scans every coin, also one whose content is known', async () => {
       const unread = coin('c', 100_000);
