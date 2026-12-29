@@ -29,14 +29,17 @@ export function PsbtAddressTotalItem({
 
   return (
     <Flag img={image ? image : <BtcAvatarIcon />} mt="space.05" spacing="space.04" width="100%">
-      <HStack alignItems="center" justifyContent="space-between">
+      {/* HACK -- Cat21: an amount that does not fit beside the label has its own line. Upstream:
+      <HStack alignItems="center" justifyContent="space-between"> */}
+      <HStack alignItems="center" flexWrap="wrap" justifyContent="space-between">
         <styled.span textStyle="label.01">{title ? title : 'Bitcoin'}</styled.span>
         {valueAction ? (
           <Link onClick={valueAction}>{value}</Link>
         ) : (
-          // HACK -- Cat21: a long amount wraps before its value in dollars. Upstream:
+          // HACK -- Cat21: takes the room beside the label and wraps before its value in dollars.
+          // Its smallest width is the amount in one piece. Upstream:
           // <styled.span textStyle="label.01">{value}</styled.span>
-          <styled.span textStyle="label.01" textAlign="right">
+          <styled.span textStyle="label.01" textAlign="right" width="min-content" flexGrow={1}>
             {value}
           </styled.span>
         )}
