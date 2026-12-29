@@ -21,8 +21,8 @@ import {
  * origin only, never the address.
  */
 
-/** How long the client waits for one address request before it gives up. */
-const ADDRESS_REQUEST_TIMEOUT_MS = 25_000;
+/** How long one address request, or one for the price, is waited for. */
+export const ADDRESS_REQUEST_TIMEOUT_MS = 25_000;
 
 /** A failed address read; the message names the API's origin and the cause, never the address. */
 export class EsploraReadError extends Error {

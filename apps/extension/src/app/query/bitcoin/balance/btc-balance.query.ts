@@ -1,5 +1,9 @@
+/* HACK -- Cat21: also the hash of a key. Upstream:
 import { useQuery } from '@tanstack/react-query';
+*/
+import { hashKey, useQuery } from '@tanstack/react-query';
 
+import type { Money } from '@leather.io/models';
 /* HACK -- Cat21: also the BTC-only balance config. Upstream:
 import { createBtcBalanceQueryConfig } from '@leather.io/queries';
 */
@@ -7,10 +11,17 @@ import {
   createBtcBalanceQueryConfig,
   createBtcBalanceWithoutQuoteQueryConfig,
 } from '@leather.io/queries';
+/* HACK -- Cat21: also the BTC-only balance. Upstream:
 import type { AccountRequest } from '@leather.io/services';
+*/
+import type { AccountRequest, BtcAccountBalanceWithoutQuote } from '@leather.io/services';
+import { baseCurrencyAmountInQuote } from '@leather.io/utils';
 
+import { useKeptFailures } from '@app/common/hooks/use-kept-failures';
 import { useUserSettings } from '@app/hooks/use-user-settings';
 import { balanceQueryOptionsWithRefetch } from '@app/query/common/balance-query-options';
+import { useBtcPrice } from '@app/query/common/market-data/market-data.hooks';
+import { toFetchState } from '@app/services/fetch-state';
 
 export function useGetBtcAccountBalanceQuery(request: AccountRequest) {
   const settings = useUserSettings();
@@ -27,5 +38,50 @@ export function useGetBtcAccountBalanceWithoutQuoteQuery(request: AccountRequest
   return useQuery({
     ...createBtcBalanceWithoutQuoteQueryConfig(request, settings),
     ...balanceQueryOptionsWithRefetch,
+  });
+}
+
+/** HACK -- Cat21: a BTC balance with its value in dollars, which is `null` without a price. */
+export interface PricedBtcBalance extends BtcAccountBalanceWithoutQuote {
+  quote: { totalBalance: Money; availableBalance: Money } | null;
+}
+
+interface BtcBalanceRead {
+  data?: BtcAccountBalanceWithoutQuote;
+  isLoading: boolean;
+  isError: boolean;
+  error: Error | null;
+  errorUpdateCount: number;
+}
+
+/**
+ * HACK -- Cat21: what `valueOf` makes of the balance of `request` and its value in dollars. Only a
+ * failed read of the coins is an error; it is loading until the first read of the price has ended
+ * too, so an amount does not change from BTC to dollars in front of the person. A balance once read
+ * stays when a later read fails, and a failure stays while the coins are read again.
+ */
+export function usePricedBtcBalance<T>(
+  request: AccountRequest,
+  read: BtcBalanceRead,
+  valueOf: (balance: PricedBtcBalance) => T
+) {
+  const settings = useUserSettings();
+  // The key names the account and the network, so a failure is only ever that of its own read.
+  const { queryKey } = createBtcBalanceWithoutQuoteQueryConfig(request, settings);
+  const lastFailure = useKeptFailures()(hashKey(queryKey), read);
+  const failure = read.data ? null : lastFailure;
+  const { isLoading, price } = useBtcPrice();
+  function priced({ btc, unchecked }: BtcAccountBalanceWithoutQuote): PricedBtcBalance {
+    const quote = price && {
+      totalBalance: baseCurrencyAmountInQuote(btc.totalBalance, price),
+      availableBalance: baseCurrencyAmountInQuote(btc.availableBalance, price),
+    };
+    return { btc, unchecked, quote };
+  }
+  return toFetchState({
+    data: read.data && valueOf(priced(read.data)),
+    isLoading: !failure && (read.isLoading || isLoading),
+    isError: failure !== null,
+    error: failure,
   });
 }

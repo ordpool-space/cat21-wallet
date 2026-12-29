@@ -83,4 +83,28 @@ describe('fetchOrdpoolPrices: one request per minute', () => {
     expect((await fetchOrdpoolPrices()).USD).toBe(59273);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it('gives up on a server that never answers: the next call asks again', async () => {
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(
+        (_, init) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new Error('no answer')));
+          })
+      )
+      .mockResolvedValueOnce(new Response(CAPTURED_PRICES, { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const answers = Promise.allSettled([fetchOrdpoolPrices(), fetchOrdpoolPrices()]);
+    expect(timeout.mock.calls).toEqual([[25_000]]);
+    limit.abort();
+    expect(await answers).toEqual([
+      { status: 'rejected', reason: new Error('no answer') },
+      { status: 'rejected', reason: new Error('no answer') },
+    ]);
+    expect((await fetchOrdpoolPrices()).USD).toBe(59273);
+    timeout.mockRestore();
+  });
 });

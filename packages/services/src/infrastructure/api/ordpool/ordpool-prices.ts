@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 import { requireServerFor } from '@leather.io/models';
 
+import { ADDRESS_REQUEST_TIMEOUT_MS } from '../esplora/esplora-address.client';
+
 /* HACK -- Cat21: the BTC price of the CAT-21 wallet, from ordpool's own API
    (`/api/v1/prices`, the mempool price feed: BTC in USD, EUR and other fiat
    currencies, whole units). It is the wallet's one price source, so the
@@ -33,7 +35,11 @@ interface CachedAnswer {
 let cached: CachedAnswer | null = null;
 
 async function requestOrdpoolPrices(): Promise<OrdpoolPrices> {
-  const response = await fetch(ordpoolPricesUrl, { headers: { Accept: 'application/json' } });
+  const response = await fetch(ordpoolPricesUrl, {
+    headers: { Accept: 'application/json' },
+    // A request without an answer is a failed one, so the next caller asks again.
+    signal: AbortSignal.timeout(ADDRESS_REQUEST_TIMEOUT_MS),
+  });
   if (!response.ok) throw new Error(`ordpool prices: HTTP ${response.status}`);
   return ordpoolPricesSchema.parse(await response.json());
 }

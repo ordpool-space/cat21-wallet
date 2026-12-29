@@ -13,6 +13,7 @@ import { toFetchState } from '@app/services/fetch-state';
 import {
   useGetBtcAccountBalanceQuery,
   useGetBtcAccountBalanceWithoutQuoteQuery,
+  usePricedBtcBalance,
 } from './btc-balance.query';
 
 /* HACK -- Cat21: the current account's balance in three states. A balance that
@@ -49,9 +50,16 @@ export function useCurrentBtcBalance(): CurrentBtcBalance {
   };
 }
 
+/* HACK -- Cat21: a price outage leaves the balance known. Upstream:
 export function useBtcAccountBalance(accountId: AccountId) {
   const account = useAccountAddresses(accountId);
   return toFetchState(useGetBtcAccountBalanceQuery({ account }));
+}
+*/
+export function useBtcAccountBalance(accountId: AccountId) {
+  const account = useAccountAddresses(accountId);
+  const query = useGetBtcAccountBalanceWithoutQuoteQuery({ account });
+  return usePricedBtcBalance({ account }, query, balance => balance);
 }
 
 export function useNativeSegwitBtcAccountBalance(accountId: AccountId) {
