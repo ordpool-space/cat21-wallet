@@ -5,7 +5,7 @@ interface Cat21WalletConfigExtras {
   promoCardEnabled: boolean;
   swapsEnabled: boolean;
   spamFilterWhitelist: string[];
-  /** The full sBTC block `useConfigSbtc` reads (remote-config.query.ts). */
+  /** The full sBTC block of Leather's config, all of it off. */
   sbtc: {
     enabled: boolean;
     contracts: Record<'mainnet' | 'testnet', { address: string }>;

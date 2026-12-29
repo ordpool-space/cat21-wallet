@@ -14,6 +14,7 @@ import { networksActions } from './networks.actions';
 import { selectAppRequestedNetworkId, useCurrentNetwork } from './networks.selectors';
 import { PersistedNetworkConfiguration } from './networks.slice';
 
+/** @knipignore -- HACK Cat21: pinned by networks.hooks.spec.ts */
 export function getStacksNetworkFromChainId(chainId: number) {
   if (chainId === ChainId.Mainnet) return STACKS_MAINNET;
   return STACKS_TESTNET;

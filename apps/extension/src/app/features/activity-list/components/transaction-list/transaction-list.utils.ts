@@ -3,12 +3,7 @@ import dayjs from 'dayjs';
 import { isUndefined } from '@leather.io/utils';
 
 import { displayDate, isoDateToLocalDateSafe, todaysIsoDate } from '@app/common/date-utils';
-import type {
-  TransactionListBitcoinTx,
-  TransactionListSbtcDeposit,
-  TransactionListStacksTx,
-  TransactionListTxs,
-} from '@app/features/activity-list/components/transaction-list/transaction-list.model';
+import type { TransactionListBitcoinTx } from '@app/features/activity-list/components/transaction-list/transaction-list.model';
 
 function compareDescending<T>(a: T, b: T): number {
   if (a > b) return -1;
@@ -16,69 +11,17 @@ function compareDescending<T>(a: T, b: T): number {
   return 0;
 }
 
-export function getTransactionId(listTx: TransactionListTxs) {
-  switch (listTx.blockchain) {
-    case 'bitcoin':
-      return listTx.transaction.txid;
-    case 'stacks':
-      return listTx.transaction.tx.tx_id;
-    default:
-      return undefined;
-  }
+// HACK -- Cat21: the list is bitcoin alone.
+function getTransactionTime({ transaction }: TransactionListBitcoinTx) {
+  if (!transaction.status.block_time) return;
+  return dayjs.unix(transaction.status.block_time).format();
 }
 
-function getTransactionTime(listTx: TransactionListTxs) {
-  switch (listTx.blockchain) {
-    case 'bitcoin':
-      if (!listTx.transaction.status.block_time) return;
-      return dayjs.unix(listTx.transaction.status.block_time).format();
-    case 'stacks':
-      return (
-        listTx.transaction.tx.burn_block_time_iso ||
-        listTx.transaction.tx.parent_burn_block_time_iso
-      );
-    case 'bitcoin-stacks':
-      return listTx.deposit.block?.burn_block_time_iso;
-    default:
-      return undefined;
-  }
-}
-
-function getTransactionTxIndex(listTx: TransactionListTxs) {
-  switch (listTx.blockchain) {
-    case 'stacks':
-      return listTx.transaction.tx.tx_index;
-    default:
-      return undefined;
-  }
-}
-
-function getTransactionBlockHeight(listTx: TransactionListTxs) {
-  switch (listTx.blockchain) {
-    case 'bitcoin':
-      if (!listTx.transaction.status.block_height) return;
-      return listTx.transaction.status.block_height;
-    case 'stacks':
-      return listTx.transaction.tx.block_height;
-    case 'bitcoin-stacks':
-      return listTx.deposit.block?.height ?? listTx.deposit.lastUpdateHeight;
-    default:
-      return undefined;
-  }
-}
-
-function groupTxsByDateMap(txs: TransactionListTxs[]) {
+function groupTxsByDateMap(txs: TransactionListBitcoinTx[]) {
   return txs
     .sort((a, b) => {
-      const aTxIndex = getTransactionTxIndex(a);
-      const bTxIndex = getTransactionTxIndex(b);
-
-      if (!aTxIndex || !bTxIndex) return 0;
-      return compareDescending(aTxIndex, bTxIndex);
-    })
-    .sort((a, b) => {
-      const aBlockHeight = getTransactionBlockHeight(a);
-      const bBlockHeight = getTransactionBlockHeight(b);
+      const aBlockHeight = a.transaction.status.block_height;
+      const bBlockHeight = b.transaction.status.block_height;
 
       if (!aBlockHeight || !bBlockHeight) return 0;
       return compareDescending(aBlockHeight, bBlockHeight);
@@ -107,10 +50,10 @@ function groupTxsByDateMap(txs: TransactionListTxs[]) {
         txsByDate.set(date, [...(txsByDate.get(date) || []), tx]);
       }
       return txsByDate;
-    }, new Map<string, TransactionListTxs[]>());
+    }, new Map<string, TransactionListBitcoinTx[]>());
 }
 
-function formatTxDateMapAsList(txMap: Map<string, TransactionListTxs[]>) {
+function formatTxDateMapAsList(txMap: Map<string, TransactionListBitcoinTx[]>) {
   return [...txMap.keys()].map(date => ({
     date,
     displayDate: displayDate(date),
@@ -118,45 +61,17 @@ function formatTxDateMapAsList(txMap: Map<string, TransactionListTxs[]>) {
   }));
 }
 
-function countTxIds(txs: TransactionListStacksTx[]) {
-  return txs.reduce((acc, stacksTx) => {
-    return acc.set(
-      stacksTx.transaction.tx.tx_id,
-      (acc.get(stacksTx.transaction.tx.tx_id) || 0) + 1
-    );
-  }, new Map());
-}
-
-function filterDuplicateStacksTxs(txs: TransactionListStacksTx[]) {
-  const countOfTxIds = countTxIds(txs);
-
-  return txs.filter(stacksTx => {
-    const isDropped = stacksTx.transaction.tx.tx_status.includes('dropped');
-    if (countOfTxIds.get(stacksTx.transaction.tx.tx_id) === 1 && !isDropped) return true;
-    return (
-      stacksTx.transaction.tx.tx_status === 'success' ||
-      stacksTx.transaction.tx.tx_status.includes('abort')
-    );
-  });
-}
-
 function sortGroupedTransactions(
   txs: {
     date: string;
     displayDate: string;
-    txs: TransactionListTxs[];
+    txs: TransactionListBitcoinTx[];
   }[]
 ) {
   return txs.sort((a, b) => compareDescending(a.date, b.date));
 }
 
-export function createTxDateFormatList(
-  bitcoinTxs: TransactionListBitcoinTx[],
-  stacksTxs: TransactionListStacksTx[],
-  sbtcDeposits: TransactionListSbtcDeposit[]
-) {
-  const formattedTxs = formatTxDateMapAsList(
-    groupTxsByDateMap([...bitcoinTxs, ...filterDuplicateStacksTxs(stacksTxs), ...sbtcDeposits])
-  );
+export function createTxDateFormatList(bitcoinTxs: TransactionListBitcoinTx[]) {
+  const formattedTxs = formatTxDateMapAsList(groupTxsByDateMap([...bitcoinTxs]));
   return sortGroupedTransactions(formattedTxs);
 }

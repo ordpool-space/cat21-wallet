@@ -6,8 +6,6 @@ import type { NetworkConfiguration } from '@leather.io/models';
 import { contractPrincipalSchema, principalSchema } from '@leather.io/stacks';
 import { microStxToStx } from '@leather.io/utils';
 
-import { isValidUrl } from '@shared/utils/urls';
-
 import { abbreviateNumber } from '@app/common/utils';
 
 import { convertUnicodeToAscii } from './string-utils';
@@ -67,10 +65,4 @@ export function validateAddressChain(address: string, currentNetwork: NetworkCon
 /** @knipignore */
 export function isFtNameLikeStx(name: string) {
   return ['stx', 'stack', 'stacks'].includes(convertUnicodeToAscii(name).toLocaleLowerCase());
-}
-
-export function getSafeImageCanonicalUri(imageCanonicalUri: string, name: string) {
-  return imageCanonicalUri && isValidUrl(imageCanonicalUri) && !isFtNameLikeStx(name)
-    ? imageCanonicalUri
-    : '';
 }

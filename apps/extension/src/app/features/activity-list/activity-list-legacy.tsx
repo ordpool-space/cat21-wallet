@@ -1,37 +1,20 @@
-import { useEffect, useMemo } from 'react';
+import { useMemo } from 'react';
 import { Outlet } from 'react-router';
 
 import uniqby from 'lodash.uniqby';
-
-import { stacksSwitchedOff } from '@shared/stacks-switched-off';
 
 import { LoadingSpinner } from '@app/components/loading-spinner';
 import { useBitcoinPendingTransactions } from '@app/query/bitcoin/address/transactions-by-address.hooks';
 import { useGetBitcoinTransactionsByAddressListQuery } from '@app/query/bitcoin/address/transactions-by-address.query';
 import {
-  useSbtcConfirmedDeposits,
-  useSbtcFailedDeposits,
-  useSbtcPendingDeposits,
-} from '@app/query/sbtc/sbtc-deposits.query';
-import { useStacksPendingTransactions } from '@app/query/stacks/mempool/mempool.hooks';
-import { useGetAccountTransactionsWithTransfersQuery } from '@app/query/stacks/transactions/transactions-with-transfers.query';
-import {
   useHasCurrentBitcoinAccount,
   useZeroIndexTaprootAddress,
 } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 import { useCurrentAccountNativeSegwitIndexZeroPayer } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
-import { useCurrentStacksAccountAddress } from '@app/store/accounts/blockchain/stacks/stacks-account.hooks';
-import { useUpdateSubmittedTransactions } from '@app/store/submitted-transactions/submitted-transactions.hooks';
-import { useSubmittedTransactions } from '@app/store/submitted-transactions/submitted-transactions.selectors';
 
-import {
-  convertBitcoinTxsToListType,
-  convertSbtcDepositToListType,
-  convertStacksTxsToListType,
-} from './activity-list.utils';
+import { convertBitcoinTxsToListType } from './activity-list.utils';
 import { ActivityEmpty } from './components/activity-empty';
 import { PendingTransactionList } from './components/pending-transaction-list/pending-transaction-list';
-import { SubmittedTransactionList } from './components/submitted-transaction-list/submitted-transaction-list';
 import { ActivityListTabWrapper } from './components/tab-wrapper';
 import { TransactionList } from './components/transaction-list/transaction-list';
 
@@ -56,12 +39,6 @@ function useTrBitcoinAddress() {
 export function ActivityListLegacy() {
   const nsBitcoinAddress = useNsBitcoinAddress();
   const trBitcoinAddress = useTrBitcoinAddress();
-  /* HACK -- Cat21: Stacks off in cat21-wallet. The Stacks and sBTC queries
-     below get no address, so they stay disabled and the list is Bitcoin only.
-     Upstream: `const stxAddress = useCurrentStacksAccountAddress();` */
-  const currentStxAddress = useCurrentStacksAccountAddress();
-  const stxAddress = stacksSwitchedOff ? '' : currentStxAddress;
-  const updateSubmittedTxs = useUpdateSubmittedTransactions();
 
   const [
     { isLoading: isLoadingNsBitcoinTransactions, data: nsBitcoinTransactions = [] },
@@ -77,34 +54,9 @@ export function ActivityListLegacy() {
     [nsPendingTxs, trPendingTxs]
   );
 
-  const { isLoading: isLoadingSbtcPendingDeposits, pendingSbtcDeposits } =
-    useSbtcPendingDeposits(stxAddress);
-  const { isLoading: isLoadingSbtcConfirmedDeposits, confirmedSbtcDeposits } =
-    useSbtcConfirmedDeposits(stxAddress);
-  const { isLoading: isLoadingSbtcFailedDeposits, failedSbtcDeposits } =
-    useSbtcFailedDeposits(stxAddress);
-
-  const { isLoading: isLoadingStacksTransactions, data: stacksTransactionsWithTransfers } =
-    useGetAccountTransactionsWithTransfersQuery(stxAddress);
-  const {
-    query: { isLoading: isLoadingStacksPendingTransactions },
-    transactions: stacksPendingTransactions,
-  } = useStacksPendingTransactions(stxAddress);
-  const submittedTransactions = useSubmittedTransactions();
   const hasBitcoinAccounts = useHasCurrentBitcoinAccount();
 
-  useEffect(() => {
-    updateSubmittedTxs(stacksPendingTransactions);
-  }, [stacksPendingTransactions, updateSubmittedTxs]);
-
-  const isLoading =
-    isLoadingNsBitcoinTransactions ||
-    isLoadingTrBitcoinTransactions ||
-    isLoadingStacksTransactions ||
-    isLoadingStacksPendingTransactions ||
-    isLoadingSbtcPendingDeposits ||
-    isLoadingSbtcConfirmedDeposits ||
-    isLoadingSbtcFailedDeposits;
+  const isLoading = isLoadingNsBitcoinTransactions || isLoadingTrBitcoinTransactions;
 
   const transactionListBitcoinTxs = useMemo(() => {
     return convertBitcoinTxsToListType(
@@ -112,24 +64,11 @@ export function ActivityListLegacy() {
     );
   }, [nsBitcoinTransactions, trBitcoinTransactions]);
 
-  const pendingTransactionIds = stacksPendingTransactions.map(tx => tx.tx_id);
-  const transactionListStacksTxs = useMemo(
-    () =>
-      convertStacksTxsToListType(stacksTransactionsWithTransfers?.results).filter(
-        ({ transaction }) => !pendingTransactionIds.includes(transaction.tx.tx_id)
-      ),
-    [stacksTransactionsWithTransfers, pendingTransactionIds]
-  );
+  // HACK -- Cat21: the list is bitcoin alone.
+  const hasPendingTransactions = bitcoinPendingTxs.length > 0;
+  const hasTransactions = transactionListBitcoinTxs.length > 0;
 
-  const hasSubmittedTransactions = submittedTransactions.length > 0;
-  const hasPendingTransactions =
-    bitcoinPendingTxs.length > 0 ||
-    stacksPendingTransactions.length > 0 ||
-    pendingSbtcDeposits.length > 0;
-  const hasTransactions =
-    transactionListBitcoinTxs.length > 0 || transactionListStacksTxs.length > 0;
-
-  const hasTxs = hasSubmittedTransactions || hasPendingTransactions || hasTransactions;
+  const hasTxs = hasPendingTransactions || hasTransactions;
 
   if (isLoading)
     return (
@@ -150,22 +89,12 @@ export function ActivityListLegacy() {
   return (
     <>
       <ActivityListTabWrapper>
-        {hasSubmittedTransactions && <SubmittedTransactionList txs={submittedTransactions} />}
         {hasPendingTransactions && (
-          <PendingTransactionList
-            bitcoinTxs={hasBitcoinAccounts ? bitcoinPendingTxs : []}
-            sbtcDeposits={pendingSbtcDeposits}
-            stacksTxs={stacksPendingTransactions}
-          />
+          <PendingTransactionList bitcoinTxs={hasBitcoinAccounts ? bitcoinPendingTxs : []} />
         )}
         {hasTransactions && (
           <TransactionList
             bitcoinTxs={hasBitcoinAccounts ? transactionListBitcoinTxs : []}
-            stacksTxs={transactionListStacksTxs}
-            sbtcDeposits={convertSbtcDepositToListType([
-              ...confirmedSbtcDeposits,
-              ...failedSbtcDeposits,
-            ])}
             currentBitcoinAddress={nsBitcoinAddress}
           />
         )}

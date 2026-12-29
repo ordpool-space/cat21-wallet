@@ -35,6 +35,7 @@ interface NetworkState extends NetworkConfiguration {
   mode: NetworkModes;
 }
 
+/** @knipignore -- HACK Cat21: read only by the network form, which knip ignores. */
 export function useCurrentNetworkState(): NetworkState {
   const currentNetwork = useLeatherNetwork();
 

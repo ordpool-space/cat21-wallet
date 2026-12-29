@@ -3094,9 +3094,7 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
       .map(file => [file, code(file).match(/\bstacksSwitchedOff\b/gu)?.length ?? 0] as const)
       .filter(([, count]) => count > 0);
     expect(Object.fromEntries(mentions)).toEqual({
-      'src/app/features/activity-list/activity-list-legacy.tsx': 2,
       'src/app/features/collectibles/components/collectibles-empty.tsx': 2,
-      'src/app/query/sbtc/sbtc-deposits.query.ts': 2,
     });
   });
 
@@ -3137,17 +3135,6 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     const src = code('src/app/pages/home/components/account-actions-current/account-actions.tsx');
     expect(src).not.toMatch(/Swap/u);
     expect(src).not.toMatch(/stacksSwitchedOff/u);
-  });
-
-  it('the legacy activity list gives its Stacks and sBTC queries no address', () => {
-    const src = code('src/app/features/activity-list/activity-list-legacy.tsx');
-    expect(src).toContain("const stxAddress = stacksSwitchedOff ? '' : currentStxAddress;");
-  });
-
-  it('the sBTC deposits never fetch their Stacks list', () => {
-    expect(code('src/app/query/sbtc/sbtc-deposits.query.ts')).toContain(
-      'enabled: !stacksSwitchedOff,'
-    );
   });
 
   /**

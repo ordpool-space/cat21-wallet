@@ -7,6 +7,7 @@ export function truncateString(str: string, maxLength: number) {
   return str.slice(0, maxLength) + '…';
 }
 
+/** @knipignore -- HACK Cat21: read only by stacks-utils.ts, which knip ignores. */
 export function abbreviateNumber(n: number) {
   if (n < 1e3) return n.toString();
   if (n >= 1e3 && n < 1e6) return +(n / 1e3).toFixed(2) + 'K';

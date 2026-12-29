@@ -2,39 +2,26 @@ import { useMemo } from 'react';
 
 import { Box } from 'leather-styles/jsx';
 
+import { BitcoinTransactionItem } from '@app/components/bitcoin-transaction-item/bitcoin-transaction-item';
+
 import { useTransactionListRender } from './hooks/use-transaction-list-render';
-import { TransactionListItem } from './transaction-list-item';
 import { TransactionListLayout } from './transaction-list.layout';
-import type {
-  TransactionListBitcoinTx,
-  TransactionListSbtcDeposit,
-  TransactionListStacksTx,
-} from './transaction-list.model';
-import { createTxDateFormatList, getTransactionId } from './transaction-list.utils';
+import type { TransactionListBitcoinTx } from './transaction-list.model';
+import { createTxDateFormatList } from './transaction-list.utils';
 import { TransactionsByDateLayout } from './transactions-by-date.layout';
 
 interface TransactionListProps {
   bitcoinTxs: TransactionListBitcoinTx[];
-  stacksTxs: TransactionListStacksTx[];
-  sbtcDeposits: TransactionListSbtcDeposit[];
   currentBitcoinAddress: string;
 }
 
-export function TransactionList({
-  bitcoinTxs,
-  stacksTxs,
-  sbtcDeposits,
-  currentBitcoinAddress,
-}: TransactionListProps) {
+export function TransactionList({ bitcoinTxs, currentBitcoinAddress }: TransactionListProps) {
   const { intersectionSentinel, visibleTxsNum } = useTransactionListRender({
     currentBitcoinAddress,
   });
   const txsGroupedByDate = useMemo(
-    () =>
-      bitcoinTxs.length || stacksTxs.length || sbtcDeposits.length
-        ? createTxDateFormatList(bitcoinTxs, stacksTxs, sbtcDeposits)
-        : [],
-    [bitcoinTxs, sbtcDeposits, stacksTxs]
+    () => (bitcoinTxs.length ? createTxDateFormatList(bitcoinTxs) : []),
+    [bitcoinTxs]
   );
 
   const groupedByDateTxsLength = useMemo(() => {
@@ -58,7 +45,10 @@ export function TransactionList({
             {txs.map((tx, txIndex) => {
               // hide txs that are not visible
               if (prevVal + txIndex > visibleTxsNum) return null;
-              return <TransactionListItem key={getTransactionId(tx)} tx={tx} />;
+              // HACK -- Cat21: the list is bitcoin alone.
+              return (
+                <BitcoinTransactionItem key={tx.transaction.txid} transaction={tx.transaction} />
+              );
             })}
           </TransactionsByDateLayout>
         );

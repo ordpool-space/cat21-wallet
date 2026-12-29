@@ -1,15 +1,7 @@
-import { AddressTransactionWithTransfers, Transaction } from '@stacks/stacks-blockchain-api-types';
 import dayjs from 'dayjs';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
-import type { StacksBlock } from '@app/query/sbtc/get-stacks-block.query';
-import type { SbtcDeposit } from '@app/query/sbtc/sbtc-deposits.query';
-
-import type {
-  TransactionListBitcoinTx,
-  TransactionListSbtcDeposit,
-  TransactionListStacksTx,
-} from './transaction-list.model';
+import type { TransactionListBitcoinTx } from './transaction-list.model';
 import { createTxDateFormatList } from './transaction-list.utils';
 
 // Pin "now" to a safe-from-tz-boundaries instant (mid-morning UTC, which
@@ -21,24 +13,11 @@ import { createTxDateFormatList } from './transaction-list.utils';
 // dayjs.tz(), and the two day strings disagree.
 const FROZEN_NOW = new Date('2026-06-15T12:00:00Z');
 
-function createFakeTx(tx: Partial<Transaction>) {
+function createFakeTx(blockTime: number) {
   return {
-    blockchain: 'stacks',
-    transaction: {
-      tx: {
-        tx_id: '0x56c6381874c8f6b152c8815d950764b8759b97660fdc50091f3c1368d7f1c514',
-        tx_status: 'success',
-        ...tx,
-      },
-    } as Partial<AddressTransactionWithTransfers>,
-  } as TransactionListStacksTx;
-}
-
-function createFakeDeposit(block: Partial<StacksBlock>) {
-  return {
-    blockchain: 'bitcoin-stacks',
-    deposit: { block } as Partial<SbtcDeposit>,
-  } as TransactionListSbtcDeposit;
+    blockchain: 'bitcoin',
+    transaction: { status: { confirmed: true, block_time: blockTime } },
+  } as TransactionListBitcoinTx;
 }
 
 describe(createTxDateFormatList.name, () => {
@@ -52,31 +31,20 @@ describe(createTxDateFormatList.name, () => {
   });
 
   test('grouping by date', () => {
-    const mockBitcoinTx = {
-      blockchain: 'bitcoin',
-      transaction: { status: { confirmed: true, block_time: 666020884 } },
-    } as TransactionListBitcoinTx;
-    const mockStacksTx = createFakeTx({
-      burn_block_time_iso: '1991-02-08T13:48:04.699Z',
-    });
-    expect(createTxDateFormatList([mockBitcoinTx], [mockStacksTx], [])).toEqual([
+    const earlierTx = createFakeTx(666020883);
+    const laterTx = createFakeTx(666020884);
+    expect(createTxDateFormatList([earlierTx, laterTx])).toEqual([
       {
         date: '1991-02-08',
         displayDate: 'Feb 8th, 1991',
-        txs: [mockStacksTx, mockBitcoinTx],
+        txs: [laterTx, earlierTx],
       },
     ]);
   });
 
   test('relative dates todays date', () => {
     const today = new Date().toISOString();
-    const mockBitcoinTx = {
-      blockchain: 'bitcoin',
-      transaction: { status: { confirmed: true, block_time: dayjs().unix() } },
-    } as TransactionListBitcoinTx;
-    const mockStacksTx = createFakeTx({ burn_block_time_iso: today });
-    const mockSbtcDeposit = createFakeDeposit({ burn_block_time_iso: today });
-    const result = createTxDateFormatList([mockBitcoinTx], [mockStacksTx], [mockSbtcDeposit]);
+    const result = createTxDateFormatList([createFakeTx(dayjs().unix())]);
     expect(result[0].date).toEqual(today.split('T')[0]);
     expect(result[0].displayDate).toEqual('Today');
   });
@@ -84,13 +52,7 @@ describe(createTxDateFormatList.name, () => {
   test('relative dates yesterdays date', () => {
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
-    const mockBitcoinTx = {
-      blockchain: 'bitcoin',
-      transaction: { status: { confirmed: true, block_time: dayjs().subtract(1, 'day').unix() } },
-    } as TransactionListBitcoinTx;
-    const mockStacksTx = createFakeTx({ burn_block_time_iso: yesterday.toISOString() });
-    const mockSbtcDeposit = createFakeDeposit({ burn_block_time_iso: yesterday.toISOString() });
-    const result = createTxDateFormatList([mockBitcoinTx], [mockStacksTx], [mockSbtcDeposit]);
+    const result = createTxDateFormatList([createFakeTx(dayjs().subtract(1, 'day').unix())]);
     expect(result[0].date).toEqual(yesterday.toISOString().split('T')[0]);
     expect(result[0].displayDate).toEqual('Yesterday');
   });
@@ -99,9 +61,7 @@ describe(createTxDateFormatList.name, () => {
     const date = new Date();
     date.setFullYear(date.getFullYear());
     date.setMonth(6);
-    const mockStacksTx = createFakeTx({ burn_block_time_iso: date.toISOString() });
-    const mockSbtcDeposit = createFakeDeposit({ burn_block_time_iso: date.toISOString() });
-    const result = createTxDateFormatList([], [mockStacksTx], [mockSbtcDeposit]);
+    const result = createTxDateFormatList([createFakeTx(dayjs(date).unix())]);
     expect(result[0].date).toEqual(date.toISOString().split('T')[0]);
     expect(result[0].displayDate).not.toContain(new Date().getFullYear().toString());
   });

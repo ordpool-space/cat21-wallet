@@ -60,6 +60,11 @@
     // HACK -- Cat21: what the upstream tab of collectibles shows when it is empty, read
     // only by its spec. The tab lists the cats (app/pages/cat21-list/).
     "apps/extension/src/app/features/collectibles/components/collectibles-empty.tsx",
+    // HACK -- Cat21: the switch that file asks, and two helpers for Stacks texts read
+    // only by their specs.
+    "apps/extension/src/shared/stacks-switched-off.ts",
+    "apps/extension/src/app/common/stacks-utils.ts",
+    "apps/extension/src/app/common/string-utils.ts",
     // HACK -- Cat21: the plain send's spec fixtures, read only by its specs.
     "apps/extension/src/app/features/plain-send-coins/plain-send-coins.fixtures.ts",
     // HACK -- Cat21: the signed transactions of the fee dialog's specs, read only by them.
