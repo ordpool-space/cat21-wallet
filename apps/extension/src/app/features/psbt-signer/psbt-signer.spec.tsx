@@ -5119,3 +5119,12 @@ describe('a request the wallet sends itself, after a transaction whose outcome i
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
   });
 });
+
+describe('every amount of the window', () => {
+  it.todo('stands in sats with its value in dollars, on its lines and in its sentences');
+  it.todo('stands in sats alone without a price');
+  it.todo('stands in sats alone on a test network, with a price too');
+  it.todo('stands in sats in the sentence for one thing on a coin and in the one for several');
+  it.todo('keeps every digit above 2^53');
+  it.todo('is never in BTC, whatever the window shows');
+});
