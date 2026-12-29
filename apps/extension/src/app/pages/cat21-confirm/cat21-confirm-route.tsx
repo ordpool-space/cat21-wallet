@@ -585,8 +585,8 @@ function Cat21ConfirmRoute() {
     // the notice named, the SDK's choice or the human's pick), so execution
     // spends exactly that coin, the one the cost line describes. On a dropped
     // pin (gone from the set, or carrying more than shown) the service denies
-    // `funding-selection-changed` and nothing is signed; the fresh set that
-    // execution read then re-runs the preview. Every other preview state
+    // `funding-selection-changed` and nothing is signed; the dialog then reads
+    // the coins again and shows what is on them now. Every other preview state
     // (blocked, insufficient, autonomous) pins nothing, so the service runs
     // under the `'refuse'` policy, which refuses any asset coin.
     const previewCoin = fundingPreviewCoin(fundingState);
@@ -874,6 +874,9 @@ function Cat21ConfirmRoute() {
       setErrorCode(refusalCode(result.value));
       setConsentRefusal(refusal.consentRefusal);
       if (refusal.consentRefusal) readConsentRequestsAgain();
+      // A paying coin that changed is shown and confirmed as it is now: with what
+      // stood here before, every further click would be refused as well.
+      if (reason === 'funding-selection-changed') readConsentRequestsAgain();
       setErrorTitle(refusedAllowlistAddress(detail));
       setPolicyRefused(refusalHoldsApprove(reason, detail));
       setIsLimitsLinkShown(refusalOpensLimits(detail));
