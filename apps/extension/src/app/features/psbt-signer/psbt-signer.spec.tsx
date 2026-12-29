@@ -5171,6 +5171,19 @@ describe('the policy of a request whose coins are not known', () => {
         descriptor: sharedDescriptor,
       },
     ],
+    [
+      'two inputs spend the same coin of the policy',
+      signingPlanCopy.sameCoinTwice,
+      { inputs: [sharedCoin, sharedCoin], descriptor: sharedDescriptor },
+    ],
+    [
+      'two inputs spend the same coin of the policy, one with its parent transaction only',
+      signingPlanCopy.sameCoinTwice,
+      {
+        inputs: [ofPolicyInParent, { ...withParent(sharedCoin), nonWitnessUtxo: undefined }],
+        descriptor: sharedDescriptor,
+      },
+    ],
   ])('is left out when %s, and the refusal stays', async (_, sentence, request) => {
     openRequest(request);
     await expectRefused(sentence);

@@ -150,13 +150,18 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
 
   const descriptorDetails = useDescriptorPsbtDetails(psbtHex, descriptor ?? '');
   // HACK -- Cat21: the amounts of the policy come from the coins the request describes. Without
-  // the data of one, or without a coin of the policy, a sum of them says something wrong.
-  const isPolicyDescribed = useMemo(
-    () =>
+  // the data of one, without a coin of the policy, or with a coin that two inputs spend, a sum
+  // of them says something wrong.
+  const isPolicyDescribed = useMemo(() => {
+    const outpoints = psbtTxInputs.flatMap(input => {
+      const read = readSpentCoin(input);
+      return 'coin' in read ? [read.coin.outpoint] : [];
+    });
+    return (
       descriptorDetails?.signedInputIndexes.length !== 0 &&
-      psbtTxInputs.every(input => 'coin' in readSpentCoin(input)),
-    [descriptorDetails, psbtTxInputs]
-  );
+      new Set(outpoints).size === psbtTxInputs.length
+    );
+  }, [descriptorDetails, psbtTxInputs]);
 
   // HACK -- Cat21: what the wallet will sign, and what the network says about it.
   const ownAddresses = [addressNativeSegwit, addressTaproot];
