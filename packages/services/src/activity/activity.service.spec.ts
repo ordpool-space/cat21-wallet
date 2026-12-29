@@ -69,6 +69,9 @@ describe('the history of bitcoin', () => {
     expect(priceReads).toBe(1);
   });
 
+  it.todo('has the amounts in BTC, and reads no price');
+  it.todo('has the amounts in BTC, and reads no price, when the price cannot be read');
+
   it('is not known when the transactions cannot be read', async () => {
     const history = historyOf(
       () => Promise.reject(new Error('txs: HTTP 503')),

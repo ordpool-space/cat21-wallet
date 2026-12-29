@@ -235,6 +235,8 @@ describe('the balances of an account', () => {
     expect(textOf(home.current)).toEqual(inBtc);
   });
 
+  it.todo('are in BTC while the first read of the price has not ended');
+
   it('are loading until the first read of the price has ended', async () => {
     serve({ price: never });
     const home = open(useHome);
@@ -490,6 +492,8 @@ describe('the balances and the price on the page of bitcoin', () => {
     expect(segwit.value?.quote && formatCurrency(segwit.value.quote.totalBalance)).toBe('$72.00');
     expect(page.current.other.state).toBe('error');
   });
+
+  it.todo('are known in BTC while the first read of the price has not ended');
 
   it('are loading until the first read of the price has ended', async () => {
     serve({ price: never });

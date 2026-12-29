@@ -143,6 +143,8 @@ describe('the page of bitcoin', () => {
     expect(screen.queryByTestId('token-overview-fiat-amount')).toBeNull();
   });
 
+  it.todo('is shown in BTC while the first read of the price has not ended');
+
   it('is not shown when the coins cannot be read, with a price and without', () => {
     reads.coins = 'failed';
     openPage();
