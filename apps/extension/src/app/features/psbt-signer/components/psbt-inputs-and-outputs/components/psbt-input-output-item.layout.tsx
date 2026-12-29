@@ -45,7 +45,11 @@ export function PsbtInputOutputItemLayout({
           </BasicTooltip>
           {label}
         </Flex>
-        <styled.span textStyle="caption.01">{amount}</styled.span>
+        {/* HACK -- Cat21: a long amount wraps before its value in dollars. Upstream:
+        <styled.span textStyle="caption.01">{amount}</styled.span> */}
+        <styled.span textStyle="caption.01" textAlign="right">
+          {amount}
+        </styled.span>
       </HStack>
       <Box mt="space.01">
         {txId && txIdHoverLabel ? (

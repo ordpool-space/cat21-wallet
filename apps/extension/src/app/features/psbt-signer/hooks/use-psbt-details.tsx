@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react';
 
 import type { TransactionInput, TransactionOutput } from '@scure/btc-signer/psbt';
 
-import { createMoney, subtractMoney, sumNumbers } from '@leather.io/utils';
+import { createMoney } from '@leather.io/utils';
 
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
@@ -28,11 +28,9 @@ export function usePsbtDetails({ inputs, indexesToSign, outputs }: UsePsbtDetail
   // HACK -- Cat21: what leaves and arrives per address comes from the inputs the wallet
   // signs (`signedAmounts`). Upstream sums both up here by the account's two addresses.
   const fee = useMemo(() => {
-    const spent = createMoney(sumNumbers(parsedInputs.map(({ value }) => value)), 'BTC');
-    const paid = createMoney(sumNumbers(parsedOutputs.map(({ value }) => value)), 'BTC');
-    return spent.amount.isGreaterThan(paid.amount)
-      ? subtractMoney(spent, paid)
-      : createMoney(0, 'BTC');
+    const spent = parsedInputs.reduce((sum, { value }) => sum + value, 0n);
+    const paid = parsedOutputs.reduce((sum, { value }) => sum + value, 0n);
+    return createMoney(spent > paid ? spent - paid : 0n, 'BTC');
   }, [parsedInputs, parsedOutputs]);
 
   return {

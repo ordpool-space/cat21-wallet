@@ -16,12 +16,11 @@ vi.mock('@leather.io/ui', () => ({
   },
 }));
 
-vi.mock('@app/common/currency-formatter', () => ({
-  formatCurrency: () => 'formatted-amount',
-}));
-
 vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
-  useCalculateBitcoinFiatValue: () => () => createMoney(0, 'USD'),
+  useCryptoCurrencyMarketDataMeanAverage: () => ({ price: createMoney(59_273_00, 'USD') }),
+}));
+vi.mock('../hooks/use-signing-network', () => ({
+  useSigningNetwork: () => ({ mode: 'mainnet' }),
 }));
 
 const descriptor = 'wsh(pk(xpub-placeholder/0/*))';
@@ -63,6 +62,11 @@ describe(PsbtDescriptorPolicy.name, () => {
     expect(html).toContain('bc1q-destination-address');
     expect(html).toContain('Unknown recipient');
     expect(html).toContain(descriptor);
+    expect(html.match(/[\d\u00a0]+sats \([^)]+\)/gu)).toEqual([
+      '15\u00a0000\u00a0sats ($8.89)',
+      '12\u00a0000\u00a0sats ($7.11)',
+      '3\u00a0000\u00a0sats ($1.78)',
+    ]);
   });
 
   test('falls back to an unreadable-details callout when details are null', () => {

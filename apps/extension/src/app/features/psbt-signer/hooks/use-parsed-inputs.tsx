@@ -17,7 +17,7 @@ export interface PsbtInput {
   index?: number;
   toSign: boolean;
   txid: string;
-  value: number;
+  value: bigint;
 }
 
 interface UseParsedInputsArgs {
@@ -49,7 +49,7 @@ export function useParsedInputs({ inputs, indexesToSign }: UseParsedInputsArgs) 
           index: input.index,
           toSign: toSignAll || toSignIndex,
           txid: input.txid ? bytesToHex(input.txid) : '',
-          value: isDefined(input.index) ? getBitcoinInputValue(input) : 0,
+          value: isDefined(input.index) ? getBitcoinInputValue(input) : 0n,
         };
       }),
     [

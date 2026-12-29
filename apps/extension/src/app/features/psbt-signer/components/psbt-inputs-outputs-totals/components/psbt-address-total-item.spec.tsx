@@ -43,7 +43,7 @@ it.each([
   copy.mockReturnValue(isCopied);
   render(
     <RadixTooltip.Provider delayDuration={0}>
-      <PsbtAddressTotalItem hoverLabel={address} subtitle="bc1q…f3t4" value="0.0001 BTC" />
+      <PsbtAddressTotalItem hoverLabel={address} subtitle="bc1q…f3t4" value="10 000 sats" />
     </RadixTooltip.Provider>
   );
   const trigger = document.querySelector('[data-state]');

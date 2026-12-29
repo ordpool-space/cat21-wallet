@@ -3,11 +3,7 @@ import { HStack, Stack, styled } from 'leather-styles/jsx';
 import type { Money } from '@leather.io/models';
 import { Callout } from '@leather.io/ui';
 
-import { formatCurrency } from '@app/common/currency-formatter';
-// HACK -- Cat21: the fiat half is empty when no BTC price is known.
-import { formatFiat } from '@app/common/fiat-value';
-import { useCalculateBitcoinFiatValue } from '@app/query/common/market-data/market-data.hooks';
-
+import { satsOf, useAmountText } from '../hooks/use-amount-text';
 import type { DescriptorPsbtDetails } from '../hooks/use-descriptor-psbt-details';
 import { PsbtRequestDetailsSectionLayout } from './psbt-request-details-section.layout';
 
@@ -22,15 +18,19 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function AmountWithFiat({ value }: { value: Money }) {
-  const calculateBitcoinFiatValue = useCalculateBitcoinFiatValue();
-  // No fiat line when no price is known.
-  const fiatValue = formatFiat(calculateBitcoinFiatValue(value));
-  return (
+/* HACK -- Cat21: in sats, with the value in dollars behind it. Upstream has two lines:
     <Stack alignItems="flex-end" gap="space.01">
       <styled.span textStyle="label.01">{formatCurrency(value)}</styled.span>
-      {fiatValue ? <styled.span textStyle="caption.01">{fiatValue}</styled.span> : null}
-    </Stack>
+      <styled.span textStyle="caption.01">
+        {formatCurrency(calculateBitcoinFiatValue(value))}
+      </styled.span>
+    </Stack> */
+function AmountWithFiat({ value }: { value: Money }) {
+  const amountText = useAmountText();
+  return (
+    <styled.span textStyle="label.01" textAlign="right">
+      {amountText(satsOf(value))}
+    </styled.span>
   );
 }
 

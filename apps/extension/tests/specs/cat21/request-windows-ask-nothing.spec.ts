@@ -223,7 +223,7 @@ const requests = [
     method: 'signPsbt',
     params: { hex: ownPsbt() },
     button: 'Confirm',
-    shows: '0.000705 BTC',
+    shows: '70 500 sats',
     openList: (popup: Page) =>
       popup.getByTestId(SettingsSelectors.CurrentAccountDisplayName).click(),
   },

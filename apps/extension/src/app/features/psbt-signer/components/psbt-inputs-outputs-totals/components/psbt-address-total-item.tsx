@@ -9,7 +9,6 @@ interface PsbtAddressTotalItemProps {
   hoverLabel?: string;
   image?: React.JSX.Element;
   subtitle?: string;
-  subValue?: string;
   title?: string;
   value: string;
   valueAction?(): void;
@@ -18,7 +17,6 @@ export function PsbtAddressTotalItem({
   hoverLabel,
   image,
   subtitle,
-  subValue,
   title,
   value,
   valueAction,
@@ -32,7 +30,11 @@ export function PsbtAddressTotalItem({
         {valueAction ? (
           <Link onClick={valueAction}>{value}</Link>
         ) : (
-          <styled.span textStyle="label.01">{value}</styled.span>
+          // HACK -- Cat21: a long amount wraps before its value in dollars. Upstream:
+          // <styled.span textStyle="label.01">{value}</styled.span>
+          <styled.span textStyle="label.01" textAlign="right">
+            {value}
+          </styled.span>
         )}
       </HStack>
       <HStack alignItems="center" justifyContent="space-between">
@@ -55,11 +57,6 @@ export function PsbtAddressTotalItem({
               </Box>
             </BasicTooltip>
           </HStack>
-        ) : null}
-        {subValue ? (
-          <styled.span mr="space.01" textStyle="caption.01">
-            {subValue}
-          </styled.span>
         ) : null}
       </HStack>
     </Flag>

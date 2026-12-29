@@ -14,7 +14,7 @@ import { useCurrentAccountTaprootIndexZeroPayer } from '@app/store/accounts/bloc
 export interface PsbtOutput {
   address: string | null;
   toSign: boolean;
-  value: number;
+  value: bigint;
 }
 
 interface UseParsedOutputsArgs {
@@ -42,7 +42,8 @@ export function useParsedOutputs({ outputs, network }: UseParsedOutputsArgs) {
           return {
             address: outputAddress,
             toSign: isCurrentAddress,
-            value: Number(output.amount),
+            // HACK -- Cat21: every digit of the amount. Upstream: value: Number(output.amount),
+            value: output.amount ?? 0n,
           };
         })
         .filter(isDefined),

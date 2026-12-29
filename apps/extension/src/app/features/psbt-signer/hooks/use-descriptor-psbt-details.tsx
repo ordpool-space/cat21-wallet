@@ -57,8 +57,9 @@ export function useDescriptorPsbtDetails(
       const hasDisallowedSighash =
         getDescriptorInputsWithDisallowedSighash(tx, matchedIndexes).length > 0;
 
-      let policyInputTotal = 0;
-      let allInputsTotal = 0;
+      // HACK -- Cat21: the amounts keep every digit. Upstream adds them up as numbers.
+      let policyInputTotal = 0n;
+      let allInputsTotal = 0n;
       for (let index = 0; index < tx.inputsLength; index++) {
         const value = getBitcoinInputValue(tx.getInput(index));
         allInputsTotal += value;
@@ -67,20 +68,26 @@ export function useDescriptorPsbtDetails(
 
       const outputs = getPsbtTxOutputs(tx).map(output => ({
         address: output.script ? getAddressFromOutScript(output.script, bitcoinNetwork) : null,
-        value: Number(output.amount),
+        value: output.amount ?? 0n,
       }));
-      const allOutputsTotal = outputs.reduce((total, output) => total + output.value, 0);
+      const allOutputsTotal = outputs.reduce((total, output) => total + output.value, 0n);
       const changeTotal = outputs
         .filter(output => output.address === policyAddress)
-        .reduce((total, output) => total + output.value, 0);
+        .reduce((total, output) => total + output.value, 0n);
 
       return {
         policyAddress,
         destinations: outputs
           .filter(output => output.address !== policyAddress)
           .map(output => ({ address: output.address, value: createMoney(output.value, 'BTC') })),
-        amountLeavingPolicy: createMoney(Math.max(0, policyInputTotal - changeTotal), 'BTC'),
-        fee: createMoney(Math.max(0, allInputsTotal - allOutputsTotal), 'BTC'),
+        amountLeavingPolicy: createMoney(
+          policyInputTotal > changeTotal ? policyInputTotal - changeTotal : 0n,
+          'BTC'
+        ),
+        fee: createMoney(
+          allInputsTotal > allOutputsTotal ? allInputsTotal - allOutputsTotal : 0n,
+          'BTC'
+        ),
         hasDisallowedSighash,
         // HACK -- Cat21: the inputs the descriptor signs.
         signedInputIndexes: matchedIndexes,

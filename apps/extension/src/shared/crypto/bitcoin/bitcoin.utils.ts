@@ -4,10 +4,11 @@ import { isDefined } from '@leather.io/utils';
 
 import { logger } from '@shared/logger';
 
-export function getBitcoinInputValue(input: TransactionInput) {
-  if (isDefined(input.witnessUtxo)) return Number(input.witnessUtxo.amount);
+/* HACK -- Cat21: every digit of the amount. Upstream returns it as a number. */
+export function getBitcoinInputValue(input: TransactionInput): bigint {
+  if (isDefined(input.witnessUtxo)) return input.witnessUtxo.amount;
   if (isDefined(input.nonWitnessUtxo) && isDefined(input.index))
-    return Number(input.nonWitnessUtxo.outputs[input.index]?.amount);
+    return input.nonWitnessUtxo.outputs[input.index]?.amount ?? 0n;
   logger.warn('Unable to find either `witnessUtxo` or `nonWitnessUtxo` in input. Defaulting to 0');
-  return 0;
+  return 0n;
 }

@@ -36,13 +36,13 @@ for (const { name, areRatesKnown, warning } of [
     name: 'with the present fee rates',
     areRatesKnown: true,
     warning:
-      /^The fee is very high: 0\.01234567\sBTC.*, about 2,907 times what a fast confirmation costs right now\.$/u,
+      /^The fee is very high: 1\s234\s567\ssats.*, about 2,907 times what a fast confirmation costs right now\.$/u,
   },
   {
     name: 'without them',
     areRatesKnown: false,
     warning:
-      /^The fee is very high: 0\.01234567\sBTC[^,]*\. The current fee rate could not be read\.$/u,
+      /^The fee is very high: 1\s234\s567\ssats[^,]*\. The current fee rate could not be read\.$/u,
   },
 ]) {
   test(`a signPsbt request with a very high fee is signed with a tick, ${name}`, async ({

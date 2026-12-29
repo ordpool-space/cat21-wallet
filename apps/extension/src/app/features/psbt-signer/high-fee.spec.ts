@@ -1,3 +1,4 @@
+import { formatSatsWithFiat } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
 import { highFeeCopy, highFeeFrom, highFeeOf, veryHighFeeOf } from './high-fee';
@@ -227,33 +228,36 @@ describe('a very high fee', () => {
     expect(boxes.map(box => box?.comparison)).toEqual(Array(4).fill('outputs-open'));
     expect(new Set(boxes.map(box => box?.token)).size).toBe(1);
     expect(
-      highFeeCopy.warning('0.00065 BTC ($30.00)', { comparison: 'outputs-open', isNamed: false })
+      highFeeCopy.warning(formatSatsWithFiat(65_000n, 59_273, { currency: 'USD' }), {
+        comparison: 'outputs-open',
+        isNamed: false,
+      })
     ).toBe(
-      'Up to 0.00065 BTC ($30.00) of your coins could go to the fee: this signature does not fix all outputs.'
+      'Up to 65\u00a0000\u00a0sats ($38.53) of your coins could go to the fee: this signature does not fix all outputs.'
     );
   });
 
   it('has a sentence for each case', () => {
-    const amount = '0.01234567 BTC ($580.00)';
+    const amount = formatSatsWithFiat(1_234_567n, 59_273, { currency: 'USD' });
     function sentences(isNamed: boolean) {
       return ([1235, 'reading', 'no-rate', 'size-not-checked', 'other-is-high'] as const).map(
         comparison => highFeeCopy.warning(amount, { comparison, isNamed })
       );
     }
     const sizeNotChecked =
-      'The fee may be very high: 0.01234567 BTC ($580.00). The size of this transaction could not be checked.';
-    const upTo = 'The fee may be very high: up to 0.01234567 BTC ($580.00).';
+      'The fee may be very high: 1\u00a0234\u00a0567\u00a0sats ($731.76). The size of this transaction could not be checked.';
+    const upTo = 'The fee may be very high: up to 1\u00a0234\u00a0567\u00a0sats ($731.76).';
     expect(sentences(false)).toEqual([
-      'The fee is very high: 0.01234567 BTC ($580.00), about 1,235 times what a fast confirmation costs right now.',
-      'The fee is very high: 0.01234567 BTC ($580.00).',
-      'The fee is very high: 0.01234567 BTC ($580.00). The current fee rate could not be read.',
+      'The fee is very high: 1\u00a0234\u00a0567\u00a0sats ($731.76), about 1,235 times what a fast confirmation costs right now.',
+      'The fee is very high: 1\u00a0234\u00a0567\u00a0sats ($731.76).',
+      'The fee is very high: 1\u00a0234\u00a0567\u00a0sats ($731.76). The current fee rate could not be read.',
       sizeNotChecked,
       upTo,
     ]);
     expect(sentences(true)).toEqual([
-      'The fee the request names is very high: 0.01234567 BTC ($580.00), about 1,235 times what a fast confirmation costs right now.',
-      'The fee the request names is very high: 0.01234567 BTC ($580.00).',
-      'The fee the request names is very high: 0.01234567 BTC ($580.00). The current fee rate could not be read.',
+      'The fee the request names is very high: 1\u00a0234\u00a0567\u00a0sats ($731.76), about 1,235 times what a fast confirmation costs right now.',
+      'The fee the request names is very high: 1\u00a0234\u00a0567\u00a0sats ($731.76).',
+      'The fee the request names is very high: 1\u00a0234\u00a0567\u00a0sats ($731.76). The current fee rate could not be read.',
       sizeNotChecked,
       upTo,
     ]);
