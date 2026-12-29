@@ -5239,6 +5239,18 @@ describe('every amount of the window', () => {
     expect(amountsOfInputsAndOutputs()).toEqual([text, text]);
   });
 
+  it('keeps every digit of a fee above 2^53', async () => {
+    const { script } = taprootPayment();
+    const inputs = [1, 2].map(index =>
+      own(script, { index, witnessUtxo: { script, amount: 2n ** 53n - 1n } })
+    );
+    serveCoins(inputs);
+    openTyped({ inputs, outputs: [{ script: ownScript, amount: 1_001n }] });
+    await waitFor(() =>
+      expect(feeRow()?.replaceAll(nbsp, ' ')).toBe('Transaction fee18 014 398 509 480 981 sats')
+    );
+  });
+
   const single = { ...paymentInput, sighashType: SINGLE_ANYONECANPAY };
   const rich = own(taprootPayment().script, {
     index: 1,
