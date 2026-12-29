@@ -225,3 +225,8 @@ describe(isNativeSegwitDerivationPath.name, () => {
     expect(isNativeSegwitDerivationPath("m/84'/0'/5'/1/7")).toBe(true);
   });
 });
+
+// HACK -- Cat21: an input whose parent transaction lacks the output has no address.
+describe('getBitcoinInputAddress', () => {
+  it.todo('is null when the parent transaction does not have the output the input names');
+});

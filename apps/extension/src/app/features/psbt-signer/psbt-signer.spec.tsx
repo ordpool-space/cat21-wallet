@@ -5119,3 +5119,31 @@ describe('a request the wallet sends itself, after a transaction whose outcome i
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
   });
 });
+
+describe('the policy of a request whose coins are not known', () => {
+  it.todo('is left out when an input has no data of its coin, and the refusal stays');
+  it.todo('is left out when a coin is described in two different ways, and the refusal stays');
+  it.todo('is left out for a descriptor without our key when an input has no data of its coin');
+  it.todo('is there, with its amounts, when every coin is known');
+});
+
+describe('a parent transaction without the output the input names, and no other data', () => {
+  it.todo('refuses the request, and names no amount of that input');
+  it.todo('refuses it with a descriptor too');
+});
+
+describe('outputs above the inputs, with every coin known', () => {
+  it.todo('are refused, with no fee, when a signature fixes every input: none named, ALL, SINGLE');
+  it.todo('are refused when one signature of several fixes every input');
+  it.todo('are refused with a descriptor');
+  it.todo('are refused by the signer too');
+  it.todo('are signed when every signature has ANYONECANPAY, with no figure for the fee');
+  it.todo('are signed for a sale above the value of its coin, with no figure for the fee');
+  it.todo('go back to the site with no figure for the fee when nothing is left to sign');
+  it.todo('keep the box, and no figure for the fee, while a coin of others is not known');
+  it.todo('are refused with NONE for the reason it always has');
+});
+
+describe('outputs as high as the inputs', () => {
+  it.todo('are signed, and the fee is 0');
+});
