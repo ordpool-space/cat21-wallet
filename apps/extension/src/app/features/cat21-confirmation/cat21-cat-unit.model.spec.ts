@@ -10,8 +10,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   type CatUnitState,
+  type ConsentOutlook,
   type TradeNames,
   catUnitHoldsApprove,
+  catUnitReadsAgain,
   describeCatUnit,
   readCatUnit,
   readConfirmableCatUnit,
@@ -223,30 +225,94 @@ describe('a coin with more than anyone reads by name', () => {
 
 describe('a coin that could not be read, and the box below it', () => {
   const unread = { inspectCatUtxo: () => Promise.reject(new Error('ord 503')) };
+  const request = assetConsentRequest({
+    network: Network.Mainnet,
+    action: 'transfer',
+    role: 'cat-utxo',
+    outpoint: OUTPOINT,
+    reason: 'content-unknown',
+    items: [],
+    moreRareSats: null,
+    unchecked: {
+      destinations: [{ kind: 'recipient', vout: 0, script: '0014', address: null }],
+      known: [],
+    },
+    reinscription: null,
+  });
 
   it('points to the box only when there is one', async () => {
     const state = await readConfirmableCatUnit(unread, OUTPOINT, { transferOf: CAT_ID });
     expect(state.status).toBe('needs-consent');
-    const request = assetConsentRequest({
-      network: Network.Mainnet,
-      action: 'transfer',
-      role: 'cat-utxo',
-      outpoint: OUTPOINT,
-      reason: 'content-unknown',
-      items: [],
-      moreRareSats: null,
-      unchecked: {
-        destinations: [{ kind: 'recipient', vout: 0, script: '0014', address: null }],
-        known: [],
-      },
-      reinscription: null,
-    });
     expect(describeCatUnit(state, linkFor, request)).toMatchObject({
       message: expect.stringContaining('confirm below'),
     });
     expect(describeCatUnit(state, linkFor, null)).toMatchObject({
       message: expect.not.stringContaining('confirm below'),
     });
+  });
+
+  const notAskedYet: ConsentOutlook = { status: 'unknown' };
+  const boxShown: ConsentOutlook = { status: 'known', request, stays: [] };
+  const nothingToAsk: ConsentOutlook = { status: 'known', request: null, stays: [] };
+  const forTransfer = { transferOf: CAT_ID };
+  const runeOnTheCoin: CatUtxoContent = { ...catAndBonusCat, runeNames: ['UNCOMMON•GOODS'] };
+
+  it.each<{
+    coin: string;
+    read(): CatUnitState | Promise<CatUnitState>;
+    is: { status: CatUnitState['status']; reason?: string };
+    again: { notAskedYet: boolean; boxShown: boolean; nothingToAsk: boolean };
+  }>([
+    {
+      coin: 'unread and refused',
+      read: () => readCatUnit(unread, OUTPOINT, 'transfer'),
+      is: { status: 'refused', reason: 'content-unknown' },
+      again: { notAskedYet: true, boxShown: true, nothingToAsk: true },
+    },
+    {
+      coin: 'unread, a person may confirm',
+      read: () => readConfirmableCatUnit(unread, OUTPOINT, forTransfer),
+      is: { status: 'needs-consent', reason: 'content-unknown' },
+      again: { notAskedYet: true, boxShown: false, nothingToAsk: false },
+    },
+    {
+      coin: 'read and refused for a rune',
+      read: () => readCatUnit(portOf(runeOnTheCoin), OUTPOINT, 'transfer'),
+      is: { status: 'refused', reason: 'runes' },
+      again: { notAskedYet: false, boxShown: false, nothingToAsk: false },
+    },
+    {
+      coin: 'read with a rune, a person may confirm',
+      read: () => readConfirmableCatUnit(portOf(runeOnTheCoin), OUTPOINT, forTransfer),
+      is: { status: 'needs-consent', reason: 'runes' },
+      again: { notAskedYet: false, boxShown: false, nothingToAsk: false },
+    },
+    {
+      coin: 'read and free to move',
+      read: () => readCatUnit(portOf(catAndBonusCat), OUTPOINT, 'transfer'),
+      is: { status: 'movable' },
+      again: { notAskedYet: false, boxShown: false, nothingToAsk: false },
+    },
+    {
+      coin: 'still being read',
+      read: () => ({ status: 'loading' }),
+      is: { status: 'loading' },
+      again: { notAskedYet: false, boxShown: false, nothingToAsk: false },
+    },
+    {
+      coin: 'not part of the action',
+      read: () => ({ status: 'not-applicable' }),
+      is: { status: 'not-applicable' },
+      again: { notAskedYet: false, boxShown: false, nothingToAsk: false },
+    },
+  ])('is read again by itself or not: $coin', async ({ read, is, again }) => {
+    const state = await read();
+    expect(state).toMatchObject(is);
+    expect({
+      notAskedYet: catUnitReadsAgain(state, notAskedYet),
+      boxShown: catUnitReadsAgain(state, boxShown),
+      nothingToAsk: catUnitReadsAgain(state, nothingToAsk),
+    }).toEqual(again);
   });
 });
 

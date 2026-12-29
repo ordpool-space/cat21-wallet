@@ -5805,6 +5805,24 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
     fireEvent.click(box);
     await waitFor(() => expect(isHeld()).toBe(false), SETTLED);
   }
+  /** The window's repeats, run by hand, and how often ord was asked for the cat's coin. */
+  function repeats() {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    onTestFinished(() => void vi.useRealTimers());
+    let reads = 0;
+    const answer = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: string) => {
+      if (input === `${ordBase}/output/${CAT_ID}:0`) reads += 1;
+      return answer(input);
+    });
+    return {
+      reads: () => reads,
+      async pass() {
+        act(() => void vi.advanceTimersByTime(readAgainInterval));
+        await everythingButTheLedgerIn();
+      },
+    };
+  }
   /** The click books on the day's limit, then signs. */
   async function expectSignsOnClick() {
     fireEvent.click(approve());
@@ -6176,9 +6194,66 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
       30_000
     );
 
-    it.todo('ord answers after a while: Approve opens by itself, and the coin is not read again');
-    it.todo('ord answers with a rune: Approve stays held, and the coin is not read again');
-    it.todo('ord answers with rare sats: the box names them and is empty, and the tick opens Approve');
+    it('ord answers after a while: Approve opens by itself, and the coin is not read again', async () => {
+      const window = repeats();
+      coin = { ...coin, ord: 'busy' };
+      await open(bid());
+      await screen.findByTestId('cat21-cat-unit-try-again', undefined, SETTLED);
+      await window.pass();
+      expect(isHeld()).toBe(true);
+      coin = READ;
+      await window.pass();
+      await waitFor(() => expect(isHeld()).toBe(false), SETTLED);
+      expect(screen.queryAllByTestId('cat21-asset-consent-checkbox')).toEqual([]);
+      const asked = window.reads();
+      await window.pass();
+      expect(window.reads()).toBe(asked);
+      expectNothingDone();
+      vi.useRealTimers();
+      await expectSignsOnClick();
+    }, 30_000);
+
+    it('ord answers with a rune: Approve stays held, and the coin is not read again', async () => {
+      const window = repeats();
+      coin = { ...coin, ord: 'busy' };
+      await open(bid());
+      await screen.findByTestId('cat21-cat-unit-try-again', undefined, SETTLED);
+      coin = { ...READ, runes: ['UNCOMMON•GOODS'] };
+      await window.pass();
+      await waitFor(() => expect(onTheCoin()).toEqual(['Cat #21', RUNE]), SETTLED);
+      const asked = window.reads();
+      await window.pass();
+      await window.pass();
+      expect(window.reads()).toBe(asked);
+      expect(screen.queryAllByTestId('cat21-asset-consent-checkbox')).toEqual([]);
+      expect(isHeld()).toBe(true);
+      fireEvent.click(approve());
+      await everythingButTheLedgerIn();
+      expectNothingDone();
+    }, 30_000);
+
+    it('ord answers with rare sats: the box names them and is empty, and the tick opens Approve', async () => {
+      const window = repeats();
+      coin = { ...coin, ord: 'busy' };
+      await open(bid());
+      await screen.findByTestId('cat21-cat-unit-try-again', undefined, SETTLED);
+      coin = { ...READ, satRanges: uncommon(2, SMALL) };
+      await window.pass();
+      const box = await screen.findByTestId('cat21-asset-consent-checkbox', undefined, SETTLED);
+      expect(box).toHaveProperty('checked', false);
+      expect(statements()).toEqual(
+        [2, 3].map(block =>
+          keepNumbersOnOneLine(
+            `I know that the uncommon sat from block ${block} goes to ${accept.where}.`
+          )
+        )
+      );
+      expect(isHeld()).toBe(true);
+      expectNothingDone();
+      await tick(box);
+      vi.useRealTimers();
+      await expectSignsOnClick();
+    }, 30_000);
 
     it('ord read an inscription and no runes, the cat index does not answer: the box as without a runestone', async () => {
       coin = { ...coin, cat21Ord: 'busy', inscriptions: [INSCRIPTION] };
@@ -6189,7 +6264,28 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
     }, 30_000);
   });
 
-  it.todo('ord does not answer: beside a box the coin is not read again, and the tick stays');
+  it.each(actions)(
+    '$name while ord does not answer: beside a box the coin is not read again, and the tick stays',
+    async action => {
+      const window = repeats();
+      coin = { ...coin, sats: action.sats, ord: 'busy' };
+      await open(action.request());
+      const box = await expectEmptyBox(nothingRead(action, true));
+      const asked = window.reads();
+      expect(asked).toBeGreaterThan(0);
+      await window.pass();
+      expect(window.reads()).toBe(asked);
+      await tick(box);
+      await window.pass();
+      await window.pass();
+      expect(window.reads()).toBe(asked);
+      expect(box).toHaveProperty('checked', true);
+      expect(isHeld()).toBe(false);
+      vi.useRealTimers();
+      await expectSignsOnClick();
+    },
+    30_000
+  );
 
   // Nothing on the coin leaves the account, so there is nothing to confirm.
   it.each<[string, Partial<ReadCoin>]>([

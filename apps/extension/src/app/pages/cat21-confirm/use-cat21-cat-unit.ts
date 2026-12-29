@@ -3,7 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useReadAgainWhileHeld } from '@app/common/hooks/use-read-again-while-held';
 import {
   type CatUnitState,
+  type ConsentOutlook,
   type TradeNames,
+  catUnitReadsAgain,
   readCatUnit,
   readConfirmableCatUnit,
 } from '@app/features/cat21-confirmation/cat21-cat-unit.model';
@@ -24,6 +26,13 @@ function coinReadAction(kind: DeclaredCat21Intent['kind'] | undefined) {
     default:
       return 'transfer';
   }
+}
+
+/** The confirmation of what leaves with the coin, as far as the dialog knows it. */
+interface CoinConsent {
+  outlookOf(catUnit: CatUnitState): ConsentOutlook;
+  /** Reads what the confirmation is asked for again, once the coin was. */
+  readAgain(): Promise<unknown>;
 }
 
 /**
@@ -47,7 +56,8 @@ export function useCat21CatUnit(
    * the seller's accept in the popup's own dialog): the coin is then read
    * under the SDK's confirmable rule (`readConfirmableCatUnit`).
    */
-  confirmable: boolean
+  confirmable: boolean,
+  consent: CoinConsent
 ): CatUnitState {
   const waitsForCat =
     catLoading &&
@@ -89,14 +99,18 @@ export function useCat21CatUnit(
     },
   });
 
-  // A coin refused only because its content could not be read is read again.
-  useReadAgainWhileHeld(
-    query.data?.status === 'refused' && query.data.reason === 'content-unknown',
-    () => query.refetch({ cancelRefetch: false })
-  );
-
-  if (waitsForCat && declared?.intent.mode !== 'autonomous') return { status: 'loading' };
-  if (outpoint == null) return { status: 'not-applicable' };
-  // Until the read is in, Approve waits (`catUnitHoldsApprove`).
-  return query.data ?? { status: 'loading' };
+  function currentState(): CatUnitState {
+    if (waitsForCat && declared?.intent.mode !== 'autonomous') return { status: 'loading' };
+    if (outpoint == null) return { status: 'not-applicable' };
+    // Until the read is in, Approve waits (`catUnitHoldsApprove`).
+    return query.data ?? { status: 'loading' };
+  }
+  const state = currentState();
+  // The coin first: while it is unread the repeats go on. Once it is read they end,
+  // so when only the second read fails, what is asked stays unknown and Approve held.
+  useReadAgainWhileHeld(catUnitReadsAgain(state, consent.outlookOf(state)), async () => {
+    await query.refetch({ cancelRefetch: false });
+    await consent.readAgain();
+  });
+  return state;
 }

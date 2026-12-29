@@ -287,6 +287,17 @@ export function catUnitHoldsApprove(state: CatUnitState): boolean {
   return state.status === 'loading' || state.status === 'refused';
 }
 
+/**
+ * Whether the coin is read again by itself: its content could not be read, and the
+ * person can do nothing about it. That is a refused coin, and one that needs a
+ * confirmation nobody can ask for yet. Beside a box it is not read again, because
+ * that would empty a tick without a reason to see.
+ */
+export function catUnitReadsAgain(state: CatUnitState, outlook: ConsentOutlook): boolean {
+  if (!('reason' in state) || state.reason !== 'content-unknown') return false;
+  return state.status === 'refused' || outlook.status === 'unknown';
+}
+
 /** The held accept button's words: it says why, instead of offering the accept. */
 export const cantAcceptLabel = 'Can’t accept this coin';
 

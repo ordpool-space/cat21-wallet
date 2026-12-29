@@ -44,6 +44,7 @@ import { SignedBeforeNote } from '@app/components/signed-before-note';
 import { Cat21AssetConsent } from '@app/features/cat21-confirmation/cat21-asset-consent';
 import { Cat21CatUnitNotice } from '@app/features/cat21-confirmation/cat21-cat-unit-notice';
 import {
+  type CatUnitState,
   catCoinStaysOf,
   catUnitHoldsApprove,
   consentBoxShown,
@@ -476,7 +477,37 @@ function Cat21ConfirmRoute() {
   // in this dialog is the only source of the confirmation. An autonomous
   // request never shows a box.
   const confirmable = consentConfirmable(ownDeclared);
-  const catUnit = useCat21CatUnit(ownDeclared, deps, catQueryLoading, tradeNames, confirmable);
+  // The request to confirm: a transfer's from its preview (the simulated
+  // transaction), an accept's from the bid's own outputs.
+  const asksForAccept = confirmable && declared?.kind === 'accept_bid';
+  const acceptConsentQuery = useQuery({
+    queryKey: ['cat21-accept-consent-request', declared, deps.catUtxoContent],
+    enabled: asksForAccept,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    queryFn: () =>
+      declared?.kind === 'accept_bid'
+        ? new Cat21RpcService(deps).acceptBidConsent(declared.intent)
+        : Promise.resolve(null),
+  });
+  // What the dialog knows about that request: a transfer's counts only once
+  // its preview ran for the current recipient, cat coin and fee rate, so a
+  // preview still loading, failed, stale or late holds a coin that needs a
+  // confirmation, and a finished "nothing leaves" releases it.
+  function outlookOf(coin: CatUnitState) {
+    return consentOutlookOf(
+      confirmable ? (declared?.kind ?? null) : null,
+      fundingState,
+      acceptConsentQuery.data ?? null,
+      currentTransferConsentKey(declared, coin)
+    );
+  }
+  const catUnit = useCat21CatUnit(ownDeclared, deps, catQueryLoading, tradeNames, confirmable, {
+    outlookOf,
+    // A transfer's request comes with its preview, which reads again by itself.
+    readAgain: () =>
+      asksForAccept ? acceptConsentQuery.refetch({ cancelRefetch: false }) : Promise.resolve(),
+  });
   // The wallet's coins this action spends, for what was signed with them before. The
   // cat's coin of a bid is the seller's, and an ask spends none.
   const spentCoin = fundingPreviewCoin(fundingState);
@@ -496,28 +527,7 @@ function Cat21ConfirmRoute() {
     next: 'mint',
     isPaused: isSubmitting,
   });
-  // The request to confirm: a transfer's from its preview (the simulated
-  // transaction), an accept's from the bid's own outputs.
-  const acceptConsentQuery = useQuery({
-    queryKey: ['cat21-accept-consent-request', declared, deps.catUtxoContent],
-    enabled: confirmable && declared?.kind === 'accept_bid',
-    gcTime: 0,
-    refetchOnWindowFocus: false,
-    queryFn: () =>
-      declared?.kind === 'accept_bid'
-        ? new Cat21RpcService(deps).acceptBidConsent(declared.intent)
-        : Promise.resolve(null),
-  });
-  // What the dialog knows about that request: a transfer's counts only once
-  // its preview ran for the current recipient, cat coin and fee rate, so a
-  // preview still loading, failed, stale or late holds a coin that needs a
-  // confirmation, and a finished "nothing leaves" releases it.
-  const consentOutlook = consentOutlookOf(
-    confirmable ? (declared?.kind ?? null) : null,
-    fundingState,
-    acceptConsentQuery.data ?? null,
-    currentTransferConsentKey(declared, catUnit)
-  );
+  const consentOutlook = outlookOf(catUnit);
   const assetConsentRequest = consentRequestOf(consentOutlook);
   // The person's confirmations, by token: empty when the dialog opens, never
   // read from storage. A request with another token shows unticked.
