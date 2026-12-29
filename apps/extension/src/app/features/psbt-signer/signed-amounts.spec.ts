@@ -13,11 +13,14 @@ import {
 import { addressOnMainnet, parentWith, shownRequest } from '@tests/unit/shown-request';
 import type { UtxoAssetDetail } from 'ordpool-sdk/core';
 
+import { getPsbtTxInputs } from '@leather.io/bitcoin';
+
 import { assetDetails } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 import type { SignedInputContent } from '@app/features/plain-send-coins/plain-send-coins.types';
 
 import { signingPlanCopy, signingRequestOf } from './psbt-signing-plan';
 import type { ShownRequest } from './psbt-signing.types';
+import { isEveryCoinOurs } from './signed-amounts';
 import { assertSignedAsShown, signedAsShownCopy } from './signed-as-shown';
 import { assetsCarried } from './what-can-change';
 
@@ -1247,6 +1250,22 @@ describe('an asset on a coin, by the sighash type of its signature', () => {
 });
 
 describe('whether every coin is ours', () => {
-  it.todo('is so with coins of the payment and ordinals address, and of another account');
-  it.todo('is not so with a coin of others, or one that a key of others can spend too');
+  function isEveryOneOurs(...scripts: Uint8Array[]) {
+    const { plan, tx } = requestOf(
+      scripts.map(script => spend(script, 1_000n)),
+      [{ script: foreign, amount: 900n }],
+      [0]
+    );
+    return isEveryCoinOurs({ plan, inputs: getPsbtTxInputs(tx), wallet, addressOf });
+  }
+
+  it('is so with coins of the payment and ordinals address, and of another account', () => {
+    expect(isEveryOneOurs(payment)).toBe(true);
+    expect(isEveryOneOurs(payment, ordinals, secondPayment)).toBe(true);
+  });
+
+  it('is not so with a coin of others, or one that a key of others can spend too', () => {
+    expect(isEveryOneOurs(payment, foreign)).toBe(false);
+    expect(isEveryOneOurs(payment, policy.script)).toBe(false);
+  });
 });

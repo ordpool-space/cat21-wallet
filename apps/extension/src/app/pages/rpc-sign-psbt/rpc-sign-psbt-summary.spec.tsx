@@ -25,24 +25,29 @@ vi.mock('@app/routes/hooks/use-send-outcome', () => ({
 
 afterEach(cleanup);
 
+function openWith(amounts: Record<string, string>) {
+  const state = { ...amounts, txId: 'aa', txLink: { blockchain: 'bitcoin', txId: 'aa' } };
+  return render(
+    <MemoryRouter initialEntries={[{ pathname: '/', state }]}>
+      <RpcSignPsbtSummary />
+    </MemoryRouter>
+  );
+}
+/** The large amount, with its value below it. */
+function topOfPage() {
+  const amount = screen.getByTestId(SharedComponentsSelectors.InfoCardAssetValue);
+  return amount.parentElement?.textContent;
+}
 function open(txFiatValue: string) {
-  const state = {
+  openWith({
     txValue: '5 000 sats',
     txFiatValue,
     txFiatValueSymbol: 'USD',
     totalSpend: '5 500 sats ($3.26)',
     sendingValue: '5 000 sats ($2.96)',
     fee: '500 sats ($0.30)',
-    txId: 'aa',
-    txLink: { blockchain: 'bitcoin', txId: 'aa' },
-  };
-  render(
-    <MemoryRouter initialEntries={[{ pathname: '/', state }]}>
-      <RpcSignPsbtSummary />
-    </MemoryRouter>
-  );
-  const amount = screen.getByTestId(SharedComponentsSelectors.InfoCardAssetValue);
-  return amount.parentElement?.textContent;
+  });
+  return topOfPage();
 }
 
 describe('the page after a sent request', () => {
@@ -59,6 +64,15 @@ describe('the page after a sent request', () => {
     expect(open('')).toBe('5 000 sats');
   });
 
-  it.todo('leaves out each row that has no amount');
-  it.todo('shows only its two buttons without any amount');
+  it('leaves out each row that has no amount', () => {
+    const total = { txValue: '5 500 sats', totalSpend: '5 500 sats ($3.26)' };
+    openWith({ ...total, txFiatValue: '$3.26', txFiatValueSymbol: 'USD' });
+    expect(topOfPage()).toBe('5 500 sats~ $3.26\u00a0USD');
+    expect(rowsOfInfoCard()).toEqual([['Total spend', '5 500 sats ($3.26)']]);
+  });
+
+  it('shows only its two buttons without any amount', () => {
+    const { container } = openWith({});
+    expect(container.textContent).toBe('View detailsCopy ID');
+  });
 });

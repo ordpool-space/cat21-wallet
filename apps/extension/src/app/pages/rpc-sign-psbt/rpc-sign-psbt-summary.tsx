@@ -47,21 +47,32 @@ export function RpcSignPsbtSummary() {
   return (
     <Flex alignItems="center" flexDirection="column" p="space.05" width="100%">
       <Card>
-        <InfoCardAssetValue
-          fiatSymbol={txFiatValueSymbol}
-          fiatValue={txFiatValue}
-          icon={<CheckmarkIcon height={36} width={36} />}
-          mb="space.05"
-          value={txValue}
-        />
+        {/* HACK -- Cat21: an amount the wallet cannot name for sure is left out. */}
+        {txValue ? (
+          <InfoCardAssetValue
+            fiatSymbol={txFiatValueSymbol}
+            fiatValue={txFiatValue}
+            icon={<CheckmarkIcon height={36} width={36} />}
+            mb="space.05"
+            value={txValue}
+          />
+        ) : (
+          <Flex justifyContent="center" mb="space.05" py="space.05" width="100%">
+            <CheckmarkIcon height={36} width={36} />
+          </Flex>
+        )}
         <Stack pb="space.06" width="100%">
           {/* HACK -- Cat21: an amount that does not fit beside its label stands below it. Upstream:
           <InfoCardRow title="Total spend" value={totalSpend} />
           <InfoCardRow title="Sending" value={sendingValue} />
           <InfoCardRow title="Fee" value={fee} /> */}
-          <InfoCardRow title="Total spend" isValueBelowWhenWide value={totalSpend} />
-          <InfoCardRow title="Sending" isValueBelowWhenWide value={sendingValue} />
-          <InfoCardRow title="Fee" isValueBelowWhenWide value={fee} />
+          {totalSpend && (
+            <InfoCardRow title="Total spend" isValueBelowWhenWide value={totalSpend} />
+          )}
+          {sendingValue && (
+            <InfoCardRow title="Sending" isValueBelowWhenWide value={sendingValue} />
+          )}
+          {fee && <InfoCardRow title="Fee" isValueBelowWhenWide value={fee} />}
         </Stack>
         <InfoCardFooter>
           <HStack gap="space.04" width="100%">

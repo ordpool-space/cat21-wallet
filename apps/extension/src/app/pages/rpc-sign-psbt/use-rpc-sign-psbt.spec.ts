@@ -239,7 +239,7 @@ function mockBroadcastSuccess(txid: string) {
 const approvedCoins: ApprovedCoin[] = [{ outpoint: `${'00'.repeat(32)}:0`, shown: 'found' }];
 
 const transferTotals = {
-  amountSent: createMoney(18_000, 'BTC'),
+  sent: { total: 20_000n, parts: { sending: 18_000n, fee: 2_000n } },
   fee: createMoney(2_000, 'BTC'),
 };
 
@@ -942,8 +942,7 @@ describe(useRpcSignPsbt.name, () => {
         mocks.signPsbt.mockResolvedValue(buildTransferTx({ signed: true }));
         return {
           inputs: [],
-          amountSent: createMoney(amount, 'BTC'),
-          fee: createMoney(fee, 'BTC'),
+          sent: { total: amount + fee, parts: { sending: amount, fee } },
         };
       } else {
         const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
@@ -983,6 +982,7 @@ describe(useRpcSignPsbt.name, () => {
             txValue: '5 000 sats',
             txFiatValue: '$2.96',
             txFiatValueSymbol: 'USD',
+            totalSpend: '5 500 sats ($3.26)',
             sendingValue: '5 000 sats ($2.96)',
             fee: '500 sats ($0.30)',
           })
@@ -997,6 +997,7 @@ describe(useRpcSignPsbt.name, () => {
           inOnePiece({
             txValue: '8 400 000 sats',
             txFiatValue: '$4,978.93',
+            totalSpend: '9 600 000 sats ($5,690.21)',
             sendingValue: '8 400 000 sats ($4,978.93)',
             fee: '1 200 000 sats ($711.28)',
           })
@@ -1014,6 +1015,7 @@ describe(useRpcSignPsbt.name, () => {
           inOnePiece({
             txValue: '5 000 sats',
             txFiatValue: '',
+            totalSpend: '5 500 sats',
             sendingValue: '5 000 sats',
             fee: '500 sats',
           })
@@ -1027,6 +1029,7 @@ describe(useRpcSignPsbt.name, () => {
         expect(page()).toMatchObject(
           inOnePiece({
             txValue: '9 007 199 254 740 993 sats',
+            totalSpend: '18 014 398 509 481 986 sats',
             sendingValue: '9 007 199 254 740 993 sats',
             fee: '9 007 199 254 740 993 sats',
           })
@@ -1039,6 +1042,17 @@ describe(useRpcSignPsbt.name, () => {
       const sent = given(path, { amount: 5_000n, fee: 500n, dollars: 59_273 });
       await useRpcSignPsbt().onSignPsbt(sent);
       expect(page().totalSpend).toBe('5\u00a0500\u00a0sats ($3.26)');
+    });
+
+    test('has no amount for a policy that gives nothing away, not even a fee', async () => {
+      const path = 'a request with a policy';
+      const nothing = given(path, { amount: 0n, fee: 0n });
+      mocks.useDescriptorPsbtDetails.mockReturnValue({
+        destinations: [],
+        fee: createMoney(0, 'BTC'),
+      });
+      await useRpcSignPsbt().onSignPsbt(nothing);
+      expect(Object.keys(page())).toEqual(['txId', 'txLink']);
     });
   });
 });

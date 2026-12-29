@@ -1237,11 +1237,113 @@ describe('a signPsbt with broadcast and an own input that is final already', () 
 });
 
 describe('the amounts on the page after a signPsbt with broadcast', () => {
-  it.todo('count the fee once when every coin is of this wallet');
-  it.todo('are what leaves alone when others spend coins too');
-  it.todo('are not there when as much comes back, or more');
-  it.todo('are not there when the value of a coin is not known');
-  it.todo('are the fee when everything comes back but the fee');
+  const [payment, ordinals, others] = [
+    segwitPayment().script,
+    taprootPayment().script,
+    btc.p2wpkh(foreignKey.publicKey).script,
+  ];
+  type Coin = [script: Uint8Array, sats: bigint];
+
+  /** Has the wallet send a transaction, whose other coins are signed, and reads its page. */
+  async function pageAfter(spent: Coin[], paid: Coin[], ticks: (() => Promise<void>)[] = []) {
+    knowPrice(59_273);
+    const inputs = spent.map(([script, value], index) =>
+      own(script, { index, witnessUtxo: { script, amount: value } })
+    );
+    if (ticks.length === 0) serveCoins(inputs);
+    const tx = psbtOf(
+      inputs,
+      paid.map(([script, value]) => ({ script, amount: value }))
+    );
+    spent.forEach(([script], index) => {
+      if (script === others) tx.signIdx(foreignKey.privateKey, index);
+    });
+    openRequest({ inputs, hex: bytesToHex(tx.toPSBT()), broadcast: true });
+    for (const tick of ticks) await tick();
+    mocks.broadcast.mockImplementationOnce((args: { onSuccess(id: string): Promise<void> }) =>
+      args.onSuccess(txid)
+    );
+    await confirm();
+    const page = await screen.findByTestId('error');
+    const { txId, txLink, ...amounts } = JSON.parse(
+      (page.textContent ?? '').replaceAll('\u00a0', ' ')
+    );
+    expect(txId).toBe(txid);
+    expect(txLink).toEqual({ blockchain: 'bitcoin', txId: txid });
+    return amounts;
+  }
+
+  it('count the fee once when every coin is of this wallet', async () => {
+    const spent: Coin[] = [
+      [payment, 7_000n],
+      [ordinals, 3_000n],
+    ];
+    const paid: Coin[] = [
+      [others, 5_000n],
+      [payment, 2_500n],
+      [ordinals, 2_000n],
+    ];
+    expect(await pageAfter(spent, paid)).toEqual({
+      txValue: '5 000 sats',
+      txFiatValue: '$2.96',
+      txFiatValueSymbol: 'USD',
+      totalSpend: '5 500 sats ($3.26)',
+      sendingValue: '5 000 sats ($2.96)',
+      fee: '500 sats ($0.30)',
+    });
+  });
+
+  it('are what leaves alone when others spend coins too', async () => {
+    // Buys a coin of 600 sats for 5 000, of which 54 go to the fee.
+    const spent: Coin[] = [
+      [payment, 10_000n],
+      [others, 600n],
+    ];
+    const paid: Coin[] = [
+      [ordinals, 546n],
+      [others, 5_000n],
+      [payment, 4_500n],
+    ];
+    expect(await pageAfter(spent, paid)).toEqual({
+      txValue: '4 954 sats',
+      txFiatValue: '$2.94',
+      txFiatValueSymbol: 'USD',
+      totalSpend: '4 954 sats ($2.94)',
+    });
+  });
+
+  it.each([
+    ['more, as in a sale', 9_000n],
+    ['as much', 546n],
+  ])('are not there when %s comes back', async (_, back) => {
+    const spent: Coin[] = [
+      [ordinals, 546n],
+      [others, 20_000n],
+    ];
+    const paid: Coin[] = [
+      [others, 546n],
+      [payment, back],
+      [others, 20_000n - back - 500n],
+    ];
+    expect(await pageAfter(spent, paid)).toEqual({});
+  });
+
+  it('are not there when the value of a coin is not known', async () => {
+    network[apis.mainnet] = { [txid]: 503 };
+    const paid: Coin[] = [[others, 4_000n]];
+    expect(await pageAfter([[ordinals, 5_000n]], paid, [tickFee, tickAssets])).toEqual({});
+  });
+
+  it('are the fee when everything comes back but the fee', async () => {
+    expect(await pageAfter([[payment, 5_000n]], [[ordinals, 4_500n]])).toEqual({
+      txValue: '500 sats',
+      txFiatValue: '$0.30',
+      txFiatValueSymbol: 'USD',
+      totalSpend: '500 sats ($0.30)',
+      sendingValue: '0 sats ($0.00)',
+      fee: '500 sats ($0.30)',
+    });
+  });
 });
 
 const { ALL, ALL_ANYONECANPAY, DEFAULT, SINGLE, SINGLE_ANYONECANPAY } = btc.SigHash;

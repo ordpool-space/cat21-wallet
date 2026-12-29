@@ -74,6 +74,11 @@ function coinsOfOurs({ plan, wallet, addressOf }: CoinsOfOursArgs): number[] {
   });
 }
 
+/** Whether the transaction spends no coin but ours. */
+export function isEveryCoinOurs(args: CoinsOfOursArgs): boolean {
+  return coinsOfOurs(args).length === args.plan.coins.length;
+}
+
 /** Positions of the coins a key of any account can sign for next to others. */
 function coinsWithOwnRules({ plan, inputs, wallet }: CoinsOfOursArgs): number[] {
   return plan.coins.flatMap(({ script }, position) =>
