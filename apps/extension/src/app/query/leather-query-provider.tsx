@@ -1,12 +1,11 @@
-import { type ReactNode, createContext, useContext, useMemo } from 'react';
+import { type ReactNode, createContext, useContext } from 'react';
 
-import { ChainId } from '@stacks/network';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-import { NetworkConfiguration, NetworkModes } from '@leather.io/models';
+import { NetworkConfiguration } from '@leather.io/models';
 import type { RemoteConfig } from '@leather.io/query';
 
-/* HACK -- Cat21: every chain id other than mainnet counts as a test network. */
+/* HACK -- Cat21: who asks whether the network is a test network reads networks.hooks.ts. */
 
 interface LeatherEnvironment {
   env: string;
@@ -30,22 +29,6 @@ export function useLeatherNetwork(): NetworkConfiguration {
   }
 
   return leatherNetwork;
-}
-
-interface NetworkState extends NetworkConfiguration {
-  isTestnet: boolean;
-  mode: NetworkModes;
-}
-
-/** @knipignore -- HACK Cat21: read only by the network form, which knip ignores. */
-export function useCurrentNetworkState(): NetworkState {
-  const currentNetwork = useLeatherNetwork();
-
-  return useMemo(() => {
-    const isTestnet = currentNetwork.chain.stacks.chainId !== ChainId.Mainnet;
-    const mode = isTestnet ? 'testnet' : 'mainnet';
-    return { ...currentNetwork, isTestnet, mode };
-  }, [currentNetwork]);
 }
 
 interface LeatherQueryProviderArgs {

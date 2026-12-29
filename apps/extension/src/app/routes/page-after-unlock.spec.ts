@@ -200,7 +200,7 @@ describe('what the password page is told', () => {
   );
 
   it('of no page of the app anything that is not named', () => {
-    expect(addresses.length).toBeGreaterThanOrEqual(71);
+    expect(addresses.length).toBeGreaterThanOrEqual(68);
     const told = addresses.map(address => handedOver(address));
     expect(told.filter(page => JSON.stringify(page).includes(stays))).toEqual([]);
     expect(told.map(page => handedOver(page.pathname, page.state)).map(page => page.state)).toEqual(

@@ -1,4 +1,5 @@
-/* HACK -- Cat21: no query for a raw Stacks transaction, a fungible token or a name is exported. */
+/* HACK -- Cat21: no query for a raw Stacks transaction, a fungible token, a name or
+   the state of a node is exported. */
 export * from './bitcoin/address/address.utils';
 export * from './bitcoin/address/transactions-by-address.query';
 export * from './bitcoin/clients/bitcoin-client';
@@ -23,7 +24,6 @@ export * from './stacks/hiro-requests-priorities';
 export * from './stacks/info/block-time.query';
 export * from './stacks/mempool/mempool.query';
 export * from './stacks/mempool/mempool.utils';
-export * from './stacks/network/network.query';
 export * from './stacks/nonce/account-nonces.query';
 export * from './stacks/nonce/account-nonces.utils';
 export * from './stacks/sip10/sip10-tokens.utils';

@@ -136,7 +136,6 @@ function fieldsWithoutAsTyped(path: string, source: string): string[] {
 }
 
 const fee = 'a fee is a number';
-const network = 'the name, the address or the key of a network';
 const copies = 'holds a text for the clipboard, nobody types in it';
 
 /** The text fields that do without `asTyped`, and why. */
@@ -155,18 +154,6 @@ const withoutAsTyped: Record<string, [names: string[], reason: string]> = {
   'apps/extension/src/app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.tsx': [
     ['Cat21FormField'],
     'cat21-form-field.tsx gives them to its text area',
-  ],
-  'apps/extension/src/app/pages/network/components/bitcoin-api-section.tsx': [
-    ['Input.Field', 'Input.Field'],
-    network,
-  ],
-  'apps/extension/src/app/pages/network/components/network-name-section.tsx': [
-    ['Input.Field'],
-    network,
-  ],
-  'apps/extension/src/app/pages/network/components/stacks-api-section.tsx': [
-    ['Input.Field'],
-    network,
   ],
   'packages/ui/src/components/input/input.web.tsx': [
     ['input'],

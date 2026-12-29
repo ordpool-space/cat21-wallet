@@ -1,7 +1,6 @@
 import { BrowserContext, Page, type Request, test as base, chromium } from '@playwright/test';
 import { GlobalPage } from '@tests/page-object-models/global.page';
 import { HomePage } from '@tests/page-object-models/home.page';
-import { NetworkPage } from '@tests/page-object-models/network.page';
 import { OnboardingPage } from '@tests/page-object-models/onboarding.page';
 import { SendPage } from '@tests/page-object-models/send.page';
 import { SettingsPage } from '@tests/page-object-models/settings.page';
@@ -31,7 +30,6 @@ interface TestFixtures {
   homePage: HomePage;
   onboardingPage: OnboardingPage;
   sendPage: SendPage;
-  networkPage: NetworkPage;
   settingsPage: SettingsPage;
 }
 
@@ -368,9 +366,6 @@ export const test = base.extend<TestFixtures & TestOptions>({
   },
   sendPage: async ({ page }, use) => {
     await use(new SendPage(page));
-  },
-  networkPage: async ({ page }, use) => {
-    await use(new NetworkPage(page));
   },
   settingsPage: async ({ page }, use) => {
     await use(new SettingsPage(page));

@@ -1,4 +1,5 @@
-/* HACK -- Cat21: raw transactions, fungible tokens and names have no query, so no prefix. */
+/* HACK -- Cat21: raw transactions, fungible tokens, names and the state of a node have no query,
+   so no prefix. */
 /**
  * These values are used as the first item in some query keys, allowing the
  * queries they are used in to be read from any part of the app.
@@ -14,7 +15,6 @@ export enum StacksQueryPrefixes {
   GetTransactionById = 'get-transaction-by-id',
   GetAccountTxsWithTransfers = 'get-account-txs-with-transfers',
   GetAccountNonces = 'get-account-nonces',
-  GetNetworkStatus = 'get-network-status',
   GetAddressMempoolTransactions = 'get-address-mempool-transactions',
   GetNetworkBlockTime = 'get-network-block-time',
   PostFeeTransaction = 'post-fee-transaction',

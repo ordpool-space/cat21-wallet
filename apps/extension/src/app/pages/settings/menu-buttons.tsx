@@ -6,8 +6,6 @@ import { Flex, styled } from 'leather-styles/jsx';
 // so it stays identical to the Ordpool family footer (single source, no drift).
 import { CAT21_LORE_POINTER, CAT21_WALLET_POSITIONING } from 'ordpool-sdk/core';
 
-/* HACK -- Cat21: GlobeTiltedIcon import dropped — only consumer was the Network
- * settings button hidden below per ADR-7 (mainnet only). */
 import {
   BellAlarmIcon,
   BellIcon,
@@ -70,18 +68,7 @@ export function MenuButtons() {
         icon={<SunInCloudIcon />}
       />
 
-      {/* HACK -- Cat21: Network settings button hidden per ADR-7. CAT-21 wallet
-          is mainnet only; users do not switch networks. Original:
-          <SettingsButton
-            data-testid={SettingsSelectors.ChangeNetworkAction}
-            variant="chevron"
-            title="Network"
-            onClick={() => {
-              analytics.track('click_change_network_menu_item');
-              void navigate(RouteUrls.SelectNetwork);
-            }}
-            icon={<GlobeTiltedIcon />}
-          /> */}
+      {/* HACK -- Cat21: the menu offers no change of the network (ADR-7). */}
 
       {/* HACK -- Cat21: Settings entry for the Cat21 Agent Mode wizard.
           Surfaces the iter-10 agent-policy slice (per-account caps, fee

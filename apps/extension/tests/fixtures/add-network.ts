@@ -2,7 +2,7 @@ import { type Page, expect } from '@playwright/test';
 
 import { changeStoredState, runningNetworks } from './stored-state';
 
-/** Stores a network in the wallet's list, as its "Add network" page does. */
+/** Stores a network in the wallet's list, as a wallet that has a network of its own keeps it. */
 export async function addNetwork(
   page: Page,
   extensionId: string,

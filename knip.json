@@ -154,11 +154,8 @@
       "ignore": [
         "src/shared/global-types.ts",
         "src/shared/models/global-types.ts",
-        "src/app/common/url-join.ts",
         "src/background/cat21/**",
-        "src/app/pages/network/**",
         "src/app/features/ledger/**",
-        "src/app/query/stacks/**",
         "src/app/pages/swap-legacy/**",
         "src/background/messaging/rpc-request-utils.ts",
         "src/app/store/agent-policy/agent-policy.selectors.ts",

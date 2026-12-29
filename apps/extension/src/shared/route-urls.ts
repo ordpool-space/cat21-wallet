@@ -1,4 +1,5 @@
-// HACK -- Cat21: no page receives a Stacks asset, and no page looks up the name of a recipient.
+// HACK -- Cat21: no page receives a Stacks asset, looks up the name of a recipient or changes the
+// network.
 export enum RouteUrls {
   // Onboarding routes
   Onboarding = '/get-started',
@@ -29,9 +30,6 @@ export enum RouteUrls {
   Home = '/',
   TokenDetails = '/token/*',
   MultiWalletTest = '/multi-wallet-test',
-  AddNetwork = '/add-network',
-  EditNetwork = '/edit-network',
-  SelectNetwork = '/select-network',
   SelectTheme = '/select-theme',
   IncreaseBtcFee = '/increase-fee/btc',
   Send = '/send-transaction',

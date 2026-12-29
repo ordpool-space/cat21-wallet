@@ -48,7 +48,7 @@ export const selectCurrentNetwork = createSelector(
     networks[appRequestedNetworkId || currentNetworkId] ?? defaultCurrentNetwork
 );
 
-/** @knipignore -- HACK Cat21: consumer file is knip-ignored, retain export for typecheck. */
+/** @knipignore -- HACK Cat21: read by stored-network.spec.tsx. */
 export function useNetworks(): Record<string, NetworkConfiguration> {
   return useSelector(selectNetworks);
 }

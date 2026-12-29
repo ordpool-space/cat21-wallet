@@ -1,6 +1,6 @@
+// HACK -- Cat21: no list of networks, so no selector for one.
 export enum SettingsSelectors {
   ToggleTheme = 'change-theme',
-  NetworkListItem = 'network-list-item',
   MainnetNetworkItem = 'mainnet-network-item',
   TestNetworkItem = 'test-network-item',
   DevNetworkItem = 'dev-network-item',
@@ -17,7 +17,6 @@ export enum SettingsSelectors {
   LockListItem = 'settings-lock',
   EnterPasswordInput = 'password-input',
   UnlockWalletBtn = 'unlock-wallet-btn',
-  AddNewNetworkBtn = 'add-new-network-btn',
   ShowSecretKeyBtn = 'show-secret-key-btn',
   GetSupportMenuItem = 'get-support-menu-item',
   FeedbackMenuItem = 'feedback-menu-item',

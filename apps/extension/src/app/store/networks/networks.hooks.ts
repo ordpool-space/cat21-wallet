@@ -3,18 +3,11 @@ import { useSelector } from 'react-redux';
 
 import { ChainId, STACKS_MAINNET, STACKS_TESTNET } from '@stacks/network';
 
-import {
-  HIRO_API_BASE_URL_NAKAMOTO_TESTNET,
-  bitcoinNetworkToNetworkMode,
-} from '@leather.io/models';
+import { HIRO_API_BASE_URL_NAKAMOTO_TESTNET } from '@leather.io/models';
 
-import { useAppDispatch } from '@app/store';
-
-import { networksActions } from './networks.actions';
 import { selectAppRequestedNetworkId, useCurrentNetwork } from './networks.selectors';
-import { PersistedNetworkConfiguration } from './networks.slice';
 
-/* HACK -- Cat21: no hook gives a network for Stacks transactions. */
+/* HACK -- Cat21: no hook gives a network for Stacks transactions, and none changes the list. */
 
 /** @knipignore -- HACK Cat21: pinned by networks.hooks.spec.ts */
 export function getStacksNetworkFromChainId(chainId: number) {
@@ -31,47 +24,6 @@ export function useCurrentNetworkState() {
       currentNetwork.chain.stacks.url === HIRO_API_BASE_URL_NAKAMOTO_TESTNET;
     return { ...currentNetwork, isTestnet, isNakamotoTestnet };
   }, [currentNetwork]);
-}
-
-/** @knipignore -- HACK Cat21: consumer file is knip-ignored, retain export for typecheck. */
-export function useNetworksActions() {
-  const dispatch = useAppDispatch();
-
-  return useMemo(
-    () => ({
-      addNetwork({
-        id,
-        name,
-        chainId,
-        subnetChainId,
-        url,
-        bitcoinNetwork,
-        bitcoinUrl,
-      }: PersistedNetworkConfiguration) {
-        dispatch(
-          networksActions.addNetwork({
-            id,
-            name,
-            chainId,
-            subnetChainId,
-            url,
-            bitcoinNetwork,
-            mode: bitcoinNetworkToNetworkMode(bitcoinNetwork),
-            bitcoinUrl,
-          })
-        );
-        dispatch(networksActions.changeNetwork(id));
-        return;
-      },
-      changeNetwork(id: string) {
-        return dispatch(networksActions.changeNetwork(id));
-      },
-      removeNetwork(id: string) {
-        return dispatch(networksActions.removeNetwork(id));
-      },
-    }),
-    [dispatch]
-  );
 }
 
 export function useAppRequestedNetworkId() {

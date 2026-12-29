@@ -17,7 +17,6 @@ apps/extension/tests/picture-tools/inherited-approvals-pictures.spec.ts|*|not a 
 apps/extension/tests/specs/cat21-chain/cat21-two-agent-trade-chain.spec.ts|*|plan
 apps/extension/tests/specs/fund/fund.spec.ts|*|red, needs repair
 apps/extension/tests/specs/ledger/ledger.spec.ts|*|red, needs repair
-apps/extension/tests/specs/network/add-network.spec.ts|*|feature removed
 apps/extension/tests/specs/token-details/token-details.spec.ts|*|red, needs repair
 apps/extension/tests/specs/tokens/tokens-tab.spec.ts|*|red, needs repair
 apps/mobile/src/queries/stacks/use-transactions-with-transfers.query.spec.ts|*|stacks

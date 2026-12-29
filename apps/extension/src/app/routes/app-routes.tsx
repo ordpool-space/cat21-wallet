@@ -31,12 +31,7 @@ import { Cat21MintPage } from '@app/pages/cat21-mint/cat21-mint-page';
 import { Cat21TransferPage } from '@app/pages/cat21-transfer/cat21-transfer-page';
 import { ConnectedSitesPage } from '@app/pages/connected-sites/connected-sites';
 import { Home } from '@app/pages/home/home';
-/* HACK -- Cat21: Network management imports hidden per ADR-7. CAT-21 wallet is
- * mainnet-only; users do not add or switch networks. Originals:
- * import { AddNetwork as CurrentAddNetwork } from '@app/pages/network/add-network';
- * import { EditNetwork as CurrentEditNetwork } from '@app/pages/network/edit-network';
- * import { SelectNetwork } from '@app/pages/network/select-network';
- */
+// HACK -- Cat21: no page adds, edits or selects a network (ADR-7).
 import { NotFoundPage } from '@app/pages/not-found/not-found';
 import { BackUpSecretKeyPage } from '@app/pages/onboarding/back-up-secret-key/back-up-secret-key';
 import { SetPasswordPage } from '@app/pages/onboarding/set-password/set-password';
@@ -133,11 +128,6 @@ function useAppRoutes() {
 
           {/* HACK -- Cat21: ledger pages hidden per ADR-1 + ADR-7. Originals:
               <Route path={RouteUrls.IncreaseBtcFee} element={<IncreaseBtcFeeSheet />}>{ledgerBitcoinTxSigningRoutes}</Route>
-          */}
-
-          {/* HACK -- Cat21: AddNetwork + EditNetwork hidden per ADR-7 (mainnet only). Originals:
-              <Route path={RouteUrls.AddNetwork} element={<AccountGate><CurrentAddNetwork /></AccountGate>} />
-              <Route path={RouteUrls.EditNetwork} element={<AccountGate><CurrentEditNetwork /></AccountGate>} />
           */}
 
           {sendCryptoAssetFormRoutes}
@@ -359,9 +349,6 @@ function useAppRoutes() {
             }
           />
 
-          {/* HACK -- Cat21: SelectNetwork route hidden per ADR-7 (mainnet only). Original:
-              <Route path={RouteUrls.SelectNetwork} element={<AccountGate><SelectNetwork /></AccountGate>} />
-          */}
           <Route
             path={RouteUrls.SelectTheme}
             element={

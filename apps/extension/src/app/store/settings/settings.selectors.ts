@@ -4,6 +4,7 @@ import { createSelector } from '@reduxjs/toolkit';
 
 import { RootState } from '@app/store';
 
+// HACK -- Cat21: no page shows the network badge, so nothing reads `networkBadgeAlwaysOn`.
 function selectSettings(state: RootState) {
   return state.settings;
 }
@@ -36,14 +37,4 @@ const selectIsNotificationsEnabled = createSelector(
 
 export function useIsNotificationsEnabled() {
   return useSelector(selectIsNotificationsEnabled);
-}
-
-const selectNetworkBadgeAlwaysOn = createSelector(
-  selectSettings,
-  state => state.networkBadgeAlwaysOn ?? false
-);
-
-/** @knipignore -- HACK Cat21: consumer file is knip-ignored, retain export for typecheck. */
-export function useNetworkBadgeAlwaysOn() {
-  return useSelector(selectNetworkBadgeAlwaysOn);
 }

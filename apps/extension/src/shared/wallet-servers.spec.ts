@@ -66,8 +66,6 @@ const linksThatOpenATab = [
   'apps/extension/src/app/features/dialogs/taproot-utxo-warning-dialog/taproot-utxo-warning-dialog.tsx https://github.com/ordpool-space/cat21-wallet/issues',
   'apps/extension/src/app/features/ledger/generic-steps/unsupported-browser/unsupported-browser.layout.tsx https://www.google.com/chrome/',
   'apps/extension/src/app/features/ledger/generic-steps/unsupported-browser/unsupported-browser.layout.tsx https://brave.com/download/',
-  'apps/extension/src/app/pages/network/components/network-form.tsx https://github.com/blockstack/stacks-blockchain-api',
-  'apps/extension/src/app/pages/network/components/network-form.tsx https://github.com/Blockstream/esplora/blob/master/API.md',
   'apps/extension/src/app/pages/settings/menu-buttons.tsx https://cat21.space',
   'apps/extension/src/background/messaging/rpc-methods/supported-methods.ts https://github.com/ordpool-space/cat21-wallet/blob/main/INTEGRATION-ORDPOOL-SDK.md',
   'apps/extension/src/background/messaging/rpc-methods/supported-methods.ts https://btckit.org/docs/requests/getaddresses',
@@ -102,8 +100,6 @@ const linksThatOpenATab = [
 /** Servers in upstream code no screen of the wallet runs. The table does not name them, so the
  * guard and the policy refuse them; each goes with the code around it. */
 const leftoversTheGuardRefuses = [
-  'apps/extension/src/app/pages/network/components/network-form-fields.tsx https://api.hiro.so',
-  'apps/extension/src/app/pages/network/components/network-form-fields.tsx https://api.testnet.hiro.so',
   'packages/constants/src/index.ts https://gamma.io',
   'packages/constants/src/index.ts https://leather.quicknode-ipfs.com/ipfs/',
   'packages/constants/src/index.ts https://staging.api.leather.io',

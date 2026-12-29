@@ -3080,7 +3080,8 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
   });
 
   it('nothing new of the app asks whether Stacks is switched off', () => {
-    // A switch would hide a piece of Stacks, and the app has none. The import counts too.
+    // A switch would hide a piece of Stacks instead of removing it, so the app asks none. The
+    // import counts too.
     const app = findFiles([join(EXTENSION_ROOT, 'src/app')], SOURCE_EXTS)
       .filter(file => !/\.spec\.tsx?$/u.test(file))
       .map(file => relative(EXTENSION_ROOT, file));
@@ -3256,15 +3257,6 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
       }
     }
     expect(offenders).toEqual([]);
-  });
-
-  it('the regtest preset of the network form takes the built-in regtest network, not a test network', () => {
-    const src = read(
-      join(EXTENSION_ROOT, 'src/app/pages/network/components/network-form-fields.tsx')
-    ).replace(/^\s*(?:\{\s*)?\/\*[\s\S]*?\*\/(?:\s*\})?/gm, '');
-    expect(src).toMatch(
-      /case 'regtest':\s*setStacksUrl\([^)]*\);\s*setBitcoinUrl\(\s*defaultNetworksKeyedById\[WalletDefaultNetworkConfigurationIds\.regtest\]\s*\.chain\s*\.bitcoin\s*\.bitcoinUrl\s*\);/u
-    );
   });
 
   it('the e2e fixture fails a test whose run hit the guard, in a page or the service worker', () => {

@@ -626,7 +626,7 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
       async switched => {
         const { app, answer } = await sendOnItsWay();
         const { userSwitchesAccount } = await import('@app/store/active/active.slice');
-        const { networksActions } = await import('@app/store/networks/networks.actions');
+        const { networksSlice } = await import('@app/store/networks/networks.slice');
         const { selectCurrentAccount } = await import(
           '@app/store/software-keys/software-key.selectors'
         );
@@ -635,7 +635,7 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
           app.store.dispatch(
             switched === 'account'
               ? userSwitchesAccount({ fingerprint, accountIndex: 1 })
-              : networksActions.changeNetwork('testnet4')
+              : networksSlice.actions.changeNetwork('testnet4')
           );
         });
         await ended();

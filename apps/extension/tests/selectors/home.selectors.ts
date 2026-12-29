@@ -13,5 +13,4 @@ export enum HomePageSelectors {
   TokensTabBtn = 'tab-tokens',
   CollectiblesTabBtn = 'tab-collectibles',
   ActivityTabBtn = 'tab-activity',
-  NetworkSwitcher = 'network-switcher',
 }

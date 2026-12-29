@@ -86,12 +86,16 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-async function openWindow(type: string, unlockId: string | null = 'this unlock') {
+async function openWindow(
+  type: string,
+  unlockId: string | null = 'this unlock',
+  { hasReadWallet = true } = {}
+) {
   mocks.type = type;
   const { openStoredWallet } = await import('@shared/storage/wallet-of-window');
   const { useSignBitcoinTx } = await import('./bitcoin.hooks');
   const { hasSignedHere, keepUnlockId } = await import('@app/store/unlock-id');
-  await openStoredWallet();
+  if (hasReadWallet) await openStoredWallet();
   keepUnlockId(unlockId);
   const tx = new btc.Transaction();
   const witnessUtxo = { script: PAYMENT.script, amount: 10_000n };
@@ -109,6 +113,12 @@ function expectNothingSigned(hasSignedHere: () => boolean) {
 }
 
 describe.each(['software', 'ledger'])('with a %s wallet', type => {
+  it('it signs nothing before the start of the window has read the wallet', async () => {
+    const { sign, hasSignedHere } = await openWindow(type, 'this unlock', { hasReadWallet: false });
+    await expect(sign()).rejects.toThrow(UNREADABLE);
+    expectNothingSigned(hasSignedHere);
+  });
+
   it('it signs for its own', async () => {
     const { sign, hasSignedHere } = await openWindow(type);
     await sign();

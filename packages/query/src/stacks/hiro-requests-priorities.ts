@@ -1,9 +1,8 @@
-/* HACK -- Cat21: nothing asks for raw transactions, fungible tokens or names, so they have no priority. */
+/* HACK -- Cat21: nothing asks for raw transactions, fungible tokens, names or the state of a node,
+   so they have no priority. */
 export const hiroApiRequestsPriorityLevels = {
   createWalletGaiaConfig: 15,
   makeAuthResponse: 15,
-
-  getNetworkStatus: 10,
 
   getAddressBalance: 5,
 

@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import '@tests/unit/jsdom-bytes';
+// Without it the window has no wallet and signs nothing.
+import '@tests/unit/window-reads-wallet';
 
 import { useDispatch } from 'react-redux';
 import { Route, Routes, useNavigationType } from 'react-router';

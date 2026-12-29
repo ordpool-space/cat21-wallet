@@ -1,4 +1,5 @@
-/* HACK -- Cat21: this client reads no raw transaction, no fungible token metadata and no name. */
+/* HACK -- Cat21: this client reads no raw transaction, no fungible token metadata, no name and no
+   state of a node. */
 import { NftMetadataResponse } from '@hirosystems/token-metadata-api-client';
 import type {
   AddressNonces,
@@ -105,13 +106,6 @@ export function stacksClient(basePath: string) {
           axios.get<NetworkBlockTimesResponse>(`${basePath}/extended/v1/info/network_block_times`),
         { priority: hiroApiRequestsPriorityLevels.getNetworkBlockTimes, throwOnTimeout: true }
       );
-      return resp.data;
-    },
-    async getNetworkStatus(url: string) {
-      const resp = await rateLimiter.add(() => axios.get(url, { timeout: 30000 }), {
-        priority: hiroApiRequestsPriorityLevels.getNetworkStatus,
-        throwOnTimeout: true,
-      });
       return resp.data;
     },
     async getNftHoldings(address: string, signal: AbortSignal) {
