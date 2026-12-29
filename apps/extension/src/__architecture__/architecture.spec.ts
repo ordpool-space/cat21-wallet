@@ -3002,9 +3002,6 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     const asked = hosts.flatMap(host => [`https://${host}/x`, `https://api.${host}/x`]);
     expect(asked.filter(url => isListedServer(url))).toEqual([]);
     expect(code('src/shared/server-guard.ts')).toContain('isListedServer(url.href)');
-    expect(code('src/shared/stacks-switched-off.ts')).toContain(
-      'export const stacksSwitchedOff = true;'
-    );
   });
 
   it.each(['src/app/index.tsx', 'src/background/background.ts'])(

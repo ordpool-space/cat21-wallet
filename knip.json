@@ -57,9 +57,7 @@
     // the doc sync spec (spec files are ignored above), so knip sees no importer.
     "apps/extension/src/__mapping__/cat21-wallet-mapping.ts",
     "apps/extension/src/__mapping__/mapping-row.ts",
-    // HACK -- Cat21: the switch that says Stacks is off, which the architecture spec reads as
-    // text, and a text helper read only by its spec.
-    "apps/extension/src/shared/stacks-switched-off.ts",
+    // HACK -- Cat21: a text helper read only by its spec.
     "apps/extension/src/app/common/string-utils.ts",
     // HACK -- Cat21: the plain send's spec fixtures, read only by its specs.
     "apps/extension/src/app/features/plain-send-coins/plain-send-coins.fixtures.ts",

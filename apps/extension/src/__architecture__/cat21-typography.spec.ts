@@ -28,8 +28,8 @@ const OWNED_FOLDERS = [
 
 /**
  * Files the wallet wrote outside those paths: the Ledger descriptor signing,
- * the switched-off Stacks and telemetry stubs, the ordpool price query, and
- * specs added to Leather folders. None exists in Leather a6460b4d.
+ * the server guard, the telemetry stubs, the ordpool price query, and specs
+ * added to Leather folders. None exists in Leather a6460b4d.
  */
 const OWNED_FILES = [
   'app/common/hooks/account/use-account-names.spec.tsx',
@@ -47,7 +47,6 @@ const OWNED_FILES = [
   'app/query/common/market-data/vendors/ordpool-market-data.query.spec.tsx',
   'app/query/common/market-data/vendors/ordpool-market-data.query.ts',
   'app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks.spec.ts',
-  'app/store/networks/networks.hooks.spec.ts',
   'app/store/session-restore.spec.ts',
   'app/store/software-keys/software-key.actions.spec.ts',
   'background/messaging/rpc-methods/get-info.ts',
@@ -55,7 +54,6 @@ const OWNED_FILES = [
   'shared/server-guard.spec.ts',
   'shared/server-guard.ts',
   'shared/stacks-switched-off.spec.ts',
-  'shared/stacks-switched-off.ts',
   'shared/storage/agent-limits-keys.ts',
   'shared/telemetry-stubs/launchdarkly.tsx',
   'shared/telemetry-stubs/mixpanel.ts',
