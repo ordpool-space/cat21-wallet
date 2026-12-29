@@ -1,19 +1,433 @@
-import { describe, it } from 'vitest';
+// @vitest-environment jsdom
+import '@tests/unit/jsdom-bytes';
+
+import { type ReactNode, useState } from 'react';
+
+import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  type AccountId,
+  type OwnedUtxo,
+  createMarketData,
+  createMarketPair,
+} from '@leather.io/models';
+import type { AccountRequest, UtxoTotals } from '@leather.io/services';
+import { createMoney } from '@leather.io/utils';
+
+import { formatCurrency } from '@app/common/currency-formatter';
+import {
+  type CurrentBtcBalance,
+  useBtcAccountBalance,
+  useCurrentBtcBalance,
+} from '@app/query/bitcoin/balance/btc-balance.hooks';
+import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
+
+import {
+  useAccountTotalBalance,
+  useCurrentAccountAvailableBalance,
+  useCurrentAccountTotalBalance,
+} from './account-balance.query';
+import { useRetryHomeBalances } from './use-retry-home-balances';
+
+/* The balances of Home, the choice before sending and the lists of accounts, with the real
+   balance service in a real query client. Only the coins and the price are given. */
+
+const network = vi.hoisted(() => ({
+  coins: (_index?: number) => Promise.reject<unknown>(new Error('not set')),
+  price: () => Promise.reject<{ time: number; USD: number }>(new Error('not set')),
+}));
+
+vi.mock('@leather.io/services', async importOriginal => {
+  const services = await importOriginal<typeof import('@leather.io/services')>();
+  const { defaultNetworksKeyedById } = await import('@leather.io/models');
+  const settings = {
+    getSettings: () => ({
+      network: defaultNetworksKeyedById.mainnet,
+      quoteCurrency: 'USD' as const,
+      assetVisibility: {},
+    }),
+  };
+  const utxos: InstanceType<typeof services.UtxosService> = Object.create(
+    services.UtxosService.prototype
+  );
+  const market: InstanceType<typeof services.MarketDataService> = Object.create(
+    services.MarketDataService.prototype
+  );
+  Object.assign(utxos, {
+    getAccountUtxos: (request: AccountRequest) => network.coins(request.account.id.accountIndex),
+  });
+  Object.assign(market, {
+    getMarketData: async () => priceInCents((await network.price()).USD),
+  });
+  const balances = new services.BtcBalancesService(settings, utxos, market);
+  return {
+    ...services,
+    fetchOrdpoolPrices: () => network.price(),
+    getBtcBalancesService: () => balances,
+    getAccountBalancesService: () => ({
+      getTotalBalance: async () =>
+        (await balances.getBtcAccountBalance({ account })).quote.totalBalance,
+      getAvailableBalance: async () => {
+        const { quote, unchecked } = await balances.getBtcAccountBalance({ account });
+        return unchecked.length > 0
+          ? { state: 'unchecked', uncheckedCount: unchecked.length, causes: [unchecked[0].cause] }
+          : { state: 'known', value: quote.availableBalance };
+      },
+    }),
+  };
+});
+vi.mock('@app/query/bitcoin/address-scan', () => ({ forgetAddressScanFrontiers: vi.fn() }));
+vi.mock('@app/services/accounts/use-account-addresses', () => ({
+  useAccountAddresses: (id: AccountId) => ({ id }),
+}));
+vi.mock('@app/services/accounts/use-account-request', () => ({
+  useAccountRequest: () => ({ account }),
+}));
+vi.mock('@app/store/accounts/account', () => ({ useCurrentAccountId: () => account.id }));
+vi.mock('@app/hooks/use-user-settings', () => ({
+  useUserSettings: () => ({
+    quoteCurrency: 'USD',
+    network: { id: 'mainnet' },
+    assetVisibility: {},
+  }),
+}));
+
+const account = { id: { fingerprint: 'f', accountIndex: 0 } };
+
+function priceInCents(dollars: number) {
+  return createMarketData(createMarketPair('BTC', 'USD'), createMoney(dollars * 100, 'USD'));
+}
+
+function coin(txid: string, value: number): OwnedUtxo {
+  return {
+    address: 'bc1qtest',
+    path: "m/84'/0'/0'/0/0",
+    keyOrigin: '00000000/84h/0h/0h/0/0',
+    txid,
+    value,
+    vout: 0,
+    height: 840_000,
+  };
+}
+const spendable = coin('a'.repeat(64), 100_000);
+const cat = coin('c'.repeat(64), 20_000);
+const held = coin('d'.repeat(64), 8_000);
+
+function utxosOf(unchecked: UtxoTotals['unchecked'] = []): UtxoTotals {
+  const kept = [cat, ...unchecked.map(({ utxo }) => utxo)];
+  return {
+    confirmed: [spendable, ...kept],
+    inbound: [],
+    outbound: [],
+    protected: kept,
+    dust: [],
+    unspendable: kept,
+    available: [spendable],
+    unchecked,
+  };
+}
+
+function down() {
+  return Promise.reject(new Error('ordpool prices: HTTP 503'));
+}
+function known() {
+  return Promise.resolve({ time: 1_800_000_000, USD: 50_000 });
+}
+function never() {
+  return new Promise<never>(() => undefined);
+}
+
+const reads = { coins: 0, price: 0 };
+function serve(answers: {
+  coins?(index?: number): Promise<unknown>;
+  price?: typeof network.price;
+}) {
+  const { coins, price } = answers;
+  if (coins) network.coins = index => (reads.coins++, coins(index));
+  if (price) network.price = () => (reads.price++, price());
+}
+
+function useHome() {
+  return {
+    row: useBtcAccountBalance(account.id),
+    total: useCurrentAccountTotalBalance(),
+    available: useCurrentAccountAvailableBalance(),
+    form: useCurrentBtcBalance(),
+    retry: useRetryHomeBalances(),
+  };
+}
+
+let client: QueryClient;
+function open<T>(useScreen: () => T) {
+  function wrapper({ children }: { children: ReactNode }) {
+    return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  }
+  return renderHook(useScreen, { wrapper }).result;
+}
+/** Lets the reads end, and then `ms` pass. */
+async function pass(ms = 0) {
+  await act(() => vi.advanceTimersByTimeAsync(ms + 1));
+}
+
+function textOf(home: ReturnType<typeof useHome>) {
+  const { row, total, available } = home;
+  const amount = available.value?.state === 'known' ? available.value.value : null;
+  return {
+    btc: row.value && formatCurrency(row.value.btc.totalBalance),
+    dollars: row.value?.quote ? formatCurrency(row.value.quote.totalBalance) : null,
+    total: total.value && formatCurrency(total.value),
+    available: amount && formatCurrency(amount),
+  };
+}
+const inBtc = {
+  btc: '0.0012\u00a0BTC',
+  dollars: null,
+  total: '0.0012\u00a0BTC',
+  available: '0.001\u00a0BTC',
+};
+const inDollars = {
+  btc: '0.0012\u00a0BTC',
+  dollars: '$60.00',
+  total: '$60.00',
+  available: '$50.00',
+};
+function statesOf({ row, total, available }: ReturnType<typeof useHome>) {
+  return [row.state, total.state, available.state];
+}
+function failuresOf({ row, total, available }: ReturnType<typeof useHome>) {
+  return [row.errorMessage, total.errorMessage, available.errorMessage];
+}
+function isKnown(balance: CurrentBtcBalance) {
+  return balance.state === 'known';
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  reads.coins = 0;
+  reads.price = 0;
+  serve({ coins: () => Promise.resolve(utxosOf()), price: known });
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  focusManager.setFocused(undefined);
+  vi.useRealTimers();
+});
 
 describe('the balances of an account', () => {
-  it.todo('are in BTC and in dollars with a price');
-  it.todo('are in BTC, with no dollars, when only the price cannot be read');
-  it.todo('are loading until the first read of the price has ended');
-  it.todo('are not known, with the reason, without the coins, when the price is known');
-  it.todo('are not known, with the reason, without the coins, when the price cannot be read');
-  it.todo('are not known, with the reason, without the coins, when the price is still read');
-  it.todo('have no available amount without a price while a coin is not checked');
-  it.todo('are read again with one press');
-  it.todo('of a list of accounts are not read every 30 seconds');
+  it('are in BTC and in dollars with a price', async () => {
+    const home = open(useHome);
+    await pass();
+    expect(textOf(home.current)).toEqual(inDollars);
+  });
+
+  it('are in BTC, with no dollars, when only the price cannot be read', async () => {
+    serve({ price: down });
+    const home = open(useHome);
+    await pass();
+    expect(statesOf(home.current)).toEqual(['success', 'success', 'success']);
+    expect(textOf(home.current)).toEqual(inBtc);
+  });
+
+  it('are loading until the first read of the price has ended', async () => {
+    serve({ price: never });
+    const home = open(useHome);
+    await pass();
+    expect(isKnown(home.current.form)).toBe(true);
+    expect(statesOf(home.current)).toEqual(['loading', 'loading', 'loading']);
+  });
+
+  it.each([
+    ['is known', known],
+    ['cannot be read', down],
+    ['is still read', never],
+  ])('are not known, with the reason, without the coins, when the price %s', async (_, price) => {
+    serve({ coins: () => Promise.reject(new Error('utxos: HTTP 503')), price });
+    const home = open(useHome);
+    await pass();
+    for (const { state, errorMessage } of [
+      home.current.row,
+      home.current.total,
+      home.current.available,
+    ]) {
+      expect({ state, errorMessage }).toEqual({ state: 'error', errorMessage: 'utxos: HTTP 503' });
+    }
+  });
+
+  it('have no available amount without a price while a coin is not checked', async () => {
+    serve({
+      coins: () => Promise.resolve(utxosOf([{ utxo: held, cause: 'cat21-ord: HTTP 503' }])),
+      price: down,
+    });
+    const home = open(useHome);
+    await pass();
+    expect(home.current.available.value).toEqual({
+      state: 'unchecked',
+      uncheckedCount: 1,
+      causes: ['cat21-ord: HTTP 503'],
+    });
+    expect(textOf(home.current).total).toBe('0.00128\u00a0BTC');
+  });
+
+  it('stay unknown, with the reason, while the coins are read again', async () => {
+    serve({ coins: () => Promise.reject(new Error('utxos: HTTP 503')) });
+    const home = open(useHome);
+    await pass();
+    serve({ coins: never });
+    await pass(30_000);
+    expect(reads.coins).toBe(2);
+    expect(home.current.retry.isRetrying).toBe(true);
+    expect(failuresOf(home.current)).toEqual(Array(3).fill('utxos: HTTP 503'));
+  });
+
+  it('stay known when a later read of the coins fails', async () => {
+    const home = open(useHome);
+    await pass();
+    serve({ coins: () => Promise.reject(new Error('utxos: HTTP 503')) });
+    await pass(60_000);
+    expect(reads.coins).toBe(3);
+    expect(statesOf(home.current)).toEqual(['success', 'success', 'success']);
+    expect(textOf(home.current)).toEqual(inDollars);
+  });
+
+  it('of one account never carry the failure of another', async () => {
+    serve({ coins: index => Promise.reject(new Error(`utxos ${index}: HTTP 503`)) });
+    const shown = open(() => {
+      const [index, show] = useState(0);
+      return { show, total: useAccountTotalBalance({ ...account.id, accountIndex: index }) };
+    });
+    open(() => useAccountTotalBalance({ ...account.id, accountIndex: 1 }));
+    await pass(20_000);
+    expect(shown.current.total.errorMessage).toBe('utxos 0: HTTP 503');
+    serve({ coins: never });
+    act(() => shown.current.show(1));
+    await pass();
+    expect(shown.current.total).toEqual({ state: 'error', errorMessage: '' });
+  });
+
+  it('are read again with one press', async () => {
+    serve({ coins: () => Promise.reject(new Error('utxos: HTTP 503')) });
+    const home = open(useHome);
+    await pass();
+    serve({ coins: () => Promise.resolve(utxosOf()) });
+    reads.coins = 0;
+    act(() => home.current.retry.retry());
+    await pass();
+    expect(reads.coins).toBe(1);
+    expect(textOf(home.current)).toEqual(inDollars);
+  });
+
+  it('of a list of accounts are not read every 30 seconds', async () => {
+    const total = open(() => useAccountTotalBalance(account.id));
+    await pass(90_000);
+    expect(total.current.state).toBe('success');
+    expect(reads.coins).toBe(1);
+  });
 });
 
 describe('a price that cannot be read', () => {
-  it.todo('is read again every 30 seconds until there is one, with the balance on the screen');
-  it.todo('gives the dollars once there is one, and is then not read again');
-  it.todo('is not read again in a window nobody sees');
+  it('is read again every 30 seconds until there is one, with the balance on the screen', async () => {
+    serve({ price: down });
+    const home = open(useHome);
+    await pass();
+    expect(reads.price).toBe(1);
+    await pass(30_000);
+    expect(reads.price).toBe(2);
+    expect(textOf(home.current)).toEqual(inBtc);
+
+    serve({ price: never });
+    await pass(30_000);
+    expect(reads.price).toBe(3);
+    expect(textOf(home.current)).toEqual(inBtc);
+  });
+
+  it('gives the dollars once there is one', async () => {
+    serve({ price: down });
+    const home = open(useHome);
+    await pass();
+    serve({ price: known });
+    await pass(30_000);
+    expect(textOf(home.current)).toEqual(inDollars);
+  });
+
+  it('is not read again in a window nobody sees', async () => {
+    serve({ price: down });
+    open(useHome);
+    await pass();
+    focusManager.setFocused(false);
+    await pass(120_000);
+    expect(reads.price).toBe(1);
+  });
+});
+
+describe('a price that is known', () => {
+  it('is read again every minute, with a balance on the screen', async () => {
+    const home = open(useHome);
+    await pass();
+    await pass(58_000);
+    expect(reads.price).toBe(1);
+    serve({ price: () => Promise.resolve({ time: 1_800_000_060, USD: 60_000 }) });
+    await pass(2_000);
+    expect(reads.price).toBe(2);
+    expect(textOf(home.current)).toEqual({
+      ...inDollars,
+      dollars: '$72.00',
+      total: '$72.00',
+      available: '$60.00',
+    });
+    await pass(60_000);
+    expect(reads.price).toBe(3);
+  });
+
+  it.each([
+    ['fails', down],
+    ['has not ended', never],
+  ])('stays, with no loading state, while the next read %s', async (_, price) => {
+    const home = open(useHome);
+    await pass();
+    serve({ price });
+    await pass(60_000);
+    expect(reads.price).toBe(2);
+    expect(statesOf(home.current)).toEqual(['success', 'success', 'success']);
+    expect(textOf(home.current)).toEqual(inDollars);
+  });
+
+  it('is not read again in a window nobody sees', async () => {
+    open(useHome);
+    await pass();
+    focusManager.setFocused(false);
+    await pass(300_000);
+    expect(reads.price).toBe(1);
+  });
+
+  it('is not read again by a form with no balance in dollars', async () => {
+    const form = open(() => ({
+      balance: useCurrentBtcBalance(),
+      price: useCryptoCurrencyMarketDataMeanAverage('BTC'),
+    }));
+    await pass(300_000);
+    expect(form.current.price).not.toBeNull();
+    expect(reads.price).toBe(1);
+  });
+
+  it('comes from the server every minute, not from the answer the service keeps', async () => {
+    const { fetchOrdpoolPrices, resetOrdpoolPricesCache } =
+      await vi.importActual<typeof import('@leather.io/services')>('@leather.io/services');
+    resetOrdpoolPricesCache();
+    const start = Date.now();
+    const requestedAt: number[] = [];
+    vi.stubGlobal('fetch', async () => {
+      requestedAt.push(Date.now() - start);
+      await new Promise(resolve => setTimeout(resolve, 400));
+      return Response.json({ time: 1_800_000_000, USD: 50_000 });
+    });
+    serve({ price: fetchOrdpoolPrices });
+    const home = open(useHome);
+    await pass(181_500);
+    expect(requestedAt).toEqual([0, 60_400, 120_800, 181_200]);
+    expect(textOf(home.current)).toEqual(inDollars);
+  });
 });

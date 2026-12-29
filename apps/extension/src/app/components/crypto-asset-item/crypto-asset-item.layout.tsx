@@ -54,7 +54,10 @@ export function CryptoAssetItemLayout({
 
   const spamFilter = useSpamFilterWithWhitelist();
 
+  /* HACK -- Cat21: without a value in fiat the line is left out, in private mode too. Upstream:
   const titleRight = (
+  */
+  const titleRight = (isLoading || fiatBalance !== undefined) && (
     <SkeletonLoader width="126px" isLoading={isLoading}>
       <Flex alignItems="center" gap="space.02" textStyle="label.01">
         <BulletSeparator>

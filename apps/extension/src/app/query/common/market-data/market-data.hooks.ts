@@ -59,6 +59,19 @@ export function useCryptoCurrencyMarketDataMeanAverage(
   }, [ordpool, currency]);
 }
 
+/**
+ * HACK -- Cat21: the BTC price for a balance. Only the first read is loading; one that failed is no
+ * price (`null`) until another read has one. A visible window reads a known price again every
+ * minute, and it stays when that read fails.
+ */
+export function useBtcPrice(): { isLoading: boolean; price: MarketData | null } {
+  const { isLoading, errorUpdateCount } = useOrdpoolMarketDataQuery('BTC', {
+    keepsCurrent: true,
+  });
+  const price = useCryptoCurrencyMarketDataMeanAverage('BTC');
+  return { isLoading: isLoading && errorUpdateCount === 0, price };
+}
+
 /* HACK -- Cat21: the fiat value is null when no BTC price is known. Upstream:
 export function useCalculateBitcoinFiatValue() {
   const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');

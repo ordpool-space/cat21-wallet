@@ -21,7 +21,9 @@ import {
 } from '@shared/utils/analytics';
 
 import { useBtcAccountBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
+/* HACK -- Cat21: the dollars come with the BTC balance (below). Upstream:
 import { useAccountTotalBalance } from '@app/query/common/account-balance/account-balance.query';
+*/
 import { store } from '@app/store';
 import { selectActiveWalletType } from '@app/store/common/wallet-type.selectors';
 import { selectCurrentNetwork } from '@app/store/networks/networks.selectors';
@@ -111,12 +113,17 @@ export function useHandleQueuedBackgroundAnalytics() {
 export function useAccountScaledBalanceAnalytics(accountId: AccountId) {
   const btcBalance = useBtcAccountBalance(accountId);
 
+  /* HACK -- Cat21: the total is an amount in BTC without a price. Upstream:
   const totalBalance = useAccountTotalBalance(accountId);
+  */
   function getScaledValueFromMoney(money: Money | undefined) {
     return money ? scaleValue(Number(convertAmountToBaseUnit(money))) : undefined;
   }
   const scaledBtcAvailableBalance = getScaledValueFromMoney(btcBalance.value?.btc.availableBalance);
+  /* HACK -- Cat21: only an amount in dollars, none without a price. Upstream:
   const scaledUsdBalance = getScaledValueFromMoney(totalBalance.value);
+  */
+  const scaledUsdBalance = getScaledValueFromMoney(btcBalance.value?.quote?.totalBalance);
 
   useEffect(() => {
     if (

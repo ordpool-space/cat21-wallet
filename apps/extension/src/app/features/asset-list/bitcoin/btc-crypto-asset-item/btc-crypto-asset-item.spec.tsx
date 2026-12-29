@@ -1,7 +1,62 @@
-import { describe, it } from 'vitest';
+// @vitest-environment jsdom
+import * as RadixTooltip from '@radix-ui/react-tooltip';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { CoreAssetSelectors } from '@tests/selectors/mocked-tokens.selectors';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { createBtcBalance, createMoney } from '@leather.io/utils';
+
+import { BtcCryptoAssetItem } from './btc-crypto-asset-item';
+
+const isPrivate = vi.hoisted(() => ({ current: false }));
+vi.mock('@app/store/settings/settings.selectors', () => ({
+  useIsPrivateMode: () => isPrivate.current,
+}));
+vi.mock('@app/common/spam-filter/use-spam-filter', () => ({
+  useSpamFilterWithWhitelist: () => (text: string) => text,
+}));
+
+afterEach(() => {
+  cleanup();
+  isPrivate.current = false;
+});
+
+const btc = createBtcBalance(createMoney(120_000, 'BTC'));
+const dollars = createMoney(6_000, 'USD');
+
+function show(quote: { totalBalance: typeof dollars; availableBalance: typeof dollars } | null) {
+  const onSelectAsset = vi.fn();
+  render(
+    <RadixTooltip.Provider>
+      <BtcCryptoAssetItem
+        balance={{ btc, unchecked: [], quote }}
+        isLoading={false}
+        onSelectAsset={onSelectAsset}
+      />
+    </RadixTooltip.Provider>
+  );
+  return { row: screen.getByTestId(CoreAssetSelectors.BtcAsset), onSelectAsset };
+}
 
 describe('the Bitcoin row', () => {
-  it.todo('has the balance in BTC and in dollars');
-  it.todo('has the balance in BTC alone without a price, and can be chosen');
-  it.todo('hides one amount without a price in private mode, not two');
+  it('has the amount and its value in dollars', () => {
+    const { row } = show({ totalBalance: dollars, availableBalance: dollars });
+    expect(row.textContent?.trim()).toBe('BitcoinBTC$60.000.0012');
+  });
+
+  it('has the amount alone without a price, and can be chosen', () => {
+    const { row, onSelectAsset } = show(null);
+    expect(row.textContent?.trim()).toBe('BitcoinBTC0.0012');
+    fireEvent.click(row);
+    expect(onSelectAsset).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides one amount without a price in private mode, not two', () => {
+    isPrivate.current = true;
+    expect(show({ totalBalance: dollars, availableBalance: dollars }).row.textContent?.trim()).toBe(
+      'BitcoinBTC******'
+    );
+    cleanup();
+    expect(show(null).row.textContent?.trim()).toBe('BitcoinBTC***');
+  });
 });
