@@ -6092,6 +6092,31 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
     30_000
   );
 
+  function lineAboveTheTick() {
+    const [message] = screen.getByTestId('cat21-cat-unit-confirm').children;
+    return message.textContent;
+  }
+  it.each(silentElectrs)(
+    '$name, $on, the bitcoin API is silent: the line above the tick does not deny what the list names',
+    async ({ action, runes, tick: statement }) => {
+      coin = { ...coin, sats: action.sats, electrs: 'busy', runes };
+      await open(action.request());
+      await expectEmptyBox(statement(action, true));
+      expect(lineAboveTheTick()).toBe(PART_READ);
+    },
+    30_000
+  );
+  it.each([accept, acceptOfAPart])(
+    '$name that names an inscription that was read: the line above the tick does not deny it',
+    async action => {
+      coin = { ...coin, sats: action.sats, cat21Ord: 'busy', inscriptions: [INSCRIPTION] };
+      await open({ bid: bidToAccept({ expectedInscriptionIds: [INSCRIPTION] }, action.sats) });
+      await expectEmptyBox(nothingRead(action, false));
+      expect(lineAboveTheTick()).toBe(PART_READ);
+    },
+    30_000
+  );
+
   describe('a mint paid by a coin read in part', () => {
     /** Picks the coin in the list, which stands open while no coin is recommended. */
     async function pick(txid: string) {
