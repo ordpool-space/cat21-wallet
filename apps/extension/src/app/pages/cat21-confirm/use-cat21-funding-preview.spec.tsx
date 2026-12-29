@@ -1200,6 +1200,13 @@ describe('useCat21FundingPreview', () => {
             await act(() => new Promise<void>(resolve => setTimeout(resolve, 20)));
           expect(result.current.status).toBe(status);
         },
+        /** Like `until`, for the refusal of the paying coin to go. */
+        async untilNotRefused() {
+          const end = Date.now() + UNTIL_SIMULATED.timeout;
+          while (mintLandingOf(result.current)?.refusal !== null && Date.now() < end)
+            await act(() => new Promise<void>(resolve => setTimeout(resolve, 20)));
+          expect(mintLandingOf(result.current)?.refusal).toBeNull();
+        },
         settle: () => act(() => new Promise<void>(resolve => setTimeout(resolve, 300))),
       };
     }
@@ -1271,7 +1278,7 @@ describe('useCat21FundingPreview', () => {
           moreRareSats: false,
         })
       );
-      const { until, repeat, settle, result } = openPreview(MINT, {
+      const { until, untilNotRefused, repeat, settle, result } = openPreview(MINT, {
         ...previewDeps([carrying], () => Promise.resolve(NAMED)),
         catUtxoContent: { inspectCatUtxo },
       });
@@ -1280,8 +1287,7 @@ describe('useCat21FundingPreview', () => {
 
       isFound = true;
       repeat();
-      await settle();
-      expect(mintLandingOf(result.current)?.refusal).toBeNull();
+      await untilNotRefused();
 
       const looksWhenFound = inspectCatUtxo.mock.calls.length;
       repeat();

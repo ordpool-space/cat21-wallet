@@ -2,12 +2,15 @@
 import { MemoryRouter, Route, Routes } from 'react-router';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createLimitsWorker } from '@tests/unit/limits-worker';
 import type { AgentPolicy } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { logger } from '@shared/logger';
 import { RouteUrls } from '@shared/route-urls';
+
+import { useAgentLimits } from '@app/store/agent-policy/use-agent-limits';
 
 import { AgentLimitsNotice } from './agent-limits-notice';
 
@@ -26,21 +29,33 @@ const LIMITS: AgentPolicy = {
 const worker = createLimitsWorker();
 vi.stubGlobal('chrome', { storage: worker.storage, runtime: { connect: worker.connect } });
 
-async function show(opensLimits: boolean) {
+/** What the notice goes by, drawn in the same step as the notice. */
+function LimitsState() {
+  return <p data-testid="limits-state">{useAgentLimits(KEY).shown.state}</p>;
+}
+
+async function show(opensLimits: boolean, state: 'read' | 'not-read' = 'read') {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
         <Routes>
           <Route
             path="/"
-            element={<AgentLimitsNotice accountKey={KEY} opensLimits={opensLimits} />}
+            element={
+              <>
+                <AgentLimitsNotice accountKey={KEY} opensLimits={opensLimits} />
+                <LimitsState />
+              </>
+            }
           />
           <Route path={RouteUrls.Cat21AgentPolicy} element={<p data-testid="limits-page" />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
   );
-  await act(() => new Promise(resolve => setTimeout(resolve, 20)));
+  await waitFor(() => expect(screen.getByTestId('limits-state').textContent).toBe(state), {
+    timeout: 4000,
+  });
 }
 function notice() {
   return screen.queryByTestId('cat21-check-limits');
@@ -50,7 +65,10 @@ beforeEach(() => {
   worker.local.writes = [];
   worker.local.read = null;
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe('the request to check the spending limits', () => {
   it('is there for an account that is to check them, and leads to the limits page', async () => {
@@ -79,17 +97,25 @@ describe('the request to check the spending limits', () => {
   it('is not there while the limits cannot be read', async () => {
     worker.storeLimits({ [KEY]: LIMITS }, [KEY]);
     worker.local.read = () => Promise.reject(new Error('no answer'));
-    await show(true);
+    await show(true, 'not-read');
     expect(notice()).toBeNull();
   });
 
   it('closed it goes for good; a close that is not stored leaves it standing', async () => {
     worker.storeLimits({ [KEY]: LIMITS }, [KEY, OTHER]);
     await show(true);
+    const failed = vi.spyOn(logger, 'error');
     worker.local.writes.push(write => write.fail());
     fireEvent.click(screen.getByTestId('cat21-check-limits-close'));
-    await waitFor(() => expect(worker.local.writes).toHaveLength(0));
-    await act(() => new Promise(resolve => setTimeout(resolve, 20)));
+    await waitFor(
+      () =>
+        expect(failed).toHaveBeenCalledWith(
+          'Closing the request to check the limits',
+          expect.anything()
+        ),
+      { timeout: 4000 }
+    );
+    expect(worker.local.writes).toHaveLength(0);
     expect(notice()).not.toBeNull();
 
     fireEvent.click(screen.getByTestId('cat21-check-limits-close'));
