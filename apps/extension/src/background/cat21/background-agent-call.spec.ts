@@ -4093,11 +4093,6 @@ describe('an autonomous call for a cat whose coin carries a rare sat', () => {
   );
 });
 
-describe('an autonomous call and a coin that was read only in part', () => {
-  it.todo('a mint is not paid with it: nothing signed, sent or booked');
-  it.todo('a transfer to the own ordinals address: signed once, the whole coin stays');
-});
-
 describe('an autonomous call for a cat whose coin the indexes do not tell about', () => {
   const sentence = `The contents of a coin could not be read just now, so nothing was signed. Try the same request again later. If the coin still cannot be read then, stop: only the person who owns the wallet can decide. What they would have to confirm: I know that the contents of this coin could not be checked, so the cat may not be on it, and whatever is on it goes to the recipient (${BIP84_SECOND_ADDRESS}).`;
   it.each<[string, CatUtxoUnknownCause, () => Promise<CatUtxoContent>]>([
