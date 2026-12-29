@@ -176,6 +176,8 @@ const RESULT_UNKNOWN_NOTE =
   ' If a denial has consentFacts, a person would be asked to confirm what leaves with a coin: ' +
   'its requests are the ones the wallet dialog shows (statements word for word), which only a ' +
   'person in the wallet can confirm.' +
+  ' Where a statement shortens an inscription id, statementDetails has the whole one, in ' +
+  'counts[].items[].id.' +
   ' Where a detail counts assets ("12 inscriptions"), detailCounts lists every one of them.';
 
 /**
