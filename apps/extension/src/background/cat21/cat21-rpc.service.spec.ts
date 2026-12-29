@@ -6603,3 +6603,9 @@ describe('every error and every code of the SDK has a decision here', () => {
     );
   });
 });
+
+describe('an answer about a cat’s coin that was read only in part', () => {
+  it.todo('a transfer says so beside the assets, and only then');
+  it.todo('an accepted bid says so beside the assets, and only then');
+  it.todo('a bid on such a coin is refused, so its answer never has to say it');
+});
