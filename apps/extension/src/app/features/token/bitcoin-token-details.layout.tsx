@@ -23,7 +23,8 @@ interface BalanceEntry {
   title: string;
   address?: string;
   btcBalance: Money;
-  fiatBalance: Money;
+  // HACK -- Cat21: null without a price. Upstream: fiatBalance: Money;
+  fiatBalance: Money | null;
   /* HACK -- Cat21: the coins of this address type the cat probe could not
      check; while there are any, its available amount is not known. */
   unchecked: readonly { cause: string }[];
@@ -34,8 +35,12 @@ interface BalanceEntry {
 interface BitcoinTokenDetailsLayoutProps {
   icon: ReactNode;
   totalBalance: Money;
+  /* HACK -- Cat21: null when no price is known. Upstream:
   fiatBalance: Money;
   price: Money;
+  */
+  fiatBalance: Money | null;
+  price: Money | null;
   /* HACK -- Cat21: undefined when the 24h change could not be read. Upstream:
   changePercent: number;
   */
@@ -107,7 +112,9 @@ export function BitcoinTokenDetailsLayout({
                 )
               }
               rightBottom={
-                balance.unchecked.length > 0 ? undefined : formatCurrency(balance.fiatBalance)
+                balance.unchecked.length > 0 || !balance.fiatBalance
+                  ? undefined
+                  : formatCurrency(balance.fiatBalance)
               }
               onPressAddress={balance.onPressAddress}
               onPressRow={balance.onPressRow}

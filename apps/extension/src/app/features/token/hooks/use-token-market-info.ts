@@ -29,7 +29,7 @@ interface TokenMarketInfo {
   priceChangeDelta?: string;
   descriptionText: string;
   isLoading: boolean;
-  hasError: boolean;
+  // HACK -- Cat21: a missing price is no error of the page. Upstream: hasError: boolean;
 }
 
 export function useTokenMarketInfo(asset: FungibleCryptoAsset): TokenMarketInfo {
@@ -38,7 +38,7 @@ export function useTokenMarketInfo(asset: FungibleCryptoAsset): TokenMarketInfo 
   const priceChange = usePriceChangePercentage(asset);
 
   const isLoading = marketData.state === 'loading';
-  const hasError = marketData.state === 'error';
+  // HACK -- Cat21: upstream: const hasError = marketData.state === 'error';
 
   const price = marketData.state === 'success' ? marketData.value.price : undefined;
   /* HACK -- Cat21: a failed read is no change of 0%. Upstream:
@@ -64,6 +64,6 @@ export function useTokenMarketInfo(asset: FungibleCryptoAsset): TokenMarketInfo 
     priceChangeDelta,
     descriptionText,
     isLoading,
-    hasError,
+    // HACK -- Cat21: upstream: hasError,
   };
 }

@@ -4,13 +4,10 @@ import { useQuery } from '@tanstack/react-query';
 import { hashKey, useQuery } from '@tanstack/react-query';
 
 import type { Money } from '@leather.io/models';
-/* HACK -- Cat21: also the BTC-only balance config. Upstream:
+/* HACK -- Cat21: the BTC-only balance config. Upstream:
 import { createBtcBalanceQueryConfig } from '@leather.io/queries';
 */
-import {
-  createBtcBalanceQueryConfig,
-  createBtcBalanceWithoutQuoteQueryConfig,
-} from '@leather.io/queries';
+import { createBtcBalanceWithoutQuoteQueryConfig } from '@leather.io/queries';
 /* HACK -- Cat21: also the BTC-only balance. Upstream:
 import type { AccountRequest } from '@leather.io/services';
 */
@@ -23,6 +20,7 @@ import { balanceQueryOptionsWithRefetch } from '@app/query/common/balance-query-
 import { useBtcPrice } from '@app/query/common/market-data/market-data.hooks';
 import { toFetchState } from '@app/services/fetch-state';
 
+/* HACK -- Cat21: this one needs the price. Upstream:
 export function useGetBtcAccountBalanceQuery(request: AccountRequest) {
   const settings = useUserSettings();
   return useQuery({
@@ -30,6 +28,7 @@ export function useGetBtcAccountBalanceQuery(request: AccountRequest) {
     ...balanceQueryOptionsWithRefetch,
   });
 }
+*/
 
 /* HACK -- Cat21: the account's BTC balance with no price read; it stays known
    while the price service is down. */
