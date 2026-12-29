@@ -147,6 +147,11 @@ async function restore() {
   const app = await openApp(`/index.html#${RouteUrls.SignIn}`);
   await restoreHere();
   await expectHomePage();
+  // Down, the server is asked for two addresses of five accounts, and the search ends. A window
+  // that closes before still sends the rest, which the next one would count as its own.
+  if (server.does === 'is down') {
+    await vi.waitFor(() => expect(questions).toHaveLength(10), searched);
+  }
   return app;
 }
 async function restoreHere() {
