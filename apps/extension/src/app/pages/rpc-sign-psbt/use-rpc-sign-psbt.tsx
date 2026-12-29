@@ -309,7 +309,8 @@ export function useRpcSignPsbt() {
 
               await broadcastSignedPsbtTx(approved, {
                 amountSent: amountSentFromPolicy,
-                fee: descriptorDetails?.fee ?? createMoney(0, 'BTC'),
+                // HACK -- Cat21: null when it is not known. Upstream has 0 then.
+                fee: descriptorDetails?.fee ?? null,
                 tx: rawTx,
                 psbt: signedPsbtHex,
                 of,

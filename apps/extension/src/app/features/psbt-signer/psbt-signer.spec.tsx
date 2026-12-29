@@ -5336,6 +5336,19 @@ describe('outputs above the inputs', () => {
     ]);
   });
 
+  it('are signed with ANYONECANPAY when an earlier signature of ours fixes every coin', async () => {
+    const inputs = [paymentInput, { ...ordinalsInput, sighashType: ALL_ANYONECANPAY }];
+    serveCoins(inputs);
+    const before = psbtOf(inputs, [back, ...oneSatMore]);
+    before.signIdx(segwitKey.privateKey, 0);
+    openRequest({ inputs, hex: bytesToHex(before.toPSBT()), allowed: everyType });
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    expect(feeSection()).toEqual([`Transaction fee${feeCanChange[0]}`]);
+    await confirm();
+    const tx = await signedPsbt();
+    expect([signedTypes(tx, 0), signedTypes(tx, 1)]).toEqual([[ALL], [ALL_ANYONECANPAY]]);
+  });
+
   it('are refused for a coin the network does not have, and its parent transaction proves', async () => {
     const inputs = [withParent(paymentInput)];
     openTyped({ inputs, outputs: oneSatMore });

@@ -885,6 +885,23 @@ describe(useRpcSignPsbt.name, () => {
     );
   });
 
+  test('names no fee and no total of a descriptor psbt whose details are not known', async () => {
+    const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
+    setRpcSignPsbtParams({ broadcast: true, descriptor: singleSigDescriptor, psbtHex });
+    mocks.useDescriptorPsbtDetails.mockReturnValue(null);
+    mocks.signDescriptorPsbt.mockResolvedValue(buildPolicyTx(singleSigDescriptor, [1]));
+    mockBroadcastSuccess('txid-123');
+
+    await useRpcSignPsbt().onSignPsbt({ inputs: [], approvedCoins });
+
+    expect(mocks.navigate).toHaveBeenCalledWith(
+      RouteUrls.RpcSignPsbtSummary,
+      expect.objectContaining({
+        state: expect.objectContaining({ txId: 'txid-123', fee: null, totalSpend: null }),
+      })
+    );
+  });
+
   test('navigates to an error when the non-descriptor psbt cannot be finalized', async () => {
     const psbtHex = bytesToHex(buildTransferTx({ signed: false }).toPSBT());
     setRpcSignPsbtParams({ broadcast: true, psbtHex });
