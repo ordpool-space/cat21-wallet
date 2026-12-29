@@ -50,8 +50,6 @@ vi.mock('./hooks/use-token-market-info', () => ({
     price: createMoney(100_000, 'USD'),
     changePercent: 1,
     descriptionText: '',
-    isLoading: false,
-    hasError: false,
   }),
 }));
 const told = vi.hoisted<string[]>(() => []);
