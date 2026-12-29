@@ -2237,7 +2237,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     const src = read(join(REPO_ROOT, ROUTE));
     expect(src).toMatch(/tradeNamesFor\(ownDeclared, transport, new Cat21RpcService\(deps\)\)/);
     expect(src).toMatch(
-      /useCat21CatUnit\(ownDeclared, deps, catQueryLoading, tradeNames, confirmable\)/
+      /useCat21CatUnit\(ownDeclared, deps, catQueryLoading, tradeNames, confirmable, \{\s*outlookOf,/
     );
     // Only a person's click in this dialog confirms what leaves with a manual
     // transfer's or accept's coin; an autonomous request is read under the
@@ -2343,8 +2343,9 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // else; a transfer's counts only once its preview ran for the dialog's
     // current recipient, cat coin and fee rate.
     expect(src).toMatch(
-      /const consentOutlook = consentOutlookOf\(\s*confirmable \? \(declared\?\.kind \?\? null\) : null,\s*fundingState,\s*acceptConsentQuery\.data \?\? null,\s*currentTransferConsentKey\(declared, catUnit\)\s*\);/
+      /function outlookOf\(coin: CatUnitState\) \{\s*return consentOutlookOf\(\s*confirmable \? \(declared\?\.kind \?\? null\) : null,\s*fundingState,\s*acceptConsentQuery\.data \?\? null,\s*currentTransferConsentKey\(declared, coin\)\s*\);\s*\}/
     );
+    expect(src).toContain('const consentOutlook = outlookOf(catUnit);');
     expect(src).toContain('const assetConsentRequest = consentRequestOf(consentOutlook);');
     expect(read(join(REPO_ROOT, CONSENT_OUTLOOK))).toContain(
       "if (fundingState.consentKey !== currentKey) return { status: 'unknown' };"

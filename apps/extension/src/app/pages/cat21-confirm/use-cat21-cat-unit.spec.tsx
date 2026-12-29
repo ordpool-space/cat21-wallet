@@ -90,7 +90,11 @@ function openDialog(
   const inspectCatUtxo = vi.fn(read);
   const deps = { resolveCatUtxo: () => coin, catUtxoContent: { inspectCatUtxo } };
   const { result } = renderHook(
-    () => useCat21CatUnit(declared, deps, catLoading, namesFor(declared), confirmable),
+    () =>
+      useCat21CatUnit(declared, deps, catLoading, namesFor(declared), confirmable, {
+        outlookOf: () => ({ status: 'unknown' }),
+        readAgain: () => Promise.resolve(),
+      }),
     {
       wrapper,
     }
