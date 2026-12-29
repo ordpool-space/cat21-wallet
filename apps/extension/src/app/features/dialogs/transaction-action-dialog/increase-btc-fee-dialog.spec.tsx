@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 
 import * as RadixTooltip from '@radix-ui/react-tooltip';
@@ -60,6 +61,11 @@ vi.mock('@app/services/accounts/use-account-request', () => ({
 }));
 vi.mock('@app/services/accounts/use-native-segwit-account-request', () => ({
   useNativeSegwitAccountRequest: () => ({ account: {}, exclusions: { taprootAddresses: true } }),
+}));
+// The private-mode text needs the store and a tooltip provider this spec does
+// not build; it shows its children when private mode is off.
+vi.mock('@app/components/privacy/private-text', () => ({
+  PrivateText: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock('@app/common/hooks/use-location-state', () => ({
   useLocationStateWithCache: () => routeTxid.current,

@@ -25,6 +25,8 @@ import {
   UncheckedCoinsLine,
   uncheckedAmountText,
 } from '@app/components/balance/unchecked-coins-line';
+// HACK -- Cat21: the person's setting to hide amounts.
+import { PrivateText } from '@app/components/privacy/private-text';
 // HACK -- Cat21: whether the end of the list was in the window.
 import { EndOfShown, scrollToSee } from '@app/features/shown-fee/end-of-shown';
 import { useSeen } from '@app/features/shown-fee/use-seen';
@@ -211,9 +213,16 @@ function IncreaseFeeOf({ txid }: { txid: string }) {
   const btcBalance = formatCurrency(sumMoney([balance.availableBalance, balance.outboundBalance]));
   */
   const balanceLine =
-    balance.state === 'known'
-      ? `Balance: ${formatCurrency(sumMoney([balance.btc.availableBalance, balance.btc.outboundBalance]))}`
-      : 'Balance unknown';
+    balance.state === 'known' ? (
+      <>
+        Balance:{' '}
+        <PrivateText>
+          {formatCurrency(sumMoney([balance.btc.availableBalance, balance.btc.outboundBalance]))}
+        </PrivateText>
+      </>
+    ) : (
+      'Balance unknown'
+    );
 
   function onClose() {
     void navigate(RouteUrls.Home);
