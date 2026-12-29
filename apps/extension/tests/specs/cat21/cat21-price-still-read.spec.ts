@@ -1,0 +1,157 @@
+import { type BrowserContext, type Page, type Route, expect } from '@playwright/test';
+import { waitForOpenRequests } from '@tests/fixtures/close-once-answered';
+import {
+  PAYMENT_ADDRESS,
+  RECIPIENT,
+  mockPlainSendAccount,
+  paymentCoin,
+} from '@tests/mocks/mock-plain-send-account';
+import { HomePageSelectors } from '@tests/selectors/home.selectors';
+import { CoreAssetSelectors } from '@tests/selectors/mocked-tokens.selectors';
+import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
+import { TokenDetailsSelectors } from '@tests/selectors/token-details.selectors';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { test } from '../../fixtures/fixtures';
+import { requestReady } from '../../fixtures/request-ready';
+
+const dir = process.env.CAT21_UX_CAPTURE_DIR ?? 'test-results/ux-capture';
+
+// Real answers of https://api.ordpool.space, captured 2026-12-08 with curl:
+// /api/v1/prices at 21:24:48Z, and
+// /api/v1/historical-price?currency=USD&timestamp=1796677204 (24 hours before
+// that answer's `time`) at 21:41:30Z.
+const capturedPrices =
+  '{"time":1796763604,"USD":47461,"EUR":43687,"GBP":36580,"CAD":67725,"CHF":40648,"AUD":72213,"JPY":7653802}';
+const capturedHistoricalPrice =
+  '{"prices":[{"time":1796677200,"USD":47714}],"exchangeRates":{"USDEUR":0.92,"USDGBP":0.77,"USDCAD":1.43,"USDCHF":0.86,"USDAUD":1.52,"USDJPY":161.27}}';
+
+/** The account holds one coin, which came in with the only transaction of its history. */
+async function serveAccount(context: BrowserContext) {
+  const coin = paymentCoin('a1', 100_000);
+  await mockPlainSendAccount(context, [coin]);
+  const received = {
+    txid: coin.txid,
+    // Half an hour more, so that the age stays the same for the whole test.
+    status: {
+      confirmed: true,
+      block_height: coin.height,
+      block_time: Math.floor(Date.now() / 1000) - 2 * 3600 - 1800,
+    },
+    vin: [
+      {
+        txid: 'ab'.repeat(32),
+        vout: 0,
+        prevout: { scriptpubkey_address: RECIPIENT, value: 101_000 },
+      },
+    ],
+    vout: [{ scriptpubkey_address: PAYMENT_ADDRESS, value: coin.value }],
+  };
+  await context.route(`**/api/address/${PAYMENT_ADDRESS}/txs`, route =>
+    route.fulfill({ json: [received] })
+  );
+}
+
+/**
+ * The price service takes its time: a read of the price has no answer until `answer`. No request
+ * of the wallet gives up before, so the first read does not end by itself on a slow machine.
+ */
+async function holdPrice(context: BrowserContext) {
+  await context.addInitScript(() => {
+    AbortSignal.timeout = () => new AbortController().signal;
+  });
+  const held: Route[] = [];
+  let isAnswered = false;
+  function fulfill(route: Route) {
+    return route.fulfill({ contentType: 'application/json', body: capturedPrices });
+  }
+  await context.route('**/api/v1/prices', async route => {
+    if (isAnswered) await fulfill(route);
+    else held.push(route);
+  });
+  await context.route('**/api/v1/historical-price**', route =>
+    route.fulfill({ contentType: 'application/json', body: capturedHistoricalPrice })
+  );
+  return {
+    reads: () => held.length,
+    async answer() {
+      isAnswered = true;
+      await Promise.all(held.map(fulfill));
+    },
+  };
+}
+
+/** Total and available balance, and the row of bitcoin: its name, its unit and its amounts. */
+async function expectHome(page: Page, amount: string, row: string) {
+  for (const id of [
+    SharedComponentsSelectors.AccountCardBalanceText,
+    HomePageSelectors.AvailableBalance,
+  ]) {
+    await expect(page.getByTestId(id)).toHaveText(amount, requestReady);
+  }
+  await expect(
+    page.getByTestId(HomePageSelectors.AssetList).getByTestId(CoreAssetSelectors.BtcAsset)
+  ).toHaveText(row);
+}
+
+/** The only row of the history on the page of bitcoin. */
+async function expectPayment(page: Page, text: string) {
+  await expect(page.getByRole('button').filter({ hasText: /^Received/u })).toHaveText(
+    text,
+    requestReady
+  );
+}
+
+async function shoot(page: Page, name: string) {
+  fs.mkdirSync(dir, { recursive: true });
+  await page.screenshot({ path: path.join(dir, `${name}.png`), animations: 'disabled' });
+}
+
+test.describe('While the bitcoin price is still read', () => {
+  test('the balances and the history are there in BTC, and get their dollars with the price', async ({
+    context,
+    extensionId,
+    onboardingPage,
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await serveAccount(context);
+    const price = await holdPrice(context);
+
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInWithTestAccount(extensionId);
+    await page.setViewportSize({ width: 390, height: 1400 });
+
+    await expectHome(page, '0.001 BTC', 'BitcoinBTC0.001');
+    await expect(page.getByText('$')).toHaveCount(0);
+    expect(price.reads()).toBeGreaterThan(0);
+    await shoot(page, 'price-still-read-home');
+
+    await page
+      .getByTestId(HomePageSelectors.AssetList)
+      .getByTestId(CoreAssetSelectors.BtcAsset)
+      .click();
+    const overview = page.getByTestId(TokenDetailsSelectors.TokenOverviewAmount);
+    const dollars = page.getByTestId(TokenDetailsSelectors.TokenOverviewFiatAmount);
+    await expect(overview).toHaveText('0.001 BTC', requestReady);
+    await expectPayment(page, 'Received2h ago+ 0.001 BTC');
+    await expect(page.getByTestId(TokenDetailsSelectors.TokenDetailsPrice)).toHaveCount(0);
+    await expect(page.getByText('$')).toHaveCount(0);
+    await shoot(page, 'price-still-read-bitcoin');
+
+    await price.answer();
+    await expect(dollars).toHaveText('$47.46', requestReady);
+    await expect(overview).toHaveText('0.001 BTC');
+    await expectPayment(page, 'Received2h ago+ $47.460.001');
+    await expect(page.getByTestId(TokenDetailsSelectors.TokenDetailsPrice)).toHaveText(
+      'Price$47,461.00'
+    );
+    await shoot(page, 'price-read-bitcoin');
+
+    await page.goBack();
+    await expectHome(page, '$47.46', 'BitcoinBTC$47.460.001');
+    await shoot(page, 'price-read-home');
+    await waitForOpenRequests(page, []);
+  });
+});
