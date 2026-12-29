@@ -10,10 +10,10 @@ import { RouteUrls } from '@shared/route-urls';
 
 import { getStacksAppVersion } from './stacks-ledger-utils';
 
+/* HACK -- Cat21: nothing compares the version of the Stacks app, and no error is about it. */
+
 export enum LedgerConnectionErrors {
   AppNotOpen = 'AppNotOpen',
-  // HACK -- Cat21: enum member kept; consumer is ledger Stacks code, dead per ADR-1.
-  MasterkeyFingerprintNotSupported = 'MasterkeyFingerprintNotSupported',
   DeviceLocked = 'DeviceLocked',
 }
 
@@ -35,12 +35,6 @@ export interface BaseLedgerOperationContext {
 
 export function useLedgerResponseState() {
   return useState<LatestDeviceResponse>(null);
-}
-
-export type SemVerObject = Record<'major' | 'minor' | 'patch', number>;
-
-export function versionObjectToVersionString(version: SemVerObject) {
-  return [version.major, version.minor, version.patch].join('.');
 }
 
 type TransportInstance = Awaited<ReturnType<typeof TransportWebUSB.create>>;

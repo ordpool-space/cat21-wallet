@@ -10,7 +10,7 @@ import { RouteUrls } from '@shared/route-urls';
 
 import { immediatelyAttemptLedgerConnection } from './use-when-reattempt-ledger-connection';
 
-/* HACK -- Cat21: no step leads to signing for Stacks. */
+/* HACK -- Cat21: no step leads to signing for Stacks or asks to update the Stacks app. */
 
 export function useLedgerNavigate() {
   const navigate = useNavigate();
@@ -114,19 +114,6 @@ export function useLedgerNavigate() {
           replace: true,
           state: {
             backgroundLocation: { pathname: RouteUrls.Home },
-          },
-        });
-      },
-
-      toStacksAppOutdatedWarning(versionInfo?: {
-        currentVersion: string;
-        requiredVersion: string;
-      }) {
-        return navigate(RouteUrls.LedgerOutdatedAppWarning, {
-          replace: true,
-          state: {
-            backgroundLocation: { pathname: RouteUrls.Home },
-            versionInfo,
           },
         });
       },

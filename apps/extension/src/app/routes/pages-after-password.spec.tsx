@@ -145,11 +145,7 @@ const stepsOfMessage = [
   'ledger-payload-invalid',
   'unsupported-browser',
 ];
-const stepsOfTransaction = [
-  ...stepsOfMessage,
-  'outdated-app-warning',
-  'transaction-broadcast-error',
-];
+const stepsOfTransaction = [...stepsOfMessage, 'transaction-broadcast-error'];
 /** The steps with a Ledger, at each page that signs. */
 const signing = [
   ...[

@@ -121,11 +121,9 @@ const stepsLeftForHome: string[] = [
   RouteUrls.LedgerPublicKeyMismatch,
   RouteUrls.LedgerDevicePayloadInvalid,
   RouteUrls.LedgerUnsupportedBrowser,
-  RouteUrls.LedgerOutdatedAppWarning,
   RouteUrls.LedgerUnexpectedFingerprint,
   RouteUrls.LedgerBroadcastError,
   RouteUrls.ConnectLedgerStart,
-  RouteUrls.OutdatedStacksAppWarning,
   RouteUrls.BroadcastError,
 ];
 

@@ -1,5 +1,5 @@
-// HACK -- Cat21: no page receives a Stacks asset, looks up the name of a recipient or changes the
-// network.
+// HACK -- Cat21: no page receives a Stacks asset, looks up the name of a recipient, changes the
+// network or asks to update the Stacks app of a Ledger.
 export enum RouteUrls {
   // Onboarding routes
   Onboarding = '/get-started',
@@ -20,11 +20,9 @@ export enum RouteUrls {
   LedgerPublicKeyMismatch = 'wrong-ledger-device',
   LedgerDevicePayloadInvalid = 'ledger-payload-invalid',
   LedgerUnsupportedBrowser = 'unsupported-browser',
-  LedgerOutdatedAppWarning = 'outdated-app-warning',
   LedgerUnexpectedFingerprint = 'unexpected-device-fingerprint',
   LedgerBroadcastError = 'transaction-broadcast-error',
   ConnectLedgerStart = 'connect-ledger',
-  OutdatedStacksAppWarning = 'outdated-stacks-app-warning',
 
   // Active wallet routes
   Home = '/',

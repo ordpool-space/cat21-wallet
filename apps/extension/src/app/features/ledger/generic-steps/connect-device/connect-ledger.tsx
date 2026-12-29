@@ -3,7 +3,7 @@ import { Suspense, lazy, useMemo } from 'react';
 import { Box, HStack, Stack, styled } from 'leather-styles/jsx';
 
 import type { SupportedBlockchains } from '@leather.io/models';
-import { BitcoinIcon, Button, Callout, StacksIcon } from '@leather.io/ui';
+import { BitcoinIcon, Button, Callout } from '@leather.io/ui';
 
 import { usePlatformInfo } from '@app/common/hooks/use-platform-info';
 
@@ -13,24 +13,18 @@ const PluggingInLedgerCableAnimation = lazy(
   () => import('../../animations/plugging-in-cable.lottie')
 );
 
+/* HACK -- Cat21: the button connects for bitcoin. */
+
 interface ConnectLedgerProps {
   chain?: SupportedBlockchains;
   awaitingLedgerConnection?: boolean;
   warning?: React.ReactNode;
   onConnectLedger?(): void;
   connectBitcoin?(): void;
-  connectStacks?(): void;
 }
 
 export function ConnectLedger(props: ConnectLedgerProps) {
-  const {
-    onConnectLedger,
-    warning,
-    awaitingLedgerConnection,
-    connectBitcoin,
-    connectStacks,
-    chain,
-  } = props;
+  const { onConnectLedger, warning, awaitingLedgerConnection, connectBitcoin, chain } = props;
 
   const { isWindows } = usePlatformInfo();
 
@@ -38,20 +32,13 @@ export function ConnectLedger(props: ConnectLedgerProps) {
     return chain === 'bitcoin' || !!connectBitcoin;
   }, [chain, connectBitcoin]);
 
-  const showStacksConnectButton = useMemo(() => {
-    return chain === 'stacks' || !!connectStacks;
-  }, [chain, connectStacks]);
-
   const instructions = useMemo(() => {
-    const showBothBtns = showBitcoinConnectButton && showStacksConnectButton;
     return [
       '1. Connect & unlock your Ledger',
-      `2. Open${showBitcoinConnectButton ? ' Bitcoin' : ''} ${showBothBtns ? 'or' : ''} ${
-        showStacksConnectButton ? 'Stacks' : ''
-      } app`,
+      `2. Open${showBitcoinConnectButton ? ' Bitcoin' : ''} app`,
       '3. Click the button below',
     ];
-  }, [showBitcoinConnectButton, showStacksConnectButton]);
+  }, [showBitcoinConnectButton]);
 
   return (
     <LedgerWrapper>
@@ -78,19 +65,6 @@ export function ConnectLedger(props: ConnectLedgerProps) {
               <HStack gap="space.01">
                 <BitcoinIcon color="ink.background-primary" />
                 <styled.span textStyle="label.02">Connect Bitcoin</styled.span>
-              </HStack>
-            </Button>
-          )}
-          {showStacksConnectButton && (
-            <Button
-              onClick={onConnectLedger || connectStacks}
-              aria-busy={awaitingLedgerConnection}
-              display="flex"
-              alignItems="center"
-            >
-              <HStack gap="space.01">
-                <StacksIcon color="ink.background-primary" />
-                <styled.span textStyle="label.02">Connect Stacks</styled.span>
               </HStack>
             </Button>
           )}

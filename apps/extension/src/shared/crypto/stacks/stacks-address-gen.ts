@@ -2,7 +2,7 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 import { HDKey } from '@scure/bip32';
 
-import { makeAccountIndexDerivationPathFactory } from '@leather.io/stacks';
+/* HACK -- Cat21: no path to the identity key on a Ledger. */
 
 export const DATA_DERIVATION_PATH = `m/888'/0'`;
 
@@ -12,10 +12,3 @@ export function deriveStacksSalt(keychain: HDKey) {
   const publicKeyHex = utf8ToBytes(bytesToHex(keychain.publicKey!));
   return bytesToHex(sha256(publicKeyHex));
 }
-
-const stxIdentityDerivationWithAccount = `m/888'/0'/{account}'`;
-
-/** @knipignore -- HACK Cat21: consumer file is knip-ignored, retain export for typecheck. */
-export const getIdentityDerivationPath = makeAccountIndexDerivationPathFactory(
-  stxIdentityDerivationWithAccount
-);

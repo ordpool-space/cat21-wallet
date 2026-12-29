@@ -48,10 +48,7 @@ function ConnectLedgerStart() {
 
   return (
     <Sheet isShowing header={<SheetHeader />} onClose={() => navigate('../')}>
-      <ConnectLedger
-        connectBitcoin={() => connectChain('bitcoin')}
-        connectStacks={() => connectChain('stacks')}
-      />
+      <ConnectLedger connectBitcoin={() => connectChain('bitcoin')} />
     </Sheet>
   );
 }

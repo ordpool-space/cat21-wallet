@@ -14,7 +14,9 @@ import {
   checkLockedDeviceError,
   useLedgerResponseState,
 } from '../../utils/generic-ledger-utils';
-import { MINIMUM_STACKS_APP_VERSION, StacksAppVersion } from '../../utils/stacks-ledger-utils';
+import { StacksAppVersion } from '../../utils/stacks-ledger-utils';
+
+/* HACK -- Cat21: no failure leads to a step that asks to update the Stacks app. */
 
 export const defaultNumberOfKeysToPullFromLedgerDevice = 10;
 
@@ -87,18 +89,6 @@ export function useRequestLedgerKeys<App extends BitcoinApp | StacksApp>({
       setAwaitingDeviceConnection(false);
       if (isError(e) && checkLockedDeviceError(e)) {
         setLatestDeviceResponse({ deviceLocked: true } as any);
-        return;
-      }
-
-      if (isError(e) && e.message === LedgerConnectionErrors.MasterkeyFingerprintNotSupported) {
-        const currentVersion = (e as any).currentVersion;
-        const versionInfo = currentVersion
-          ? {
-              currentVersion: `${currentVersion.major}.${currentVersion.minor}.${currentVersion.patch}`,
-              requiredVersion: MINIMUM_STACKS_APP_VERSION,
-            }
-          : undefined;
-        void ledgerNavigate.toStacksAppOutdatedWarning(versionInfo);
         return;
       }
 

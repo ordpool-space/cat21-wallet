@@ -95,8 +95,6 @@ const notApproving: Record<string, Record<string, string[]>> = {
     'features/ledger/generic-steps/invalid-payload/device-invalid-payload.layout.tsx': ['onClose'],
     'features/ledger/generic-steps/ledger-disconnected/ledger-disconnected.layout.tsx': ['onClose'],
     'features/ledger/generic-steps/operation-rejected/operation-rejected.layout.tsx': ['onClose'],
-    'features/ledger/generic-steps/outdated-stacks-app-warning/outdated-stacks-app-warning-base.tsx':
-      ["() => navigate('../../')"],
     'features/ledger/generic-steps/public-key-mismatch/public-key-mismatch.layout.tsx': ['onClose'],
     'features/message-signer/stacks-sign-message-action.tsx': ['onSignMessageCancel'],
     'features/plain-send-coins/plain-send-coins-notice.tsx': ['() => onReject()'],
@@ -126,13 +124,10 @@ const notApproving: Record<string, Record<string, string[]>> = {
     'features/ledger/generic-steps/connect-device/connect-ledger-error.layout.tsx': ['onTryAgain'],
     'features/ledger/generic-steps/connect-device/connect-ledger.tsx': [
       'onConnectLedger || connectBitcoin',
-      'onConnectLedger || connectStacks',
     ],
     'features/ledger/generic-steps/ledger-disconnected/ledger-disconnected.layout.tsx': [
       'onConnectAgain',
     ],
-    'features/ledger/generic-steps/outdated-stacks-app-warning/outdated-stacks-app-warning-base.tsx':
-      ['onTryAgain'],
     'features/ledger/generic-steps/public-key-mismatch/public-key-mismatch.layout.tsx': [
       'onTryAgain',
     ],

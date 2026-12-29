@@ -95,7 +95,6 @@
     "bn.js": "5.2.1",
     "browserify-fs": "1.0.0",
     "buffer": "6.0.3",
-    "compare-versions": "6.1.0",
     "cross-fetch": "4.0.0",
     "css-loader": "7.1.2",
     "dayjs": "1.11.13",
