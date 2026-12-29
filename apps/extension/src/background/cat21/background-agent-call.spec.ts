@@ -4032,3 +4032,8 @@ describe('an autonomous call for a cat whose coin the indexes do not tell about'
     expect(broadcast).not.toHaveBeenCalled();
   });
 });
+
+describe('an autonomous call for a cat whose coin could only partly be read', () => {
+  it.todo('is refused with everything that was read, and signs, sends and books nothing');
+  it.todo('is told what a person has to confirm, and no field of the request confirms it');
+});

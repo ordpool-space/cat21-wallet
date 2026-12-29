@@ -5604,3 +5604,16 @@ describe('a cat that moved after “My cats” was shown in the same window', ()
     expect(answers()).toEqual([]);
   }, 30_000);
 });
+
+describe('a cat’s coin of which only a part could be read, by hand', () => {
+  it.todo(
+    'a transfer and an accepted bid: the tick names what was read, with the cat and without it'
+  );
+  it.todo('an accepted bid of which a part comes back: the tick speaks of what leaves');
+  it.todo('a full ord, a cat index, or both without an answer: nothing is signed before the tick');
+  it.todo('an inscription and a cat without a place and a number stand in the tick');
+  it.todo(
+    'ticked, then a rune or a second cat shows: an empty box, nothing signed, booked or sent'
+  );
+  it.todo('ticked, then a few rare sats become more than listed: the same');
+});
