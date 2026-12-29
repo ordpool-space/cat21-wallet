@@ -1,23 +1,17 @@
 import { type BrowserContext, type Page, expect } from '@playwright/test';
-import { hex } from '@scure/base';
-import * as btc from '@scure/btc-signer';
 import { TEST_ACCOUNT_1_TAPROOT_ADDRESS } from '@tests/mocks/constants';
+import { CAT_NUMBER, mockCatRecord, stashAcceptedBid } from '@tests/mocks/mock-accepted-bid';
 import {
-  PAYMENT_ADDRESS,
   RECIPIENT,
   catCoin,
   mockPlainSendAccount,
   paymentCoin,
 } from '@tests/mocks/mock-plain-send-account';
-import { storedWalletId } from '@tests/stored-wallet-id';
 import fs from 'node:fs';
 import path from 'node:path';
 
 import { test } from '../../fixtures/fixtures';
 import { requestReady } from '../../fixtures/request-ready';
-
-const CAT_NUMBER = 42;
-const PRICE_SATS = 50_000;
 
 const outDir =
   process.env.CAT21_UX_CAPTURE_DIR ??
@@ -45,25 +39,7 @@ async function mockAccountWithCat(context: BrowserContext) {
         ? route.fallback()
         : route.fulfill({ status: 404, body: 'unknown output' })
   );
-  await context.route(
-    url => url.hostname === 'ord.cat21.space' && /^\/(cat|inscription)\//u.test(url.pathname),
-    route =>
-      route.fulfill({
-        json: {
-          id: `${cat.txid}i0`,
-          number: CAT_NUMBER,
-          satpoint: `${cat.txid}:${cat.vout}:0`,
-          address: cat.address,
-          content_type: null,
-          height: cat.height,
-          fee: 1_000,
-          weight: 500,
-          value: cat.value,
-          block_hash: 'ab'.repeat(32),
-          timestamp: 1_720_000_000,
-        },
-      })
-  );
+  await mockCatRecord(context, cat);
   return { cat, answers };
 }
 
@@ -75,53 +51,9 @@ async function openTransfer(page: Page, extensionId: string) {
   await page.getByTestId('cat21-transfer-form-submit').click();
 }
 
-/** A buyer's bid with the buyer's input final, as the seller's window gets it. */
-function bidFor(cat: Cat) {
-  function scriptOf(address: string) {
-    return btc.OutScript.encode(btc.Address().decode(address));
-  }
-  const bid = new btc.Transaction({ lockTime: 21 });
-  bid.addInput({
-    txid: cat.txid,
-    index: cat.vout,
-    witnessUtxo: { script: scriptOf(cat.address), amount: BigInt(cat.value) },
-  });
-  bid.addInput({
-    txid: 'ab'.repeat(32),
-    index: 1,
-    witnessUtxo: { script: scriptOf(RECIPIENT), amount: 200_000n },
-  });
-  bid.addOutputAddress(RECIPIENT, BigInt(cat.value));
-  bid.addOutputAddress(PAYMENT_ADDRESS, BigInt(PRICE_SATS + cat.value));
-  // Last, because a final input fixes the outputs.
-  bid.updateInput(1, {
-    finalScriptWitness: [new Uint8Array([0x30, 0x01]), new Uint8Array(33)],
-  });
-  return hex.encode(bid.toPSBT());
-}
-
 async function openAcceptedBid(page: Page, extensionId: string, cat: Cat) {
-  const request = {
-    walletId: await storedWalletId(page),
-    intent: {
-      mode: 'manual',
-      bidPsbt: bidFor(cat),
-      expectedCatId: cat.txid,
-      expectedCatIds: [cat.txid],
-      expectedInscriptionIds: [],
-      expectedPriceSats: PRICE_SATS,
-      expectedSellerUtxo: { txid: cat.txid, vout: cat.vout },
-    },
-    transport: 'popup',
-    stashedAt: Date.now(),
-  };
-  await page.evaluate(
-    stashed => chrome.storage.session.set({ 'cat21-request-read-again': stashed }),
-    request
-  );
-  await page.goto(
-    `chrome-extension://${extensionId}/index.html#/cat21-accept-bid-confirm?cat21RequestId=read-again`
-  );
+  const confirmPage = await stashAcceptedBid(page, 'read-again', cat);
+  await page.goto(`chrome-extension://${extensionId}/index.html#${confirmPage}`);
 }
 
 /** The confirm window reads the cat's coin again when the person asks it to. */
