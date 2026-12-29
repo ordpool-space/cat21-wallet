@@ -31,7 +31,7 @@ export function PsbtAddressTotalItem({
     <Flag img={image ? image : <BtcAvatarIcon />} mt="space.05" spacing="space.04" width="100%">
       {/* HACK -- Cat21: an amount that does not fit beside the label has its own line. Upstream:
       <HStack alignItems="center" justifyContent="space-between"> */}
-      <HStack alignItems="center" flexWrap="wrap" justifyContent="space-between">
+      <HStack alignItems="center" justifyContent="space-between">
         <styled.span textStyle="label.01">{title ? title : 'Bitcoin'}</styled.span>
         {valueAction ? (
           <Link onClick={valueAction}>{value}</Link>
