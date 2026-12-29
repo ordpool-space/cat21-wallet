@@ -431,3 +431,9 @@ describe('a price that is known', () => {
     expect(textOf(home.current)).toEqual(inDollars);
   });
 });
+
+describe('the balances and the price on the page of bitcoin', () => {
+  it.todo('are known without a price, which is missing for both');
+  it.todo('have the same price, and change with it');
+  it.todo('are loading until the first read of the price has ended');
+});
