@@ -183,6 +183,21 @@ it('says why the address was never read, not why a later read of the other one f
   expect(shown()).toBe(`${unavailable}Confirmed: paid`);
 });
 
+it('gives the reason it knows when one address is read again before its failure was shown', async () => {
+  const taproot = Promise.withResolvers<object[]>();
+  given.read = address => (address === 'bc1qsegwit' ? fail() : taproot.promise);
+  render(screenOf('first'));
+  // The first read of segwit has failed, and no screen was drawn since.
+  await act(async () => {
+    while (client.isFetching() === 2) await Promise.resolve();
+    given.read = never;
+    void client.refetchQueries();
+    taproot.reject(new Error('HTTP 500'));
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  expect(shown()).toBe('Activity unavailableReason: HTTP 500');
+});
+
 it('is not called empty when only one address was read, and has nothing', async () => {
   given.read = address => (address === 'bc1qsegwit' ? Promise.resolve([]) : fail());
   render(screenOf('first'));
