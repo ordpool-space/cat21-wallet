@@ -26,9 +26,11 @@ interface TokenDetailsLayoutProps {
   symbol: string;
   receivePath: string;
   availableBalance: Money;
-  fiatBalance: Money;
+  // HACK -- Cat21: null without a price. Upstream: fiatBalance: Money;
+  fiatBalance: Money | null;
   name: string;
-  price?: Money;
+  // HACK -- Cat21: null when no price is known. Upstream: price?: Money;
+  price?: Money | null;
   /* HACK -- Cat21: undefined when the 24h change could not be read. Upstream:
   changePercent: number;
   */
@@ -86,31 +88,36 @@ export function TokenDetailsLayout({
 
       <TokenDetailsSection title="Token details">
         <TokenDetailsRow label="Name" value={name} testId="token-details-name" />
-        <TokenDetailsRow
-          label="Price"
-          value={price ? formatCurrency(price) : '—'}
-          testId="token-details-price"
-        />
-        <TokenDetailsRow
-          label="Price change (24hr)"
-          value={
-            /* HACK -- Cat21: "Unknown" for a change that could not be read. Upstream:
-            <styled.span textStyle="caption.01" color={getPriceChangeColor(changePercent)}>
-              {formatPriceChangeText({ changePercent, priceChangeDelta })}
-            </styled.span>
-            */
-            changePercent === undefined ? (
-              <styled.span textStyle="caption.01" color="ink.text-subdued">
-                Unknown
-              </styled.span>
-            ) : (
-              <styled.span textStyle="caption.01" color={getPriceChangeColor(changePercent)}>
-                {formatPriceChangeText({ changePercent, priceChangeDelta })}
-              </styled.span>
-            )
-          }
-          testId="token-details-price-change"
-        />
+        {/* HACK -- Cat21: no rows about a price that is not known. */}
+        {price !== null && (
+          <>
+            <TokenDetailsRow
+              label="Price"
+              value={price ? formatCurrency(price) : '—'}
+              testId="token-details-price"
+            />
+            <TokenDetailsRow
+              label="Price change (24hr)"
+              value={
+                /* HACK -- Cat21: "Unknown" for a change that could not be read. Upstream:
+                <styled.span textStyle="caption.01" color={getPriceChangeColor(changePercent)}>
+                  {formatPriceChangeText({ changePercent, priceChangeDelta })}
+                </styled.span>
+                */
+                changePercent === undefined ? (
+                  <styled.span textStyle="caption.01" color="ink.text-subdued">
+                    Unknown
+                  </styled.span>
+                ) : (
+                  <styled.span textStyle="caption.01" color={getPriceChangeColor(changePercent)}>
+                    {formatPriceChangeText({ changePercent, priceChangeDelta })}
+                  </styled.span>
+                )
+              }
+              testId="token-details-price-change"
+            />
+          </>
+        )}
         <TokenDetailsRow label="Layer" value={layer} testId="token-details-layer" />
         <TokenDetailsRow label="Contract details" value={contractDetails} />
       </TokenDetailsSection>

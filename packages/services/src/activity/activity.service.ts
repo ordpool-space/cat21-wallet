@@ -1,12 +1,24 @@
 import { injectable } from 'inversify';
 
 import { btcAsset, stxAsset } from '@leather.io/constants';
+/* HACK -- Cat21: also the price and the two kinds of a bitcoin activity. Upstream:
 import {
   AccountAddresses,
   CryptoAsset,
   CryptoAssetCategories,
   OnChainActivity,
   OnChainActivityTypes,
+} from '@leather.io/models';
+*/
+import {
+  AccountAddresses,
+  CryptoAsset,
+  CryptoAssetCategories,
+  MarketData,
+  OnChainActivity,
+  OnChainActivityTypes,
+  ReceiveAssetActivity,
+  SendAssetActivity,
 } from '@leather.io/models';
 import {
   baseCurrencyAmountInQuote,
@@ -41,6 +53,16 @@ import {
   mapSmartContractActivity,
   mapTokenTransferActivity,
 } from './stacks-tx-activity.utils';
+
+/* HACK -- Cat21: the amount in BTC, with its value in dollars when there is a price. */
+function withBtcValue(
+  activity: SendAssetActivity | ReceiveAssetActivity,
+  price: MarketData | undefined
+): OnChainActivity {
+  const crypto = createMoney(activity.amount, 'BTC');
+  const quote = price && baseCurrencyAmountInQuote(crypto, price);
+  return { ...activity, value: quote ? { crypto, quote } : { crypto } };
+}
 
 @injectable()
 export class ActivityService {
@@ -131,15 +153,23 @@ export class ActivityService {
   ): Promise<OnChainActivity[]> {
     if (!hasBitcoinAddress(account)) return [];
 
+    /* HACK -- Cat21: the history needs no price: without one its amounts have no value in
+       dollars. Upstream:
     const [bitcoinTransactions] = await Promise.all([
       this.bitcoinTransactionsService.getAccountTransactions(account, signal),
       this.marketDataService.getMarketData(btcAsset, signal),
+    ]);
+    */
+    const [bitcoinTransactions, price] = await Promise.all([
+      this.bitcoinTransactionsService.getAccountTransactions(account, signal),
+      this.marketDataService.getMarketData(btcAsset, signal).catch(() => undefined),
     ]);
     const activityList: OnChainActivity[] = [];
     for (const tx of bitcoinTransactions) {
       const txActivity = mapBitcoinTxToActivity(tx, account);
       if (txActivity) {
-        activityList.push(await this.applyMarketData(txActivity));
+        // HACK -- Cat21: upstream: activityList.push(await this.applyMarketData(txActivity));
+        activityList.push(withBtcValue(txActivity, price));
       }
     }
     return activityList.sort(sortActivityByTimestampDesc);

@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { btcAsset, stxAsset } from '@leather.io/constants';
 import {
   type AccountId,
   type OwnedUtxo,
@@ -21,8 +22,11 @@ import {
   type CurrentBtcBalance,
   useBtcAccountBalance,
   useCurrentBtcBalance,
+  useNativeSegwitBtcAccountBalance,
+  useTaprootBtcAccountBalance,
 } from '@app/query/bitcoin/balance/btc-balance.hooks';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
+import { useMarketData } from '@app/query/common/market-data/market-data.query';
 
 import {
   useAccountTotalBalance,
@@ -433,7 +437,44 @@ describe('a price that is known', () => {
 });
 
 describe('the balances and the price on the page of bitcoin', () => {
-  it.todo('are known without a price, which is missing for both');
-  it.todo('have the same price, and change with it');
-  it.todo('are loading until the first read of the price has ended');
+  function usePage() {
+    return {
+      segwit: useNativeSegwitBtcAccountBalance(account.id),
+      taproot: useTaprootBtcAccountBalance(account.id),
+      price: useMarketData(btcAsset),
+      other: useMarketData(stxAsset),
+    };
+  }
+
+  it('are known without a price, which is missing for both', async () => {
+    serve({ price: down });
+    const page = open(usePage);
+    await pass();
+    const { segwit, taproot, price } = page.current;
+    for (const { value } of [segwit, taproot]) {
+      expect(value && formatCurrency(value.btc.totalBalance)).toBe(inBtc.btc);
+      expect(value?.quote).toBeNull();
+    }
+    expect(price.state).toBe('error');
+    expect(reads).toEqual({ coins: 2, price: 1 });
+  });
+
+  it('have the same price, and change with it', async () => {
+    const page = open(usePage);
+    await pass();
+    serve({ price: () => Promise.resolve({ time: 1_800_000_060, USD: 60_000 }) });
+    await pass(60_000);
+    const { segwit, price } = page.current;
+    expect(price.value && formatCurrency(price.value.price)).toBe('$60,000.00');
+    expect(segwit.value?.quote && formatCurrency(segwit.value.quote.totalBalance)).toBe('$72.00');
+    expect(page.current.other.state).toBe('error');
+  });
+
+  it('are loading until the first read of the price has ended', async () => {
+    serve({ price: never });
+    const page = open(usePage);
+    await pass();
+    expect(page.current.segwit.state).toBe('loading');
+    expect(page.current.price.state).toBe('loading');
+  });
 });

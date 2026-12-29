@@ -10,7 +10,8 @@ interface TokenOverviewProps {
   icon: ReactNode;
   availableBalance: Money;
   symbol?: string;
-  fiatBalance: Money;
+  // HACK -- Cat21: null without a price. Upstream: fiatBalance: Money;
+  fiatBalance: Money | null;
   actions?: ReactNode;
 }
 
@@ -36,13 +37,16 @@ export function TokenOverview({
           {formatCurrency(availableBalance, { showCurrency: false })}
           {symbol && <styled.span color="ink.text-subdued"> {symbol}</styled.span>}
         </styled.div>
-        <styled.div
-          textStyle="label.01"
-          color="ink.text-primary"
-          data-testid="token-overview-fiat-amount"
-        >
-          {formatCurrency(fiatBalance)}
-        </styled.div>
+        {/* HACK -- Cat21: no value in dollars without a price. */}
+        {fiatBalance && (
+          <styled.div
+            textStyle="label.01"
+            color="ink.text-primary"
+            data-testid="token-overview-fiat-amount"
+          >
+            {formatCurrency(fiatBalance)}
+          </styled.div>
+        )}
       </Stack>
       {actions}
     </Stack>

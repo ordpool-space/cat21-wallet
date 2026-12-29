@@ -3,7 +3,8 @@ import { useLocation, useNavigate } from 'react-router';
 import { btcAsset } from '@leather.io/constants';
 import type { AccountAddresses, AccountId } from '@leather.io/models';
 import { BtcAvatarIcon } from '@leather.io/ui';
-import { createMoney } from '@leather.io/utils';
+// HACK -- Cat21: also the sum of two values. Upstream: import { createMoney } from '@leather.io/utils';
+import { createMoney, sumMoney } from '@leather.io/utils';
 
 import { RouteUrls } from '@shared/route-urls';
 
@@ -68,10 +69,13 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
     taprootBalance.state === 'loading' ||
     marketInfo.isLoading;
 
+  /* HACK -- Cat21: the page needs no price. Upstream:
   const hasError =
     nativeSegwitBalance.state === 'error' ||
     taprootBalance.state === 'error' ||
     marketInfo.hasError;
+  */
+  const hasError = nativeSegwitBalance.state === 'error' || taprootBalance.state === 'error';
 
   if (isLoading) {
     return <TokenDetailsLoading title="Bitcoin" />;
@@ -89,9 +93,15 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
   const taprootBtc = taprootBalance.value.btc.totalBalance;
   const totalBalance = createMoney(nativeBtc.amount.plus(taprootBtc.amount), nativeBtc.symbol);
 
+  /* HACK -- Cat21: no value in dollars without a price. Upstream:
   const nativeQuote = nativeSegwitBalance.value.quote.totalBalance;
   const taprootQuote = taprootBalance.value.quote.totalBalance;
   const fiatBalance = createMoney(nativeQuote.amount.plus(taprootQuote.amount), nativeQuote.symbol);
+  */
+  const nativeQuote = nativeSegwitBalance.value.quote;
+  const taprootQuote = taprootBalance.value.quote;
+  const fiatBalance =
+    nativeQuote && taprootQuote && sumMoney([nativeQuote.totalBalance, taprootQuote.totalBalance]);
 
   const nativeSegwitAddress = account.bitcoin?.zeroIndexNativeSegwitPayerAddress;
   const taprootAddress = account.bitcoin?.zeroIndexTaprootPayerAddress;
@@ -101,7 +111,8 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
       title: 'Native Segwit',
       address: nativeSegwitAddress,
       btcBalance: nativeSegwitBalance.value.btc.availableBalance,
-      fiatBalance: nativeSegwitBalance.value.quote.availableBalance,
+      // HACK -- Cat21: upstream: fiatBalance: nativeSegwitBalance.value.quote.availableBalance,
+      fiatBalance: nativeQuote && nativeQuote.availableBalance,
       // HACK -- Cat21: the coins the cat probe could not check.
       unchecked: nativeSegwitBalance.value.unchecked,
       onPressAddress: nativeSegwitAddress
@@ -113,7 +124,8 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
       title: 'Taproot',
       address: taprootAddress,
       btcBalance: taprootBalance.value.btc.availableBalance,
-      fiatBalance: taprootBalance.value.quote.availableBalance,
+      // HACK -- Cat21: upstream: fiatBalance: taprootBalance.value.quote.availableBalance,
+      fiatBalance: taprootQuote && taprootQuote.availableBalance,
       // HACK -- Cat21: the coins the cat probe could not check.
       unchecked: taprootBalance.value.unchecked,
       onPressAddress: taprootAddress ? () => void handleCopyAddress(taprootAddress) : undefined,
@@ -126,7 +138,8 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
       icon={<BtcAvatarIcon size="xl" />}
       totalBalance={totalBalance}
       fiatBalance={fiatBalance}
-      price={marketInfo.price!}
+      // HACK -- Cat21: null when no price is known. Upstream: price={marketInfo.price!}
+      price={marketInfo.price ?? null}
       changePercent={marketInfo.changePercent}
       priceChangeDelta={marketInfo.priceChangeDelta}
       descriptionText={marketInfo.descriptionText}

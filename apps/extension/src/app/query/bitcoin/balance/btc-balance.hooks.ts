@@ -10,11 +10,8 @@ import { useAccountAddresses } from '@app/services/accounts/use-account-addresse
 import { useAccountRequest } from '@app/services/accounts/use-account-request';
 import { toFetchState } from '@app/services/fetch-state';
 
-import {
-  useGetBtcAccountBalanceQuery,
-  useGetBtcAccountBalanceWithoutQuoteQuery,
-  usePricedBtcBalance,
-} from './btc-balance.query';
+// HACK -- Cat21: upstream: import { useGetBtcAccountBalanceQuery } from './btc-balance.query';
+import { useGetBtcAccountBalanceWithoutQuoteQuery, usePricedBtcBalance } from './btc-balance.query';
 
 /* HACK -- Cat21: the current account's balance in three states. A balance that
    could not be read is `unknown`, never 0: a 0 reads as an empty account and
@@ -65,21 +62,31 @@ export function useBtcAccountBalance(accountId: AccountId) {
 export function useNativeSegwitBtcAccountBalance(accountId: AccountId) {
   const account = useAccountAddresses(accountId);
 
+  /* HACK -- Cat21: a price outage leaves the balance known. Upstream:
   return toFetchState(
     useGetBtcAccountBalanceQuery({
       account,
       exclusions: { taprootAddresses: true },
     })
   );
+  */
+  const request = { account, exclusions: { taprootAddresses: true } };
+  const query = useGetBtcAccountBalanceWithoutQuoteQuery(request);
+  return usePricedBtcBalance(request, query, balance => balance);
 }
 
 export function useTaprootBtcAccountBalance(accountId: AccountId) {
   const account = useAccountAddresses(accountId);
 
+  /* HACK -- Cat21: a price outage leaves the balance known. Upstream:
   return toFetchState(
     useGetBtcAccountBalanceQuery({
       account,
       exclusions: { nativeSegwitAddresses: true },
     })
   );
+  */
+  const request = { account, exclusions: { nativeSegwitAddresses: true } };
+  const query = useGetBtcAccountBalanceWithoutQuoteQuery(request);
+  return usePricedBtcBalance(request, query, balance => balance);
 }
