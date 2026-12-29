@@ -1,5 +1,6 @@
 import { Locator, Page, expect } from '@playwright/test';
-// HACK -- Cat21: the button of the review waits for the end of the page.
+// HACK -- Cat21: the button of the review waits for the end of the page, and a recipient is an
+// address only.
 import { seeToEnd } from '@tests/fixtures/see-to-end';
 import { CoreAssetSelectors } from '@tests/selectors/mocked-tokens.selectors';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
@@ -15,11 +16,7 @@ export class SendPage {
   readonly confirmationDetails: Locator;
   readonly confirmationDetailsRecipient: Locator;
   readonly previewSendTxButton: Locator;
-  readonly recipientSelectRecipientTypeDropdown: Locator;
-  readonly recipientSelectFieldAddress: Locator;
-  readonly recipientSelectFieldBnsName: Locator;
   readonly recipientInput: Locator;
-  readonly recipientBnsAddressLabel: Locator;
   readonly sendMaxButton: Locator;
   readonly feesListItem: Locator;
   readonly infoCardButton: Locator;
@@ -36,20 +33,7 @@ export class SendPage {
       SendCryptoAssetSelectors.ConfirmationDetailsRecipient
     );
     this.previewSendTxButton = page.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn);
-    this.page.getByTestId(SendCryptoAssetSelectors.RecipientSelectFieldAddress);
-    this.recipientSelectRecipientTypeDropdown = this.page.getByTestId(
-      SendCryptoAssetSelectors.RecipientSelectRecipientTypeDropdown
-    );
-    this.recipientSelectFieldAddress = this.page.getByTestId(
-      SendCryptoAssetSelectors.RecipientSelectFieldAddress
-    );
-    this.recipientSelectFieldBnsName = this.page.getByTestId(
-      SendCryptoAssetSelectors.RecipientSelectFieldBnsName
-    );
     this.recipientInput = this.page.getByTestId(SendCryptoAssetSelectors.RecipientFieldInput);
-    this.recipientBnsAddressLabel = this.page.getByTestId(
-      SendCryptoAssetSelectors.RecipientBnsAddressLabel
-    );
 
     this.sendMaxButton = page.getByTestId(SendCryptoAssetSelectors.SendMaxBtn);
     this.feesListItem = page.getByTestId(SharedComponentsSelectors.FeesListItem);
@@ -65,16 +49,6 @@ export class SendPage {
     await this.page.getByTestId(CoreAssetSelectors.BtcAsset).click();
     await this.page.waitForURL('**' + `${RouteUrls.SendCryptoAsset}/btc`);
 
-    await this.page.getByTestId(SendCryptoAssetSelectors.SendForm).waitFor();
-  }
-
-  async selectStxAndGoToSendForm() {
-    await this.page.waitForURL('**' + RouteUrls.SendCryptoAsset);
-    await expect(
-      this.page.getByTestId(SendCryptoAssetSelectors.ChooseAssetToSendPage)
-    ).toBeVisible();
-    await this.page.getByTestId(CoreAssetSelectors.StxAsset).click();
-    await this.page.waitForURL('**' + `${RouteUrls.SendCryptoAsset}/stx`);
     await this.page.getByTestId(SendCryptoAssetSelectors.SendForm).waitFor();
   }
 

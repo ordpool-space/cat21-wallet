@@ -1,3 +1,4 @@
+// HACK -- Cat21: a recipient has one field, with no menu and no name.
 export enum SendCryptoAssetSelectors {
   AmountFieldInput = 'amount-field-input',
   // HACK -- Cat21: the notice in place of a send form while the balance is unknown.
@@ -70,12 +71,7 @@ export enum SendCryptoAssetSelectors {
   FormFieldInputErrorLabel = 'form-field-input-error-label',
   PreviewSendTxBtn = 'preview-send-tx-btn',
   RecipientChooseAccountButton = 'recipient-choose-account-button',
-  RecipientSelectRecipientTypeDropdown = 'recipient-select-field-dropdown-button',
-  RecipientSelectFieldAddress = 'recipient-select-field-address',
-  RecipientSelectFieldBnsName = 'recipient-select-field-bnsName',
   RecipientFieldInput = 'recipient-field-input',
-  RecipientBnsAddressLabel = 'recipient-bns-address-label',
-  RecipientBnsAddressCopyToClipboard = 'recipient-bns-address-copy-to-clipboard',
   SendForm = 'send-form',
   SendMaxBtn = 'send-max-btn',
 

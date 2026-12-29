@@ -1,4 +1,4 @@
-/* HACK -- Cat21: no query for a raw Stacks transaction, a fungible token or the names of an address is exported. */
+/* HACK -- Cat21: no query for a raw Stacks transaction, a fungible token or a name is exported. */
 export * from './bitcoin/address/address.utils';
 export * from './bitcoin/address/transactions-by-address.query';
 export * from './bitcoin/clients/bitcoin-client';
@@ -39,7 +39,4 @@ export * from './test/mock-utxos';
 export * from './types/api-types';
 export * from './types/remote-config';
 export * from './types/utxo';
-export * from './stacks/bns/bns-v2-client';
-export * from './stacks/bns/bns.utils';
-export * from './stacks/bns/bns.schemas';
 export * from './stacking/stacking.query';

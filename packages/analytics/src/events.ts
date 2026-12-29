@@ -1,3 +1,4 @@
+/* HACK -- Cat21: a recipient has no name, so no address of one is copied. */
 // All new events should use the object-action framework.
 import { CryptoAssetProtocol, DefaultNetworkConfigurations, StxBalance } from '@leather.io/models';
 
@@ -118,7 +119,6 @@ interface HistoricalEvents {
   copy_btc_address_to_clipboard: { type: string };
   copy_secret_key_to_clipboard: undefined;
   copy_stx_address_to_clipboard: undefined;
-  copy_recipient_bns_address_to_clipboard: undefined;
   create_new_account: undefined;
   change_network: { id: string };
   click_open_in_new_tab_menu_item: undefined;

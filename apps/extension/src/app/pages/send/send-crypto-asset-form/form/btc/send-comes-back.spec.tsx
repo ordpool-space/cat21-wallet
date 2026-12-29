@@ -8,16 +8,19 @@
  */
 import '@tests/unit/jsdom-bytes';
 
-import { Route, Routes, useLocation } from 'react-router';
+import { Route, Routes, useLocation, useNavigate } from 'react-router';
 
 import * as RadixTooltip from '@radix-ui/react-tooltip';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
-import { walletWrapper } from '@tests/unit/psbt-signing-wallet';
+import { fingerprint, secondAccountKeys, walletWrapper } from '@tests/unit/psbt-signing-wallet';
 import { walletOfSend } from '@tests/unit/wallet-of-send';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { getNativeSegwitPaymentFromAddressIndex } from '@leather.io/bitcoin';
 import { createBtcBalance, createMoney } from '@leather.io/utils';
+
+import { RouteUrls } from '@shared/route-urls';
 
 import { coin, paymentAddress } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 import { typedSend } from '@app/features/popup-send-form-restoration/typed-send';
@@ -25,6 +28,7 @@ import { ToastsProvider } from '@app/features/toasts/toasts-provider';
 import { useLeaveOncePaid } from '@app/routes/leave-once-paid';
 import { tellPaid } from '@app/routes/paid-payments';
 
+import { AccountListItem } from '../../components/recipient-accounts-dialog/account-list-item';
 import { BtcSendForm } from './btc-send-form';
 
 const spendable = [coin('1', paymentAddress, 90_000)];
@@ -81,6 +85,8 @@ vi.mock('@app/common/validation/forms/compliance-validators', async () => {
   const yup = await import('yup');
   return { complianceValidator: () => yup.string() };
 });
+vi.mock('@app/components/account-total-balance', () => ({ AccountTotalBalance: () => null }));
+Object.assign(window, { matchMedia: () => ({ matches: false }) });
 vi.stubGlobal(
   'ResizeObserver',
   class {
@@ -93,6 +99,17 @@ const recipient = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
 
 function FeePage() {
   return <output data-testid="fee-page">{JSON.stringify(useLocation().state)}</output>;
+}
+/** The second account of the wallet, as the list of the own accounts shows it. */
+function SecondAccount() {
+  const navigate = useNavigate();
+  return (
+    <AccountListItem
+      accountId={{ fingerprint, accountIndex: 1 }}
+      stacksAccount={undefined}
+      onClose={() => void navigate('..', { replace: true })}
+    />
+  );
 }
 /** As the container does around every page. */
 function LeaveOncePaid() {
@@ -107,7 +124,12 @@ function comeBack(state: object) {
         <ToastsProvider>
           <LeaveOncePaid />
           <Routes>
-            <Route path="/send/btc" element={<BtcSendForm />} />
+            <Route path="/send/btc" element={<BtcSendForm />}>
+              <Route
+                path={RouteUrls.SendCryptoAssetFormRecipientAccounts}
+                element={<SecondAccount />}
+              />
+            </Route>
             <Route path="/send/btc/choose-fee" element={<FeePage />} />
             <Route path="/" element={<p>the home page</p>} />
           </Routes>
@@ -138,7 +160,7 @@ describe('a send that comes back from the password page', () => {
     );
     expect({ values, isSendingMax }).toEqual({
       isSendingMax: false,
-      values: { recipient, amount: '0.0001', recipientBnsName: '', symbol: 'BTC' },
+      values: { recipient, amount: '0.0001', symbol: 'BTC' },
     });
   });
 
@@ -198,5 +220,112 @@ describe('a send that comes back from the password page', () => {
     );
     cleanup();
     expect(typedSend()).toBeNull();
+  });
+});
+
+/** Does it, and lets the checks it starts come to an end. */
+async function settled(event: () => void) {
+  await act(() => {
+    event();
+    return Promise.resolve();
+  });
+}
+/** What the page of the fees was handed, or null while the form is still shown. */
+function handedOn() {
+  const page = screen.queryByTestId('fee-page');
+  return page && JSON.parse(page.textContent ?? '');
+}
+function recipientMessage() {
+  return screen.queryByTestId(SendCryptoAssetSelectors.FormFieldInputErrorLabel)?.textContent;
+}
+
+describe('the recipient of a send', () => {
+  it('is one field for an address, with no choice of a name', () => {
+    comeBack({ amount: '0.0001' });
+    const field = recipientField();
+    expect(screen.getAllByRole('textbox')).toEqual([amountField(), field]);
+    expect(field.name).toBe('recipient');
+    // Nothing else names the field, so a screen reader takes its name from the placeholder.
+    expect(field.placeholder).toBe('Recipient');
+    expect(field.labels).toHaveLength(0);
+    expect(field.getAttributeNames().filter(name => /^(aria-|title)/.test(name))).toEqual([]);
+    const label = screen.getByText('Address');
+    const control = label.closest('button, a, [role], [tabindex], [aria-haspopup]');
+    expect(control?.tagName).toBeUndefined();
+    expect(label.closest('label')?.outerHTML).not.toMatch(/cursor|hover|<svg/);
+    expect(screen.queryByText('BNS Name')).toBeNull();
+    expect(screen.getAllByRole('button').map(({ textContent }) => textContent)).toEqual([
+      'Select account',
+      'Continue',
+    ]);
+  });
+
+  it('is never the name a kept page carries', async () => {
+    comeBack({ recipient: '', recipientBnsName: 'name.btc', amount: '0.0001' });
+    expect(recipientField().value).toBe('');
+    expect(screen.queryByDisplayValue('name.btc')).toBeNull();
+    await settled(goOn);
+    expect(handedOn()).toBeNull();
+    expect(recipientField().value).toBe('');
+  });
+
+  it('is the address that stands beside such a name, and the name goes nowhere', async () => {
+    comeBack({ recipient, recipientBnsName: 'name.btc', amount: '0.0001' });
+    expect(recipientField().value).toBe(recipient);
+    goOn();
+    await screen.findByTestId('fee-page');
+    expect(handedOn().values).toEqual({ recipient, amount: '0.0001', symbol: 'BTC' });
+  });
+
+  it('is the address of the own account a person chooses, in place of what stood there', async () => {
+    comeBack({ recipient, amount: '0.0001' });
+    fireEvent.click(screen.getByRole('button', { name: 'Select account' }));
+    fireEvent.click(screen.getByText('Account 2'));
+    const { address } = getNativeSegwitPaymentFromAddressIndex(
+      secondAccountKeys.segwit.node,
+      'mainnet'
+    );
+    expect(address).toMatch(/^bc1q/);
+    expect(recipientField().value).toBe(address);
+    expect(screen.queryByText('Account 2')).toBeNull();
+    goOn();
+    await screen.findByTestId('fee-page');
+    expect(handedOn().values).toEqual({ recipient: address, amount: '0.0001', symbol: 'BTC' });
+  });
+
+  const foreign = 'bc1q530dz4h80kwlzywlhx2qn0k6vdtftd93c499yq';
+  const notValid = 'Address is not valid';
+  const wrongNetwork = 'Address is for incorrect network';
+  const checks: [string, string, string | null, string | undefined][] = [
+    ['an address of this network', foreign, foreign, undefined],
+    [
+      'an address of another network',
+      'tb1q4qgnjewwun2llgken94zqjrx5kpqqycaz5522d',
+      null,
+      wrongNetwork,
+    ],
+    ['text that is no address', 'bc1qnot-an-address', null, notValid],
+    ['nothing', '', null, undefined],
+    ['an address with spaces around it', `  ${foreign} `, foreign, undefined],
+    ["the account's own address", recipient, recipient, undefined],
+    ['a name', 'name.btc', null, notValid],
+  ];
+  it.each(checks)('pasted, then left: %s', async (_, pasted, sent, message) => {
+    comeBack({ amount: '0.0001' });
+    act(() => recipientField().focus());
+    fireEvent.change(recipientField(), { target: { value: pasted } });
+    await settled(() => recipientField().blur());
+    expect(recipientMessage()).toBe(message);
+    await settled(goOn);
+    await waitFor(() => expect(handedOn()?.values.recipient ?? null).toBe(sent));
+  });
+
+  it.each(checks)('pasted, then "Continue" at once: %s', async (_, pasted, sent, message) => {
+    comeBack({ amount: '0.0001' });
+    act(() => recipientField().focus());
+    fireEvent.change(recipientField(), { target: { value: pasted } });
+    await settled(goOn);
+    await waitFor(() => expect(handedOn()?.values.recipient ?? null).toBe(sent));
+    if (sent === null) expect(recipientMessage()).toBe(message);
   });
 });

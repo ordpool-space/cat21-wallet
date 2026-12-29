@@ -252,7 +252,6 @@ describe('plain-send consumers never select a kept-out coin', () => {
       feeType: '',
       memo: '',
       recipient: RECIPIENT,
-      recipientBnsName: '',
       symbol: 'BTC',
     };
     await act(() =>

@@ -117,7 +117,7 @@ vi.mock('@app/features/toasts/use-toast', async importOriginal => ({
 vi.mock('@app/features/container/headers/page.header', () => ({ PageHeader: () => null }));
 vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => undefined } }));
 vi.mock('../../components/send-fiat-value', () => ({ SendFiatValue: () => null }));
-// The field with the names and the list of the own accounts has specs of its own.
+// The field and the list of the own accounts have specs of their own.
 vi.mock('../../family/bitcoin/components/bitcoin-recipient-field', () => ({
   TransferRecipientField() {
     const [field] = useField('recipient');

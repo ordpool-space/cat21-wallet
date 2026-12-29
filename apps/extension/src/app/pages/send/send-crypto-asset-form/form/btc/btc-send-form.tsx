@@ -106,8 +106,13 @@ export function BtcSendForm() {
 */
 function BtcSendFormWithBalance({ balance: knownBalance, typedRef }: BtcSendFormWithBalanceProps) {
   // HACK -- Cat21: "send max" is no entry of the form, and is of one account and network: the
-  // form that takes its place for another one starts without it. Upstream: const routeState = …
-  const { isSendingMax: wasSendingMax, ...routeState } = useSendFormRouteState();
+  // form that takes its place for another one starts without it. A name that a kept page carries
+  // is none either: the recipient is an address. Upstream: const routeState = …
+  const {
+    isSendingMax: wasSendingMax,
+    recipientBnsName: _name,
+    ...routeState
+  } = useSendFormRouteState();
   // HACK -- Cat21: read once, when the form opens.
   const [typedBefore] = useState(() => typedRef.current);
   const isPrivate = useIsPrivateMode();
@@ -148,7 +153,6 @@ function BtcSendFormWithBalance({ balance: knownBalance, typedRef }: BtcSendForm
               ...routeState,
               // HACK -- Cat21: over what the form before it was opened with.
               ...typedBefore,
-              recipientBnsName: '',
               symbol,
             })}
             onSubmit={chooseTransactionFee}

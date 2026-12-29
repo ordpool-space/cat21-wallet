@@ -26,6 +26,8 @@ interface PageAfterUnlock {
 
 /**
  * What a person typed into the form of a send. Its fee and its nonce are found anew.
+ * `recipientBnsName` is here because a page kept by an earlier build may carry it; the form of a
+ * send drops it.
  * @knipignore -- pinned by page-after-unlock.spec.ts
  */
 export const sendFormEntries = [

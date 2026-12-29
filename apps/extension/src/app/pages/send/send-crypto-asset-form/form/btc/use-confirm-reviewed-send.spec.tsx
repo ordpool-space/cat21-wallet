@@ -100,7 +100,6 @@ const reviewed: ReviewedSend = {
     feeCurrency: 'BTC',
     feeType: '',
     memo: '',
-    recipientBnsName: '',
     symbol: 'BTC',
   },
   isSendingMax: false,

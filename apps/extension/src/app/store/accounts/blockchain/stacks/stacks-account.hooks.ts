@@ -8,7 +8,8 @@ import { RootState } from '@app/store';
 import { useCurrentAccountId } from '../../account';
 import { selectStacksAccountById, selectStacksAccountState } from './stacks-account.selectors';
 
-/* HACK -- Cat21: the current account never comes from a website request. */
+/* HACK -- Cat21: the current account never comes from a website request, and nobody asks for its
+   Stacks address alone. */
 
 export function useStacksAccounts() {
   return useSelector(selectStacksAccountState);
@@ -24,8 +25,4 @@ export function useStacksAccount(accountId: AccountId) {
 
 export function useCurrentStacksAccount() {
   return useStacksAccount(useCurrentAccountId());
-}
-
-export function useCurrentStacksAccountAddress() {
-  return useCurrentStacksAccount()?.address ?? '';
 }

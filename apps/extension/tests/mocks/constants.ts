@@ -1,4 +1,5 @@
-/* HACK -- Cat21: the second account has a bitcoin address here and no Stacks address. */
+/* HACK -- Cat21: the second account has a bitcoin address here and no Stacks address, and no
+   account has a name. */
 export const STANDARD_BIP_FAKE_MNEMONIC =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon cactus';
 
@@ -20,8 +21,6 @@ export const TEST_TESTNET_ACCOUNT_2_TAPROOT_ADDRESS =
 // Stacks test addresses
 export const TEST_ACCOUNT_1_STX_ADDRESS = 'SPS8CKF63P16J28AYF7PXW9E5AACH0NZNTEFWSFE';
 
-export const TEST_BNS_NAME = 'test-hiro-wallet.btc';
-export const TEST_BNS_RESOLVED_ADDRESS = 'SP12YQ0M2KFT7YMJKVGP71B874YF055F77PFPH9KM';
 export const TEST_PASSWORD = 'my_s3cret_p@ssw0r4';
 
 export const SBTC_EMILY_API_URL = 'https://sbtc-emily.com';
