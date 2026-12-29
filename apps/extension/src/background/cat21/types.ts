@@ -141,9 +141,7 @@ interface Cat21RpcBroadcastSuccess {
    * What moved with the cat: every cat and ord inscription on the cat's sat,
    * as the SDK read it before signing (`CatUtxoContent.assets`). Set on a
    * transfer and an accept; a mint moves no cat UTXO and has none. A person
-   * sees the same list in the dialog before approving. Of a coin that could only
-   * partly be read it is the part that was read: a person confirmed that the rest
-   * goes along, too.
+   * sees the same list in the dialog before approving.
    */
   catUtxoAssets?: CatUtxoAsset[];
   /**
