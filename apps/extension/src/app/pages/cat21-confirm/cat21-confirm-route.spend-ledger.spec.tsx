@@ -5614,8 +5614,12 @@ describe('a cat that moved after “My cats” was shown in the same window', ()
 describe('a cat’s coin of which only a part could be read, by hand', () => {
   const SETTLED = { timeout: 8_000 };
   const CLEAN = { txid: 'ab'.repeat(32), vout: 0, value: 100_000, address: PAYMENT };
+  /** A larger coin with nothing on it. */
+  const OTHER_COIN = { ...CLEAN, txid: '99'.repeat(32), value: 200_000 };
   const SECOND_CAT = 'dd'.repeat(32);
   const INSCRIPTION = `${'ee'.repeat(32)}i0`;
+  /** On the coin that pays a mint. */
+  const PAYING_INSCRIPTION = `${'fa'.repeat(32)}i0`;
   const RUNE = 'Rune UNCOMMON•GOODS 2500\u00a0¤';
   /** Block 814800's first sat: an uncommon one. */
   const FIRST_OF_BLOCK = 1_953_000_000_000_000;
@@ -5624,12 +5628,14 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
   const LARGE = 10_000;
 
   type Index = 'answers' | 'busy' | 'behind';
-  /** The cat's coin, and how each source answers for it at the moment. */
-  interface CatCoin {
+  /** A coin, and how each source answers for it at the moment. */
+  interface ReadCoin {
     sats: number;
     ord: Index;
     cat21Ord: Index;
-    /** The cats on it beside the one of the request. */
+    /** The bitcoin API, which says whether the coin is spent. */
+    electrs: 'answers' | 'busy';
+    /** The cats on it; of the cat's coin, those beside the one of the request. */
     otherCats: string[];
     inscriptions: string[];
     runes: string[];
@@ -5637,7 +5643,9 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
     /** The assets whose own record gets no answer. */
     withoutRecord: string[];
   }
-  let coin: CatCoin;
+  let coin: ReadCoin;
+  /** The coin that pays. */
+  let paying: ReadCoin;
 
   /** The sats of a coin with the first ones of `count` blocks, behind common ones. */
   function uncommon(count: number, sats: number): [number, number][] {
@@ -5655,17 +5663,21 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
     return Response.json({ spent: false, ...body, indexed: how === 'answers' });
   }
 
+  const READ: ReadCoin = {
+    sats: SMALL,
+    ord: 'answers',
+    cat21Ord: 'answers',
+    electrs: 'answers',
+    otherCats: [],
+    inscriptions: [],
+    runes: [],
+    satRanges: null,
+    withoutRecord: [],
+  };
+
   beforeEach(() => {
-    coin = {
-      sats: SMALL,
-      ord: 'answers',
-      cat21Ord: 'answers',
-      otherCats: [],
-      inscriptions: [],
-      runes: [],
-      satRanges: null,
-      withoutRecord: [],
-    };
+    coin = READ;
+    paying = { ...READ, sats: CLEAN.value };
     policy({ dailyCapSats: 1_000_000, maxSpendPerActionSats: 1_000_000 });
     mocks.fetchCat21 = key =>
       Promise.resolve({
@@ -5675,38 +5687,62 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
         address: ORDINALS,
         value: coin.sats,
       });
-    const clean = ordOutputFetch({
-      [`${CLEAN.txid}:0`]: answersFor(CLEAN.value, PAYMENT, [], []),
-    });
-    vi.stubGlobal('fetch', (input: string) => {
-      const { pathname } = new URL(input);
-      const cats = [CAT_ID, ...coin.otherCats].map(cat => `${cat}i0`);
+    function answersOn(on: ReadCoin, address: string, cats: string[]) {
       // An index that is behind does not know the coin, so it lists nothing on it.
-      const answers = answersFor(
-        coin.sats,
-        ORDINALS,
-        coin.ord === 'behind' ? [] : coin.inscriptions,
-        coin.cat21Ord === 'behind' ? [] : cats,
-        coin.ord === 'behind' ? [] : coin.runes
+      const { ord, cat21Ord } = answersFor(
+        on.sats,
+        address,
+        on.ord === 'behind' ? [] : on.inscriptions,
+        on.cat21Ord === 'behind' ? [] : cats.map(cat => `${cat}i0`),
+        on.ord === 'behind' ? [] : on.runes
       );
-      const sats = coin.satRanges ? { sat_ranges: coin.satRanges } : {};
-      if (input === `${ordBase}/output/${CAT_ID}:0`)
-        return Promise.resolve(answerAs(coin.ord, { ...answers.ord, ...sats }));
-      if (input === `${cat21OrdBase}/output/${CAT_ID}:0`)
-        return Promise.resolve(answerAs(coin.cat21Ord, { ...answers.cat21Ord, ...sats }));
-      if (pathname === `/api/tx/${CAT_ID}/outspend/0`)
-        return Promise.resolve(Response.json({ spent: false }));
+      const sats = on.satRanges ? { sat_ranges: on.satRanges } : {};
+      return [
+        answerAs(on.ord, { ...ord, ...sats }),
+        answerAs(on.cat21Ord, { ...cat21Ord, ...sats }),
+      ];
+    }
+    function spending({ electrs }: ReadCoin) {
+      return electrs === 'busy'
+        ? new Response('busy', { status: 503 })
+        : Response.json({ spent: false });
+    }
+    vi.stubGlobal('fetch', (input: string) => {
+      const [ordOnCat, cat21OrdOnCat] = answersOn(coin, ORDINALS, [CAT_ID, ...coin.otherCats]);
+      const [ordOnPaying, cat21OrdOnPaying] = answersOn(paying, PAYMENT, paying.otherCats);
+      const [ordOnOther, cat21OrdOnOther] = answersOn(
+        { ...READ, sats: OTHER_COIN.value },
+        PAYMENT,
+        []
+      );
+      const answers = new Map([
+        [`${ordBase}/output/${CAT_ID}:0`, ordOnCat],
+        [`${cat21OrdBase}/output/${CAT_ID}:0`, cat21OrdOnCat],
+        [`${ordBase}/output/${CLEAN.txid}:0`, ordOnPaying],
+        [`${cat21OrdBase}/output/${CLEAN.txid}:0`, cat21OrdOnPaying],
+        [`${ordBase}/output/${OTHER_COIN.txid}:0`, ordOnOther],
+        [`${cat21OrdBase}/output/${OTHER_COIN.txid}:0`, cat21OrdOnOther],
+      ]);
+      const { pathname } = new URL(input);
+      const paths = new Map([
+        [`/api/tx/${CAT_ID}/outspend/0`, spending(coin)],
+        [`/api/tx/${CLEAN.txid}/outspend/0`, spending(paying)],
+      ]);
       const records = new Map([
         [`${CAT_ID}i0`, { number: 21, satpoint: `${CAT_ID}:0:0` }],
         [`${SECOND_CAT}i0`, { number: 30, satpoint: `${CAT_ID}:0:200` }],
         [INSCRIPTION, { number: 7, satpoint: `${CAT_ID}:0:100` }],
+        [PAYING_INSCRIPTION, { number: 8, satpoint: `${CLEAN.txid}:0:0` }],
       ]);
       const id = pathname.replace('/inscription/', '');
       const record = records.get(id);
-      if (!record) return clean(input);
-      if (coin.withoutRecord.includes(id))
+      if (record && [coin, paying].some(({ withoutRecord }) => withoutRecord.includes(id)))
         return Promise.resolve(new Response('busy', { status: 503 }));
-      return Promise.resolve(Response.json({ id, ...record }));
+      return Promise.resolve(
+        answers.get(input) ??
+          paths.get(pathname) ??
+          (record ? Response.json({ id, ...record }) : new Response('not found', { status: 404 }))
+      );
     });
   });
 
@@ -5725,9 +5761,9 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
     return screen.queryAllByTestId('cat21-cat-unit-item').map(({ textContent }) => textContent);
   }
   /** The window for the request, with the limits read. */
-  async function open(request: Partial<RouteMocks['request']>) {
+  async function open(request: Partial<RouteMocks['request']>, coins = [CLEAN]) {
     mocks.request = { mode: 'manual', transport: 'popup', ...request };
-    mocks.coins = [CLEAN];
+    mocks.coins = coins;
     renderRoute();
     await ledgerAsked();
     await answerLedger({ ok: true, sats: 0 });
@@ -5820,7 +5856,7 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
 
   interface PartRead {
     how: string;
-    coin: Partial<CatCoin>;
+    coin: Partial<ReadCoin>;
     /** The line above the tick. */
     line: string;
     tick(action: Action): string;
@@ -5950,9 +5986,9 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
 
   interface Change {
     how: string;
-    before(action: Action): Partial<CatCoin>;
+    before(action: Action): Partial<ReadCoin>;
     ticked(action: Action): string;
-    after(action: Action): Partial<CatCoin>;
+    after(action: Action): Partial<ReadCoin>;
     told(action: Action): string;
   }
   const FEW = 'the uncommon sat from block 2 and the uncommon sat from block 3';
@@ -6020,8 +6056,140 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
     30_000
   );
 
-  it.todo('an accepted bid that names an inscription that was read');
-  it.todo('the bitcoin API is silent while both indexes answer');
-  it.todo('a mint paid by a coin read in part: the tick names what was read and is bound to it');
-  it.todo('a mint paid by a coin read in part with more rare sats than listed: another coin pays');
+  it.each([accept, acceptOfAPart])(
+    '$name that names an inscription that was read: the list shows it, the tick is for the rest',
+    async action => {
+      coin = { ...coin, sats: action.sats, cat21Ord: 'busy', inscriptions: [INSCRIPTION] };
+      const bid = bidToAccept({ expectedInscriptionIds: [INSCRIPTION] }, action.sats);
+      await open({ bid });
+      const box = await expectEmptyBox(nothingRead(action, false));
+      expect(onTheCoin()).toEqual([`inscription ${INSCRIPTION}`]);
+      await tick(box);
+      await expectSignsOnClick();
+    },
+    30_000
+  );
+
+  const silentElectrs = [
+    { on: 'only the cat', runes: [], items: ['Cat #21'], tick: nothingRead },
+    {
+      on: 'a rune beside the cat',
+      runes: ['UNCOMMON•GOODS'],
+      items: ['Cat #21', RUNE],
+      tick: (action: Action, isCatRead: boolean) => partRead(RUNE, action, isCatRead),
+    },
+  ].flatMap(read => actions.map(action => ({ name: action.name, action, ...read })));
+  it.each(silentElectrs)(
+    '$name, $on, both indexes answer and the bitcoin API is silent: nothing is signed before the tick',
+    async ({ action, runes, items, tick: statement }) => {
+      coin = { ...coin, sats: action.sats, electrs: 'busy', runes };
+      await open(action.request());
+      const box = await expectEmptyBox(statement(action, true));
+      expect(onTheCoin()).toEqual(items);
+      await tick(box);
+      await expectSignsOnClick();
+    },
+    30_000
+  );
+
+  describe('a mint paid by a coin read in part', () => {
+    /** Picks the coin in the list, which stands open while no coin is recommended. */
+    async function pick(txid: string) {
+      const rows = await screen.findAllByTestId('cat21-funding-picker-row', undefined, SETTLED);
+      const row = rows.find(({ textContent }) => textContent?.includes(txid.slice(0, 8)));
+      if (!row) throw new Error('the coin is not in the list');
+      fireEvent.click(within(row).getByTestId('cat21-funding-picker-pick'));
+    }
+    async function openTheList() {
+      await waitFor(() => expect(isHeld()).toBe(false), SETTLED);
+      fireEvent.click(screen.getByRole('button', { name: /details/iu }));
+      fireEvent.click(await screen.findByTestId('cat21-cost-change-coin'));
+    }
+    const UNREAD_REST = `I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (${RECIPIENT}) and the miner as fee, where it is lost.`;
+    const NAMED_INSCRIPTION = `I know that this coin carries Inscription ${PAYING_INSCRIPTION}, but not on which of its sats, so the new cat may go onto it, and it goes to the recipient (${RECIPIENT}) and the miner as fee, where it is lost.`;
+    const RUNE_LEAVES = `I know that ${RUNE} goes to the recipient (${RECIPIENT}).`;
+    const RARE_LEAVES = [2, 3].map(
+      block =>
+        `I know that the uncommon sat from block ${block} goes to the miner as fee and is lost.`
+    );
+
+    /** One box, empty, for these statements; Approve is held, and a press on it does nothing. */
+    async function expectOneEmptyBox(told: string[]) {
+      await waitFor(() => expect(statements()).toEqual(told.map(keepNumbersOnOneLine)), SETTLED);
+      await everythingButTheLedgerIn();
+      const [box, ...others] = screen.getAllByTestId('cat21-asset-consent-checkbox');
+      expect(others).toEqual([]);
+      expect(box).toHaveProperty('checked', false);
+      expect(isHeld()).toBe(true);
+      fireEvent.click(approve());
+      await everythingButTheLedgerIn();
+      expectNothingDone();
+      return box;
+    }
+
+    const named: { how: string; on: Partial<ReadCoin>; told: string[] }[] = [
+      { how: 'nothing', on: { ord: 'busy' }, told: [UNREAD_REST] },
+      {
+        how: 'an inscription',
+        on: { cat21Ord: 'busy', inscriptions: [PAYING_INSCRIPTION] },
+        told: [NAMED_INSCRIPTION],
+      },
+      {
+        how: 'a rune',
+        on: { cat21Ord: 'busy', runes: ['UNCOMMON•GOODS'] },
+        told: [RUNE_LEAVES, UNREAD_REST],
+      },
+      {
+        how: 'two rare sats',
+        on: { cat21Ord: 'busy', satRanges: uncommon(2, CLEAN.value) },
+        told: [...RARE_LEAVES, UNREAD_REST],
+      },
+    ];
+    it.each(named)(
+      '$how was read: the tick names it, and nothing is signed before it',
+      async ({ on, told }) => {
+        paying = { ...paying, ...on };
+        await open({});
+        await pick(CLEAN.txid);
+        await tick(await expectOneEmptyBox(told));
+        await expectSignsOnClick();
+      },
+      30_000
+    );
+
+    it.each(named.slice(1))(
+      '$how shows after the tick: the box is empty, nothing booked, signed or sent',
+      async ({ on, told }) => {
+        paying = { ...paying, cat21Ord: 'busy' };
+        await open({});
+        await pick(CLEAN.txid);
+        await tick(await expectOneEmptyBox([UNREAD_REST]));
+        paying = { ...paying, ...on };
+        fireEvent.click(approve());
+        await tick(await expectOneEmptyBox(told));
+        await expectSignsOnClick();
+      },
+      30_000
+    );
+
+    it('more rare sats than listed: no box, nothing is signed, and another coin pays', async () => {
+      paying = { ...paying, cat21Ord: 'busy', satRanges: uncommon(1_100, CLEAN.value) };
+      await open({}, [CLEAN, OTHER_COIN]);
+      await openTheList();
+      await pick(CLEAN.txid);
+      expect(
+        (await screen.findByTestId('cat21-funding-notice-unavailable', undefined, SETTLED))
+          .textContent
+      ).toContain('This coin could not be read, so it cannot be moved safely. Try again.');
+      await everythingButTheLedgerIn();
+      expect(screen.queryAllByTestId('cat21-asset-consent-checkbox')).toEqual([]);
+      expect(isHeld()).toBe(true);
+      fireEvent.click(approve());
+      await everythingButTheLedgerIn();
+      expectNothingDone();
+      await pick(OTHER_COIN.txid);
+      await waitFor(() => expect(isHeld()).toBe(false), SETTLED);
+      await expectSignsOnClick();
+    }, 30_000);
+  });
 });
