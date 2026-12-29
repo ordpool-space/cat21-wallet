@@ -1,6 +1,7 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { HDKey } from '@scure/bip32';
 import * as btc from '@scure/btc-signer';
+import { listTransaction } from '@tests/unit/esplora-tx-fetch';
 
 import {
   compileWshDescriptor,
@@ -92,6 +93,77 @@ function buildPolicyPsbtHex({
   if (changeToPolicy !== undefined) tx.addOutput({ script: scriptPubKey, amount: changeToPolicy });
   return bytesToHex(tx.toPSBT());
 }
+
+interface DescribedCoin {
+  script: Uint8Array;
+  amount: bigint;
+}
+
+/** An input that carries the transaction its coin comes from, and no other data of it. */
+function inParentOnly({ script, amount }: DescribedCoin, txid?: string) {
+  const parent = new btc.Transaction({ allowUnknownOutputs: true });
+  parent.addInput({ txid: 'ee'.repeat(32), index: 0 });
+  parent.addOutput({ script, amount });
+  const raw = parent.toBytes(true, false);
+  return { txid: txid ?? listTransaction(raw), index: 0, nonWitnessUtxo: raw };
+}
+function described({ script, amount }: DescribedCoin) {
+  return { txid: '22'.repeat(32), index: 0, witnessUtxo: { script, amount } };
+}
+/** What the wallet shows of a request over `inputs` that pays `amount` back to the policy. */
+function useDetailsOf(inputs: Parameters<btc.Transaction['addInput']>[0][], amount = 5_000n) {
+  const tx = new btc.Transaction({ allowUnknownInputs: true });
+  inputs.forEach(input => tx.addInput(input));
+  tx.addOutput({ script: scriptPubKey, amount });
+  const details = useDescriptorPsbtDetails(bytesToHex(tx.toPSBT()), descriptor);
+  return {
+    leaving: details?.amountLeavingPolicy.amount.toNumber(),
+    fee: details?.fee.amount.toNumber(),
+    signed: details?.signedInputIndexes,
+  };
+}
+
+// HACK -- Cat21: a coin counts as the wallet reads it (`readSpentCoin`), however it is described.
+describe('the amount leaving the policy', () => {
+  const small = { script: scriptPubKey, amount: 1_000n };
+  const large = { script: scriptPubKey, amount: 5_000n };
+
+  beforeEach(() => {
+    mocks.useCurrentNetwork.mockReturnValue({ chain: { bitcoin: { mode: 'mainnet' } } });
+  });
+
+  test('has all of a coin that is in its parent transaction only, which is not signed', () => {
+    expect(useDetailsOf([inParentOnly(large)], 600n)).toEqual({
+      leaving: 4_400,
+      fee: 4_400,
+      signed: [],
+    });
+  });
+
+  test.each([
+    ['first', [described(small), inParentOnly(large)], [0]],
+    ['last', [inParentOnly(large), described(small)], [1]],
+  ])('adds up both kinds of coins, less the change, the signed one %s', (_, inputs, signed) => {
+    expect(useDetailsOf(inputs)).toEqual({ leaving: 1_000, fee: 1_000, signed });
+  });
+
+  test.each([
+    ['in its parent transaction only', inParentOnly],
+    ['described by itself', described],
+  ])('has nothing of a coin of others %s', (_, coinOf) => {
+    const theirs = coinOf({ script: foreignInputScript, amount: 7_000n });
+    expect(useDetailsOf([inParentOnly(large), theirs], 4_000n)).toEqual({
+      leaving: 1_000,
+      fee: 8_000,
+      signed: [],
+    });
+  });
+
+  test('has nothing of a transaction that is not the one the input names', () => {
+    const inputs = [described(small), inParentOnly(large, 'cd'.repeat(32))];
+    expect(useDetailsOf(inputs, 400n).leaving).toBe(600);
+  });
+});
 
 describe(useDescriptorPsbtDetails.name, () => {
   beforeEach(() => {

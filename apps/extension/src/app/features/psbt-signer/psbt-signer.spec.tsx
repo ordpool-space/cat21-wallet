@@ -5127,6 +5127,12 @@ const toShared = { script: policy.script, to: { script: foreignScript, amount: 2
 describe('the policy of a request whose coins are not known', () => {
   const heading = 'Amount leaving policy';
   const withoutData = { txid: foreignTxid, index: 0 };
+  /** 1 000 sats, described by the coin itself. */
+  const thousandOfPolicy = own(policy.script, {
+    witnessUtxo: { script: policy.script, amount: 1_000n },
+  });
+  /** 5 000 sats, in the transaction they come from only. */
+  const ofPolicyInParent = { ...withParent(sharedCoin), witnessUtxo: undefined };
 
   it.each<[string, string, Request]>([
     [
@@ -5170,6 +5176,35 @@ describe('the policy of a request whose coins are not known', () => {
     await expectRefused(sentence);
     expect(screen.queryByText(heading)).toBeNull();
     expect(screen.queryByText('Policy descriptor')).toBeNull();
+  });
+
+  it('is left out when a coin of it names one transaction and carries another', async () => {
+    serveCoins([sharedCoin]);
+    // Without signatures the library does not compare its hash with the txid.
+    const parent = new btc.Transaction();
+    parent.addInput({ txid: 'ee'.repeat(32), index: 0 });
+    parent.addOutput({ script: policy.script, amount });
+    const other = { ...withoutData, nonWitnessUtxo: parent.toBytes(true, false) };
+    const hex = bytesToHex(psbtOf([sharedCoin, other], [back]).toPSBT());
+    openRequest({ inputs: [], hex, descriptor: sharedDescriptor });
+    await expectRefused(signingPlanCopy.describedTwice);
+    expect(screen.queryByText(heading)).toBeNull();
+    expect(screen.queryByText('Policy descriptor')).toBeNull();
+  });
+
+  it.each<[string, Input[], number[]]>([
+    ['first', [thousandOfPolicy, ofPolicyInParent], [1, 0]],
+    ['last', [ofPolicyInParent, thousandOfPolicy], [0, 1]],
+  ])('has every coin of it in its amount, the one we sign %s', async (_, inputs, signed) => {
+    serveCoins([thousandOfPolicy]);
+    const hex = bytesToHex(psbtOf(inputs, [{ script: policy.script, amount }]).toPSBT());
+    openRequest({ inputs: [], hex, descriptor: sharedDescriptor });
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    const section = screen.getByText(heading).parentElement;
+    expect(section?.textContent?.replaceAll('\u00a0', ' ')).toBe(`${heading}Total0.00001 BTC`);
+    expect(feeSection()[0]).toMatch(/^Transaction fee0\.00001\sBTC/u);
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual(signed);
   });
 
   it('is there, with its amounts, when every coin is known', async () => {

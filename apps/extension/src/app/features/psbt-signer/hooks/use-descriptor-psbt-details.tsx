@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 
-import { hexToBytes } from '@noble/hashes/utils';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
 
 import {
@@ -9,14 +9,17 @@ import {
   getBtcSignerLibNetworkConfigByMode,
   getDescriptorInputsWithDisallowedSighash,
   getDescriptorMatchingInputIndexes,
+  getPsbtTxInputs,
   getPsbtTxOutputs,
 } from '@leather.io/bitcoin';
 import type { Money } from '@leather.io/models';
-import { createMoney } from '@leather.io/utils';
+import { createMoney, sumNumbers } from '@leather.io/utils';
 
 import { getBitcoinInputValue } from '@shared/crypto/bitcoin/bitcoin.utils';
 
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
+
+import { readSpentCoin } from '../psbt-signing-plan';
 
 interface DescriptorPsbtDestination {
   address: string | null;
@@ -57,6 +60,9 @@ export function useDescriptorPsbtDetails(
       const hasDisallowedSighash =
         getDescriptorInputsWithDisallowedSighash(tx, matchedIndexes).length > 0;
 
+      /* HACK -- Cat21: every coin of the policy leaves it, also one the request describes by its
+         parent transaction only, which `getDescriptorMatchingInputIndexes` does not find. Such a
+         coin counts only when that transaction is the one its input names. Upstream:
       let policyInputTotal = 0;
       let allInputsTotal = 0;
       for (let index = 0; index < tx.inputsLength; index++) {
@@ -64,6 +70,17 @@ export function useDescriptorPsbtDetails(
         allInputsTotal += value;
         if (matchedIndexes.includes(index)) policyInputTotal += value;
       }
+      */
+      const inputs = getPsbtTxInputs(tx);
+      const allInputsTotal = sumNumbers(inputs.map(getBitcoinInputValue)).toNumber();
+      const policyScript = bytesToHex(scriptPubKey);
+      const policyInputTotal = sumNumbers(
+        inputs.flatMap(input => {
+          const read = readSpentCoin(input);
+          if (!('coin' in read) || bytesToHex(read.coin.script) !== policyScript) return [];
+          return [Number(read.coin.amount)];
+        })
+      ).toNumber();
 
       const outputs = getPsbtTxOutputs(tx).map(output => ({
         address: output.script ? getAddressFromOutScript(output.script, bitcoinNetwork) : null,
