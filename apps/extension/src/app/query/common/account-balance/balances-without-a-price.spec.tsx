@@ -3,8 +3,13 @@ import '@tests/unit/jsdom-bytes';
 
 import { type ReactNode, useState } from 'react';
 
-import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
-import { act, cleanup, renderHook } from '@testing-library/react';
+import {
+  QueryClient,
+  QueryClientProvider,
+  focusManager,
+  onlineManager,
+} from '@tanstack/react-query';
+import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { btcAsset, stxAsset } from '@leather.io/constants';
@@ -43,6 +48,8 @@ const network = vi.hoisted(() => ({
     Promise.reject<unknown>(new Error('not set')),
   price: () => Promise.reject<{ time: number; USD: number }>(new Error('not set')),
 }));
+
+const settingsOf = vi.hoisted(() => ({ networkId: 'mainnet' }));
 
 vi.mock('@leather.io/services', async importOriginal => {
   const services = await importOriginal<typeof import('@leather.io/services')>();
@@ -95,7 +102,7 @@ vi.mock('@app/store/accounts/account', () => ({ useCurrentAccountId: () => accou
 vi.mock('@app/hooks/use-user-settings', () => ({
   useUserSettings: () => ({
     quoteCurrency: 'USD',
-    network: { id: 'mainnet' },
+    network: { id: settingsOf.networkId },
     assetVisibility: {},
   }),
 }));
@@ -217,6 +224,8 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   focusManager.setFocused(undefined);
+  onlineManager.setOnline(true);
+  settingsOf.networkId = 'mainnet';
   vi.useRealTimers();
 });
 
@@ -511,5 +520,103 @@ describe('the balances and the price on the page of bitcoin', () => {
       expect(value?.quote).toBeNull();
     }
     expect(page.current.price.state).toBe('loading');
+  });
+});
+
+describe('the balances on a page that is drawn anew', () => {
+  function useRow() {
+    return useBtcAccountBalance(account.id).state;
+  }
+  function useTotal() {
+    return useCurrentAccountTotalBalance().state;
+  }
+  function useAvailable() {
+    return useCurrentAccountAvailableBalance().state;
+  }
+  function useForm() {
+    return useCurrentBtcBalance().state;
+  }
+  function useList() {
+    return useAccountTotalBalance(account.id).state;
+  }
+  function usePage() {
+    return useNativeSegwitBtcAccountBalance(account.id).state;
+  }
+  const screens = {
+    row: useRow,
+    total: useTotal,
+    available: useAvailable,
+    form: useForm,
+    list: useList,
+    page: usePage,
+  };
+  type Screen = keyof typeof screens;
+
+  function Shown({ useState: useShownState, told }: { useState(): string; told: string[] }) {
+    told.push(useShownState());
+    return null;
+  }
+  /** Shows `first`, and then `next` in its place, and tells what `next` says. */
+  function openThenDrawAnew(first: Screen, next: Screen) {
+    const told: string[] = [];
+    function screenOf(name: Screen, key: string, says: string[]) {
+      return (
+        <QueryClientProvider client={client}>
+          <Shown key={key} useState={screens[name]} told={says} />
+        </QueryClientProvider>
+      );
+    }
+    const { rerender } = render(screenOf(first, 'first', []));
+    return { told, drawAnew: () => rerender(screenOf(next, 'next', told)) };
+  }
+
+  it.each<[Screen, Screen]>([
+    ['row', 'row'],
+    ['total', 'total'],
+    ['available', 'available'],
+    ['form', 'form'],
+    ['page', 'page'],
+    ['list', 'row'],
+    ['list', 'total'],
+  ])('go on loading while the coins are first read: %s, then %s', async (first, next) => {
+    const coins = Promise.withResolvers<UtxoTotals>();
+    serve({ coins: () => coins.promise });
+    const { told, drawAnew } = openThenDrawAnew(first, next);
+    await pass();
+    drawAnew();
+    await pass(10_000);
+    expect(reads.coins).toBe(2);
+    expect(new Set(told)).toEqual(new Set(['loading']));
+
+    coins.resolve(utxosOf());
+    await pass();
+    expect(told.at(-1)).toBe(next === 'form' ? 'known' : 'success');
+    expect(new Set(told).size).toBe(2);
+  });
+
+  it.each<[Screen, string]>([
+    ['row', 'error'],
+    ['form', 'unknown'],
+  ])('are not known without a connection, and do not load: %s', async (name, notKnown) => {
+    onlineManager.setOnline(false);
+    const { told, drawAnew } = openThenDrawAnew(name, name);
+    await pass();
+    drawAnew();
+    await pass();
+    expect(reads.coins).toBe(0);
+    expect(told.at(-1)).toBe(notKnown);
+  });
+
+  it.each<[Screen, string]>([
+    ['row', 'error'],
+    ['form', 'unknown'],
+  ])('are not known, and do not load for ever, when their read is off: %s', async (name, state) => {
+    client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+    const { told, drawAnew } = openThenDrawAnew(name, name);
+    await pass();
+    drawAnew();
+    await pass(60_000);
+    expect(reads.coins).toBe(0);
+    expect(new Set(told)).toEqual(new Set([state]));
   });
 });

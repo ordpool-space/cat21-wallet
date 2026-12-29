@@ -8,7 +8,7 @@ import { useKeptFailures } from '@app/common/hooks/use-kept-failures';
 import { retryFailedBtcReads } from '@app/query/common/account-balance/retry-failed-btc-reads';
 import { useAccountAddresses } from '@app/services/accounts/use-account-addresses';
 import { useAccountRequest } from '@app/services/accounts/use-account-request';
-import { toFetchState } from '@app/services/fetch-state';
+import { isFirstReadRunning, toFetchState } from '@app/services/fetch-state';
 
 // HACK -- Cat21: upstream: import { useGetBtcAccountBalanceQuery } from './btc-balance.query';
 import { useGetBtcAccountBalanceWithoutQuoteQuery, usePricedBtcBalance } from './btc-balance.query';
@@ -36,7 +36,9 @@ export function useCurrentBtcBalance(): CurrentBtcBalance {
   if (query.data) return { state: 'known', btc: query.data.btc, unchecked: query.data.unchecked };
   // One that could not be read stays unknown while it is read again.
   const balance = toFetchState(
-    failure ? { isLoading: false, isError: true, error: failure } : query
+    failure
+      ? { isLoading: false, isError: true, error: failure }
+      : { isLoading: isFirstReadRunning(query), isError: false, error: null }
   );
   if (balance.state === 'loading') return { state: 'loading' };
   return {

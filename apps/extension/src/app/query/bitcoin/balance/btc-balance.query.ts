@@ -18,7 +18,7 @@ import { useKeptFailures } from '@app/common/hooks/use-kept-failures';
 import { useUserSettings } from '@app/hooks/use-user-settings';
 import { balanceQueryOptionsWithRefetch } from '@app/query/common/balance-query-options';
 import { useBtcPrice } from '@app/query/common/market-data/market-data.hooks';
-import { toFetchState } from '@app/services/fetch-state';
+import { isFirstReadRunning, toFetchState } from '@app/services/fetch-state';
 
 /* HACK -- Cat21: this one needs the price. Upstream:
 export function useGetBtcAccountBalanceQuery(request: AccountRequest) {
@@ -48,6 +48,9 @@ export interface PricedBtcBalance extends BtcAccountBalanceWithoutQuote {
 interface BtcBalanceRead {
   data?: BtcAccountBalanceWithoutQuote;
   isLoading: boolean;
+  isPending: boolean;
+  isEnabled: boolean;
+  fetchStatus: 'fetching' | 'paused' | 'idle';
   isError: boolean;
   error: Error | null;
   errorUpdateCount: number;
@@ -79,7 +82,7 @@ export function usePricedBtcBalance<T>(
   }
   return toFetchState({
     data: read.data && valueOf(priced(read.data)),
-    isLoading: !failure && read.isLoading,
+    isLoading: !failure && isFirstReadRunning(read),
     isError: failure !== null,
     error: failure,
   });

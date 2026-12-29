@@ -5,7 +5,7 @@ import { type AccountRequest, emptyUtxos } from '@leather.io/services';
 import { useKeptFailures } from '@app/common/hooks/use-kept-failures';
 import { retryFailedBtcReads } from '@app/query/common/account-balance/retry-failed-btc-reads';
 import { useAccountRequest } from '@app/services/accounts/use-account-request';
-import { toFetchState } from '@app/services/fetch-state';
+import { isFirstReadRunning, toFetchState } from '@app/services/fetch-state';
 
 import { useNativeSegwitAccountRequest } from '../../../services/accounts/use-native-segwit-account-request';
 import { type AccountCoins, readAccountCoins } from './account-coins';
@@ -28,7 +28,11 @@ function useUtxos(request: AccountRequest) {
   const utxos = toFetchState(query);
   */
   const failure = useKeptFailures()('coins', query);
-  const utxos = toFetchState(failure ? { isLoading: false, isError: true, error: failure } : query);
+  const utxos = toFetchState(
+    failure
+      ? { isLoading: false, isError: true, error: failure }
+      : { data: query.data, isLoading: isFirstReadRunning(query), isError: false, error: null }
+  );
   const coinState = readCoinSetState(query, utxos);
   const coins: AccountCoins = utxos.value ?? emptyUtxos;
 
