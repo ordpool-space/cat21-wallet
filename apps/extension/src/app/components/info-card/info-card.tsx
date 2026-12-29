@@ -59,9 +59,6 @@ export function InfoCardSeparator() {
   return <DashedHr my="space.04" />;
 }
 
-/* HACK -- Cat21: how many characters of the large size fit in a window of 360px. */
-const longestLargeValue = 15;
-
 // InfoCardAssetValue
 interface InfoCardAssetValueProps extends BoxProps {
   value: Money | string;
@@ -98,7 +95,7 @@ export function InfoCardAssetValue({
             mb="space.01"
             // HACK -- Cat21: a longer value is smaller, so that it stays in one piece. Upstream:
             // textStyle="heading.03"
-            textStyle={displayValue.length > longestLargeValue ? 'heading.05' : 'heading.03'}
+            textStyle="heading.03"
           >
             {displayValue}
           </styled.h1>

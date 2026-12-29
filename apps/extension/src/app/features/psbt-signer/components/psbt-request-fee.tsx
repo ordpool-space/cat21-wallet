@@ -25,7 +25,7 @@ export function PsbtRequestFee(props: PsbtRequestFeeProps) {
     <PsbtRequestDetailsSectionLayout>
       {/* HACK -- Cat21: an amount that does not fit beside the label has its own line. Upstream:
       <HStack alignItems="center" justifyContent="space-between"> */}
-      <HStack alignItems="center" flexWrap="wrap" justifyContent="space-between">
+      <HStack alignItems="center" justifyContent="space-between">
         <styled.span textStyle="label.01">Transaction fee</styled.span>
         {/* HACK -- Cat21: in sats, with the value in dollars behind it. Upstream has two lines:
         <Stack alignItems="flex-end" gap="space.01">
