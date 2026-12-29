@@ -246,6 +246,8 @@ describe('MCP host request handler', () => {
     }
   });
 
+  it.todo('tells an agent on transfer and accept what catUtxoReadInPart in value means');
+
   it('tells an agent on every mutating tool that the answer is the whole { ok, value } result', () => {
     for (const name of CAT21_MUTATING_TOOLS) {
       const tool = CAT21_MCP_TOOLS.find(t => t.name === name);
