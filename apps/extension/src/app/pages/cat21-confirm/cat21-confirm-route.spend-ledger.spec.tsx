@@ -5821,8 +5821,8 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
   interface PartRead {
     how: string;
     coin: Partial<CatCoin>;
-    /** The line above the tick; null where a case of its own is about it. */
-    line: string | null;
+    /** The line above the tick. */
+    line: string;
     tick(action: Action): string;
     /** The list under "On this coin:". */
     items: string[];
@@ -5831,14 +5831,14 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
     {
       how: 'ord does not answer, the cat is read',
       coin: { ord: 'busy' },
-      line: null,
+      line: PART_READ,
       tick: action => nothingRead(action, true),
       items: ['Cat #21'],
     },
     {
       how: 'ord is behind, the cat is read',
       coin: { ord: 'behind' },
-      line: null,
+      line: PART_READ,
       tick: action => nothingRead(action, true),
       items: ['Cat #21'],
     },
@@ -5901,7 +5901,7 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
     {
       how: 'the record of the cat gets no answer, so it has neither a number nor a place',
       coin: { withoutRecord: [`${CAT_ID}i0`] },
-      line: null,
+      line: PART_READ,
       tick: action => nothingRead(action, true),
       items: ['a cat whose number is not known'],
     },
@@ -5915,10 +5915,8 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
       coin = { ...coin, sats: action.sats, ...over };
       await open(action.request());
       const box = await expectEmptyBox(statement(action));
-      if (line) {
-        const [message] = screen.getByTestId('cat21-cat-unit-confirm').children;
-        expect(message.textContent).toBe(line);
-      }
+      const [message] = screen.getByTestId('cat21-cat-unit-confirm').children;
+      expect(message.textContent).toBe(line);
       expect(onTheCoin()).toEqual(items);
       await tick(box);
       await expectSignsOnClick();
