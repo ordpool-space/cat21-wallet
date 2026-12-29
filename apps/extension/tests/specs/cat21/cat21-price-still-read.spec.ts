@@ -17,6 +17,8 @@ import { test } from '../../fixtures/fixtures';
 import { requestReady } from '../../fixtures/request-ready';
 
 const dir = process.env.CAT21_UX_CAPTURE_DIR ?? 'test-results/ux-capture';
+const widths = [360, 390];
+const windowHeight = 1400;
 
 // Real answers of https://api.ordpool.space, captured 2026-12-08 with curl:
 // /api/v1/prices at 21:24:48Z, and
@@ -103,9 +105,16 @@ async function expectPayment(page: Page, text: string) {
   );
 }
 
-async function shoot(page: Page, name: string) {
+/** Pictures at every width of what `check` finds, which stands there before and after each. */
+async function shoot(page: Page, name: string, check: () => Promise<void>) {
   fs.mkdirSync(dir, { recursive: true });
-  await page.screenshot({ path: path.join(dir, `${name}.png`), animations: 'disabled' });
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: windowHeight });
+    await check();
+    const file = path.join(dir, `${name}-${width}.png`);
+    await page.screenshot({ path: file, animations: 'disabled' });
+    await check();
+  }
 }
 
 test.describe('While the bitcoin price is still read', () => {
@@ -118,15 +127,20 @@ test.describe('While the bitcoin price is still read', () => {
     test.setTimeout(180_000);
     await serveAccount(context);
     const price = await holdPrice(context);
+    let coinReads = 0;
+    page.on('response', response => {
+      if (response.url().endsWith(`/api/address/${PAYMENT_ADDRESS}/utxo`)) coinReads += 1;
+    });
 
     await page.goto(`chrome-extension://${extensionId}/index.html`);
     await onboardingPage.signInWithTestAccount(extensionId);
-    await page.setViewportSize({ width: 390, height: 1400 });
+    await expect.poll(() => coinReads, requestReady).toBeGreaterThan(0);
+    await expect.poll(() => price.reads(), requestReady).toBeGreaterThan(0);
 
-    await expectHome(page, '0.001 BTC', 'BitcoinBTC0.001');
-    await expect(page.getByText('$')).toHaveCount(0);
-    expect(price.reads()).toBeGreaterThan(0);
-    await shoot(page, 'price-still-read-home');
+    await shoot(page, 'price-still-read-home', async () => {
+      await expectHome(page, '0.001 BTC', 'BitcoinBTC0.001');
+      await expect(page.getByText('$')).toHaveCount(0);
+    });
 
     await page
       .getByTestId(HomePageSelectors.AssetList)
@@ -134,24 +148,24 @@ test.describe('While the bitcoin price is still read', () => {
       .click();
     const overview = page.getByTestId(TokenDetailsSelectors.TokenOverviewAmount);
     const dollars = page.getByTestId(TokenDetailsSelectors.TokenOverviewFiatAmount);
-    await expect(overview).toHaveText('0.001 BTC', requestReady);
-    await expectPayment(page, 'Received2h ago+ 0.001 BTC');
-    await expect(page.getByTestId(TokenDetailsSelectors.TokenDetailsPrice)).toHaveCount(0);
-    await expect(page.getByText('$')).toHaveCount(0);
-    await shoot(page, 'price-still-read-bitcoin');
+    const priceRow = page.getByTestId(TokenDetailsSelectors.TokenDetailsPrice);
+    await shoot(page, 'price-still-read-bitcoin', async () => {
+      await expect(overview).toHaveText('0.001 BTC', requestReady);
+      await expectPayment(page, 'Received2h ago+ 0.001 BTC');
+      await expect(priceRow).toHaveCount(0);
+      await expect(page.getByText('$')).toHaveCount(0);
+    });
 
     await price.answer();
-    await expect(dollars).toHaveText('$47.46', requestReady);
-    await expect(overview).toHaveText('0.001 BTC');
-    await expectPayment(page, 'Received2h ago+ $47.460.001');
-    await expect(page.getByTestId(TokenDetailsSelectors.TokenDetailsPrice)).toHaveText(
-      'Price$47,461.00'
-    );
-    await shoot(page, 'price-read-bitcoin');
+    await shoot(page, 'price-read-bitcoin', async () => {
+      await expect(dollars).toHaveText('$47.46', requestReady);
+      await expect(overview).toHaveText('0.001 BTC');
+      await expectPayment(page, 'Received2h ago+ $47.460.001');
+      await expect(priceRow).toHaveText('Price$47,461.00');
+    });
 
     await page.goBack();
-    await expectHome(page, '$47.46', 'BitcoinBTC$47.460.001');
-    await shoot(page, 'price-read-home');
+    await shoot(page, 'price-read-home', () => expectHome(page, '$47.46', 'BitcoinBTC$47.460.001'));
     await waitForOpenRequests(page, []);
   });
 });
