@@ -6176,6 +6176,10 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
       30_000
     );
 
+    it.todo('ord answers after a while: Approve opens by itself, and the coin is not read again');
+    it.todo('ord answers with a rune: Approve stays held, and the coin is not read again');
+    it.todo('ord answers with rare sats: the box names them and is empty, and the tick opens Approve');
+
     it('ord read an inscription and no runes, the cat index does not answer: the box as without a runestone', async () => {
       coin = { ...coin, cat21Ord: 'busy', inscriptions: [INSCRIPTION] };
       await open(bid());
@@ -6184,6 +6188,8 @@ describe('a cat’s coin of which only a part could be read, by hand', () => {
       await expectSignsOnClick();
     }, 30_000);
   });
+
+  it.todo('ord does not answer: beside a box the coin is not read again, and the tick stays');
 
   // Nothing on the coin leaves the account, so there is nothing to confirm.
   it.each<[string, Partial<ReadCoin>]>([
