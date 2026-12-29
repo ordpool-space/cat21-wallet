@@ -328,7 +328,7 @@ describe('the balances of an account', () => {
     serve({ coins: never });
     act(() => shown.current.show(1));
     await pass();
-    expect(shown.current.total).toEqual({ state: 'error', errorMessage: '' });
+    expect(shown.current.total).toEqual({ state: 'error', errorMessage: 'utxos 1: HTTP 503' });
   });
 
   it('are read again with one press', async () => {
@@ -607,6 +607,33 @@ describe('the balances on a page that is drawn anew', () => {
     expect(told.at(-1)).toBe(notKnown);
   });
 
+  it.each<[Screen, string, string]>([
+    ['row', 'error', 'success'],
+    ['form', 'unknown', 'known'],
+  ])(
+    'are not known when the connection is lost during the first read: %s',
+    async (name, notKnown, known) => {
+      serve({ coins: never });
+      const { told, drawAnew } = openThenDrawAnew(name, name);
+      await pass();
+      onlineManager.setOnline(false);
+      drawAnew();
+      await pass();
+      expect(reads.coins).toBe(1);
+      expect(told.at(-1)).toBe(notKnown);
+
+      const coins = Promise.withResolvers<UtxoTotals>();
+      serve({ coins: () => coins.promise });
+      onlineManager.setOnline(true);
+      await pass();
+      expect(reads.coins).toBe(2);
+      expect(told.at(-1)).toBe('loading');
+      coins.resolve(utxosOf());
+      await pass();
+      expect(told.at(-1)).toBe(known);
+    }
+  );
+
   it.each<[Screen, string]>([
     ['row', 'error'],
     ['form', 'unknown'],
@@ -626,10 +653,38 @@ describe('why the coins could not be read', () => {
     const form = useCurrentBtcBalance();
     return {
       row: useBtcAccountBalance(account.id).errorMessage,
+      total: useCurrentAccountTotalBalance().errorMessage,
       form: form.state === 'unknown' ? form.errorMessage : undefined,
+      state: form.state,
     };
   }
-  const why = { row: 'mainnet: HTTP 503', form: 'mainnet: HTTP 503' };
+  /** Every balance says that the coins of `networkId` could not be read, and why. */
+  function whyOf(networkId: string) {
+    const reason = `${networkId}: HTTP 503`;
+    return { row: reason, total: reason, form: reason, state: 'unknown' };
+  }
+  const why = whyOf('mainnet');
+
+  it('is the same in the total and in the row on a page drawn while they are read again', async () => {
+    serve({ coins: () => Promise.reject(new Error('mainnet: HTTP 503')) });
+    open(useCurrentBtcBalance);
+    await pass();
+    serve({ coins: never });
+    await pass(30_000);
+    expect(reads.coins).toBe(2);
+    expect(open(useReasons).current).toEqual(why);
+  });
+
+  it('is told on Home when only the list of accounts saw it', async () => {
+    serve({ coins: () => Promise.reject(new Error('mainnet: HTTP 503')) });
+    open(() => useAccountTotalBalance(account.id));
+    await pass();
+    serve({ coins: never });
+    void client.refetchQueries();
+    await pass();
+    expect(reads.coins).toBe(2);
+    expect(open(useReasons).current).toEqual(why);
+  });
 
   it('is gone with the first answer, also when they are read again later', async () => {
     serve({ coins: () => Promise.reject(new Error('mainnet: HTTP 503')) });
@@ -638,10 +693,10 @@ describe('why the coins could not be read', () => {
     expect(shown.current).toEqual(why);
     serve({ coins: () => Promise.resolve(utxosOf()) });
     await pass(30_000);
-    expect(shown.current).toEqual({});
+    expect(shown.current).toEqual({ state: 'known' });
     serve({ coins: never });
     await pass(30_000);
-    expect(shown.current).toEqual({});
+    expect(shown.current).toEqual({ state: 'known' });
   });
 
   it('is not that of another network, which failed before and is read again', async () => {
@@ -661,7 +716,7 @@ describe('why the coins could not be read', () => {
     settingsOf.networkId = 'testnet4';
     rerender();
     await pass();
-    expect(Object.values(result.current)).not.toContain(why.row);
+    expect(result.current).toEqual(whyOf('testnet4'));
   });
 
   it('is not that of another network', async () => {
@@ -677,6 +732,6 @@ describe('why the coins could not be read', () => {
     settingsOf.networkId = 'testnet4';
     rerender();
     await pass();
-    expect(result.current).toEqual({});
+    expect(result.current).toEqual({ state: 'loading' });
   });
 });

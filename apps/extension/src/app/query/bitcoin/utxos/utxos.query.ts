@@ -45,5 +45,5 @@ export function useGetAccountUtxosQuery(request: AccountRequest) {
     ...queryOptions,
   });
   const lastFailure = useLastFailure(queryKey, query.error);
-  return { ...query, lastFailure };
+  return { query, lastFailure };
 }

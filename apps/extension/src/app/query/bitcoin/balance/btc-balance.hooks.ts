@@ -4,7 +4,7 @@ import type { AccountId } from '@leather.io/models';
 import type { AccountId, BtcBalance } from '@leather.io/models';
 import type { UncheckedUtxo } from '@leather.io/services';
 
-import { useKeptFailures } from '@app/common/hooks/use-kept-failures';
+import { keptFailure } from '@app/common/hooks/use-kept-failures';
 import { retryFailedBtcReads } from '@app/query/common/account-balance/retry-failed-btc-reads';
 import { useAccountAddresses } from '@app/services/accounts/use-account-addresses';
 import { useAccountRequest } from '@app/services/accounts/use-account-request';
@@ -29,8 +29,8 @@ export type CurrentBtcBalance =
 export function useCurrentBtcBalance(): CurrentBtcBalance {
   const request = useAccountRequest();
   // The BTC-only balance: a price outage leaves it known, and sending possible.
-  const query = useGetBtcAccountBalanceWithoutQuoteQuery(request);
-  const failure = useKeptFailures()('balance', query);
+  const { query, lastFailure } = useGetBtcAccountBalanceWithoutQuoteQuery(request);
+  const failure = keptFailure(query, lastFailure);
   // A balance read once stays known when a later background read fails: the
   // screen keeps what the user entered, and the next read replaces it.
   if (query.data) return { state: 'known', btc: query.data.btc, unchecked: query.data.unchecked };
@@ -57,8 +57,8 @@ export function useBtcAccountBalance(accountId: AccountId) {
 */
 export function useBtcAccountBalance(accountId: AccountId) {
   const account = useAccountAddresses(accountId);
-  const query = useGetBtcAccountBalanceWithoutQuoteQuery({ account });
-  return usePricedBtcBalance({ account }, query, balance => balance);
+  const read = useGetBtcAccountBalanceWithoutQuoteQuery({ account });
+  return usePricedBtcBalance(read, balance => balance);
 }
 
 export function useNativeSegwitBtcAccountBalance(accountId: AccountId) {
@@ -73,8 +73,8 @@ export function useNativeSegwitBtcAccountBalance(accountId: AccountId) {
   );
   */
   const request = { account, exclusions: { taprootAddresses: true } };
-  const query = useGetBtcAccountBalanceWithoutQuoteQuery(request);
-  return usePricedBtcBalance(request, query, balance => balance);
+  const read = useGetBtcAccountBalanceWithoutQuoteQuery(request);
+  return usePricedBtcBalance(read, balance => balance);
 }
 
 export function useTaprootBtcAccountBalance(accountId: AccountId) {
@@ -89,6 +89,6 @@ export function useTaprootBtcAccountBalance(accountId: AccountId) {
   );
   */
   const request = { account, exclusions: { nativeSegwitAddresses: true } };
-  const query = useGetBtcAccountBalanceWithoutQuoteQuery(request);
-  return usePricedBtcBalance(request, query, balance => balance);
+  const read = useGetBtcAccountBalanceWithoutQuoteQuery(request);
+  return usePricedBtcBalance(read, balance => balance);
 }

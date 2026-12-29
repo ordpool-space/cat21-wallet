@@ -59,8 +59,7 @@ vi.mock('@app/features/toasts/use-toast', () => ({
     error: (text: string) => void told.push(`error: ${text}`),
   }),
 }));
-// The loading and error pages, not reached here, import bundled images.
-vi.mock('./token-details-error', () => ({ TokenDetailsError: () => null }));
+// The loading page, not reached here, imports bundled images.
 vi.mock('./token-details-loading', () => ({ TokenDetailsLoading: () => null }));
 vi.mock('./bitcoin-token-details.layout', () => ({
   BitcoinTokenDetailsLayout: ({

@@ -39,7 +39,10 @@ const query = vi.hoisted(() => {
 const forgetAddressScanFrontiers = vi.hoisted(() => vi.fn());
 vi.mock('@app/query/bitcoin/address-scan', () => ({ forgetAddressScanFrontiers }));
 vi.mock('./btc-balance.query', () => ({
-  useGetBtcAccountBalanceWithoutQuoteQuery: () => query.current,
+  useGetBtcAccountBalanceWithoutQuoteQuery: () => ({
+    query: query.current,
+    lastFailure: query.current.error,
+  }),
 }));
 // The account's addresses load the signing libraries, which jsdom cannot run.
 vi.mock('@app/services/accounts/use-account-addresses', () => ({
