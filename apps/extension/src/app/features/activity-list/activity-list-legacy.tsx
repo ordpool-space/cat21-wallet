@@ -6,6 +6,7 @@ import uniqby from 'lodash.uniqby';
 import { LoadingSpinner } from '@app/components/loading-spinner';
 import { useBitcoinPendingTransactions } from '@app/query/bitcoin/address/transactions-by-address.hooks';
 import { useGetBitcoinTransactionsByAddressListQuery } from '@app/query/bitcoin/address/transactions-by-address.query';
+import { isFirstReadRunning } from '@app/services/fetch-state';
 import {
   useHasCurrentBitcoinAccount,
   useZeroIndexTaprootAddress,
@@ -40,10 +41,19 @@ export function ActivityListLegacy() {
   const nsBitcoinAddress = useNsBitcoinAddress();
   const trBitcoinAddress = useTrBitcoinAddress();
 
+  /* HACK -- Cat21: a first read still runs when the page is drawn anew. Upstream:
   const [
     { isLoading: isLoadingNsBitcoinTransactions, data: nsBitcoinTransactions = [] },
     { isLoading: isLoadingTrBitcoinTransactions, data: trBitcoinTransactions = [] },
   ] = useGetBitcoinTransactionsByAddressListQuery([nsBitcoinAddress, trBitcoinAddress]);
+  */
+  const [nsQuery, trQuery] = useGetBitcoinTransactionsByAddressListQuery([
+    nsBitcoinAddress,
+    trBitcoinAddress,
+  ]);
+
+  const { data: nsBitcoinTransactions = [] } = nsQuery;
+  const { data: trBitcoinTransactions = [] } = trQuery;
 
   const [{ data: nsPendingTxs = [] }, { data: trPendingTxs = [] }] = useBitcoinPendingTransactions([
     nsBitcoinAddress,
@@ -56,7 +66,10 @@ export function ActivityListLegacy() {
 
   const hasBitcoinAccounts = useHasCurrentBitcoinAccount();
 
+  /* HACK -- Cat21: Upstream:
   const isLoading = isLoadingNsBitcoinTransactions || isLoadingTrBitcoinTransactions;
+  */
+  const isLoading = isFirstReadRunning(nsQuery) || isFirstReadRunning(trQuery);
 
   const transactionListBitcoinTxs = useMemo(() => {
     return convertBitcoinTxsToListType(

@@ -1,3 +1,21 @@
+interface FirstRead {
+  isLoading: boolean;
+  /** No answer and no failure. */
+  isPending: boolean;
+  isEnabled: boolean;
+  fetchStatus: 'fetching' | 'paused' | 'idle';
+}
+
+/**
+ * Whether the first read of a query runs. React Query calls a query idle, with no answer and no
+ * failure, once the screen that began its read is left: that read is given up, and it says so of
+ * the query even when the next screen has begun one. A read that waits for the network, and a
+ * query that is turned off, do not run.
+ */
+export function isFirstReadRunning(read: FirstRead): boolean {
+  return read.isLoading || (read.isPending && read.isEnabled && read.fetchStatus !== 'paused');
+}
+
 export function toFetchState<T>({
   data,
   isLoading,
