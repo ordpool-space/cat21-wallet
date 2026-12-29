@@ -366,11 +366,15 @@ function spendOf(rawHex: string, ownInputSats: number): number {
 }
 
 /** A signed bid of 50,000 sats for the cat, the call that accepts it, and the coin it pays with. */
-function bidToAccept(coinSats = 546) {
+function bidToAccept(coinSats = 546, runestone = '') {
   const buyerKey = new Uint8Array(32).fill(7);
   const buyer = btc.p2wpkh(pubECDSA(buyerKey));
   const paid = { txid: 'ad'.repeat(32), vout: 3 };
-  const offer = new btc.Transaction({ lockTime: 21, allowUnknownInputs: true });
+  const offer = new btc.Transaction({
+    lockTime: 21,
+    allowUnknownInputs: true,
+    allowUnknownOutputs: true,
+  });
   offer.addInput({
     txid: CAT_TXID,
     index: 0,
@@ -389,6 +393,7 @@ function bidToAccept(coinSats = 546) {
   offer.addOutput({ script: buyer.script, amount: BigInt(coinSats) });
   offer.addOutput({ script: PAYMENT, amount: BigInt(50_000 + coinSats) });
   offer.addOutput({ script: buyer.script, amount: BigInt(9_546 - coinSats) });
+  if (runestone) offer.addOutput({ script: hex.decode(runestone), amount: 0n });
   offer.signIdx(buyerKey, 1);
   offer.finalizeIdx(1);
   const accept = {
@@ -3822,7 +3827,10 @@ describe('an autonomous call for a cat whose coin carries a rare sat', () => {
     silent?: string;
     /** A second cat on it. */
     hasSecondCat?: boolean;
+    /** An inscription on it. */
+    hasInscription?: boolean;
   }
+  const INSCRIPTION_ID = `${'d3'.repeat(32)}i0`;
   /** Block 9's first sat lies 300 sats into it. */
   const ONE_RARE_SAT: CatCoin = {
     value: 546,
@@ -3844,10 +3852,14 @@ describe('an autonomous call for a cat whose coin carries a rare sat', () => {
    * The cat's coin as the SDK's own reader finds it over the answers the SDK builds
    * from its captured ones.
    */
-  function readCatCoin(outpoint: string, { value, satRanges, silent, hasSecondCat }: CatCoin) {
+  function readCatCoin(
+    outpoint: string,
+    { value, satRanges, silent, hasSecondCat, hasInscription }: CatCoin
+  ) {
     const { ord, cat21Ord, ...others } = builtCoinAnswers({
       outpoint,
       value,
+      inscriptions: hasInscription ? [{ id: INSCRIPTION_ID, offset: 300 }] : [],
       cats: [
         { key: cat21OrdKeyOfCat(CAT_ID), number: 7, offset: 0 },
         ...(hasSecondCat
@@ -4091,6 +4103,42 @@ describe('an autonomous call for a cat whose coin carries a rare sat', () => {
       }
     }
   );
+
+  describe('a bid that says itself where the runes go', () => {
+    /** An empty runestone, which overrides where runes go without one. */
+    const RUNESTONE = '6a5d0100';
+
+    it.each<[string, CatCoin]>([
+      ['ord does not answer', { ...COMMON, silent: ORD }],
+      ['ord finds nothing and the cat index does not answer', { ...COMMON, silent: CAT21_ORD }],
+    ])('%s: refused, and nothing to confirm', async (_how, coin) => {
+      const refusal = await refusalOf(bidToAccept(coin.value, RUNESTONE).accept, coin);
+      expect(refusal).toMatchObject({
+        reason: 'cat-utxo-refused',
+        detail:
+          'This coin could not be read (the index answered 503), so it cannot be moved safely. Try again.',
+        catUtxoRefused: { reason: 'content-unknown' },
+      });
+      expect(refusal.consentFacts?.requests ?? []).toEqual([]);
+    });
+
+    it('ord read an inscription and no runes, the cat index does not answer: refused with the whole id of what a person can confirm', async () => {
+      const coin = { ...COMMON, silent: CAT21_ORD, hasInscription: true };
+      const refusal = await refusalOf(bidToAccept(coin.value, RUNESTONE).accept, coin);
+      expect(refusal).toMatchObject({
+        reason: 'cat-utxo-refused',
+        catUtxoRefused: { reason: 'content-unknown' },
+      });
+      expect(refusal.detail).toContain(
+        `I know that this coin carries Inscription ${INSCRIPTION_ID}, that the rest of its contents could not be checked, and that all of it goes to the buyer (`
+      );
+      const [request, ...others] = refusal.consentFacts?.requests ?? [];
+      expect(others).toEqual([]);
+      expect(
+        request.statementDetails.flatMap(({ counts }) => counts.flatMap(({ items }) => items))
+      ).toMatchObject([{ kind: 'inscription', id: INSCRIPTION_ID }]);
+    });
+  });
 
   // Nothing on the coin leaves the account, so there is nothing to confirm.
   it.each<[string, CatCoin, string[]]>([

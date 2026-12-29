@@ -14,13 +14,14 @@ import { mockEsploraAddressCoins } from '../../mocks/mock-utxos';
 
 /**
  * The confirm dialog never grows wider than the popup. A statement with a
- * checkbox names the full 64-character inscription id and the recipient's full
- * address, so it only fits where the dialog lets a long word break.
+ * checkbox names the recipient's full address, and the list above it the full
+ * 64-character inscription id, so they only fit where the dialog lets a long
+ * word break.
  *
  * The state is a mint to another address whose only coin carries an ord
  * inscription on its first sat, where the new cat lands: the SDK asks for a
- * confirmation, and its statement names the inscription and the recipient in
- * full. The coin set, both indexes' answers and whether the coin is spent are routed. The answers are the
+ * confirmation, and its statement names the inscription in short and the
+ * recipient in full. The coin set, both indexes' answers and whether the coin is spent are routed. The answers are the
  * SDK's recorded ones (`inscribedAt0CoinAnswers`, regtest), with the regtest
  * addresses moved to the test account's mainnet address (the scan refuses an
  * address of another network).
@@ -33,6 +34,7 @@ const POPUP_WIDTH = 390;
 const RECORDED = onMainnet(inscribedAt0CoinAnswers());
 const [INSCRIPTION_ID] = Object.keys(RECORDED.ordInscriptions);
 if (!INSCRIPTION_ID) throw new Error('the recorded coin has no inscription');
+const INSCRIPTION_IN_SHORT = `${INSCRIPTION_ID.slice(0, 8)}…${INSCRIPTION_ID.slice(-8)}`;
 const [COIN_TXID, COIN_VOUT] = RECORDED.outpoint.split(':');
 const COIN_VALUE = RECORDED.ord.value;
 if (typeof COIN_VALUE !== 'number') throw new Error('the recorded coin has no value');
@@ -72,7 +74,7 @@ function onMainnet<T>(answer: T): T {
 }
 
 test.describe('CAT-21 mint confirm dialog at the popup width', () => {
-  test('a statement naming a full inscription id and a full address wraps inside the popup', async ({
+  test('a statement naming a full address, and the full inscription id above it, wrap inside the popup', async ({
     context,
     page,
     extensionId,
@@ -149,7 +151,7 @@ test.describe('CAT-21 mint confirm dialog at the popup width', () => {
     await expect(statement).toHaveText(
       [
         keepNumbersOnOneLine(
-          `I know that Inscription ${INSCRIPTION_ID} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`
+          `I know that Inscription ${INSCRIPTION_IN_SHORT} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`
         ),
         keepNumbersOnOneLine(
           `I know that ${LANDING_RARE_SAT} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`
@@ -161,6 +163,11 @@ test.describe('CAT-21 mint confirm dialog at the popup width', () => {
       { timeout: 20_000 }
     );
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
+    const inFull = page.getByTestId('cat21-asset-consent-count-row');
+    await expect(inFull).toBeHidden();
+    await page.getByTestId('cat21-asset-consent-count-label').click();
+    await expect(inFull).toBeVisible();
+    await expect(inFull).toHaveText(`Inscription ${INSCRIPTION_ID}`);
     const widths = await page.evaluate(() => ({
       document: document.documentElement.scrollWidth,
       body: document.body.scrollWidth,
@@ -173,7 +180,11 @@ test.describe('CAT-21 mint confirm dialog at the popup width', () => {
     // and inside the popup: no text runs past its element, and no element
     // runs past the popup's edge, even where an ancestor clips it, the full id
     // and address included.
-    for (const testId of ['cat21-asset-consent-statement', 'cat21-mint-landing-message']) {
+    for (const testId of [
+      'cat21-asset-consent-statement',
+      'cat21-mint-landing-message',
+      'cat21-asset-consent-count-row',
+    ]) {
       const boxes = await page.getByTestId(testId).evaluateAll(nodes =>
         nodes.map(node => ({
           scroll: node.scrollWidth,

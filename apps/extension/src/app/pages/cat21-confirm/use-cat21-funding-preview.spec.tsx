@@ -383,9 +383,10 @@ describe('simulateFundingPreview', () => {
           role: 'cat-utxo',
           statements: [
             keepNumbersOnOneLine(
-              `I know that Inscription ${normalizeInscriptionId(`${'d3'.repeat(32)}i0`)} goes to the recipient (${TRANSFER.recipient}).`
+              `I know that Inscription d3d3d3d3…d3d3d3i0 goes to the recipient (${TRANSFER.recipient}).`
             ),
           ],
+          statementDetails: [{ counts: [{ items: [{ id: `${'d3'.repeat(32)}i0` }] }] }],
         },
       });
     }

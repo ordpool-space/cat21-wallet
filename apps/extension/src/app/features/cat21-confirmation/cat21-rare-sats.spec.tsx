@@ -193,12 +193,13 @@ describe('what the dialog lists on a coin that needs a confirmation', () => {
     ]);
     const statements = textsOf('cat21-asset-consent-statement').join(' ');
     for (const name of [
-      INSCRIPTION_ID,
+      'Inscription d3d3d3d3…d3d3d3i0',
       'UNCOMMON•GOODS',
       keepNumbersOnOneLine('uncommon sat from block 9'),
     ]) {
       expect(statements).toContain(name);
     }
+    expect(textsOf('cat21-asset-consent-count-row')).toEqual([`Inscription ${INSCRIPTION_ID}`]);
     expect(isApproveHeld()).toBe(true);
     fireEvent.click(screen.getByTestId('cat21-confirmation-approve'));
     expect(onApprove).not.toHaveBeenCalled();
@@ -265,9 +266,10 @@ describe('what the dialog lists on a coin that needs a confirmation', () => {
       inscriptions: [{ id: INSCRIPTION_ID, offset: 0 }],
     });
     expect(textsOf('cat21-asset-consent-statement')).toEqual([
-      goesToBuyer(`Inscription ${INSCRIPTION_ID} goes to the buyer`),
+      goesToBuyer('Inscription d3d3d3d3…d3d3d3i0 goes to the buyer'),
       MORE_THAN_LISTED_GO,
     ]);
+    expect(textsOf('cat21-asset-consent-count-row')[0]).toBe(`Inscription ${INSCRIPTION_ID}`);
     expect(screen.getAllByTestId(BOX)).toHaveLength(1);
     expect(isApproveHeld()).toBe(true);
     fireEvent.click(screen.getByTestId(BOX));
