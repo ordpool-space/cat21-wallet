@@ -1344,6 +1344,16 @@ describe('the amounts on the page after a signPsbt with broadcast', () => {
       fee: '500 sats ($0.30)',
     });
   });
+
+  it.todo('are not there when a coin of another account is spent');
+  it.todo('are not there when a coin of another address of this account is spent');
+  it.todo('are not there when a coin is spent that a key of others can spend too');
+  describe('of a request with a policy', () => {
+    it.todo('are who is paid, the fee and both together when only the policy spends');
+    it.todo('are what leaves the policy alone when others spend coins too');
+    it.todo('are not there when others spend coins too and nothing leaves the policy');
+    it.todo('are not there when the value of a coin is not known');
+  });
 });
 
 const { ALL, ALL_ANYONECANPAY, DEFAULT, SINGLE, SINGLE_ANYONECANPAY } = btc.SigHash;
