@@ -31,6 +31,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
   useCryptoCurrencyMarketDataMeanAverage: () => mocks.price.current,
 }));
+vi.mock('@app/features/psbt-signer/hooks/use-signing-network', () => ({
+  useSigningNetwork: () => ({ mode: 'mainnet' }),
+}));
 vi.mock('@leather.io/bitcoin', () => ({
   decodeBitcoinTx: () => ({
     inputs: [{ txid: new Uint8Array(32).fill(0xab), index: 3 }],

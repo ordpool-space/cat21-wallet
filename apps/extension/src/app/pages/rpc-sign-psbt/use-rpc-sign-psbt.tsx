@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router';
 
 import { hexToBytes } from '@noble/hashes/utils';
 import { bytesToHex } from '@stacks/common';
+import { formatSatAmount } from 'ordpool-sdk/core';
 
 import { finalizeWshDescriptorPsbt } from '@leather.io/bitcoin';
 import type { Money } from '@leather.io/models';
@@ -20,9 +21,8 @@ import { closeWindow } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
 
 import { assertSignedForOwnWallet } from '@app/common/assert-signing-own-wallet';
-import { formatCurrency } from '@app/common/currency-formatter';
-// HACK -- Cat21: the fiat half, empty when no price is known.
-import { formatFiat } from '@app/common/fiat-value';
+// HACK -- Cat21: the amounts are in sats. Upstream:
+// import { formatCurrency } from '@app/common/currency-formatter';
 import { useSignedFor } from '@app/common/made-for';
 import { queryClient } from '@app/common/persistence';
 import { SignPsbtArgs } from '@app/common/psbt/requests';
@@ -30,6 +30,11 @@ import { useRpcSignPsbtParams } from '@app/common/psbt/use-psbt-request-params';
 import { requestKeyOfPage } from '@app/common/request-key';
 import { nothingSpent } from '@app/features/psbt-signer/coin-standing';
 import { finalizeOpenInputs } from '@app/features/psbt-signer/existing-signature';
+import {
+  satsOf,
+  useAmountText,
+  useValueText,
+} from '@app/features/psbt-signer/hooks/use-amount-text';
 import { useDescriptorPsbtDetails } from '@app/features/psbt-signer/hooks/use-descriptor-psbt-details';
 import { useOpenRequest } from '@app/features/psbt-signer/hooks/use-open-request';
 import { useOwnPublicKeys } from '@app/features/psbt-signer/hooks/use-own-public-keys';
@@ -47,10 +52,9 @@ import { useBroadcastWithoutCoinRead } from '@app/query/bitcoin/transaction/use-
 import { useNoteTransaction } from '@app/query/bitcoin/transaction/use-send-transaction';
 // HACK -- Cat21: see its use below.
 import { accountUtxosQueryKeyHead } from '@app/query/bitcoin/utxos/utxos.query-key';
-import {
-  useCalculateBitcoinFiatValue,
-  useCryptoCurrencyMarketDataMeanAverage,
-} from '@app/query/common/market-data/market-data.hooks';
+// HACK -- Cat21: the value in dollars comes from `useValueText`. Upstream also imports
+// `useCalculateBitcoinFiatValue`.
+import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 import { useSentFrom } from '@app/routes/hooks/use-send-result';
 import { unlockOfWindow } from '@app/store/unlock-id';
 
@@ -96,7 +100,10 @@ export function useRpcSignPsbt() {
   // HACK -- Cat21: for the last look before the site gets a signature.
   const signedFor = useSignedFor();
   const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
-  const calculateBitcoinFiatValue = useCalculateBitcoinFiatValue();
+  // HACK -- Cat21: what the page after sending shows. Upstream:
+  // const calculateBitcoinFiatValue = useCalculateBitcoinFiatValue();
+  const amountText = useAmountText();
+  const valueText = useValueText();
   // HACK -- Cat21: for the page of the result.
   const sentFrom = useSentFrom();
   // HACK -- Cat21: names the api that is asked after a window closed while sending.
@@ -153,23 +160,28 @@ export function useRpcSignPsbt() {
           refetchType: 'none',
         });
 
+        const sentSats = satsOf(amountSent);
+        const feeSats = satsOf(fee);
         const psbtTxSummaryState = {
+          /* HACK -- Cat21: in sats, with the value in dollars when there is one. Upstream:
           fee: formatCurrency(fee, { preset: 'pad-decimals' }),
-          sendingValue: formatCurrency(amountSent),
-          totalSpend: formatCurrency(sumMoney([amountSent, fee])),
-          /* HACK -- Cat21: no fiat value (and no symbol) when no price is
-             known. Upstream:
-          txFiatValue: formatCurrency(calculateBitcoinFiatValue(amountSent)),
+          sendingValue: formatCurrency(transferTotalAsMoney),
+          totalSpend: formatCurrency(sumMoney([transferTotalAsMoney, fee])),
+          txFiatValue: formatCurrency(calculateBitcoinFiatValue(transferTotalAsMoney)),
           txFiatValueSymbol: btcMarketData.price.symbol,
           */
-          txFiatValue: formatFiat(calculateBitcoinFiatValue(amountSent)),
+          fee: amountText(feeSats),
+          sendingValue: amountText(sentSats),
+          totalSpend: amountText(sentSats + feeSats),
+          txFiatValue: valueText(sentSats),
           txFiatValueSymbol: btcMarketData?.price.symbol ?? '',
           txId: txid,
           txLink: {
             blockchain: 'bitcoin',
             txId: txid || '',
           },
-          txValue: formatCurrency(amountSent),
+          // HACK -- Cat21: upstream: txValue: formatCurrency(transferTotalAsMoney),
+          txValue: formatSatAmount(sentSats),
         };
 
         // HACK -- Cat21: once the page of the request is gone, nobody has read the result.

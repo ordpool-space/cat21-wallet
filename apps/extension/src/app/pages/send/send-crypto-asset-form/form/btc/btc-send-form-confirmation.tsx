@@ -10,11 +10,12 @@ import { SharedComponentsSelectors } from '@tests/selectors/shared-component.sel
 // HACK -- Cat21: `styled` for the chosen rate, `Box` for the room below the end. Upstream:
 // import { Stack } from 'leather-styles/jsx';
 import { Box, Stack, styled } from 'leather-styles/jsx';
+import { formatSatAmount } from 'ordpool-sdk/core';
 
 import { decodeBitcoinTx } from '@leather.io/bitcoin';
 import type { CryptoCurrency } from '@leather.io/models';
 import { Button } from '@leather.io/ui';
-/* HACK -- Cat21: the fiat value comes from `fiatValueOf`. Upstream:
+/* HACK -- Cat21: the amounts are in sats, their value comes from `useValueText`. Upstream:
 import {
   baseCurrencyAmountInQuote,
   createMoney,
@@ -22,7 +23,7 @@ import {
   satToBtc,
 } from '@leather.io/utils';
 */
-import { btcToSat, createMoney, createMoneyFromDecimal, satToBtc } from '@leather.io/utils';
+import { btcToSat, satToBtc } from '@leather.io/utils';
 
 // HACK -- Cat21: see `initiateTransaction`.
 import { type SendResult, resultOfError } from '@shared/cat21/outcome-unknown';
@@ -31,9 +32,8 @@ import { logger } from '@shared/logger';
 import { RouteUrls } from '@shared/route-urls';
 import { analytics } from '@shared/utils/analytics';
 
-import { formatCurrency } from '@app/common/currency-formatter';
-// HACK -- Cat21: the fiat half, empty when no price is known.
-import { fiatValueOf, formatFiat } from '@app/common/fiat-value';
+// HACK -- Cat21: the amounts are in sats. Upstream:
+// import { formatCurrency } from '@app/common/currency-formatter';
 // HACK -- Cat21: another account or network than the reviewed one.
 import { otherOwnerText } from '@app/common/nothing-signed';
 import { queryClient } from '@app/common/persistence';
@@ -55,6 +55,8 @@ import { NotSignedNotice } from '@app/components/not-signed-notice';
 // HACK -- Cat21: a coin of this send was signed for before.
 import { SignedBeforeNote } from '@app/components/signed-before-note';
 import { PageHeader } from '@app/features/container/headers/page.header';
+// HACK -- Cat21: the amounts in sats, and their value in dollars.
+import { useAmountText, useValueText } from '@app/features/psbt-signer/hooks/use-amount-text';
 // HACK -- Cat21: why the send has to be confirmed again, and whether all of the page was seen.
 import { EndOfShown, WaitsForEnd, scrollToSee } from '@app/features/shown-fee/end-of-shown';
 import { FeeChangedLine } from '@app/features/shown-fee/fee-changed-line';
@@ -186,33 +188,35 @@ export function BtcSendFormConfirmation() {
   const network = useBitcoinScureLibNetworkConfig();
 
   const transferAmount = satToBtc(decodedTx.outputs[0].amount.toString()).toString();
-  /* HACK -- Cat21: no fiat value (and no symbol) when no price is known; the
-     card then shows the BTC amount alone. Upstream:
+  // HACK -- Cat21: every digit of what the transaction pays.
+  const sentSats = decodedTx.outputs[0].amount;
+  const feeSats = BigInt(fee);
+  const amountText = useAmountText();
+  const valueText = useValueText();
+  /* HACK -- Cat21: no fiat value (and no symbol) when there is none; the card then shows
+     the amount alone. Upstream:
   const txFiatValue = formatCurrency(
     baseCurrencyAmountInQuote(createMoneyFromDecimal(Number(transferAmount), symbol), btcMarketData)
   );
   const txFiatValueSymbol = btcMarketData.price.symbol;
   */
-  const txFiatValue = formatFiat(
-    fiatValueOf(createMoneyFromDecimal(Number(transferAmount), symbol), btcMarketData)
-  );
+  const txFiatValue = valueText(sentSats);
   const txFiatValueSymbol = btcMarketData?.price.symbol ?? '';
 
-  /* HACK -- Cat21: summed in sats, so the amount and the fee make up the total. Upstream:
+  /* HACK -- Cat21: in sats, so the amount and the fee make up the total. Upstream:
   const feeInBtc = satToBtc(fee);
   const totalSpend = formatCurrency(
     createMoneyFromDecimal(Number(transferAmount) + Number(feeInBtc), symbol),
-    { preset: 'pad-decimals' }
-  );
-  */
-  const totalSpend = formatCurrency(
-    createMoney(Number(decodedTx.outputs[0].amount) + fee, symbol),
     { preset: 'pad-decimals' }
   );
   const sendingValue = formatCurrency(createMoneyFromDecimal(Number(transferAmount), symbol), {
     preset: 'pad-decimals',
   });
   const summaryFee = formatCurrency(createMoney(Number(fee), symbol), { preset: 'pad-decimals' });
+  */
+  const totalSpend = amountText(sentSats + feeSats);
+  const sendingValue = amountText(sentSats);
+  const summaryFee = amountText(feeSats);
 
   // HACK -- Cat21: what leaves the wallet is what this page shows.
   function isAsShown() {
@@ -297,7 +301,8 @@ export function BtcSendFormConfirmation() {
       txId,
       recipient,
       fee: summaryFee,
-      txValue: transferAmount,
+      // HACK -- Cat21: upstream: txValue: transferAmount,
+      txValue: formatSatAmount(sentSats),
       arrivesIn,
       totalSpend,
       symbol,
@@ -368,8 +373,11 @@ export function BtcSendFormConfirmation() {
               mb="space.06"
               mt="space.05"
               px="space.05"
+              /* HACK -- Cat21: in sats. Upstream:
               symbol={symbol}
               value={transferAmount}
+              */
+              value={formatSatAmount(sentSats)}
             />
 
             {/* HACK -- Cat21: with the end of what has to be seen, which is its last line and not

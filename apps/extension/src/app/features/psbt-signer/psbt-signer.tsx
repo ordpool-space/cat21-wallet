@@ -300,7 +300,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
 
   function sign(approved: Pick<SignPsbtArgs, 'approvedCoins' | 'wait'>) {
     return onSignPsbt({
-      amountSent: createMoney(Number(amounts.sent), 'BTC'),
+      amountSent: createMoney(amounts.sent, 'BTC'),
       fee,
       inputs: psbtTxInputs,
       // HACK -- Cat21: the coins of this dialog, for the signer.

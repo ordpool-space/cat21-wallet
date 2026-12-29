@@ -5309,6 +5309,27 @@ describe('every amount of the window', () => {
     );
   });
 
+  it('reach the page after sending with every digit above 2^53', async () => {
+    const { script } = taprootPayment();
+    const [one, other] = [2n ** 53n - 1n, 2n ** 53n - 2n];
+    const inputs = [one, other].map((value, index) =>
+      own(script, { index, witnessUtxo: { script, amount: value } })
+    );
+    serveCoins(inputs);
+    const paid = [{ script: foreignScript, amount: one + other }];
+    openRequest({ inputs, hex: bytesToHex(psbtOf(inputs, paid).toPSBT()), broadcast: true });
+    mocks.broadcast.mockImplementationOnce((args: { onSuccess(txid: string): Promise<void> }) =>
+      args.onSuccess(txid)
+    );
+    await confirm();
+    const page = await screen.findByTestId('error');
+    expect(JSON.parse(page.textContent ?? '')).toMatchObject({
+      txValue: '18 014 398 509 481 981 sats'.replaceAll(' ', nbsp),
+      sendingValue: '18 014 398 509 481 981 sats'.replaceAll(' ', nbsp),
+      fee: `0${nbsp}sats`,
+    });
+  });
+
   const single = { ...paymentInput, sighashType: SINGLE_ANYONECANPAY };
   const rich = own(taprootPayment().script, {
     index: 1,
