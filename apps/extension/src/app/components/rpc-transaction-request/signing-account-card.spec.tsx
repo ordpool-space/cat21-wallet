@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import type { ReactNode } from 'react';
+
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,6 +23,11 @@ vi.mock('@app/store/accounts/blockchain/stacks/stacks-account.hooks', () => ({
 }));
 vi.mock('@app/ui/components/account/account-avatar/account-avatar-item', () => ({
   AccountAvatarItem: () => null,
+}));
+// The private-mode text needs the store and a tooltip provider this spec does
+// not build; it shows its children when private mode is off.
+vi.mock('@app/components/privacy/private-text', () => ({
+  PrivateText: ({ children }: { children: ReactNode }) => children,
 }));
 const retry = vi.hoisted(() => vi.fn());
 vi.mock('@app/query/common/account-balance/use-retry-btc-reads', () => ({
