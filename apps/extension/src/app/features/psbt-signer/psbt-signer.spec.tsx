@@ -1236,6 +1236,14 @@ describe('a signPsbt with broadcast and an own input that is final already', () 
   });
 });
 
+describe('the amounts on the page after a signPsbt with broadcast', () => {
+  it.todo('count the fee once when every coin is of this wallet');
+  it.todo('are what leaves alone when others spend coins too');
+  it.todo('are not there when as much comes back, or more');
+  it.todo('are not there when the value of a coin is not known');
+  it.todo('are the fee when everything comes back but the fee');
+});
+
 const { ALL, ALL_ANYONECANPAY, DEFAULT, SINGLE, SINGLE_ANYONECANPAY } = btc.SigHash;
 const everyType = [ALL, ALL_ANYONECANPAY, DEFAULT, SINGLE, SINGLE_ANYONECANPAY];
 const ownScript = segwitPayment().script;

@@ -58,4 +58,7 @@ describe('the page after a sent request', () => {
   it('shows no line for the value without one', () => {
     expect(open('')).toBe('5 000 sats');
   });
+
+  it.todo('leaves out each row that has no amount');
+  it.todo('shows only its two buttons without any amount');
 });

@@ -1245,3 +1245,8 @@ describe('an asset on a coin, by the sighash type of its signature', () => {
     }
   );
 });
+
+describe('whether every coin is ours', () => {
+  it.todo('is so with coins of the payment and ordinals address, and of another account');
+  it.todo('is not so with a coin of others, or one that a key of others can spend too');
+});
