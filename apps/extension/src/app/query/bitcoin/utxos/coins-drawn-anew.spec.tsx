@@ -64,6 +64,7 @@ function open() {
       told = [];
       rerender(screenOf('next'));
     },
+    drawAgain: () => rerender(screenOf('first')),
   };
 }
 async function pass(ms = 0) {
@@ -130,4 +131,77 @@ it('is not known, and does not load for ever, when its read is off', async () =>
   await pass(60_000);
   expect(given.reads).toBe(0);
   expect(statesTold()).toEqual(['unknown']);
+});
+
+function reasonTold() {
+  const last = told.at(-1);
+  return last?.state === 'unknown' ? last.errorMessage : null;
+}
+function fail(why: string) {
+  return () => Promise.reject<object>(new Error(why));
+}
+function never() {
+  return new Promise<never>(() => undefined);
+}
+
+it('says why at once on the next screen, and until there is an answer', async () => {
+  given.read = fail('HTTP 503');
+  const screen = open();
+  await pass();
+  expect(reasonTold()).toBe('HTTP 503');
+
+  const answer = Promise.withResolvers<object>();
+  given.read = () => answer.promise;
+  screen.drawAnew();
+  await pass();
+  expect(given.reads).toBe(2);
+  expect(new Set(told.map(coins => coins.state === 'unknown' && coins.errorMessage))).toEqual(
+    new Set(['HTTP 503'])
+  );
+  expect(told.at(-1)).toMatchObject({ isRetrying: true });
+
+  answer.resolve(none);
+  await pass();
+  expect(told.at(-1)).toEqual({ state: 'known' });
+  given.read = never;
+  await pass(20_000);
+  screen.drawAgain();
+  await pass();
+  expect(given.reads).toBe(3);
+  expect(told.at(-1)).toEqual({ state: 'known' });
+});
+
+it('never says why another network failed', async () => {
+  given.networkId = 'testnet4';
+  given.read = fail('testnet4: HTTP 503');
+  const screen = open();
+  await pass();
+  given.networkId = 'mainnet';
+  given.read = fail('mainnet: HTTP 500');
+  screen.drawAgain();
+  await pass();
+  expect(reasonTold()).toBe('mainnet: HTTP 500');
+
+  given.networkId = 'testnet4';
+  given.read = never;
+  screen.drawAgain();
+  await pass();
+  expect(reasonTold()).toBe('testnet4: HTTP 503');
+
+  given.networkId = 'signet';
+  screen.drawAgain();
+  await pass();
+  expect(told.at(-1)).toEqual({ state: 'loading' });
+});
+
+it('forgets why with the wallet', async () => {
+  given.read = fail('HTTP 503');
+  const screen = open();
+  await pass();
+  expect(reasonTold()).toBe('HTTP 503');
+  given.read = never;
+  client.clear();
+  screen.drawAnew();
+  await pass();
+  expect(statesTold()).toEqual(['loading']);
 });

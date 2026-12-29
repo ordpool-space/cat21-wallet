@@ -620,3 +620,43 @@ describe('the balances on a page that is drawn anew', () => {
     expect(new Set(told)).toEqual(new Set([state]));
   });
 });
+
+describe('why the coins could not be read', () => {
+  function useReasons() {
+    const form = useCurrentBtcBalance();
+    return {
+      row: useBtcAccountBalance(account.id).errorMessage,
+      form: form.state === 'unknown' ? form.errorMessage : undefined,
+    };
+  }
+  const why = { row: 'mainnet: HTTP 503', form: 'mainnet: HTTP 503' };
+
+  it('is gone with the first answer, also when they are read again later', async () => {
+    serve({ coins: () => Promise.reject(new Error('mainnet: HTTP 503')) });
+    const shown = open(useReasons);
+    await pass();
+    expect(shown.current).toEqual(why);
+    serve({ coins: () => Promise.resolve(utxosOf()) });
+    await pass(30_000);
+    expect(shown.current).toEqual({});
+    serve({ coins: never });
+    await pass(30_000);
+    expect(shown.current).toEqual({});
+  });
+
+  it('is not that of another network', async () => {
+    serve({ coins: () => Promise.reject(new Error('mainnet: HTTP 503')) });
+    const { result, rerender } = renderHook(useReasons, {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    await pass();
+    expect(result.current).toEqual(why);
+    serve({ coins: never });
+    settingsOf.networkId = 'testnet4';
+    rerender();
+    await pass();
+    expect(result.current).toEqual({});
+  });
+});

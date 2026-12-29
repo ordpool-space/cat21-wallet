@@ -6,6 +6,11 @@ interface Read {
   error: Error | null;
   /** How often this read has failed. */
   errorUpdateCount: number;
+  /**
+   * Why it failed last, on any screen (`useLastFailure`). Without it only what this screen saw
+   * under the same key counts.
+   */
+  lastFailure?: Error | null;
 }
 
 /**
@@ -20,6 +25,7 @@ export function useKeptFailures() {
     if (read.isError && read.error) failures.current.set(key, read.error);
     const runsAgain = read.data === undefined && read.errorUpdateCount > 0;
     if (!read.isError && !runsAgain) return null;
-    return failures.current.get(key) ?? new Error('');
+    const failure = read.lastFailure === undefined ? failures.current.get(key) : read.lastFailure;
+    return failure ?? new Error('');
   };
 }
