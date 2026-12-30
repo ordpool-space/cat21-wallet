@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
+import { amountsNamedIn } from '@tests/unit/amounts-in';
 import {
   WalletSettings,
   amountsOnPage,
@@ -77,4 +78,29 @@ describe('the search for a number on a page', () => {
       expect(amountsOnPage(['50000'])).toEqual([]);
     }
   );
+});
+
+describe('the amounts a text names', () => {
+  it.each([
+    ['0.051 BTC', ['0.051']],
+    ['0.05100000\nBTC', ['0.051']],
+    ['51,000 sats', ['51000']],
+    ['51 234 sats', ['51234']],
+    [`5${noBreakSpace}100${noBreakSpace}000${noBreakSpace}sats`, ['5100000']],
+    ['$2 433', ['2433']],
+    ['$2,433.40', ['2433.4']],
+    ['$2,433.41 or $2,433', ['2433.41', '2433']],
+    ['1.23M BTC', ['1.23M']],
+    ['Native Segwit 0.051 $2,433.41', ['0.051', '2433.41']],
+    ['$100.00, again $100', ['100']],
+    ['Account 1, $0.00, 0 BTC, 2.5%, 12 coins, ***', []],
+  ])('in "%s"', (text, amounts) => {
+    expect(amountsNamedIn(text)).toEqual(amounts);
+  });
+
+  it('are each found where one of them stays beside the stars', () => {
+    const named = amountsNamedIn('$2,433.41 or $2,433');
+    render(<p>*** or $2,433</p>);
+    expect(amountsOnPage(named)).toEqual(['2433']);
+  });
 });
