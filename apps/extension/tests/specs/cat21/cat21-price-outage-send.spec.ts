@@ -144,7 +144,7 @@ test.describe('A BTC price outage', () => {
     await homePage.assetList.getByTestId(CoreAssetSelectors.BtcAsset).click();
 
     const overview = page.getByTestId(TokenDetailsSelectors.TokenOverviewAmount);
-    await expect(overview).toHaveText(/^[\d.\s]+ (BTC|sats)$/u, { timeout: 20_000 });
+    await expect(overview).toHaveText(/^[\d.\s]+\s(BTC|sats)$/u, { timeout: 20_000 });
     await expect(page.getByTestId(TokenDetailsSelectors.TokenDetailsName)).toBeVisible();
     await expect(page.getByTestId(TokenDetailsSelectors.TokenOverviewFiatAmount)).toHaveCount(0);
     await expect(page.getByTestId(TokenDetailsSelectors.TokenDetailsPrice)).toHaveCount(0);

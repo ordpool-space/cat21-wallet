@@ -3,6 +3,7 @@ import { dropCopies } from '@tests/mocks/signed-btc-tx';
 import { ActivitySelectors } from '@tests/selectors/activity.selectors';
 
 import { test } from '../../fixtures/fixtures';
+import { usdAtFixturePrice } from './cost-line-expect';
 import { cleanCoin, openIncreaseFee } from './rbf-chain-helpers';
 import {
   approveUntilBroadcast,
@@ -63,7 +64,10 @@ test.describe('Increase fee from the bytes of the transaction (regtest chain tru
         source === 'server' ? 1 : 0
       );
       const [first] = await page.getByTestId('increase-fee-output').allInnerTexts();
-      expect(first.replace(/\s/gu, '')).toBe(`To${mint.vout[0].value}sats${recipient}Mintsacat`);
+      const { value } = mint.vout[0];
+      expect(first.replace(/\s/gu, '')).toBe(
+        `To${value}sats($${usdAtFixturePrice(value).toFixed(2)})${recipient}Mintsacat`
+      );
 
       const before = broadcasts.txids.length;
       await page.getByTestId(ActivitySelectors.TransactionSubmitAction).click();
