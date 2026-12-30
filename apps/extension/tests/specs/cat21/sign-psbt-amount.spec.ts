@@ -53,7 +53,7 @@ test('the first amount of a signPsbt request stands above the bar with the butto
   const popup = await popupOpens;
 
   // What leaves: the recipient's 70 000 sats and the fee of 500.
-  const amount = popup.getByText('0.000705 BTC').first();
+  const amount = popup.getByText('70 500 sats').first();
   const confirm = popup.getByRole('button', { name: 'Confirm' });
   await expect(amount).toBeVisible({ timeout: 30_000 });
   // Everything is read, and Confirm waits for the end of the request.

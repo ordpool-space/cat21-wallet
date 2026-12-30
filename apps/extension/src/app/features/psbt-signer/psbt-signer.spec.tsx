@@ -56,9 +56,12 @@ import {
   BITCOIN_API_BASE_URL_TESTNET3,
   BITCOIN_API_BASE_URL_TESTNET4,
   type BitcoinNetworkModes,
+  type MarketData,
   WalletDefaultNetworkConfigurationIds,
+  createMarketData,
+  createMarketPair,
 } from '@leather.io/models';
-import { truncateMiddle } from '@leather.io/utils';
+import { createMoney, truncateMiddle } from '@leather.io/utils';
 
 import { askTouchedAmong, sendOverPort } from '@shared/cat21/send-messages';
 import { type SendRefusal, SendRefusedError } from '@shared/cat21/send-refusals';
@@ -98,6 +101,8 @@ const mocks = vi.hoisted(() => ({
   /** What the check of the finished signature takes for shown; null for what the dialog showed. */
   shownInstead: { current: null as object | null },
   feeRates: vi.fn(),
+  /** The price of bitcoin; null while none is known. */
+  price: { current: null as MarketData | null },
 }));
 // The real check. A test can give it another request than the one on the screen.
 vi.mock('./signed-as-shown', async importOriginal => {
@@ -131,7 +136,7 @@ vi.mock('@app/query/common/compliance-checker/compliance-checker.query', () => (
 }));
 vi.mock('@app/routes/hooks/use-on-tab-closed', () => ({ useOnOriginTabClose: () => undefined }));
 vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
-  useCryptoCurrencyMarketDataMeanAverage: () => undefined,
+  useCryptoCurrencyMarketDataMeanAverage: () => mocks.price.current,
   useCalculateBitcoinFiatValue: () => () => undefined,
 }));
 vi.mock('@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction', () => ({
@@ -391,6 +396,7 @@ beforeEach(async () => {
   mocks.sendMessage.mockReset();
   mocks.broadcast.mockReset();
   mocks.shownInstead.current = null;
+  mocks.price.current = null;
   mocks.scan.mockReset();
   mocks.feeRates.mockReset();
   mocks.highestUsedIndices.mockReturnValue({ receive: -1, change: -1 });
@@ -739,7 +745,7 @@ describe('every input of a request', () => {
     openRequest({ inputs });
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     const transfer = screen.getByTestId(SendCryptoAssetSelectors.PsbtTransfer);
-    expect(transfer.textContent?.match(/0\.00005\sBTC/gu)).toHaveLength(2);
+    expect(transfer.textContent?.match(/5\s000\ssats/gu)).toHaveLength(2);
     expect(screen.getByText('Inputs and Outputs')).toBeTruthy();
     expect(screen.getByText('Raw transaction')).toBeTruthy();
   });
@@ -759,8 +765,8 @@ describe('every input of a request', () => {
     fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.PsbtReadAgain));
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     const transfer = screen.getByTestId(SendCryptoAssetSelectors.PsbtTransfer);
-    expect(transfer.textContent).toMatch(/0\.00005\sBTC/u);
-    expect(screen.getByText('0.00009 BTC')).toBeTruthy();
+    expect(transfer.textContent).toMatch(/5\s000\ssats/u);
+    expect(screen.getByText('9 000 sats')).toBeTruthy();
     expect(screen.getByText('Inputs and Outputs')).toBeTruthy();
     expect(screen.getByText('Raw transaction')).toBeTruthy();
   });
@@ -774,7 +780,7 @@ describe('every input of a request', () => {
     openRequest({ inputs: [ordinalsInput, foreign(0)] });
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     const transfer = screen.getByTestId(SendCryptoAssetSelectors.PsbtTransfer);
-    expect(transfer.textContent).toMatch(/0\.00005\sBTC/u);
+    expect(transfer.textContent).toMatch(/5\s000\ssats/u);
     expect(screen.getByText('Raw transaction')).toBeTruthy();
   });
 
@@ -813,7 +819,7 @@ describe('every input of a request', () => {
       openRequest({ inputs: [ordinalsInput, foreign(0)], networkId: mode });
       const fee = await screen.findByTestId(SendCryptoAssetSelectors.PsbtFeeUnknown);
       expect(fee.textContent).toBe(feeUnknown);
-      expect(screen.queryByText('0.00009 BTC')).toBeNull();
+      expect(screen.queryByText('9 000 sats')).toBeNull();
       // No index can say what a testnet coin carries.
       if (mode === 'testnet') await tickAssets();
       await confirm();
@@ -833,14 +839,14 @@ describe('every input of a request', () => {
   it('shows the fee once every coin is known', async () => {
     serveCoins([paymentInput, foreign(0)]);
     openRequest({ inputs: [paymentInput, foreign(0)] });
-    expect(await screen.findByText('0.00009 BTC')).toBeTruthy();
+    expect(await screen.findByText('9 000 sats')).toBeTruthy();
     expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtFeeUnknown)).toBeNull();
   });
 
   it('shows the fee of an unknown coin whose whole parent the request carries', async () => {
     serveCoins([paymentInput]);
     openRequest({ inputs: [paymentInput, withParent(foreign(0))] });
-    expect(await screen.findByText('0.00009 BTC')).toBeTruthy();
+    expect(await screen.findByText('9 000 sats')).toBeTruthy();
     expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtFeeUnknown)).toBeNull();
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1, 0]);
@@ -851,7 +857,7 @@ describe('every input of a request', () => {
     serveCoins([paymentInput]);
     network[apis.mainnet][String(proven.txid)] = 503;
     openRequest({ inputs: [paymentInput, proven] });
-    expect(await screen.findByText('0.00009 BTC')).toBeTruthy();
+    expect(await screen.findByText('9 000 sats')).toBeTruthy();
     expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtFeeUnknown)).toBeNull();
     expect(screen.queryByText(feeReading)).toBeNull();
     await confirm();
@@ -923,7 +929,7 @@ describe('every input of a request', () => {
         network[apis.mainnet] = isKnown ? { [from]: [listed] } : {};
         openRequest({ inputs: [], hex });
         await expectRefused(inTwoWays);
-        expect(document.body.textContent).not.toContain('0.00000001');
+        expect(document.body.textContent).not.toMatch(/\d\s*(?:BTC|sats?)\b/u);
       }
     );
 
@@ -974,6 +980,36 @@ describe('every input of a request', () => {
       await confirm();
       expect(signatures(await signedPsbt())).toEqual([1]);
     });
+  });
+
+  // The network has the coin, so that only the request is at fault.
+  it.each([
+    {
+      name: 'no coin',
+      coin: { told: null, hasParent: false },
+      sentence: signingPlanCopy.noCoinData,
+      listed: [],
+    },
+    {
+      name: 'a parent without that output',
+      coin: { told: amount, hasParent: true, index: 7 },
+      sentence: signingPlanCopy.describedTwice,
+      listed: ['5 000 sats'],
+    },
+  ])('refuses an input that carries $name', async ({ coin, sentence, listed }) => {
+    const { script } = segwitPayment();
+    const to = { script: foreignScript, amount: 2_000n };
+    const { hex, txid: from } = handEncodedPsbt({ script, sent: amount, to, ...coin });
+    const outputs: EsploraOutput[] = [];
+    outputs[coin.index ?? 0] = outputOf(own(script));
+    network[apis.mainnet] = { [from]: outputs };
+    openRequest({ inputs: [], hex });
+    await expectRefused(sentence);
+    expect(document.body.textContent).not.toMatch(/\d\s*(?:BTC|sats?)\b/u);
+    // Unfolded, the list names only amounts the request gives.
+    fireEvent.click(screen.getAllByText('See details')[0]);
+    const amounts = document.body.textContent?.match(/\d[\d\s]*sats/gu) ?? [];
+    expect(amounts.map(text => text.replaceAll('\u00a0', ' '))).toEqual([...listed, '2 000 sats']);
   });
 
   it('refuses a parent transaction that is not the one the input names', async () => {
@@ -1242,7 +1278,7 @@ function rowsOf(testId: SendCryptoAssetSelectors, scripts: Uint8Array[]) {
     const row = text
       .split('Bitcoin')
       .find(part => part.includes(truncateMiddle(addressOf(script, 'mainnet'))));
-    return row ? [/^[\d.]+ BTC/u.exec(row)?.[0]] : [];
+    return row ? [/^[\d ]+ sats/u.exec(row)?.[0]] : [];
   });
 }
 /** The sighash type of every signature an input carries, read from the signature itself. */
@@ -1301,7 +1337,7 @@ function formsOfOurKeys(): [string, 'our key' | 'own rules', Input][] {
 const feeCanChange = [
   'Others can still change this transaction, so the final fee can be different.',
 ];
-const onlyPaymentIsFixed = `Others can still change this transaction after you sign it. Only this output is protected: 0.00002 BTC to ${addressOf(ownScript, 'mainnet')}.`;
+const onlyPaymentIsFixed = `Others can still change this transaction after you sign it. Only this output is protected: 2 000 sats to ${addressOf(ownScript, 'mainnet')}.`;
 const back = { script: ownScript, amount: 2_000n };
 const away = { script: foreignScript, amount: 1_000n };
 
@@ -1313,11 +1349,11 @@ describe.each(formsOfOurKeys())('a signature for a coin of the form %s', (_, spe
     openTyped({ inputs: [input], outputs: [away] });
     if (spentBy === 'own rules') {
       expect(textOf(SendCryptoAssetSelectors.PsbtOwnRules)).toEqual([
-        `You also sign for 0.00005 BTC held at ${addressOf(script, 'mainnet')}. This coin has its own spending rules.`,
+        `You also sign for 5 000 sats held at ${addressOf(script, 'mainnet')}. This coin has its own spending rules.`,
       ]);
       expect(textOf(SendCryptoAssetSelectors.PsbtTransfer)).toEqual([]);
     } else {
-      expect(rowsOf(SendCryptoAssetSelectors.PsbtTransfer, [script])).toEqual(['0.00005 BTC']);
+      expect(rowsOf(SendCryptoAssetSelectors.PsbtTransfer, [script])).toEqual(['5 000 sats']);
       expect(textOf(SendCryptoAssetSelectors.PsbtOwnRules)).toEqual([]);
     }
     expect(textOf(SendCryptoAssetSelectors.PsbtReceive)).toEqual([]);
@@ -1360,7 +1396,7 @@ describe('the amounts of a request', () => {
     const other = btc.p2wpkh(taprootKey.publicKey).script;
     serveCoins([paymentInput]);
     openTyped({ inputs: [paymentInput], outputs: [{ script: other, amount: 4_000n }] });
-    expect(rowsOf(SendCryptoAssetSelectors.PsbtTransfer, [ownScript])).toEqual(['0.00005 BTC']);
+    expect(rowsOf(SendCryptoAssetSelectors.PsbtTransfer, [ownScript])).toEqual(['5 000 sats']);
     expect(textOf(SendCryptoAssetSelectors.PsbtReceive)).toEqual([]);
   });
 
@@ -1368,7 +1404,7 @@ describe('the amounts of a request', () => {
     const inputs = [{ ...paymentInput, sighashType: SINGLE_ANYONECANPAY }];
     serveCoins(inputs);
     openTyped({ inputs, outputs: [away, back] });
-    expect(rowsOf(SendCryptoAssetSelectors.PsbtTransfer, [ownScript])).toEqual(['0.00005 BTC']);
+    expect(rowsOf(SendCryptoAssetSelectors.PsbtTransfer, [ownScript])).toEqual(['5 000 sats']);
   });
 
   it('are shown for each input when each can be used without the other', () => {
@@ -1381,10 +1417,10 @@ describe('the amounts of a request', () => {
     const cards = textOf(SendCryptoAssetSelectors.PsbtAmounts);
     expect(cards).toHaveLength(2);
     expect(cards[0]).toContain("Input 1You'll receive");
-    expect(cards[0]).toContain('0.00004 BTC');
+    expect(cards[0]).toContain('4 000 sats');
     expect(cards[0]).not.toContain("You'll transfer");
     expect(cards[1]).toContain("Input 2You'll transfer");
-    expect(cards[1]).toContain('0.00005 BTC');
+    expect(cards[1]).toContain('5 000 sats');
     expect(cards[1]).not.toContain("You'll receive");
   });
 });
@@ -1446,6 +1482,11 @@ const checkingCoins = 'Checking your coins.';
 function descriptionOfConfirm() {
   const id = confirmButton().getAttribute('aria-describedby');
   return id === null ? null : document.getElementById(id)?.textContent;
+}
+/** The price of one BTC in dollars. */
+function knowPrice(usd: number) {
+  const pair = createMarketPair('BTC', 'USD');
+  mocks.price.current = createMarketData(pair, createMoney(usd * 100, 'USD'));
 }
 
 describe('Confirm of a request that leaves something open', () => {
@@ -1797,6 +1838,34 @@ describe('Confirm after the end of the request was seen', () => {
     }
   });
 
+  it('keeps the tick when only the price changes, and says the new value', async () => {
+    const inputs = [ordinalsInput];
+    mocks.scan.mockResolvedValue(hasAssets(assetDetails.inscription));
+    serveCoins(inputs);
+    const psbtHex = bytesToHex(
+      psbtOf(inputs, [{ script: foreignScript, amount: 5_000n }]).toPSBT()
+    );
+    function box() {
+      return screen.getByRole<HTMLInputElement>('checkbox', { name: /^I give away /u });
+    }
+    function statement() {
+      return screen
+        .getByTestId('cat21-asset-consent-statement')
+        .textContent?.replaceAll('\u00a0', ' ');
+    }
+    knowPrice(59_273);
+    const { show } = showDialog({ psbtHex });
+    await tickAssets();
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    expect(statement()).toContain('5 000 sats ($2.96)');
+
+    knowPrice(80_000);
+    show({});
+    expect(statement()).toContain('5 000 sats ($4.00)');
+    expect(box().checked).toBe(true);
+    expect(confirmButton()).toHaveProperty('disabled', false);
+  });
+
   // The PSBT changes with the address, and either one empties the tick; that the places alone do
   // is pinned in what-can-change.spec.ts.
   it('waits for a new tick when one of four addresses is another one and the sentence stays', async () => {
@@ -2100,8 +2169,8 @@ describe('several inputs', () => {
       'Others can still change this transaction after you sign it. Each signature protects only the output on its own card.',
     ]);
     expect(textOf(SendCryptoAssetSelectors.PsbtProtected)).toEqual([
-      `Protected output: 0.00002 BTC to ${addressOf(ownScript, 'mainnet')}`,
-      `Protected output: 0.00001 BTC to ${addressOf(foreignScript, 'mainnet')}`,
+      `Protected output: 2 000 sats to ${addressOf(ownScript, 'mainnet')}`,
+      `Protected output: 1 000 sats to ${addressOf(foreignScript, 'mainnet')}`,
     ]);
     const cards = textOf(SendCryptoAssetSelectors.PsbtAmounts);
     expect(cards[0]).toContain('Input 1, spent together with input 2');
@@ -2127,11 +2196,11 @@ describe('a very high fee', () => {
     return textOf(SendCryptoAssetSelectors.PsbtHighFee);
   }
   const withTimes =
-    /^The fee is very high: 0\.0006 BTC, about \d+ times what a fast confirmation costs right now\.$/u;
+    /^The fee is very high: 60 000 sats, about \d+ times what a fast confirmation costs right now\.$/u;
   const sizeNotChecked =
-    'The fee may be very high: 0.0006 BTC. The size of this transaction could not be checked.';
+    'The fee may be very high: 60 000 sats. The size of this transaction could not be checked.';
   const outputsOpen =
-    'Up to 0.0006 BTC of your coins could go to the fee: this signature does not fix all outputs.';
+    'Up to 60 000 sats of your coins could go to the fee: this signature does not fix all outputs.';
   beforeEach(() => void mocks.feeRates.mockResolvedValue(rates));
 
   it('has a warning and a box, and is signed with its tick', async () => {
@@ -2199,7 +2268,7 @@ describe('a very high fee', () => {
     [
       'above 200 sat/vB',
       26_001n,
-      ['The fee is very high: 0.00026001 BTC. The current fee rate could not be read.'],
+      ['The fee is very high: 26 001 sats. The current fee rate could not be read.'],
     ],
     ['at 200 sat/vB', 26_000n, []],
   ])('is measured without any rate: %s', async (_, fee, expected) => {
@@ -2299,7 +2368,7 @@ describe('a very high fee', () => {
 
     it.each([
       // The fee of the request with that coin, which is the highest.
-      ['ALL with ANYONECANPAY', ALL_ANYONECANPAY, 'The fee may be very high: up to 0.0005533 BTC.'],
+      ['ALL with ANYONECANPAY', ALL_ANYONECANPAY, 'The fee may be very high: up to 55 330 sats.'],
       ['SINGLE with ANYONECANPAY', SINGLE_ANYONECANPAY, outputsOpen],
     ])('leaves out a coin that %s does not fix', async (_, type, warning) => {
       openWith(type, [rich, large]);
@@ -2334,11 +2403,11 @@ describe('a very high fee', () => {
     });
 
     it.each([
-      ['another one is', 3_000n, 'The fee may be very high: up to 0.00033 BTC.'],
+      ['another one is', 3_000n, 'The fee may be very high: up to 33 000 sats.'],
       [
         'it is itself',
         30_000n,
-        'The fee is very high: 0.0006 BTC, about 15 times what a fast confirmation costs right now.',
+        'The fee is very high: 60 000 sats, about 15 times what a fast confirmation costs right now.',
       ],
     ])('names the highest amount when %s very high', async (_, second, warning) => {
       mocks.feeRates.mockResolvedValue({ ...rates, high: { rate: 20 } });
@@ -2443,14 +2512,14 @@ describe('a very high fee', () => {
     await payBox();
     expect(warnings()).toEqual([
       isAtStatedSize
-        ? 'The fee is very high: 0.0006 BTC, about 10 times what a fast confirmation costs right now.'
+        ? 'The fee is very high: 60 000 sats, about 10 times what a fast confirmation costs right now.'
         : sizeNotChecked,
     ]);
   });
 
   describe('when the present rate expires', () => {
     const tenMinutes = 10 * 60_000;
-    const whileReading = 'The fee is very high: 0.0006 BTC.';
+    const whileReading = 'The fee is very high: 60 000 sats.';
     const withoutRate = `${whileReading} The current fee rate could not be read.`;
     let next: ReturnType<typeof Promise.withResolvers<typeof rates>>;
     beforeEach(() => {
@@ -2570,7 +2639,7 @@ describe('a very high fee', () => {
       expect(feeBox()).toBeNull();
       expect(warnings()).toEqual([
         expect.stringMatching(
-          /^The fee the request names is very high: 0\.0006 BTC, about \d+ times what a fast confirmation costs right now\.$/u
+          /^The fee the request names is very high: 60 000 sats, about \d+ times what a fast confirmation costs right now\.$/u
         ),
       ]);
       await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
@@ -2585,7 +2654,7 @@ describe('a very high fee', () => {
       openWith(ALL);
       await payBox();
       expect(warnings()).toEqual([
-        'The fee the request names is very high: 0.0006 BTC. The current fee rate could not be read.',
+        'The fee the request names is very high: 60 000 sats. The current fee rate could not be read.',
       ]);
     });
 
@@ -2643,7 +2712,7 @@ describe('an own coin the request does not sign', () => {
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     expect(textOf(SendCryptoAssetSelectors.PsbtUnsignedCoin)).toEqual([lineFor(coin)]);
     const script = coin.witnessUtxo?.script ?? new Uint8Array();
-    expect(rowsOf(SendCryptoAssetSelectors.PsbtTransfer, [script])).toEqual(['0.00005 BTC']);
+    expect(rowsOf(SendCryptoAssetSelectors.PsbtTransfer, [script])).toEqual(['5 000 sats']);
     expect(namedCoins()).toHaveLength(2);
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1, 0]);
@@ -2815,7 +2884,7 @@ describe('an own coin the request does not sign', () => {
     before.finalizeIdx(1);
     openRequest({ inputs, hex: bytesToHex(before.toPSBT()), signAtIndex: [0] });
     expect(textOf(SendCryptoAssetSelectors.PsbtUnsignedCoin)).toEqual([
-      `This transaction also spends 0.00005 BTC held at ${addressOf(script, 'mainnet')}, which is already signed. What that signature protects could not be checked. This coin has its own spending rules.`,
+      `This transaction also spends 5 000 sats held at ${addressOf(script, 'mainnet')}, which is already signed. What that signature protects could not be checked. This coin has its own spending rules.`,
     ]);
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1, 0]);
@@ -2852,7 +2921,7 @@ describe('an own coin the request does not sign', () => {
     serveCoins(inputs);
     openTyped({ inputs, outputs: [away] });
     expect(textOf(SendCryptoAssetSelectors.PsbtUnsignedCoin)).toEqual([
-      `This transaction also spends 0.00005 BTC held at ${addressOf(shared.script, 'mainnet')}, which this request does not ask you to sign. This coin has its own spending rules.`,
+      `This transaction also spends 5 000 sats held at ${addressOf(shared.script, 'mainnet')}, which this request does not ask you to sign. This coin has its own spending rules.`,
     ]);
     expect(namedCoins()).toHaveLength(2);
     await confirm();
@@ -2878,9 +2947,9 @@ describe('an asset on a coin whose signature leaves its way open', () => {
     await scanned();
     const [text = ''] = textOf(SendCryptoAssetSelectors.PsbtCanChange);
     expect(text).toContain(
-      `Whoever completes this transaction gets ${name}. You get 0.00004 BTC at ${shortenIdentifier(addressOf(ownScript, 'mainnet'))}.`
+      `Whoever completes this transaction gets ${name}. You get 4 000 sats at ${shortenIdentifier(addressOf(ownScript, 'mainnet'))}.`
     );
-    expect(text).toContain(`I give away ${name} and the 0.00005 BTC it sits on for 0.00004 BTC.`);
+    expect(text).toContain(`I give away ${name} and the 5 000 sats it sits on for 4 000 sats.`);
     expect(confirmButton()).toHaveProperty('disabled', true);
     fireEvent.click(box());
     await confirm();
@@ -2934,7 +3003,7 @@ describe('an asset on a coin whose signature leaves its way open', () => {
     openTyped({ inputs: [inscribed], outputs: [price] });
     await scanned();
     expect(textOf(SendCryptoAssetSelectors.PsbtCanChange)[0]).toContain(
-      'I give away whatever is on this coin and the 0.00005 BTC it sits on for 0.00004 BTC.'
+      'I give away whatever is on this coin and the 5 000 sats it sits on for 4 000 sats.'
     );
     fireEvent.click(box());
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
@@ -3021,7 +3090,7 @@ describe('where the assets of a request go', () => {
       `${name} goes to ${shortenIdentifier(foreignAddress)}, which is not an address of this wallet.`
     );
     expect(warning()).toContain(
-      `I give away ${name} and the 0.00005 BTC it sits on to ${shortenIdentifier(foreignAddress)}.`
+      `I give away ${name} and the 5 000 sats it sits on to ${shortenIdentifier(foreignAddress)}.`
     );
     expect(confirmButton()).toHaveProperty('disabled', true);
     fireEvent.click(assetBox());
@@ -3077,9 +3146,7 @@ describe('where the assets of a request go', () => {
     serveCoins([ordinalsInput]);
     openTyped({ inputs: [ordinalsInput], outputs: [all] });
     await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
-    expect(warning()).toMatch(
-      /^12 cats go to .+I give away 12 cats and the 0\.00005 BTC they sit/u
-    );
+    expect(warning()).toMatch(/^12 cats go to .+I give away 12 cats and the 5 000 sats they sit/u);
     const box = within(screen.getByTestId(SendCryptoAssetSelectors.PsbtCanChange));
     const list = box.getByTestId<HTMLDetailsElement>(SendCryptoAssetSelectors.PsbtCountedAssets);
     const { DOCUMENT_POSITION_FOLLOWING: isBehind } = Node;
@@ -3105,10 +3172,10 @@ describe('where the assets of a request go', () => {
       `${name} goes to ${shortenIdentifier(foreignAddress)}, which is not an address of this wallet.`
     );
     expect(warning()).toContain(
-      `I give away ${name} and the 0.00005 BTC it sits on to ${shortenIdentifier(foreignAddress)}.`
+      `I give away ${name} and the 5 000 sats it sits on to ${shortenIdentifier(foreignAddress)}.`
     );
     expect(textOf(SendCryptoAssetSelectors.PsbtOwnRules)).toEqual([
-      `You also sign for 0.00005 BTC held at ${addressOf(policy.script, 'mainnet')}. This coin has its own spending rules.`,
+      `You also sign for 5 000 sats held at ${addressOf(policy.script, 'mainnet')}. This coin has its own spending rules.`,
     ]);
   });
 
@@ -3119,9 +3186,9 @@ describe('where the assets of a request go', () => {
     openTyped({ inputs, outputs: [all, { script: ownScript, amount: 4_000n }] });
     await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
     expect(warning()).toContain(
-      `${name} goes to ${shortenIdentifier(foreignAddress)}. You get 0.00004 BTC.`
+      `${name} goes to ${shortenIdentifier(foreignAddress)}. You get 4 000 sats.`
     );
-    expect(warning()).toContain('for 0.00004 BTC.');
+    expect(warning()).toContain('for 4 000 sats.');
   });
 
   it('opens a shortened address on a tap', async () => {
@@ -3283,14 +3350,14 @@ describe('where the assets of a request go', () => {
         'P2TR',
         'to a stranger',
         [
-          `${name} goes to ${to}, which is not an address of this wallet.${canChange}I give away ${name} and the 0.00005 BTC it sits on to ${to}, and I know that others can still change this transaction.`,
+          `${name} goes to ${to}, which is not an address of this wallet.${canChange}I give away ${name} and the 5 000 sats it sits on to ${to}, and I know that others can still change this transaction.`,
         ],
       ],
       [
         'P2WPKH',
         'to a stranger',
         [
-          `${name} goes to ${to}, which is not an address of this wallet.${canChange}I give away ${name} and the 0.00005 BTC it sits on to ${to}, and I know that others can still change this transaction.`,
+          `${name} goes to ${to}, which is not an address of this wallet.${canChange}I give away ${name} and the 5 000 sats it sits on to ${to}, and I know that others can still change this transaction.`,
         ],
       ],
     ] as const)(
@@ -3613,7 +3680,7 @@ describe('the fee of a request that could not be checked', () => {
     const sentence = await screen.findByTestId(SendCryptoAssetSelectors.PsbtFeeUnknown);
     expect(sentence.textContent).toBe(why);
     expect(textOf(SendCryptoAssetSelectors.PsbtFeeNamed)).toEqual([
-      'Fee according to the request: 0.00009 BTC',
+      'Fee according to the request: 9 000 sats',
     ]);
     expect(feeBox()).toBeNull();
     await confirm();
@@ -3638,7 +3705,7 @@ describe('the fee of a request that could not be checked', () => {
     serveCoins(inputs);
     openRequest({ inputs, signAtIndex });
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
-    expect(screen.getByText('0.00009 BTC')).toBeTruthy();
+    expect(screen.getByText('9 000 sats')).toBeTruthy();
     expect(feeBox()).toBeNull();
     expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtFeeNamed)).toBeNull();
   });
@@ -3679,7 +3746,7 @@ describe('the fee of a request that could not be checked', () => {
     fireEvent.click(confirmButton());
     const news = await screen.findByTestId(SendCryptoAssetSelectors.PsbtFeeKnownNow);
     expect(news.textContent).toBe(feeKnownNow);
-    expect(screen.getByText('0.00009 BTC')).toBeTruthy();
+    expect(screen.getByText('9 000 sats')).toBeTruthy();
     expect(feeBox()).toBeNull();
     expect(mocks.sendMessage).not.toHaveBeenCalled();
     await confirm();
@@ -4209,7 +4276,7 @@ describe('the fee a request names for itself', () => {
     serveCoins([ordinalsInput]);
     openTyped({ inputs: [{ ...ordinalsInput, sighashType }, foreign(0)], outputs });
     await screen.findByTestId(SendCryptoAssetSelectors.PsbtFeeUnknown);
-    expect(named()).toEqual(['Fee according to the request: 0.00001 BTC']);
+    expect(named()).toEqual(['Fee according to the request: 1 000 sats']);
     expect(feeBox()).toBeNull();
   });
 
@@ -4221,7 +4288,7 @@ describe('the fee a request names for itself', () => {
     serveCoins([ordinalsInput]);
     openTyped({ inputs: [ordinalsInput, secondCoin], outputs, signAtIndex });
     await tickFee();
-    expect(named()).toEqual(['Fee according to the request: 0.00001 BTC']);
+    expect(named()).toEqual(['Fee according to the request: 1 000 sats']);
     // What is on an unknown coin the wallet signs for is unknown too.
     if (signAtIndex.includes(1)) await tickAssets();
     await confirm();
@@ -4233,7 +4300,7 @@ describe('the fee a request names for itself', () => {
     const policyCoin = { ...policyInput, txid: foreignTxid };
     openTyped({ inputs: [ordinalsInput, policyCoin], outputs, signAtIndex: [0] });
     await tickFee();
-    expect(named()).toEqual(['Fee according to the request: 0.00001 BTC']);
+    expect(named()).toEqual(['Fee according to the request: 1 000 sats']);
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1, 0]);
   });
@@ -4242,7 +4309,7 @@ describe('the fee a request names for itself', () => {
     serveCoins([leafInput]);
     openTyped({ inputs: [leafInput, foreign(0)], outputs });
     await screen.findByTestId(SendCryptoAssetSelectors.PsbtFeeUnknown);
-    expect(named()).toEqual(['Fee according to the request: 0.00001 BTC']);
+    expect(named()).toEqual(['Fee according to the request: 1 000 sats']);
   });
 
   it.each<[string, Input[], Output[]]>([
@@ -5214,8 +5281,8 @@ describe('the policy of a request whose coins are not known', () => {
     openRequest({ inputs: [], hex, descriptor: sharedDescriptor });
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     const section = screen.getByText(heading).parentElement;
-    expect(section?.textContent?.replaceAll('\u00a0', ' ')).toBe(`${heading}Total0.00001 BTC`);
-    expect(feeSection()[0]).toMatch(/^Transaction fee0\.00001\sBTC/u);
+    expect(section?.textContent?.replaceAll('\u00a0', ' ')).toBe(`${heading}Total1 000 sats`);
+    expect(feeSection()[0]).toMatch(/^Transaction fee1\s000\ssats/u);
     await confirm();
     expect(signatures(await signedPsbt())).toEqual(signed);
   });
@@ -5226,21 +5293,21 @@ describe('the policy of a request whose coins are not known', () => {
     openRequest({ inputs: [], hex, descriptor: sharedDescriptor });
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     const section = screen.getByText(heading).parentElement;
-    expect(section?.textContent?.replaceAll('\u00a0', ' ')).toBe(`${heading}Total0.00005 BTC`);
+    expect(section?.textContent?.replaceAll('\u00a0', ' ')).toBe(`${heading}Total5 000 sats`);
   });
 });
 
 /** Every amount the window names with its inputs and outputs unfolded, `NaN` included. */
 function amountsWithDetails() {
   fireEvent.click(screen.getAllByText('See details')[0]);
-  const amounts = document.body.textContent?.match(/(?:\d[\d.]*|NaN)\sBTC/gu) ?? [];
+  const amounts = document.body.textContent?.match(/(?:\d[\d.\u00a0]*|NaN)\s(?:BTC|sats)/gu) ?? [];
   return amounts.map(text => text.replaceAll('\u00a0', ' '));
 }
 
 it('names no amount of an input without data of its coin, and not 0 either', async () => {
   openRequest({ inputs: [{ txid: foreignTxid, index: 0 }] });
   await expectRefused(signingPlanCopy.noCoinData);
-  expect(amountsWithDetails()).toEqual(['0.00001 BTC']);
+  expect(amountsWithDetails()).toEqual(['1 000 sats']);
 });
 
 describe('a parent transaction without the output the input names, and no other data', () => {
@@ -5258,7 +5325,7 @@ describe('a parent transaction without the output the input names, and no other 
     });
     openRequest({ inputs: [], hex, descriptor });
     await expectRefused(signingPlanCopy.noCoinData);
-    expect(amountsWithDetails()).toEqual(['0.00002 BTC']);
+    expect(amountsWithDetails()).toEqual(['2 000 sats']);
   });
 });
 
@@ -5288,7 +5355,7 @@ describe.each(ownCoins)('outputs above the inputs, with a %s signed', (_, coin) 
     serveCoins(inputs);
     openTyped({ inputs, outputs: oneSatMore });
     await expectRefused(paysTooMuch);
-    expect(screen.queryByText('0.00 BTC')).toBeNull();
+    expect(screen.queryByText('0\u00a0sats')).toBeNull();
   });
 
   it.each(fixingInputs)('are signed when they are as high: %s', async (_name, sighashType) => {
@@ -5297,7 +5364,7 @@ describe.each(ownCoins)('outputs above the inputs, with a %s signed', (_, coin) 
     openTyped({ inputs, outputs: [{ ...away, amount: 10_000n }] });
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     const [fee] = feeSection();
-    expect(fee).toMatch(/^Transaction fee0\.00\sBTC/u);
+    expect(fee).toMatch(/^Transaction fee0\ssats/u);
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1, 0]);
   });
@@ -5311,7 +5378,7 @@ describe.each(ownCoins)('outputs above the inputs, with a %s signed', (_, coin) 
     openTyped({ inputs, outputs: [{ script: ownScript, amount: 92_000n }] });
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     expect(feeSection()).toEqual([`Transaction fee${feeCanChange[0]}`]);
-    expect(document.body.textContent).not.toMatch(/(?<![\d.])0(?:\.0+)?\sBTC/u);
+    expect(document.body.textContent).not.toMatch(/(?<![\d.\s])0(?:\.0+)?\s(?:BTC|sats)/u);
     await confirm();
     expect(signedTypes(await signedPsbt(), 0)).toEqual([sighashType]);
   });
@@ -5419,7 +5486,7 @@ describe('outputs above the inputs', () => {
     await tickFee();
     const [fee, ...others] = feeSection();
     expect(fee).toContain(feeUnknown);
-    expect(fee).not.toMatch(/\sBTC/u);
+    expect(fee).not.toMatch(/\d\s*(?:BTC|sats?)\b/u);
     expect(others).toEqual([]);
     expect(textOf(SendCryptoAssetSelectors.PsbtFeeNamed)).toEqual([]);
     await confirm();
@@ -5455,5 +5522,229 @@ describe('outputs above the inputs', () => {
       expect(await refusalText()).not.toContain(paysTooMuch);
       await expectRefused(spent);
     });
+  });
+});
+
+describe('every amount of the window has the unit of its size', () => {
+  const name = 'Inscription abababab…abababi0';
+  const inscribed = hasAssets(assetDetails.inscription);
+  const nbsp = '\u00a0';
+  /** The text of the box, with the no-break spaces it has. */
+  function statements() {
+    return screen
+      .getAllByTestId('cat21-asset-consent-statement')
+      .map(statement => statement.textContent);
+  }
+  function feeRow() {
+    return screen.getByText('Transaction fee').parentElement?.textContent;
+  }
+  /** Unfolds the inputs and outputs, and gives the amount of each. */
+  function amountsOfInputsAndOutputs() {
+    const title = screen.getByText('Inputs and Outputs');
+    const section = title.parentElement?.parentElement;
+    if (!section) throw new Error('The list has no section');
+    fireEvent.click(within(section).getByText('See details'));
+    return [...section.querySelectorAll('span')]
+      .filter(span => span.childElementCount === 0)
+      .map(span => (span.textContent ?? '').replaceAll(nbsp, ' '))
+      .filter(text => /\d (?:sats|BTC)/u.test(text));
+  }
+  /** One of our coins with something on it goes to somebody else, who adds a coin and pays us. */
+  async function openSale(networkId?: string) {
+    const inputs = [ordinalsInput, foreign(0)];
+    const mode = networkId === 'testnet' || networkId === 'signet' ? networkId : 'mainnet';
+    mocks.scan.mockImplementation((outpoint: string) =>
+      Promise.resolve(outpoint === `${txidNamed(txid)}:1` ? inscribed : cleanScan)
+    );
+    serveCoins(inputs, mode);
+    const outputs = [
+      { script: foreignScript, amount },
+      { script: ownScript, amount: 4_000n },
+    ];
+    const hex = bytesToHex(psbtOf(inputs, outputs).toPSBT());
+    openRequest({ inputs, hex, networkId });
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+    return shortenIdentifier(addressOf(foreignScript, mode));
+  }
+
+  it('in sats when it is small, with its value in dollars, on its lines and in its sentences', async () => {
+    knowPrice(59_273);
+    const taker = await openSale();
+    expect(textOf(SendCryptoAssetSelectors.PsbtTransfer)[0]).toContain(
+      'Bitcoin5 000 sats ($2.96)bc1p'
+    );
+    expect(textOf(SendCryptoAssetSelectors.PsbtReceive)[0]).toContain(
+      'Bitcoin4 000 sats ($2.37)bc1q'
+    );
+    expect(textOf(SendCryptoAssetSelectors.PsbtCanChange)[0]).toContain(
+      'You get 4 000 sats ($2.37).'
+    );
+    expect(statements()).toEqual([
+      `I give away ${name} and the 5${nbsp}000${nbsp}sats ($2.96) it sits on to ${taker} for 4${nbsp}000${nbsp}sats ($2.37).`,
+    ]);
+    expect(feeRow()).toBe(`Transaction fee1${nbsp}000${nbsp}sats ($0.59)`);
+    expect(amountsOfInputsAndOutputs()).toEqual([
+      '5 000 sats ($2.96)',
+      '5 000 sats ($2.96)',
+      '5 000 sats ($2.96)',
+      '4 000 sats ($2.37)',
+    ]);
+  });
+
+  it('stands in sats alone without a price', async () => {
+    const taker = await openSale();
+    expect(statements()).toEqual([
+      `I give away ${name} and the 5${nbsp}000${nbsp}sats it sits on to ${taker} for 4${nbsp}000${nbsp}sats.`,
+    ]);
+    expect(feeRow()).toBe(`Transaction fee1${nbsp}000${nbsp}sats`);
+    expect(document.body.textContent).not.toContain('$');
+  });
+
+  it.each(['testnet', 'signet'])('stands in sats alone on %s, with a price too', async network => {
+    knowPrice(59_273);
+    const taker = await openSale(network);
+    expect(statements()).toEqual([
+      `I give away whatever is on this coin and the 5${nbsp}000${nbsp}sats it sits on to ${taker} for 4${nbsp}000${nbsp}sats.`,
+    ]);
+    expect(feeRow()).toBe(`Transaction fee1${nbsp}000${nbsp}sats`);
+    expect(document.body.textContent).not.toContain('$');
+  });
+
+  it('stands in sats in the sentence for several things on a coin', async () => {
+    knowPrice(59_273);
+    const ids = [0, 1].map(index => `${'ab'.repeat(32)}i${index}`);
+    const names = ids.map(id => `Inscription ${shortenIdentifier(id)}`).join(' and ');
+    mocks.scan.mockResolvedValue(hasAssets({ ...assetDetails.inscription, inscriptionIds: ids }));
+    serveCoins([ordinalsInput]);
+    openTyped({ inputs: [ordinalsInput], outputs: [{ script: foreignScript, amount }] });
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+    const taker = shortenIdentifier(addressOf(foreignScript, 'mainnet'));
+    expect(statements()).toEqual([
+      `I give away ${names} and the 5${nbsp}000${nbsp}sats ($2.96) they sit on to ${taker}.`,
+    ]);
+  });
+
+  /** One coin with an inscription goes to somebody else, whose own coin pays us `price`. */
+  async function openSaleFor(coin: bigint, price: bigint) {
+    knowPrice(60_000);
+    const { script } = taprootPayment();
+    const input = own(script, { index: 1, witnessUtxo: { script, amount: coin } });
+    const buyer = { ...foreign(0), witnessUtxo: { script: foreignScript, amount: price + 1_000n } };
+    mocks.scan.mockImplementation((outpoint: string) =>
+      Promise.resolve(outpoint === `${txidNamed(txid)}:1` ? inscribed : cleanScan)
+    );
+    serveCoins([input, buyer]);
+    const outputs = [
+      { script: foreignScript, amount: coin },
+      { script: ownScript, amount: price },
+    ];
+    openRequest({ inputs: [], hex: bytesToHex(psbtOf([input, buyer], outputs).toPSBT()) });
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+    return shortenIdentifier(addressOf(foreignScript, 'mainnet'));
+  }
+
+  it.each<[bigint, string, bigint, string]>([
+    [999_999n, '999 999 sats ($600.00)', 1_000_000n, '0.01000000 BTC ($600.00)'],
+    [1_000_000n, '0.01000000 BTC ($600.00)', 999_999n, '999 999 sats ($600.00)'],
+    [5_000n, '5 000 sats ($3.00)', 468_402_609n, '4.68402609 BTC ($281,041.57)'],
+  ])('a coin of %s sats is %s beside a price of %s sats, which is %s', async (...sale) => {
+    const [coin, coinText, price, priceText] = sale;
+    const taker = await openSaleFor(coin, price);
+    expect(statements().map(text => text?.replaceAll(nbsp, ' '))).toEqual([
+      `I give away ${name} and the ${coinText} it sits on to ${taker} for ${priceText}.`,
+    ]);
+    const [transfer] = textOf(SendCryptoAssetSelectors.PsbtTransfer);
+    const [receive] = textOf(SendCryptoAssetSelectors.PsbtReceive);
+    expect(transfer).toContain(`Bitcoin${coinText}bc1p`);
+    expect(receive).toContain(`Bitcoin${priceText}bc1q`);
+  });
+
+  it('keeps every digit above 2^53', async () => {
+    // Only the request says what the coin holds.
+    const [script, value] = [taprootPayment().script, 2n ** 53n + 1n];
+    const input = own(script, { index: 1, witnessUtxo: { script, amount: value } });
+    openTyped({ inputs: [input], outputs: [{ script: foreignScript, amount: value }] });
+    await screen.findByRole('checkbox', { name: feeConsent });
+    const text = '90 071 992.54740993 BTC';
+    expect(textOf(SendCryptoAssetSelectors.PsbtTransfer)[0]).toContain(`Bitcoin${text}bc1p`);
+    expect(amountsOfInputsAndOutputs()).toEqual([text, text]);
+  });
+
+  it('keeps every digit of a fee above 2^53', async () => {
+    const { script } = taprootPayment();
+    const inputs = [1, 2].map(index =>
+      own(script, { index, witnessUtxo: { script, amount: 2n ** 53n - 1n } })
+    );
+    serveCoins(inputs);
+    openTyped({ inputs, outputs: [{ script: ownScript, amount: 1_001n }] });
+    await waitFor(() =>
+      expect(feeRow()?.replaceAll(nbsp, ' ')).toBe('Transaction fee180 143 985.09480981 BTC')
+    );
+  });
+
+  const single = { ...paymentInput, sighashType: SINGLE_ANYONECANPAY };
+  const rich = own(taprootPayment().script, {
+    index: 1,
+    witnessUtxo: { script: taprootPayment().script, amount: 65_000n },
+  });
+  const descriptor = `wsh(multi(1,${bytesToHex(foreignKey.publicKey)},${segwitAccount.publicExtendedKey}/0/0))`;
+  it.each<[string, Omit<Signing, 'outputs'>, Partial<Request>, string]>([
+    ['a fixed transaction', { inputs: [paymentInput] }, {}, 'Transaction fee2 000 sats ($1.19)'],
+    [
+      'one protected output',
+      { inputs: [single] },
+      {},
+      'Only this output is protected: 2 000 sats ($1.19) to ',
+    ],
+    [
+      'a protected output per card',
+      { inputs: [single, { ...ordinalsInput, sighashType: SINGLE_ANYONECANPAY }] },
+      {},
+      'Protected output: 2 000 sats ($1.19) to ',
+    ],
+    [
+      'a coin with its own rules',
+      { inputs: [policyInput] },
+      {},
+      'You also sign for 5 000 sats ($2.96) held at ',
+    ],
+    [
+      'such a coin that is left out',
+      { inputs: [paymentInput, { ...policyInput, txid: foreignTxid }], signAtIndex: [0] },
+      {},
+      'This transaction also spends 5 000 sats ($2.96) held at ',
+    ],
+    [
+      'a very high fee',
+      { inputs: [rich] },
+      {},
+      'The fee is very high: 62 000 sats ($36.75). The current fee rate could not be read.',
+    ],
+    [
+      'a policy, what leaves it',
+      { inputs: [policyInput] },
+      { descriptor },
+      'Amount leaving policyTotal5 000 sats ($2.96)',
+    ],
+    ['a policy, who is paid', { inputs: [policyInput] }, { descriptor }, '2 000 sats ($1.19)'],
+  ])('is never in BTC: %s', async (_, { inputs, signAtIndex }, more, text) => {
+    knowPrice(59_273);
+    mocks.feeRates.mockRejectedValue(new Error('no answer'));
+    serveCoins(inputs);
+    const hex = bytesToHex(psbtOf(inputs, [back, away]).toPSBT());
+    openRequest({ inputs, hex, signAtIndex, allowed: everyType, ...more });
+    await waitFor(() => expect(document.body.textContent?.replaceAll(nbsp, ' ')).toContain(text));
+    expect(amountsOfInputsAndOutputs()).not.toEqual([]);
+    expect(document.body.textContent).not.toMatch(/BTC/u);
+  });
+
+  it('is never in BTC: a fee only the request names', async () => {
+    knowPrice(59_273);
+    openTyped({ inputs: [ordinalsInput], outputs: [away] });
+    await screen.findByRole('checkbox', { name: feeConsent });
+    expect(textOf(SendCryptoAssetSelectors.PsbtFeeNamed)).toEqual([
+      'Fee according to the request: 4 000 sats ($2.37)',
+    ]);
+    expect(document.body.textContent).not.toMatch(/BTC/u);
   });
 });
