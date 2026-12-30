@@ -23,6 +23,7 @@ import { createKeptBids } from '@shared/cat21/kept-bids';
 import { SEND_PORT } from '@shared/cat21/send-messages';
 import type { SendOrder } from '@shared/cat21/send-order';
 import { logger } from '@shared/logger';
+import { removeLinesOfAnotherForm } from '@shared/logger-storage';
 import { CONTENT_SCRIPT_PORT } from '@shared/message-types';
 // HACK -- Cat21: see readPersistedRoot.
 import { unlockedSession } from '@shared/storage/goes-with-wallet';
@@ -186,6 +187,10 @@ chrome.runtime.onInstalled.addListener(async details => {
     });
   }
 });
+
+/* HACK -- Cat21: at every start of this worker. An update of the extension ends the old worker
+   and starts the new one, also when no window is open. */
+void removeLinesOfAnotherForm();
 
 initContextMenuActions();
 warnUsersAboutDevToolsDangers();

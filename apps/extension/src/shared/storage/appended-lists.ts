@@ -15,16 +15,18 @@ async function inTurn<T>(step: () => Promise<T>): Promise<T> {
 
 /**
  * Adds to a list. A window that heard its wallet is not the stored one any more adds
- * nothing. The state itself is not read for each line.
+ * nothing. The state itself is not read for each line. A change that gives `null` leaves the
+ * list as it is, and nothing is written.
  */
 export function changeList(
   key: typeof LOGS_KEY | typeof ANALYTICS_QUEUE_KEY,
-  change: (list: unknown) => unknown[]
+  change: (list: unknown) => unknown[] | null
 ): Promise<void> {
   return inTurn(async () => {
     const stored = await chrome.storage.local.get(key);
     if (hasLostWallet()) return;
-    await chrome.storage.local.set({ [key]: change(stored[key]) });
+    const list = change(stored[key]);
+    if (list) await chrome.storage.local.set({ [key]: list });
   });
 }
 

@@ -16,6 +16,7 @@ import { z } from 'zod';
 
 import { SendRefusedError } from './cat21/send-refusals';
 import { logger } from './logger';
+import { removeLinesOfAnotherForm } from './logger-storage';
 import { ServerRefusedError } from './server-guard';
 import { StoredWalletError } from './storage/wallet-of-window';
 
@@ -336,6 +337,36 @@ describe('the stored lines', () => {
     );
     said.mockRestore();
     expect(await stored({ status: 502 })).toEqual({ status: 502 });
+  });
+
+  it.each<[string, unknown, unknown]>([
+    ['all have the form', [own, bare], [own, bare]],
+    ['there are none', [], []],
+    ['no line was ever stored', undefined, undefined],
+  ])('are not written again when looked through and %s', async (_, logs, after) => {
+    browser = browserStorage({ local: logs === undefined ? {} : { logs } });
+    vi.stubGlobal('chrome', { ...chrome, storage: browser.chromeStorage });
+    await removeLinesOfAnotherForm();
+    expect(browser.local.all().logs).toEqual(after);
+    expect(browser.local.writes).toEqual([]);
+  });
+
+  it('are looked through without losing the one that is written meanwhile', async () => {
+    openStorage([Object.values(others)[0], own]);
+    // Both have asked for the storage before either has its answer.
+    const reads: (() => void)[] = [];
+    browser.local.before.set('get', () => new Promise(resolve => reads.push(() => resolve())));
+    const looked = removeLinesOfAnotherForm();
+    logger.error('A step failed', { status: 502 });
+    await vi.waitFor(() => expect(reads).toHaveLength(1));
+    browser.local.before.delete('get');
+    reads[0]?.();
+    await looked;
+    await vi.waitFor(() => expect(browser.local.all().logs).toHaveLength(2));
+    expect(storedLines(browser.local.all().logs)).toEqual([
+      ['error', 'A step failed', { status: 502 }],
+      own.slice(1),
+    ]);
   });
 
   it('begin anew when what is stored is no list', async () => {
