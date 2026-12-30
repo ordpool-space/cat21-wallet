@@ -17,16 +17,9 @@ export function AvailableBalance({
   balanceTooltipLabel = 'Amount that is immediately available for use after taking into account any pending transactions or holds placed on your account by the protocol.',
 }: AvailableBalanceProps) {
   return (
-    /* HACK -- Cat21: the balance has its value in dollars beside it. If both do not fit on one
-       line, the label stays whole and the balance breaks, aligned right, with a gap. Upstream:
     <Flex alignItems="center" justifyContent="space-between">
       <HStack gap="space.01">
         <styled.span color="ink.text-subdued" textStyle="caption.01">
-      <styled.span color="ink.text-subdued" mr="space.02" textStyle="caption.01">
-    */
-    <Flex alignItems="center" gap="space.02" justifyContent="space-between">
-      <HStack flexShrink={0} gap="space.01">
-        <styled.span color="ink.text-subdued" textStyle="caption.01" whiteSpace="nowrap">
           Available balance
         </styled.span>
         <BasicTooltip asChild label={balanceTooltipLabel} side="top">
@@ -35,7 +28,7 @@ export function AvailableBalance({
           </Box>
         </BasicTooltip>
       </HStack>
-      <styled.span color="ink.text-subdued" mr="space.02" textAlign="right" textStyle="caption.01">
+      <styled.span color="ink.text-subdued" mr="space.02" textStyle="caption.01">
         <PrivateTextLayout isPrivate={isPrivate}>{balance}</PrivateTextLayout>
       </styled.span>
     </Flex>
