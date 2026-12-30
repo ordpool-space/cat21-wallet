@@ -23,7 +23,7 @@ import { TokenOverview } from './components/token-overview';
 interface TokenDetailsLayoutProps {
   icon: ReactNode;
   title: string;
-  symbol: string;
+  // HACK -- Cat21: an amount has its unit. Upstream: symbol: string;
   receivePath: string;
   availableBalance: Money;
   // HACK -- Cat21: null without a price. Upstream: fiatBalance: Money;
@@ -49,7 +49,6 @@ interface TokenDetailsLayoutProps {
 export function TokenDetailsLayout({
   icon,
   title,
-  symbol,
   receivePath,
   availableBalance,
   fiatBalance,
@@ -70,7 +69,7 @@ export function TokenDetailsLayout({
         <TokenOverview
           icon={icon}
           availableBalance={availableBalance}
-          symbol={symbol}
+          // HACK -- Cat21: upstream: symbol={symbol}
           fiatBalance={fiatBalance}
           actions={<TokenDetailsActionsRow receivePath={receivePath} />}
         />

@@ -3,7 +3,9 @@ import { HStack, styled } from 'leather-styles/jsx';
 
 import type { Money } from '@leather.io/models';
 
-import { satsOf, useAmountText } from '../hooks/use-amount-text';
+import { satsOf } from '@app/common/currency-formatter';
+
+import { useAmountText } from '../hooks/use-amount-text';
 import { PsbtRequestDetailsSectionLayout } from './psbt-request-details-section.layout';
 
 interface PsbtRequestFeeProps {

@@ -52,7 +52,9 @@ export function btcMinimumSpendValidator() {
     .number()
     .typeError(FormErrorMessages.MustBeNumber)
     .test({
-      message: `Minimum is ${satToBtc(minSpendAmountInSats)}`,
+      // HACK -- Cat21: in the unit of the field. Upstream:
+      // message: `Minimum is ${satToBtc(minSpendAmountInSats)}`,
+      message: `Minimum is ${satToBtc(minSpendAmountInSats)} BTC`,
       test(value) {
         if (!value) return false;
         const desiredSpend = btcToSat(value);

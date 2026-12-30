@@ -13,6 +13,7 @@ import { isError } from '@leather.io/utils';
 import { RouteUrls } from '@shared/route-urls';
 import { closeWindow } from '@shared/utils';
 
+import { satsOf } from '@app/common/currency-formatter';
 import { SignPsbtArgs } from '@app/common/psbt/requests';
 // HACK -- Cat21: an earlier transaction may have been sent.
 import { EarlierTryNotice } from '@app/components/earlier-try-notice';
@@ -35,7 +36,6 @@ import { useCurrentAccountNativeSegwitIndexZeroPayer } from '@app/store/accounts
 import { useCurrentAccountTaprootIndexZeroPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
 
 import * as Psbt from './components';
-import { satsOf } from './hooks/use-amount-text';
 import { useDescriptorPsbtDetails } from './hooks/use-descriptor-psbt-details';
 import { useIsInDescriptor } from './hooks/use-is-in-descriptor';
 import { usePsbtDetails } from './hooks/use-psbt-details';

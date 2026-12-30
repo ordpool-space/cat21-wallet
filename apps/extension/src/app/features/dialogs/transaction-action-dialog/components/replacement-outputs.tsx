@@ -1,8 +1,9 @@
 import { useFormikContext } from 'formik';
 import { HStack, Stack } from 'leather-styles/jsx';
-import { formatSatAmount } from 'ordpool-sdk/core';
 
 import { AddressDisplayer, Caption } from '@leather.io/ui';
+
+import { useAmountText } from '@app/features/psbt-signer/hooks/use-amount-text';
 
 import type { ReplacementQuote } from '../hooks/cat21-rbf-fee';
 import type { OriginalOutput } from '../hooks/original-transaction';
@@ -29,6 +30,7 @@ export function ReplacementOutputs({
 }: ReplacementOutputsProps) {
   const { values } = useFormikContext<{ feeRate: string }>();
   const { feeSats } = quoteFee(values.feeRate);
+  const amountText = useAmountText();
 
   function satsOf(position: number, valueSats: number): number | null {
     if (position < outputs.length - 1) return valueSats;
@@ -43,7 +45,9 @@ export function ReplacementOutputs({
           <Stack key={position} gap="space.01" data-testid="increase-fee-output">
             <HStack justifyContent="space-between">
               <Caption>{position < outputs.length - 1 ? 'To' : 'Back to you'}</Caption>
-              {sats !== null && <Caption color="ink.text-primary">{formatSatAmount(sats)}</Caption>}
+              {sats !== null && (
+                <Caption color="ink.text-primary">{amountText(BigInt(sats))}</Caption>
+              )}
             </HStack>
             {address !== null && <AddressDisplayer address={address} />}
             {isMint && position === 0 && <Caption>Mints a cat</Caption>}
