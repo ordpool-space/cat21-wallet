@@ -60,7 +60,11 @@ export function Home({ isBackground }: HomeProps) {
       animation={shouldAnimate ? 'fadein' : undefined}
       animationDuration={shouldAnimate ? '500ms' : undefined}
     >
+      {/* HACK -- Cat21: closer together, so that Home with a line of dollars below each balance
+          still fits on a small screen. Upstream:
       <Flex px={['space.05', 0]} pb="space.05" gap="space.05" direction="column">
+      */}
+      <Flex px={['space.05', 0]} pb="space.04" gap="space.04" direction="column">
         {/* HACK -- Cat21: the request to check this account's spending limits. */}
         <AgentLimitsNotice accountKey={accountIdToSliceKey(accountId)} opensLimits />
         <AccountCard />

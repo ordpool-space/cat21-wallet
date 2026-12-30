@@ -13,12 +13,21 @@ import { AccountCard } from './account-card';
 /* The total balance on Home with the real setting. The balance is given in the shape the page's
    hook returns. */
 
-const total = { cents: 0 };
+const total = { sats: 0 };
 
 vi.mock('../use-home-page-state', () => ({
   useHomePageState: () => ({
-    totalBalance: { state: 'success', value: createMoney(total.cents, 'USD') },
-    availableBalance: { state: 'success', value: { state: 'known', value: createMoney(0, 'USD') } },
+    totalBalance: {
+      state: 'success',
+      value: { btc: createMoney(total.sats, 'BTC'), quote: createMoney(total.sats, 'USD') },
+    },
+    availableBalance: {
+      state: 'success',
+      value: {
+        state: 'known',
+        value: { btc: createMoney(0, 'BTC'), quote: createMoney(0, 'USD') },
+      },
+    },
     balanceRetry: { isRetrying: false, retry: vi.fn() },
     isPrivateMode: useIsPrivateMode(),
     togglePrivateMode: vi.fn(),
@@ -33,8 +42,8 @@ vi.mock('@app/common/hooks/use-media-query', () => ({ useViewportMinWidth: () =>
 afterEach(cleanup);
 
 /** The total balance as it is drawn; its color is one of its classes. */
-function drawnTotal(cents: number, { isHidden }: { isHidden: boolean }) {
-  total.cents = cents;
+function drawnTotal(sats: number, { isHidden }: { isHidden: boolean }) {
+  total.sats = sats;
   render(
     <WalletSettings store={settingsWith({ isHidden })}>
       <AccountCard />

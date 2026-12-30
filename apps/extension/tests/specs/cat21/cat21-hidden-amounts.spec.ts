@@ -117,7 +117,7 @@ async function dollarsIn(place: Locator) {
 
 /** The dollars Home names for the whole account. */
 async function dollarsOnHome(page: Page) {
-  return dollarsIn(page.getByTestId(SharedComponentsSelectors.AccountCardBalanceText));
+  return dollarsIn(page.getByTestId(SharedComponentsSelectors.AccountCardBalanceDollars));
 }
 
 /**
@@ -175,18 +175,18 @@ test('Home, the accounts, the page of bitcoin and a send hide the balance', asyn
     const balance = { amounts, named, isHidden };
     await capture(page, { name: 'hide-amounts-home', places: home, height: 760 }, balance);
 
-    // The list names each account in dollars alone.
+    // The list names each account in bitcoin, with the dollars below.
     await page.getByTestId(SettingsSelectors.SigningAccountCard).click();
     const account = page.getByTestId(
       SettingsSelectors.SwitchAccountItemIndex.replace('[index]', '0')
     );
     if (!isHidden) accountDollars = await dollarsIn(account);
-    await expect(account).toContainText(isHidden ? '***' : '$', requestReady);
-    // Shown, the item has to name exactly these dollars; hidden, no amount is on the page.
+    await expect(account).toContainText(isHidden ? '***' : '0.05100000 BTC', requestReady);
+    // Shown, the item has to name exactly these amounts; hidden, no amount is on the page.
     await capture(
       page,
       { name: 'hide-amounts-accounts', places: [account], height: 760 },
-      { ...balance, amounts: isHidden ? amounts : [accountDollars] }
+      { ...balance, amounts: isHidden ? amounts : ['0.051', accountDollars] }
     );
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);

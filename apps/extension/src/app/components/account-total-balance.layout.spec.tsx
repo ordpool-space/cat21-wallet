@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -48,11 +48,14 @@ describe('AccountTotalBalance', () => {
   it('shows the total once it is read', () => {
     render(
       <AccountTotalBalanceLayout
-        balance={{ state: 'known', value: createMoney(12345, 'USD') }}
+        balance={{
+          state: 'known',
+          value: { btc: createMoney(120_000, 'BTC'), quote: createMoney(12_345, 'USD') },
+        }}
         isCurrent={false}
       />
     );
-    expect(screen.getByTestId('account-total-balance').textContent).toContain('123.45');
+    expect(screen.getByTestId('account-total-balance').textContent).toBe('120\u00a0000\u00a0sats');
   });
 });
 
@@ -71,6 +74,27 @@ describe('AccountTotalBalanceLayout: a still reads whole', () => {
 });
 
 describe('AccountTotalBalanceLayout: bitcoin first, dollars below', () => {
-  it.todo('has the amount in bitcoin, and below it its value in dollars');
-  it.todo('keeps the line of the dollars, empty, in every state without dollars');
+  const btc = createMoney(120_000, 'BTC');
+  function linesOf(balance: ComponentProps<typeof AccountTotalBalanceLayout>['balance']) {
+    const { container } = render(<AccountTotalBalanceLayout balance={balance} isCurrent />);
+    const lines = [...(container.firstElementChild?.children ?? [])];
+    expect(lines[1]).toBe(screen.getByTestId('account-total-balance-dollars'));
+    const texts = lines.map(line => line.textContent);
+    cleanup();
+    return texts;
+  }
+
+  it('has the amount in bitcoin, and below it its value in dollars', () => {
+    const value = { btc, quote: createMoney(12_345, 'USD') };
+    expect(linesOf({ state: 'known', value })).toEqual(['120\u00a0000\u00a0sats', '$123.45']);
+  });
+
+  it('keeps the line of the dollars, empty, in every state without dollars', () => {
+    expect(linesOf({ state: 'known', value: { btc, quote: null } })).toEqual([
+      '120\u00a0000\u00a0sats',
+      '',
+    ]);
+    expect(linesOf({ state: 'loading' })).toEqual(['Scanning addresses', '']);
+    expect(linesOf({ state: 'error' })).toEqual(['Balance unknown', '']);
+  });
 });

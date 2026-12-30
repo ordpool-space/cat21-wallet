@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createMarketData, createMarketPair } from '@leather.io/models';
 import { createBtcBalance, createMoney } from '@leather.io/utils';
 
 import type { PlainSendCoins } from '@app/features/plain-send-coins/plain-send-coins.types';
@@ -30,7 +31,8 @@ const reads = vi.hoisted(() => {
     accountCoinSet: object;
     paymentCoinSet: object;
     coins: object;
-  } = { balance: {}, accountCoinSet: {}, paymentCoinSet: {}, coins: {} };
+    price: object | null;
+  } = { balance: {}, accountCoinSet: {}, paymentCoinSet: {}, coins: {}, price: null };
   return stub;
 });
 
@@ -48,6 +50,9 @@ vi.mock('@app/query/bitcoin/balance/btc-balance.hooks', () => ({
 vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
   useCurrentUtxos: () => ({ coinState: reads.accountCoinSet }),
   useCurrentNativeSegwitUtxos: () => ({ coinState: reads.paymentCoinSet }),
+}));
+vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
+  useBtcPrice: () => ({ isLoading: false, price: reads.price }),
 }));
 
 afterEach(cleanup);
@@ -89,7 +94,7 @@ function failedRead(errorMessage: string, isRetrying = false) {
 function renderLabel(view: ReturnType<typeof activeSendBalanceView>) {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ActiveSendBalanceLabel view={view} />
+      <ActiveSendBalanceLabel dollars={null} view={view} />
       <ActiveSendBalanceNoticeLayout view={view} />
     </QueryClientProvider>
   );
@@ -195,5 +200,32 @@ describe('the active account in the recipient list', () => {
     reads.paymentCoinSet = known;
     render(<ActiveAccountSendBalance />);
     expect(screen.getByTestId('active-send-balance').textContent).toMatch(/^50\s000\ssats$/u);
+  });
+
+  it('has the value of what it can pay in dollars below, and an empty line without a price', () => {
+    reads.balance = knownBalance;
+    reads.accountCoinSet = known;
+    reads.paymentCoinSet = known;
+    reads.coins = coins();
+    reads.price = createMarketData(createMarketPair('BTC', 'USD'), createMoney(5_927_300, 'USD'));
+    render(<ActiveAccountSendBalance />);
+    expect(screen.getByTestId('active-send-balance').textContent).toMatch(/^50\s000\ssats$/u);
+    expect(screen.getByTestId('active-send-balance-dollars').textContent).toBe('$29.64');
+    cleanup();
+    reads.price = null;
+    render(<ActiveAccountSendBalance />);
+    expect(screen.getByTestId('active-send-balance').textContent).toMatch(/^50\s000\ssats$/u);
+    expect(screen.getByTestId('active-send-balance-dollars').textContent).toBe('');
+  });
+
+  it('has no dollars beside an amount that is not known', () => {
+    reads.balance = failedRead('utxos: HTTP 503');
+    reads.accountCoinSet = known;
+    reads.paymentCoinSet = known;
+    reads.coins = coins();
+    reads.price = createMarketData(createMarketPair('BTC', 'USD'), createMoney(5_927_300, 'USD'));
+    render(<ActiveAccountSendBalance />);
+    expect(screen.getByTestId('active-send-balance-failed').textContent).toBe('Balance unknown');
+    expect(screen.getByTestId('active-send-balance-dollars').textContent).toBe('');
   });
 });

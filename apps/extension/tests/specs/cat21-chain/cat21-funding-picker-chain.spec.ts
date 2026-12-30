@@ -211,7 +211,7 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
 
     // Home prices it at the one rate the wallet has, the fixture's ordpool price.
     await page.goto(`chrome-extension://${extensionId}/index.html#/`);
-    const balance = page.getByTestId(SharedComponentsSelectors.AccountCardBalanceText).first();
+    const balance = page.getByTestId(SharedComponentsSelectors.AccountCardBalanceDollars).first();
     const expected = usdAtFixturePrice(100_000).toLocaleString('en-US', {
       style: 'currency',
       currency: 'USD',

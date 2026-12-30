@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { Money } from '@leather.io/models';
 import { createMoney } from '@leather.io/utils';
 
 import { AccountCard } from './account-card';
@@ -25,7 +26,13 @@ const state = vi.hoisted(() => {
 vi.mock('../use-home-page-state', () => ({
   useHomePageState: () => ({
     totalBalance: state.totalBalance,
-    availableBalance: { state: 'success', value: { state: 'known', value: createMoney(0, 'USD') } },
+    availableBalance: {
+      state: 'success',
+      value: {
+        state: 'known',
+        value: { btc: createMoney(0, 'BTC'), quote: createMoney(0, 'USD') },
+      },
+    },
     balanceRetry: { isRetrying: false, retry: state.retry },
     isPrivateMode: false,
     togglePrivateMode: () => undefined,
@@ -64,14 +71,32 @@ describe('AccountCard: Total balance', () => {
   });
 
   it('known: the amount', () => {
-    state.totalBalance = { state: 'success', value: createMoney(73_176, 'USD') };
+    state.totalBalance = {
+      state: 'success',
+      value: { btc: createMoney(1_540_000, 'BTC'), quote: createMoney(73_176, 'USD') },
+    };
     render(<AccountCard />);
-    expect(screen.getAllByTestId(prefix)[0]?.textContent).toBe('$731.76');
+    expect(screen.getAllByTestId(prefix)[0]?.textContent).toBe('0.01540000\u00a0BTC');
     expect(screen.queryByTestId(`${prefix}-unknown`)).toBeNull();
   });
 });
 
 describe('AccountCard: bitcoin first, dollars below', () => {
-  it.todo('has the amount in bitcoin, and below it its value in dollars');
-  it.todo('keeps the line of the dollars, empty, without a price');
+  function linesOf(quote: Money | null) {
+    const value = { btc: createMoney(1_540_000, 'BTC'), quote };
+    state.totalBalance = { state: 'success', value };
+    render(<AccountCard />);
+    const amount = screen.getByTestId(prefix);
+    const dollars = screen.getByTestId(SharedComponentsSelectors.AccountCardBalanceDollars);
+    expect(amount.nextElementSibling).toBe(dollars);
+    return [amount.textContent, dollars.textContent];
+  }
+
+  it('has the amount in bitcoin, and below it its value in dollars', () => {
+    expect(linesOf(createMoney(73_176, 'USD'))).toEqual(['0.01540000\u00a0BTC', '$731.76']);
+  });
+
+  it('keeps the line of the dollars, empty, without a price', () => {
+    expect(linesOf(null)).toEqual(['0.01540000\u00a0BTC', '']);
+  });
 });
