@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { ActivitySelectors } from '@tests/selectors/activity.selectors';
 import { useFormikContext } from 'formik';
 import { Stack } from 'leather-styles/jsx';
-import { NBSP, formatSats } from 'ordpool-sdk/core';
+import { formatSatAmount } from 'ordpool-sdk/core';
 
 import { Caption, Input } from '@leather.io/ui';
 
@@ -16,10 +16,6 @@ const heldBackMessages: Record<HeldBack, string> = {
   'evicts-more':
     'Another transaction spends this one now, and raising the fee would replace it too. Check the list and try again.',
 };
-
-function inSats(sats: number): string {
-  return `${formatSats(sats)}${NBSP}sats`;
-}
 
 interface ReplacementFeeProps {
   /** The fee the replacement pays at a typed rate: the answer the signature uses. */
@@ -74,7 +70,7 @@ interface ReplacementFeeResultProps extends ReplacementFeeProps {
   heldBack: HeldBack | null;
 }
 
-/** What Submit does: the fee in sats the replacement pays, or why it signs nothing. */
+/** What Submit does: the fee the replacement pays, or why it signs nothing. */
 export function ReplacementFeeResult({
   originalFeeSats,
   quoteFee,
@@ -92,7 +88,7 @@ export function ReplacementFeeResult({
       {error !== null ? <ErrorLabel data-testid="increase-fee-error">{error}</ErrorLabel> : null}
       {feeSats !== null ? (
         <Caption data-testid="increase-fee-new-fee">
-          New fee: {inSats(feeSats)} (before: {inSats(originalFeeSats)})
+          New fee: {formatSatAmount(feeSats)} (before: {formatSatAmount(originalFeeSats)})
         </Caption>
       ) : null}
     </Stack>
