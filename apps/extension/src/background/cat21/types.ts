@@ -22,6 +22,7 @@
  */
 import type {
   AssetConsentFacts,
+  AssetConsentRequest,
   AssetSpendNotPermittedErrorJson,
   CatUtxoAsset,
   CatUtxoContent,
@@ -267,6 +268,13 @@ interface Cat21CatUtxoRefusal {
   unknownCause: CatUtxoUnknownCause | null;
 }
 
+type Cat21AnotherCoinNeeded = Pick<
+  AssetConsentRequest,
+  'outpoint' | 'items' | 'moreRareSats' | 'unchecked'
+> & {
+  message: string;
+};
+
 /**
  * The busy API took nothing: the node never received the transaction, so
  * sending it again after `retryAfterSeconds` is safe (the SDK's
@@ -321,9 +329,19 @@ export interface Cat21RpcDenied {
    * Set on every refusal that carries a confirmation request (a cat coin's
    * transfer or accept, a mint's landing): the request a person sees in the
    * dialog, word for word, with the refusal's code and sentence
-   * (`assetConsentFactsOf`). An agent never confirms; it reports.
+   * (`assetConsentFactsOf`). An agent never confirms; it reports. A request that nobody
+   * can confirm is no such request: its refusal carries `anotherCoinNeeded` instead.
    */
   consentFacts?: AssetConsentFacts;
+  /**
+   * Set when a mint that a person approves reaches a paying coin whose assets nobody can
+   * list in full: no confirmation lifts that, another coin has to pay. `message` is the
+   * sentence of the dialog. `items` are the named assets that leave, `moreRareSats` lists
+   * the rare sats the scan named, of which some may leave, and `unchecked` is set for a
+   * coin that could not be read. An autonomous mint stops at the choice of the coin
+   * (`funding`, `assetSpendNotPermitted`) and never carries this.
+   */
+  anotherCoinNeeded?: Cat21AnotherCoinNeeded;
   /**
    * The SDK's text for an agent, where it is not the sentence in `detail`.
    * `answerForAgent` puts it in place of that sentence; it never leaves the wallet as
