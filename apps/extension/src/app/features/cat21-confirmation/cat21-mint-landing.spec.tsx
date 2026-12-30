@@ -5,6 +5,7 @@ import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { isBefore } from '@tests/unit/document-order';
+import { mainnetIndexes, ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import {
   type AssetConsent,
   type AssetConsentItem,
@@ -32,6 +33,7 @@ import {
 } from 'ordpool-sdk/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { classifyOutpointAt } from '@app/features/plain-send-coins/classify-coin';
 import { simulateFundingPreview } from '@app/pages/cat21-confirm/simulate-funding-preview';
 import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 import type { Cat21MintIntent } from '@background/cat21/types';
@@ -1199,7 +1201,7 @@ describe('what leaves from elsewhere on the funding coin', () => {
     expect(approve().hasAttribute('disabled')).toBe(true);
   });
 
-  it('more rare sats than the scan lists, and some leave: no box, the coin reads as one nobody could read, Approve held', async () => {
+  it('more rare sats than the scan lists, and some leave: no box, the sentence says so, Approve held', async () => {
     const answer: UtxoClassification = {
       verdict: 'has-assets',
       assets: {
@@ -1216,8 +1218,8 @@ describe('what leaves from elsewhere on the funding coin', () => {
     );
     const landing = landingOrThrow(state);
     expect(landing.requests).toEqual([]);
-    expect(landing.refusal).toBe(
-      'This coin could not be read, so it cannot be moved safely. Try again.'
+    expect(landing.refusal?.replaceAll(NBSP, ' ')).toBe(
+      'The coin paying for this mint carries more than 1 rare sat, some of which can leave your wallet with this transaction. Pick another coin.'
     );
     render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
     expect(boxes()).toHaveLength(0);
@@ -1351,5 +1353,257 @@ describe('what leaves from elsewhere on the funding coin', () => {
       ],
     ]);
     expect(shortenedIdsOf(landing)).toEqual([DD_ID]);
+  });
+});
+
+describe('a coin that carries more rare sats than the scan lists', () => {
+  const SEVEN_ID = parseCatId('77'.repeat(32));
+  const AA_ID = normalizeInscriptionId(`${'aa'.repeat(32)}i0`);
+  const UNREAD = 'This coin could not be read, so it cannot be moved safely. Try again.';
+  const SOME_LEAVE =
+    'some of which can leave your wallet with this transaction. Pick another coin.';
+
+  const CAT_IN_THE_FEE: CatUtxoAsset = {
+    kind: 'cat',
+    catId: SEVEN_ID,
+    number: 7,
+    satpoint: `${PLACED_COIN_OUTPOINT}:99900`,
+    sat: null,
+  };
+  const INSCRIPTION_ON_FIRST_SAT: CatUtxoAsset = {
+    kind: 'inscription',
+    inscriptionId: AA_ID,
+    number: 9,
+    satpoint: `${PLACED_COIN_OUTPOINT}:0`,
+    sat: null,
+  };
+  /** As many as the scan lists, none of them on the first sat, where the new cat goes. */
+  const LISTED: RareSatOnCoin[] = Array.from({ length: 1_000 }, (_, i) => ({
+    sat: String((i + 2) * 5_000_000_000),
+    offset: i + 1,
+    block: i + 2,
+    kind: 'uncommon',
+  }));
+
+  /** The scan read the coin to the end and names `assets`; of its rare sats it lists a part, or none. */
+  function manyRareSats(assets: CatUtxoAsset[], rareSats = LISTED): UtxoClassification {
+    return {
+      verdict: 'has-assets',
+      assets: {
+        ...NAMED_INSCRIPTION.assets,
+        inscriptionIds: assets.flatMap(a => (a.kind === 'inscription' ? [a.inscriptionId] : [])),
+        catIds: assets.flatMap(a => (a.kind === 'cat' ? [a.catId] : [])),
+        cats: assets.flatMap(a =>
+          a.kind === 'cat' ? [{ catId: a.catId, number: a.number, sat: null }] : []
+        ),
+        rareSat: { sat: '10000000000', block: 2, rarity: 'uncommon' },
+        rareSats,
+        moreRareSats: rareSats.length > 0,
+      },
+    };
+  }
+
+  function manyRareSatsDeps(assets: CatUtxoAsset[], rareSats = LISTED) {
+    return previewDeps(
+      placedPort({ [PLACED_COIN_OUTPOINT]: assets }),
+      [PLACED_COIN, CLEAN_COIN],
+      outpoint => (outpoint === PLACED_COIN_OUTPOINT ? manyRareSats(assets, rareSats) : 'clean')
+    );
+  }
+
+  /** The person picks the coin; it pays no other way. */
+  async function pickedPreview(deps: Cat21RpcDeps, recipient = OTHER_ADDR) {
+    const first = await preview(recipient, deps);
+    return simulateFundingPreview(
+      mintTo(recipient),
+      deps,
+      candidateAt(first, PLACED_COIN_OUTPOINT)
+    );
+  }
+
+  /** What the coin's card says about confirming it. */
+  function lineOnCard(outpoint: string) {
+    const card = screen
+      .getAllByTestId('cat21-funding-picker-row')
+      .find(row => row.getAttribute('data-outpoint') === outpoint);
+    if (!card) throw new Error(`no card for ${outpoint}`);
+    const line = card.querySelector('[data-testid="cat21-funding-picker-landing-refusal"]');
+    return line?.textContent ?? null;
+  }
+
+  const contents: [string, CatUtxoAsset[], string][] = [
+    ['nothing else', [], ''],
+    [
+      'a cat that leaves',
+      [CAT_IN_THE_FEE],
+      'Cat #7, which leaves your wallet with this transaction, and ',
+    ],
+    [
+      'an inscription on the sat of the new cat',
+      [INSCRIPTION_ON_FIRST_SAT],
+      'Inscription aaaaaaaa…aaaaaai0 on the sat the new cat goes onto, and ',
+    ],
+  ];
+  it.each(
+    contents.flatMap(([name, assets, carries]) => [
+      {
+        name,
+        assets,
+        carries,
+        how: 'more than are listed',
+        count: 'more than 1 000 rare sats',
+        rareSats: LISTED,
+      },
+      { name, assets, carries, how: 'none is listed', count: 'rare sats', rareSats: [] },
+    ])
+  )(
+    '$name, $how: told as it is, no box, Approve held, another coin to pick',
+    async ({ assets, carries, count, rareSats }) => {
+      const state = await pickedPreview(manyRareSatsDeps(assets, rareSats));
+      const sentence = `The coin paying for this mint carries ${carries}${count}, ${SOME_LEAVE}`;
+      expect(landingOrThrow(state).requests).toEqual([]);
+      expect(isPreviewOpen(state)).toBe(false);
+      render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
+      const reason = screen.getByTestId('cat21-funding-notice-reason').textContent ?? '';
+      expect(reason.replaceAll(NBSP, ' ')).toBe(sentence);
+      expect(boxes()).toHaveLength(0);
+      expect(approve().hasAttribute('disabled')).toBe(true);
+      expect(lineOnCard(PLACED_COIN_OUTPOINT)).toBeNull();
+      expect(document.body.textContent).not.toMatch(/below to use this coin|could not be read/u);
+      expect(candidateAt(state, CLEAN_COIN_OUTPOINT).bucket).toBe('clean');
+    }
+  );
+
+  it('to the wallet’s own address the same: the miner may still get some', async () => {
+    const state = await pickedPreview(manyRareSatsDeps([]), ORDINALS_ADDR);
+    expect(landingOrThrow(state).refusal?.replaceAll(NBSP, ' ')).toBe(
+      `The coin paying for this mint carries more than 1 000 rare sats, ${SOME_LEAVE}`
+    );
+  });
+
+  it.each([
+    ['more than are listed', LISTED],
+    ['none is listed', []],
+  ])('alone in the wallet, before a pick, %s: its card asks for nothing', async (_, rareSats) => {
+    const deps = {
+      ...manyRareSatsDeps([], rareSats),
+      spendableUtxos: () => Promise.resolve([PLACED_COIN]),
+    };
+    const state = await preview(OTHER_ADDR, deps);
+    expect(candidateAt(state, PLACED_COIN_OUTPOINT)).toMatchObject({
+      landingRefusal: { kind: 'confirm' },
+    });
+    render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
+    expect(lineOnCard(PLACED_COIN_OUTPOINT)).toBeNull();
+    expect(boxes()).toHaveLength(0);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it.each([
+    ['more than are listed', LISTED],
+    ['none is listed', []],
+  ])('beside a picked coin that can be confirmed, %s: only that one asks', async (_, rareSats) => {
+    const deps = previewDeps(recordedPort(RECORDED), [PLACED_COIN, FUNDING], outpoint =>
+      outpoint === PLACED_COIN_OUTPOINT ? manyRareSats([], rareSats) : NAMED_INSCRIPTION
+    );
+    const first = await preview(OTHER_ADDR, deps);
+    const picked = candidateAt(first, FUNDING_OUTPOINT);
+    const state = await simulateFundingPreview(mintTo(OTHER_ADDR), deps, picked);
+    expect(candidateAt(state, PLACED_COIN_OUTPOINT)).toMatchObject({
+      landingRefusal: { kind: 'confirm' },
+    });
+    const rows = describeFundingPicker(state, PICKER_CONTEXT)?.rows ?? [];
+    const lines = Object.fromEntries(
+      rows.map(row => [row.card.outpoint, row.landingRefusal?.userMessage ?? null])
+    );
+    expect(lines).toEqual({
+      [PLACED_COIN_OUTPOINT]: null,
+      [FUNDING_OUTPOINT]: expect.stringMatching(/Confirm it below to use this coin\.$/u),
+    });
+  });
+
+  it.each<[string, () => Cat21RpcDeps]>([
+    [
+      'the places of its assets could not be read',
+      () =>
+        previewDeps(placedPort({ [PLACED_COIN_OUTPOINT]: 'unreadable' }), [PLACED_COIN], () =>
+          manyRareSats([INSCRIPTION_ON_FIRST_SAT])
+        ),
+    ],
+    [
+      'the scan failed, and the read names only a part',
+      () => ({
+        ...previewDeps(placedPort({}), [PLACED_COIN], () => 'clean'),
+        classifyOutpoint: () => Promise.reject(new Error('ord answered HTTP 503')),
+        catUtxoContent: {
+          inspectCatUtxo: () =>
+            Promise.resolve({
+              indexed: false,
+              spent: false,
+              assets: [],
+              runeNames: [],
+              runeBalances: null,
+              rareSats: LISTED,
+              moreRareSats: true,
+            }),
+        },
+      }),
+    ],
+  ])('%s: it reads as a coin that could not be read, no box', async (_name, deps) => {
+    const state = await pickedPreview(deps());
+    render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
+    expect(screen.getByTestId('cat21-funding-notice-reason').textContent).toBe(UNREAD);
+    expect(boxes()).toHaveLength(0);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    expect(lineOnCard(PLACED_COIN_OUTPOINT)).toBeNull();
+  });
+
+  /** The wallet's own scan of a coin with the first sats of `count` blocks, behind a common one. */
+  async function scannedPreview(count: number) {
+    const common = 1_953_000_000_001_000;
+    const satRanges: [number, number][] = [
+      [common, common + 1],
+      ...LISTED.concat({ sat: '5010000000000', offset: 1_001, block: 1_002, kind: 'uncommon' })
+        .slice(0, count)
+        .map(({ sat }): [number, number] => [Number(sat), Number(sat) + 1]),
+      [common + 1, common + PLACED_COIN.value - count],
+    ];
+    const output = { address: PAYMENT_ADDR, indexed: true, runes: null, sat_ranges: satRanges };
+    vi.stubGlobal(
+      'fetch',
+      ordOutputFetch({
+        [PLACED_COIN_OUTPOINT]: {
+          ord: { ...output, inscriptions: [], runes: {} },
+          cat21Ord: { ...output, cats: [] },
+        },
+      })
+    );
+    return pickedPreview({
+      ...previewDeps(placedPort({}), [PLACED_COIN], () => 'clean'),
+      classifyOutpoint: outpoint => classifyOutpointAt(outpoint, mainnetIndexes),
+    });
+  }
+
+  it('exactly 1 000 rare sats: all are listed, and one box releases Approve', async () => {
+    const state = await scannedPreview(1_000);
+    expect(candidateAt(state, PLACED_COIN_OUTPOINT).assets).toMatchObject({ moreRareSats: false });
+    expect(landingOrThrow(state).refusal).toBeNull();
+    render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
+    expect(boxes()).toHaveLength(1);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    fireEvent.click(boxes()[0]);
+    expect(approve().hasAttribute('disabled')).toBe(false);
+  });
+
+  it('1 001 rare sats: more than are listed, no box, Approve held', async () => {
+    const state = await scannedPreview(1_001);
+    expect(candidateAt(state, PLACED_COIN_OUTPOINT).assets).toMatchObject({ moreRareSats: true });
+    render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
+    const reason = screen.getByTestId('cat21-funding-notice-reason').textContent ?? '';
+    expect(reason.replaceAll(NBSP, ' ')).toBe(
+      `The coin paying for this mint carries more than 1 000 rare sats, ${SOME_LEAVE}`
+    );
+    expect(boxes()).toHaveLength(0);
+    expect(approve().hasAttribute('disabled')).toBe(true);
   });
 });
