@@ -12,8 +12,6 @@ import {
   UncheckedCoinsLine,
   uncheckedAmountText,
 } from '@app/components/balance/unchecked-coins-line';
-// HACK -- Cat21: the person's setting to hide amounts.
-import { PrivateText } from '@app/components/privacy/private-text';
 
 import { TokenDetailsBalanceItem } from './components/token-details-balance-item';
 import { TokenDetailsLayout } from './token-details.layout';
@@ -110,15 +108,13 @@ export function BitcoinTokenDetailsLayout({
                     {uncheckedAmountText}
                   </span>
                 ) : (
-                  <PrivateText>
-                    {formatCurrency(balance.btcBalance, { preset: 'pad-decimals' })}
-                  </PrivateText>
+                  formatCurrency(balance.btcBalance, { preset: 'pad-decimals' })
                 )
               }
               rightBottom={
-                balance.unchecked.length > 0 || !balance.fiatBalance ? undefined : (
-                  <PrivateText>{formatCurrency(balance.fiatBalance)}</PrivateText>
-                )
+                balance.unchecked.length > 0 || !balance.fiatBalance
+                  ? undefined
+                  : formatCurrency(balance.fiatBalance)
               }
               onPressAddress={balance.onPressAddress}
               onPressRow={balance.onPressRow}

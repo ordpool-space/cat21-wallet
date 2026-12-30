@@ -12,8 +12,6 @@ import {
   UncheckedCoinsLine,
   uncheckedAmountText,
 } from '@app/components/balance/unchecked-coins-line';
-// HACK -- Cat21: the person's setting to hide amounts.
-import { PrivateText } from '@app/components/privacy/private-text';
 import { useCurrentStacksAccount } from '@app/store/accounts/blockchain/stacks/stacks-account.hooks';
 import { AccountAvatarItem } from '@app/ui/components/account/account-avatar/account-avatar-item';
 
@@ -62,7 +60,7 @@ export function SigningAccountCard({
   ) : (
     <SkeletonLoader isLoading={isLoadingBalance} width="96px">
       <styled.span textStyle="label.02">
-        <PrivateText>{formatCurrency(availableBalance, { preset: 'pad-decimals' })}</PrivateText>
+        {formatCurrency(availableBalance, { preset: 'pad-decimals' })}
       </styled.span>
     </SkeletonLoader>
   );
@@ -75,11 +73,7 @@ export function SigningAccountCard({
       {/* HACK -- Cat21: no fiat line when no price is known. Upstream:
       <Caption>{formatCurrency(fiatBalance)}</Caption>
       */}
-      {fiatBalance ? (
-        <Caption>
-          <PrivateText>{formatFiat(fiatBalance)}</PrivateText>
-        </Caption>
-      ) : null}
+      {fiatBalance ? <Caption>{formatFiat(fiatBalance)}</Caption> : null}
     </SkeletonLoader>
   );
 

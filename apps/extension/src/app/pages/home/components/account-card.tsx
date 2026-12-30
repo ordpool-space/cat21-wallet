@@ -75,10 +75,8 @@ export function AccountCard() {
                   className={cx(
                     shimmerStyles,
                     css({
-                      /* HACK -- Cat21: while amounts are hidden, nothing looks like something. */
                       color:
-                        isPrivateMode ||
-                        (totalBalanceMoney?.amount && totalBalanceMoney.amount.toNumber() > 0)
+                        totalBalanceMoney?.amount && totalBalanceMoney.amount.toNumber() > 0
                           ? 'ink.text-primary'
                           : 'ink.text-non-interactive',
                     })

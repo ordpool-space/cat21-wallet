@@ -5,8 +5,6 @@ import { Box, Stack, styled } from 'leather-styles/jsx';
 import type { Money } from '@leather.io/models';
 
 import { formatCurrency } from '@app/common/currency-formatter';
-// HACK -- Cat21: the person's setting to hide amounts.
-import { PrivateText } from '@app/components/privacy/private-text';
 
 interface TokenOverviewProps {
   icon: ReactNode;
@@ -36,7 +34,7 @@ export function TokenOverview({
       <Box>{icon}</Box>
       <Stack gap="space.00" alignItems="center">
         <styled.div textStyle="heading.03" data-testid="token-overview-amount">
-          <PrivateText>{formatCurrency(availableBalance, { showCurrency: false })}</PrivateText>
+          {formatCurrency(availableBalance, { showCurrency: false })}
           {symbol && <styled.span color="ink.text-subdued"> {symbol}</styled.span>}
         </styled.div>
         {/* HACK -- Cat21: no value in dollars without a price. */}
@@ -46,7 +44,7 @@ export function TokenOverview({
             color="ink.text-primary"
             data-testid="token-overview-fiat-amount"
           >
-            <PrivateText>{formatCurrency(fiatBalance)}</PrivateText>
+            {formatCurrency(fiatBalance)}
           </styled.div>
         )}
       </Stack>
