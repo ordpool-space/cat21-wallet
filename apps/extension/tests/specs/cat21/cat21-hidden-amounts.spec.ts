@@ -21,7 +21,7 @@ import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { TokenDetailsSelectors } from '@tests/selectors/token-details.selectors';
-import { amountsIn } from '@tests/unit/amounts-in';
+import { amountsIn, amountsNamedIn } from '@tests/unit/amounts-in';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -54,6 +54,8 @@ async function amountsOn(page: Page, amounts: string[]) {
 interface Balance {
   /** The balance of the account, in every unit a page has it in. */
   amounts: string[];
+  /** Every amount a place named while the balance was shown, collected as the test goes. */
+  named: Set<string>;
   isHidden: boolean;
 }
 
@@ -66,24 +68,27 @@ interface Picture {
 
 /**
  * Pictures of the page at every width. Each place has the balance if it is shown. If it is
- * hidden, each has the stars, and the balance is nowhere on the page. The places are looked at
- * one by one, because Home stays behind a dialog with amounts of its own.
+ * hidden, each has the stars, and nothing a place named before is anywhere on the page. The
+ * places are looked at one by one, because Home stays behind a dialog with amounts of its own.
  */
 async function capture(
   page: Page,
   { name, places, height }: Picture,
-  { amounts, isHidden }: Balance
+  { amounts, named, isHidden }: Balance
 ) {
   async function check() {
     for (const place of places) {
       await expect(place).toBeVisible();
-      if (isHidden) await expect(place).toContainText('***');
-      else
-        await expect
-          .poll(async () => amountsIn([await place.innerText()], amounts), `the amount in ${name}`)
-          .not.toEqual([]);
+      if (isHidden) {
+        await expect(place).toContainText('***');
+        continue;
+      }
+      await expect
+        .poll(async () => amountsIn([await place.innerText()], amounts), `the amount in ${name}`)
+        .not.toEqual([]);
+      amountsNamedIn(await place.innerText()).forEach(amount => named.add(amount));
     }
-    if (isHidden) expect(await amountsOn(page, amounts)).toEqual([]);
+    if (isHidden) expect(await amountsOn(page, [...new Set([...amounts, ...named])])).toEqual([]);
   }
   fs.mkdirSync(outDir, { recursive: true });
   // The end of the entrance animations.
@@ -97,18 +102,6 @@ async function capture(
     await check();
   }
 }
-
-async function hideAmounts(page: Page) {
-  await page.getByTestId(SettingsSelectors.SettingsMenuBtn).click();
-  await page.getByTestId(SettingsSelectors.TogglePrivacy).click();
-  await page.keyboard.press('Escape');
-  await expect(page.getByTestId(SettingsSelectors.TogglePrivacy)).toHaveCount(0);
-  await expect(page.getByTestId(SharedComponentsSelectors.AccountCardBalanceText)).toHaveText(
-    '***'
-  );
-}
-
-test.setTimeout(240_000);
 
 const dollarsAboveZero = /\$(?!0\.00)[\d,]+\.\d{2}/u;
 
@@ -124,6 +117,23 @@ async function dollarsIn(place: Locator) {
 async function dollarsOnHome(page: Page) {
   return dollarsIn(page.getByTestId(SharedComponentsSelectors.AccountCardBalanceText));
 }
+
+/**
+ * Hides the balance Home shows. After a reload that balance is read anew, behind the wallet's
+ * limiter for address requests, which the scan of the account's addresses can hold for seconds.
+ */
+async function hideAmounts(page: Page) {
+  await dollarsOnHome(page);
+  await page.getByTestId(SettingsSelectors.SettingsMenuBtn).click();
+  await page.getByTestId(SettingsSelectors.TogglePrivacy).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId(SettingsSelectors.TogglePrivacy)).toHaveCount(0);
+  await expect(page.getByTestId(SharedComponentsSelectors.AccountCardBalanceText)).toHaveText(
+    '***'
+  );
+}
+
+test.setTimeout(240_000);
 
 test('Home, the accounts, the page of bitcoin and a send hide the balance', async ({
   context,
@@ -156,10 +166,11 @@ test('Home, the accounts, the page of bitcoin and a send hide the balance', asyn
     page.getByRole('button').filter({ hasText: /^Native Segwit/u }),
   ];
 
+  const named = new Set<string>();
   let accountDollars = '';
   for (const isHidden of [false, true]) {
     if (isHidden) await hideAmounts(page);
-    const balance = { amounts, isHidden };
+    const balance = { amounts, named, isHidden };
     await capture(page, { name: 'hide-amounts-home', places: home, height: 760 }, balance);
 
     // The list names each account in dollars alone.
@@ -173,7 +184,7 @@ test('Home, the accounts, the page of bitcoin and a send hide the balance', asyn
     await capture(
       page,
       { name: 'hide-amounts-accounts', places: [account], height: 760 },
-      { amounts: isHidden ? [...amounts, accountDollars] : [accountDollars], isHidden }
+      { ...balance, amounts: isHidden ? amounts : [accountDollars] }
     );
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -242,6 +253,7 @@ test('"Increase fee" hides the balance and keeps what the transaction pays', asy
   await onboardingPage.signInWithTestAccount(extensionId);
 
   const amounts: string[] = [];
+  const named = new Set<string>();
   for (const isHidden of [false, true]) {
     if (isHidden) await hideAmounts(page);
     await homePage.clickActivityTab();
@@ -254,7 +266,7 @@ test('"Increase fee" hides the balance and keeps what the transaction pays', asy
     await capture(
       page,
       { name: 'hide-amounts-increase-fee', places: [line], height: 760 },
-      { amounts, isHidden }
+      { amounts, named, isHidden }
     );
     await waitForOpenRequests(page, []);
     await page.goto(`chrome-extension://${extensionId}/index.html`);
@@ -273,6 +285,7 @@ test('the send request of a site hides the balance and keeps its total', async (
   await page.goto(`chrome-extension://${extensionId}/index.html`);
   await onboardingPage.signInWithTestAccount(extensionId);
   const amounts = ['0.051', '5100000', await dollarsOnHome(page)];
+  const named = new Set<string>();
   await waitForOpenRequests(page, []);
 
   for (const isHidden of [false, true]) {
@@ -285,10 +298,12 @@ test('the send request of a site hides the balance and keeps its total', async (
     await expect(approve).toBeVisible(requestReady);
     expect(await amountsOn(popup, ['0.00031'])).toEqual(['0.00031']);
     const account = popup.locator('section').filter({ hasText: 'With account' });
+    // The balance has dollars once the price is read, which waits behind no limiter.
+    await waitForOpenRequests(popup, []);
     await capture(
       popup,
       { name: 'hide-amounts-send-request', places: [account], height: 760 },
-      { amounts, isHidden }
+      { amounts, named, isHidden }
     );
     await close();
   }
