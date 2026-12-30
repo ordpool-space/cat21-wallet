@@ -2,6 +2,7 @@
 export enum HomePageSelectors {
   AssetList = 'asset-list',
   AvailableBalance = 'available-balance',
+  AvailableBalanceDollars = 'available-balance-dollars',
   HomePageContainer = 'home-page-container',
   OpenSends = 'open-sends',
   ReceiveCryptoAssetBtn = 'receive-crypto-asset-btn',

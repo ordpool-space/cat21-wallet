@@ -32,6 +32,7 @@ import { useIsPrivateMode } from '@app/store/settings/settings.selectors';
 const own = 'bc1qown';
 const dollars = createMoney(255_100, 'USD');
 const bitcoin = createBtcBalance(createMoney(5_100_000, 'BTC'));
+const priced = { btc: createMoney(5_100_000, 'BTC'), quote: dollars };
 // Above a million bitcoin, where upstream writes a short amount.
 const muchBitcoin = createBtcBalance(createMoney(123_456_780_000_000, 'BTC'));
 const coins = {
@@ -47,8 +48,8 @@ const coins = {
 vi.mock('@leather.io/services', () => ({}));
 vi.mock('@app/pages/home/use-home-page-state', () => ({
   useHomePageState: () => ({
-    totalBalance: { state: 'success', value: dollars },
-    availableBalance: { state: 'success', value: { state: 'known', value: dollars } },
+    totalBalance: { state: 'success', value: priced },
+    availableBalance: { state: 'success', value: { state: 'known', value: priced } },
     balanceRetry: { isRetrying: false, retry: vi.fn() },
     isPrivateMode: useIsPrivateMode(),
     togglePrivateMode: vi.fn(),
@@ -63,7 +64,7 @@ vi.mock('@app/common/spam-filter/use-spam-filter', () => ({
   useSpamFilterWithWhitelist: () => (text: string) => text,
 }));
 vi.mock('@app/query/common/account-balance/account-balance.query', () => ({
-  useAccountTotalBalance: () => ({ state: 'success', value: dollars }),
+  useAccountTotalBalance: () => ({ state: 'success', value: priced }),
 }));
 vi.mock('@app/store/accounts/account', () => ({
   useCurrentAccountId: () => ({ fingerprint: 'f', accountIndex: 0 }),
@@ -117,10 +118,11 @@ function transaction(direction: 'in' | 'out'): BitcoinTx {
 }
 
 const inBitcoin = ['0.051', '5100000'];
-const inDollars = ['2551'];
+const inBoth = [...inBitcoin, '2551'];
+const shownInBoth = ['0.051', '2551'];
 const places: [string, () => ReactNode, string[], string[]][] = [
-  ['the total balance on Home', () => <AccountCard />, inDollars, inDollars],
-  ['the available balance on Home', () => <TokensTabHeader />, inDollars, inDollars],
+  ['the total balance on Home', () => <AccountCard />, inBoth, shownInBoth],
+  ['the available balance on Home', () => <TokensTabHeader />, inBoth, shownInBoth],
   [
     'the row of bitcoin',
     () => (
@@ -133,8 +135,8 @@ const places: [string, () => ReactNode, string[], string[]][] = [
         isLoading={false}
       />
     ),
-    [...inBitcoin, ...inDollars],
-    ['0.051', ...inDollars],
+    inBoth,
+    shownInBoth,
   ],
   [
     'the row of much bitcoin',
@@ -150,8 +152,8 @@ const places: [string, () => ReactNode, string[], string[]][] = [
   [
     'an account in a list',
     () => <AccountTotalBalance accountId={{ fingerprint: 'f', accountIndex: 0 }} />,
-    inDollars,
-    inDollars,
+    inBoth,
+    shownInBoth,
   ],
   [
     'the paying account in the list of recipients',

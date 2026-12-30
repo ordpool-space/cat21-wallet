@@ -8,7 +8,7 @@ import {
 } from '@leather.io/queries';
 import type { AccountRequest } from '@leather.io/services';
 */
-import type { AccountId, Money } from '@leather.io/models';
+import type { AccountId } from '@leather.io/models';
 import type { AccountAvailableBalance } from '@leather.io/services';
 
 import { useAccountAddresses } from '@app/services/accounts/use-account-addresses';
@@ -19,6 +19,7 @@ import { toFetchState } from '@app/services/fetch-state';
 import { useCurrentAccountId } from '@app/store/accounts/account';
 
 import {
+  type PricedAmount,
   type PricedBtcBalance,
   useBtcBalanceRead,
   usePricedBtcBalance,
@@ -52,13 +53,17 @@ export function useAccountTotalBalance(accountId: AccountId) {
 }
 
 /* HACK -- Cat21: bitcoin is all an account holds here, so its total and its available balance are
-   those of its BTC balance: in dollars with a price, in BTC without one. */
-function totalOf({ btc, quote }: PricedBtcBalance): Money {
-  return (quote ?? btc).totalBalance;
+   those of its BTC balance: in bitcoin, with the value in dollars when there is a price. */
+function totalOf({ btc, quote }: PricedBtcBalance): PricedAmount {
+  return { btc: btc.totalBalance, quote: quote && quote.totalBalance };
 }
 
+type PricedAvailableBalance =
+  | { state: 'known'; value: PricedAmount }
+  | Extract<AccountAvailableBalance, { state: 'unchecked' }>;
+
 /** Not known while the cat probe could not check a coin: that coin is held back from the amount. */
-function availableOf({ btc, quote, unchecked }: PricedBtcBalance): AccountAvailableBalance {
+function availableOf({ btc, quote, unchecked }: PricedBtcBalance): PricedAvailableBalance {
   if (unchecked.length > 0) {
     return {
       state: 'unchecked',
@@ -66,7 +71,10 @@ function availableOf({ btc, quote, unchecked }: PricedBtcBalance): AccountAvaila
       causes: [...new Set(unchecked.map(({ cause }) => cause))],
     };
   }
-  return { state: 'known', value: (quote ?? btc).availableBalance };
+  return {
+    state: 'known',
+    value: { btc: btc.availableBalance, quote: quote && quote.availableBalance },
+  };
 }
 
 /** The BTC balance of an account, which is not read every 30 seconds: a list shows many. */

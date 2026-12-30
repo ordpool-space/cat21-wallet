@@ -30,6 +30,7 @@ import {
   useNativeSegwitBtcAccountBalance,
   useTaprootBtcAccountBalance,
 } from '@app/query/bitcoin/balance/btc-balance.hooks';
+import type { PricedAmount } from '@app/query/bitcoin/balance/btc-balance.query';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 import { useMarketData } from '@app/query/common/market-data/market-data.query';
 
@@ -185,27 +186,32 @@ async function pass(ms = 0) {
   await act(() => vi.advanceTimersByTimeAsync(ms + 1));
 }
 
+/** An amount as Home shows it: in bitcoin, and its value in dollars below. */
+function linesOf({ btc, quote }: PricedAmount) {
+  return [formatCurrency(btc), quote && formatCurrency(quote)];
+}
+
 function textOf(home: ReturnType<typeof useHome>) {
   const { row, total, available } = home;
   const amount = available.value?.state === 'known' ? available.value.value : null;
   return {
     btc: row.value && formatCurrency(row.value.btc.totalBalance),
     dollars: row.value?.quote ? formatCurrency(row.value.quote.totalBalance) : null,
-    total: total.value && formatCurrency(total.value),
-    available: amount && formatCurrency(amount),
+    total: total.value && linesOf(total.value),
+    available: amount && linesOf(amount),
   };
 }
 const inBtc = {
   btc: '120\u00a0000\u00a0sats',
   dollars: null,
-  total: '120\u00a0000\u00a0sats',
-  available: '100\u00a0000\u00a0sats',
+  total: ['120\u00a0000\u00a0sats', null],
+  available: ['100\u00a0000\u00a0sats', null],
 };
 const inDollars = {
   btc: '120\u00a0000\u00a0sats',
   dollars: '$60.00',
-  total: '$60.00',
-  available: '$50.00',
+  total: ['120\u00a0000\u00a0sats', '$60.00'],
+  available: ['100\u00a0000\u00a0sats', '$50.00'],
 };
 function statesOf({ row, total, available }: ReturnType<typeof useHome>) {
   return [row.state, total.state, available.state];
@@ -296,7 +302,7 @@ describe('the balances of an account', () => {
       uncheckedCount: 1,
       causes: ['cat21-ord: HTTP 503'],
     });
-    expect(textOf(home.current).total).toBe('128\u00a0000\u00a0sats');
+    expect(textOf(home.current).total).toEqual(['128\u00a0000\u00a0sats', null]);
   });
 
   it('stay unknown, with the reason, while the coins are read again', async () => {
@@ -402,8 +408,8 @@ describe('a price that is known', () => {
     expect(textOf(home.current)).toEqual({
       ...inDollars,
       dollars: '$72.00',
-      total: '$72.00',
-      available: '$60.00',
+      total: ['120\u00a0000\u00a0sats', '$72.00'],
+      available: ['100\u00a0000\u00a0sats', '$60.00'],
     });
     await pass(60_000);
     expect(reads.price).toBe(3);
