@@ -354,8 +354,8 @@ importers:
         specifier: 2.71.1
         version: 2.71.1
       ordpool-sdk:
-        specifier: github:ordpool-space/ordpool-sdk#73780b0de852259f1434d84258c94ea113d5762d
-        version: https://codeload.github.com/ordpool-space/ordpool-sdk/tar.gz/73780b0de852259f1434d84258c94ea113d5762d(@noble/curves@1.8.2)(@playwright/test@1.65.0)(@scure/btc-signer@1.6.0)(rxjs@7.8.1)(sats-connect@4.2.1(typescript@5.9.3))
+        specifier: github:ordpool-space/ordpool-sdk#f8c6eb2f4236bc2daf3a041d7128afe297fde53d
+        version: https://codeload.github.com/ordpool-space/ordpool-sdk/tar.gz/f8c6eb2f4236bc2daf3a041d7128afe297fde53d(@noble/curves@1.8.2)(@playwright/test@1.65.0)(@scure/btc-signer@1.6.0)(rxjs@7.8.1)(sats-connect@4.2.1(typescript@5.9.3))
       os-browserify:
         specifier: 0.3.0
         version: 0.3.0
@@ -1915,8 +1915,8 @@ importers:
         specifier: 0.13.5
         version: 0.13.5
       ordpool-sdk:
-        specifier: github:ordpool-space/ordpool-sdk#73780b0de852259f1434d84258c94ea113d5762d
-        version: https://codeload.github.com/ordpool-space/ordpool-sdk/tar.gz/73780b0de852259f1434d84258c94ea113d5762d(@noble/curves@1.8.2)(@playwright/test@1.65.0)(@scure/btc-signer@1.6.0)(rxjs@7.8.2)(sats-connect@4.2.1(typescript@5.9.3))
+        specifier: github:ordpool-space/ordpool-sdk#f8c6eb2f4236bc2daf3a041d7128afe297fde53d
+        version: https://codeload.github.com/ordpool-space/ordpool-sdk/tar.gz/f8c6eb2f4236bc2daf3a041d7128afe297fde53d(@noble/curves@1.8.2)(@playwright/test@1.65.0)(@scure/btc-signer@1.6.0)(rxjs@7.8.2)(sats-connect@4.2.1(typescript@5.9.3))
       p-queue:
         specifier: 8.1.1
         version: 8.1.1
@@ -15806,8 +15806,8 @@ packages:
     resolution: {integrity: sha512-weP+BZ8MVNnlCm8c0Qdc1WSWq4Qn7I+9CJGm7Qali6g44e/PUzbjNqJX5NJ9ljlNMosfJvg1fKEGILklK9cwnw==}
     engines: {node: '>=18'}
 
-  ordpool-sdk@https://codeload.github.com/ordpool-space/ordpool-sdk/tar.gz/73780b0de852259f1434d84258c94ea113d5762d:
-    resolution: {tarball: https://codeload.github.com/ordpool-space/ordpool-sdk/tar.gz/73780b0de852259f1434d84258c94ea113d5762d}
+  ordpool-sdk@https://codeload.github.com/ordpool-space/ordpool-sdk/tar.gz/f8c6eb2f4236bc2daf3a041d7128afe297fde53d:
+    resolution: {tarball: https://codeload.github.com/ordpool-space/ordpool-sdk/tar.gz/f8c6eb2f4236bc2daf3a041d7128afe297fde53d}
     version: 0.1.0
     peerDependencies:
       '@noble/curves': '>=1'
@@ -37263,7 +37263,7 @@ snapshots:
       string-width: 7.2.0
       strip-ansi: 7.1.2
 
-  ordpool-sdk@https://codeload.github.com/ordpool-space/ordpool-sdk/tar.gz/73780b0de852259f1434d84258c94ea113d5762d(@noble/curves@1.8.2)(@playwright/test@1.65.0)(@scure/btc-signer@1.6.0)(rxjs@7.8.1)(sats-connect@4.2.1(typescript@5.9.3)):
+  ordpool-sdk@https://codeload.github.com/ordpool-space/ordpool-sdk/tar.gz/f8c6eb2f4236bc2daf3a041d7128afe297fde53d(@noble/curves@1.8.2)(@playwright/test@1.65.0)(@scure/btc-signer@1.6.0)(rxjs@7.8.1)(sats-connect@4.2.1(typescript@5.9.3)):
     dependencies:
       '@noble/curves': 1.8.2
       '@noble/hashes': 1.5.0
@@ -37275,7 +37275,7 @@ snapshots:
       rxjs: 7.8.1
       sats-connect: 4.2.1(typescript@5.9.3)
 
-  ordpool-sdk@https://codeload.github.com/ordpool-space/ordpool-sdk/tar.gz/73780b0de852259f1434d84258c94ea113d5762d(@noble/curves@1.8.2)(@playwright/test@1.65.0)(@scure/btc-signer@1.6.0)(rxjs@7.8.2)(sats-connect@4.2.1(typescript@5.9.3)):
+  ordpool-sdk@https://codeload.github.com/ordpool-space/ordpool-sdk/tar.gz/f8c6eb2f4236bc2daf3a041d7128afe297fde53d(@noble/curves@1.8.2)(@playwright/test@1.65.0)(@scure/btc-signer@1.6.0)(rxjs@7.8.2)(sats-connect@4.2.1(typescript@5.9.3)):
     dependencies:
       '@noble/curves': 1.8.2
       '@noble/hashes': 1.5.0

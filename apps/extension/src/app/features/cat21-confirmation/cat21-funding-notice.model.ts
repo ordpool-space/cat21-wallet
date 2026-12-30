@@ -530,15 +530,20 @@ function landingRefusalShown(
 /**
  * The SDK's line above the opened list (`expertRequiredListLine`) while nothing
  * is picked. After a deliberate pick the recommendation still says
- * expert-required, but "pick one below" no longer applies.
+ * expert-required, but "pick one below" no longer applies. The dialog has no
+ * box for a coin whose rare sats are only counted ("more than 1 000"), so the
+ * line never says to pick such a coin (`wholeListsOnly`).
  */
 function pickerListLine(source: FundingPickerSource, pickedOutpoint: string | null): string | null {
   if (pickedOutpoint != null) return null;
-  return expertRequiredListLine({
-    status: source.recommendationStatus,
-    recommended: source.recommended,
-    candidates: source.candidates,
-  });
+  return expertRequiredListLine(
+    {
+      status: source.recommendationStatus,
+      recommended: source.recommended,
+      candidates: source.candidates,
+    },
+    { wholeListsOnly: true }
+  );
 }
 
 /** Rune names whose etching links the picker resolves: the runes a card names (`runeNamesShown`). */
