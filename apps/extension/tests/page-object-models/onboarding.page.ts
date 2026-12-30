@@ -38,7 +38,10 @@ export function getTestSoftwareAccountDefaultWalletState(fingerprint = testFinge
     chains: {
       stx: {
         [fingerprint]: {
-          highestAccountIndex: 10,
+          // HACK -- Cat21: a window never stores fewer accounts than there are, so the wallet has
+          // from the start what `signInWithTestAccount` waits for. Upstream:
+          // highestAccountIndex: 10,
+          highestAccountIndex: 2,
           currentAccountStacksDescriptor: '',
         },
       },
