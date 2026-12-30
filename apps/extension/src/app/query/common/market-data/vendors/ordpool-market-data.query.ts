@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { currentRate } from 'ordpool-sdk/core';
 
 import { CryptoCurrency } from '@leather.io/models';
 import { marketDataQueryOptions } from '@leather.io/query';
@@ -31,9 +32,9 @@ export function useOrdpoolMarketDataQuery(
     queryKey: ['ordpool-prices', currency],
     enabled: currency === 'BTC',
     ...marketDataQueryOptions,
-    // While there is no price, a visible window asks again, so that the fiat values appear.
+    // While there is no current price, a visible window asks again, so that the fiat values appear.
     refetchInterval: query => {
-      if (query.state.data === undefined) return secondsInMs(30);
+      if (currentRate(query.state.data, 'USD', Date.now()) === null) return secondsInMs(30);
       return keepsCurrent && secondsInMs(60);
     },
   });

@@ -2,7 +2,7 @@ import { type ReactNode } from 'react';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useOrdpoolMarketDataQuery } from './ordpool-market-data.query';
 
@@ -11,8 +11,14 @@ import { useOrdpoolMarketDataQuery } from './ordpool-market-data.query';
 const CAPTURED_PRICES =
   '{"time":1795878000,"USD":59273,"EUR":54255,"GBP":45345,"CAD":84461,"CHF":49623,"AUD":89221,"JPY":9461860}';
 
+beforeEach(() => {
+  // The minute the answer was captured.
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-11-28T15:38:39Z') });
+});
+
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('useOrdpoolMarketDataQuery', () => {

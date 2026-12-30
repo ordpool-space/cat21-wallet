@@ -96,7 +96,7 @@ function received(value: string): BitcoinTransaction {
 }
 
 function priceOf(dollars: number): Price {
-  return () => Promise.resolve({ time: 1_800_000_000, USD: dollars });
+  return () => Promise.resolve({ time: Math.floor(Date.now() / 1000), USD: dollars });
 }
 const known = priceOf(50_000);
 function down() {
@@ -181,7 +181,7 @@ describe('the history of bitcoin', () => {
     await pass();
     expect(page()).toEqual(pageWith('0.0004'));
     const readsBefore = transactionReads;
-    priceRead.resolve({ time: 1_800_000_000, USD: 50_000 });
+    priceRead.resolve(await priceOf(50_000)());
     await pass();
     expect(page()).toEqual(pageWith('0.0004', '$20.00', '$50,000.00'));
     expect(transactionReads).toBe(readsBefore);

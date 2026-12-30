@@ -6,6 +6,7 @@ import {
   mockPlainSendAccount,
   paymentCoin,
 } from '@tests/mocks/mock-plain-send-account';
+import { asAnsweredNow } from '@tests/mocks/price-of-now';
 import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { CoreAssetSelectors } from '@tests/selectors/mocked-tokens.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
@@ -23,7 +24,8 @@ const windowHeight = 1400;
 // Real answers of https://api.ordpool.space, captured 2026-12-08 with curl:
 // /api/v1/prices at 21:24:48Z, and
 // /api/v1/historical-price?currency=USD&timestamp=1796677204 (24 hours before
-// that answer's `time`) at 21:41:30Z.
+// that answer's `time`) at 21:41:30Z. Both are served as if answered now.
+const capturedAt = 1_796_763_604;
 const capturedPrices =
   '{"time":1796763604,"USD":47461,"EUR":43687,"GBP":36580,"CAD":67725,"CHF":40648,"AUD":72213,"JPY":7653802}';
 const capturedHistoricalPrice =
@@ -66,14 +68,20 @@ async function holdPrice(context: BrowserContext) {
   const held: Route[] = [];
   let isAnswered = false;
   function fulfill(route: Route) {
-    return route.fulfill({ contentType: 'application/json', body: capturedPrices });
+    return route.fulfill({
+      contentType: 'application/json',
+      body: asAnsweredNow(capturedPrices, capturedAt),
+    });
   }
   await context.route('**/api/v1/prices', async route => {
     if (isAnswered) await fulfill(route);
     else held.push(route);
   });
   await context.route('**/api/v1/historical-price**', route =>
-    route.fulfill({ contentType: 'application/json', body: capturedHistoricalPrice })
+    route.fulfill({
+      contentType: 'application/json',
+      body: asAnsweredNow(capturedHistoricalPrice, capturedAt),
+    })
   );
   return {
     reads: () => held.length,

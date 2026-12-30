@@ -145,8 +145,12 @@ function utxosOf(unchecked: UtxoTotals['unchecked'] = []): UtxoTotals {
 function down() {
   return Promise.reject(new Error('ordpool prices: HTTP 503'));
 }
+/** A price taken just now. */
+function priceNow(dollars: number) {
+  return { time: Math.floor(Date.now() / 1000), USD: dollars };
+}
 function known() {
-  return Promise.resolve({ time: 1_800_000_000, USD: 50_000 });
+  return Promise.resolve(priceNow(50_000));
 }
 function never() {
   return new Promise<never>(() => undefined);
@@ -392,7 +396,7 @@ describe('a price that is known', () => {
     await pass();
     await pass(58_000);
     expect(reads.price).toBe(1);
-    serve({ price: () => Promise.resolve({ time: 1_800_000_060, USD: 60_000 }) });
+    serve({ price: () => Promise.resolve(priceNow(60_000)) });
     await pass(2_000);
     expect(reads.price).toBe(2);
     expect(textOf(home.current)).toEqual({
@@ -426,6 +430,19 @@ describe('a price that is known', () => {
     expect(reads.price).toBe(1);
   });
 
+  it('is gone from an open page three hours after it was taken, and comes back with the next one', async () => {
+    const home = open(useHome);
+    await pass();
+    serve({ price: down });
+    await pass(179 * 60_000);
+    expect(textOf(home.current)).toEqual(inDollars);
+    await pass(2 * 60_000);
+    expect(textOf(home.current)).toEqual(inBtc);
+    serve({ price: known });
+    await pass(30_000);
+    expect(textOf(home.current)).toEqual(inDollars);
+  });
+
   it('is not read again by a form with no balance in dollars', async () => {
     const form = open(() => ({
       balance: useCurrentBtcBalance(),
@@ -445,7 +462,7 @@ describe('a price that is known', () => {
     vi.stubGlobal('fetch', async () => {
       requestedAt.push(Date.now() - start);
       await new Promise(resolve => setTimeout(resolve, 400));
-      return Response.json({ time: 1_800_000_000, USD: 50_000 });
+      return Response.json(priceNow(50_000));
     });
     serve({ price: fetchOrdpoolPrices });
     const home = open(useHome);
@@ -503,7 +520,7 @@ describe('the balances and the price on the page of bitcoin', () => {
   it('have the same price, and change with it', async () => {
     const page = open(usePage);
     await pass();
-    serve({ price: () => Promise.resolve({ time: 1_800_000_060, USD: 60_000 }) });
+    serve({ price: () => Promise.resolve(priceNow(60_000)) });
     await pass(60_000);
     const { segwit, price } = page.current;
     expect(price.value && formatCurrency(price.value.price)).toBe('$60,000.00');

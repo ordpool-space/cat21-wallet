@@ -56,10 +56,13 @@ function stubPrices(historical: Response) {
 }
 
 beforeEach(() => {
+  // The minute the prices were captured.
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-08T21:24:48Z') });
   resetOrdpoolPricesCache();
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { asAnsweredNow } from '../mocks/price-of-now';
 import { TEST_APP_ADDRESS_PORT, readTestAppPort } from '../test-app-port';
 
 /* HACK -- Cat21: live-network stubs (audit T11). HQ: no test talks to a real
@@ -67,6 +68,16 @@ function loadStubs(): Map<string, LiveNetStub> {
 
 const STUBS = loadStubs();
 
+const PRICES_URL = 'https://api.ordpool.space/api/v1/prices';
+
+/** The captured body; a price counts for three hours only, so its `time` moves to now. */
+function bodyOf(stub: LiveNetStub): Buffer {
+  const body = Buffer.from(stub.body, stub.bodyEncoding);
+  if (stub.url !== PRICES_URL) return body;
+  const capturedAt = Math.floor(Date.parse(stub.capturedAt) / 1000);
+  return Buffer.from(asAnsweredNow(body.toString('utf8'), capturedAt));
+}
+
 /** The hosts of the test environment: this machine. */
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 
@@ -126,7 +137,7 @@ export async function installLiveNetStubs(
       await route.fulfill({
         status: stub.status,
         contentType: stub.contentType,
-        body: Buffer.from(stub.body, stub.bodyEncoding),
+        body: bodyOf(stub),
       });
       return;
     }

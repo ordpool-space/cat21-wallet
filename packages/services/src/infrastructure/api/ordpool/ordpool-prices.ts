@@ -1,3 +1,4 @@
+import { currentRate } from 'ordpool-sdk/core';
 import { z } from 'zod';
 
 import { requireServerFor } from '@leather.io/models';
@@ -46,7 +47,7 @@ async function requestOrdpoolPrices(): Promise<OrdpoolPrices> {
 
 function currentAnswer(): Promise<OrdpoolPrices> {
   const now = Date.now();
-  if (cached != null && now - cached.at < ordpoolPricesTtlMs) return cached.answer;
+  if (cached != null && Math.abs(now - cached.at) < ordpoolPricesTtlMs) return cached.answer;
   const entry: CachedAnswer = { at: now, answer: requestOrdpoolPrices() };
   cached = entry;
   // A failed request is not kept: the next caller asks again. The rejection
@@ -61,9 +62,15 @@ function currentAnswer(): Promise<OrdpoolPrices> {
  * The current prices, one request per minute for all callers in this context
  * (a request in flight is shared). A caller's abort signal is not passed on:
  * the request serves every caller, so one caller leaving does not end it.
+ * Prices that count no more (the SDK's `currentRate`) reject like a failed
+ * request, so no caller values an amount at an outdated price.
  */
-export function fetchOrdpoolPrices(): Promise<OrdpoolPrices> {
-  return currentAnswer();
+export async function fetchOrdpoolPrices(): Promise<OrdpoolPrices> {
+  const prices = await currentAnswer();
+  if (currentRate(prices, 'USD', Date.now()) === null) {
+    throw new Error(`ordpool prices: not a current price, taken at ${prices.time}`);
+  }
+  return prices;
 }
 
 /** Drops the shared answer, so a test starts from none. */
