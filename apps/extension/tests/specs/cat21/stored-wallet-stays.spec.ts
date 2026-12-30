@@ -298,7 +298,9 @@ test('one of two tabs that save in the same moment stores its wallet', async ({ 
   const refused = 'This Secret Key was not saved in this browser.';
   async function ends() {
     const found = tabs.map(async ({ page }) => {
-      if (await page.getByText(refused).isVisible()) return 'refused';
+      // The notice above the page says it too, until the page has said it itself.
+      const said = page.getByText(refused).filter({ visible: true });
+      if ((await said.count()) > 0) return 'refused';
       return page.url().includes(RouteUrls.SetPassword) ? 'open' : 'stored';
     });
     return (await Promise.all(found)).sort();
