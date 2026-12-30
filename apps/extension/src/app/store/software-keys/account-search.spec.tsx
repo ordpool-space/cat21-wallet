@@ -394,6 +394,8 @@ describe('a search for accounts', { timeout: 180_000 }, () => {
     }
   );
 
+  it.todo('leaves the kind of its error in the stored log, and not the address it asked for');
+
   it('keeps the accounts of its own window whose write was refused', async () => {
     const app = await searching('next');
     const refused = vi.fn(() => Promise.reject(new Error('QUOTA_BYTES')));

@@ -106,4 +106,6 @@ describe('a signature the Ledger does not make', () => {
     expect(await screen.findByText(reason)).toBeTruthy();
     expect(settled.mock.calls).toEqual([[new Error(reason)]]);
   });
+
+  it.todo('leaves the kind of an error of the device in the stored log, and nothing else of it');
 });

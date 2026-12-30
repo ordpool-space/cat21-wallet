@@ -171,4 +171,6 @@ describe('createBitcoinTransactionMonitor', () => {
       'too many addresses requested'
     );
   });
+
+  it.todo('leaves the words of the server out of the stored log');
 });

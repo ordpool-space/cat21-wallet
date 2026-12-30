@@ -159,4 +159,6 @@ describe('the query cache in the storage of the extension', () => {
     expect(items.get(CACHE_KEY)).toContain('90000');
     expect(items.get(CACHE_KEY)).not.toContain(RECIPIENT);
   });
+
+  it.todo('leaves the query and the kind of a wrong answer in the stored log, and no address');
 });
