@@ -6,6 +6,7 @@ import {
   feeOfOption,
   readReview,
   shownBtc,
+  shownSats,
   textOf,
 } from '@tests/fixtures/shown-send';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
@@ -263,10 +264,10 @@ test.describe('A plain BTC send keeps asset coins out (regtest)', () => {
       if (changeOutputs === 1) expect(tx.fee).toBe(FEE_AT_LOW_RATE);
       expect(recipientText.replaceAll(' ', '')).toBe(`To${recipient}`);
       expect(review).toEqual({
-        sending: shownBtc(amountSats),
-        fee: shownBtc(tx.fee),
+        sending: shownSats(amountSats),
+        fee: shownSats(tx.fee),
         // What the account spends: the amount and the fee.
-        totalSpend: shownBtc(amountSats + tx.fee),
+        totalSpend: shownSats(amountSats + tx.fee),
         chosenRate: 'Chosen rate: 0.86 sat/vB',
         droppedChange: droppedChangeLine(tx.fee - FEE_AT_LOW_RATE),
       });

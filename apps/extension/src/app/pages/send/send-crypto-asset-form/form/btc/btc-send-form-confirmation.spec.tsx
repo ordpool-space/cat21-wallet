@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
+import { rowsOfInfoCard } from '@tests/unit/info-card-rows';
 import { openWindow } from '@tests/unit/scrolled-window';
 import { BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +16,9 @@ import { createMoney } from '@leather.io/utils';
 
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 import type { OwnerChange } from '@shared/cat21/signed-for';
+import { RouteUrls } from '@shared/route-urls';
+
+import { BtcSentSummary } from '@app/pages/send/sent-summary/btc-sent-summary';
 
 import { BtcSendFormConfirmation } from './btc-send-form-confirmation';
 
@@ -31,11 +35,15 @@ const price = vi.hoisted(() => {
 vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
   useCryptoCurrencyMarketDataMeanAverage: () => price.current,
 }));
+const paid = vi.hoisted(() => ({ sats: 10_000n, mode: 'mainnet' }));
+vi.mock('@app/features/psbt-signer/hooks/use-signing-network', () => ({
+  useSigningNetwork: () => ({ mode: paid.mode }),
+}));
 // A transfer of 10 000 sats; decoding loads the signing libraries, which jsdom cannot run.
 vi.mock('@leather.io/bitcoin', () => ({
   decodeBitcoinTx: () => ({
     inputs: [{ txid: new Uint8Array(32).fill(0xab), index: 3 }],
-    outputs: [{ amount: 10_000n }],
+    outputs: [{ amount: paid.sats }],
   }),
 }));
 vi.mock('@scure/btc-signer', () => ({
@@ -113,12 +121,21 @@ vi.mock('@app/features/container/headers/page.header', () => ({ PageHeader: () =
 vi.mock('@app/components/address-displayer/form-address-displayer', () => ({
   FormAddressDisplayer: () => null,
 }));
+// Of the page after a send.
+vi.mock('@app/common/hooks/use-bitcoin-explorer-link', () => ({
+  useBitcoinExplorerLink: () => ({ handleOpenBitcoinTxLink: () => undefined }),
+}));
+vi.mock('@app/features/toasts/use-toast', () => ({ useToast: () => ({}) }));
+vi.mock('@app/routes/hooks/use-send-outcome', () => ({
+  useSendOutcome: () => ({ outcome: 'none' }),
+}));
 
 beforeEach(() => {
   sentFrom.mockReset().mockReturnValueOnce('the wallet at the click').mockReturnValue('later');
   review.change = null;
   coins.refetch.mockReset().mockResolvedValue(undefined);
   openWindow();
+  Object.assign(paid, { sats: 10_000n, mode: 'mainnet' });
   earlier.asked.mockClear();
   earlier.spendTick.mockClear();
   earlier.current = { found: 'none', isTickNeeded: false, isTicked: false, holdsSend: false };
@@ -212,7 +229,7 @@ describe('BtcSendFormConfirmation', () => {
   it('shows the amount without a fiat value when no price is known', () => {
     price.current = null;
     const card = renderConfirmation();
-    expect(card).toContain('0.0001');
+    expect(card).toContain('10\u00a0000\u00a0sats');
     expect(card).not.toContain('$');
   });
 
@@ -230,16 +247,16 @@ describe('BtcSendFormConfirmation', () => {
   it('shows the fee as an amount that makes up the total, and the chosen rate below it', () => {
     renderConfirmation();
     const text = reviewText();
-    expect(text).toContain('Total spend0.00010500 BTC');
-    expect(text).toContain('Sending0.00010000 BTC');
-    expect(text).toContain('Fee0.00000500 BTCChosen rate: 3.01 sat/vB');
+    expect(text).toContain('Total spend10 500 sats ($6.22)');
+    expect(text).toContain('Sending10 000 sats ($5.93)');
+    expect(text).toContain('Fee500 sats ($0.30)Chosen rate: 3.01 sat/vB');
     expect(text).not.toContain('too small to send back');
   });
 
   it('shows the amount the transaction pays, not the typed one', () => {
-    expect(renderConfirmation(0, '0.0002')).toContain('0.0001');
-    expect(reviewText()).toContain('Sending0.00010000 BTC');
-    expect(reviewText()).not.toContain('0.0002');
+    expect(renderConfirmation(0, '0.0002')).toContain('10\u00a0000\u00a0sats');
+    expect(reviewText()).toContain('Sending10 000 sats ($5.93)');
+    expect(reviewText()).not.toContain('20 000');
   });
 
   it.each([true, false])(
@@ -487,6 +504,117 @@ describe('BtcSendFormConfirmation', () => {
     renderConfirmation(droppedChange);
     expect(reviewText()).toContain(
       `This includes ${amount} of change that is too small to send back to you.`
+    );
+  });
+});
+
+describe('the amounts of a send in bitcoin, on its review and on the page after it', () => {
+  function knowPrice(dollars: number | null) {
+    price.current =
+      dollars === null
+        ? null
+        : createMarketData(createMarketPair('BTC', 'USD'), createMoney(dollars * 100, 'USD'));
+  }
+
+  interface Sent {
+    sats: bigint;
+    isSendingMax?: boolean;
+    mode?: string;
+    dollars: number | null;
+  }
+
+  /** The amount at the top of the page that is open, with its value below it, and its rows. */
+  function amountsOfPage() {
+    const top = screen.getByTestId(SharedComponentsSelectors.InfoCardAssetValue).parentElement;
+    const texts = [['', top?.textContent], ...rowsOfInfoCard()];
+    return texts.map(row => row.map(text => (text ?? '').replaceAll('\u00a0', ' ').trim()));
+  }
+
+  /** The amounts on the review, and on the page that opens once it is sent. */
+  async function amountsOf({ sats, isSendingMax = false, mode = 'mainnet', dollars }: Sent) {
+    review.isHeld = false;
+    Object.assign(paid, { sats, mode });
+    knowPrice(dollars);
+    broadcast.mockImplementationOnce((args: { onSuccess(txid: string): Promise<void> }) =>
+      args.onSuccess('ab'.repeat(32))
+    );
+    const state = stateOf(0, '0.0001', isSendingMax);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RadixTooltip.Provider>
+          <MemoryRouter initialEntries={[{ pathname: '/send/btc/confirm', state }]}>
+            <Routes>
+              <Route path="/send/btc/confirm" element={<BtcSendFormConfirmation />} />
+              <Route path={RouteUrls.SentBtcTxSummary} element={<BtcSentSummary />} />
+            </Routes>
+          </MemoryRouter>
+        </RadixTooltip.Provider>
+      </QueryClientProvider>
+    );
+    await coinsRead();
+    const reviewed = amountsOfPage();
+    await act(() => review.send());
+    expect(screen.queryByRole('button', { name: /Confirm and send/u })).toBeNull();
+    return { reviewed, sent: amountsOfPage() };
+  }
+
+  const time = '~10 min';
+  function bothPages(amounts: string[][]) {
+    return {
+      reviewed: [...amounts, ['Estimated confirmation time', time]],
+      sent: [...amounts, ['Arrives in', time]],
+    };
+  }
+
+  it.each([false, true])(
+    'are in sats with their value in dollars, the same on both pages (send max: %s)',
+    async isSendingMax => {
+      expect(await amountsOf({ sats: 10_000n, isSendingMax, dollars: 59_273 })).toEqual(
+        bothPages([
+          ['', '10 000 sats~ $5.93 USD'],
+          ['Total spend', '10 500 sats ($6.22)'],
+          ['Sending', '10 000 sats ($5.93)'],
+          // What the transaction pays, on the page after it too, not its rate.
+          ['Fee', '500 sats ($0.30)'],
+        ])
+      );
+    }
+  );
+
+  it('are in bitcoin from 0.01 BTC on, and the fee beside them in sats', async () => {
+    expect(await amountsOf({ sats: 8_400_000n, dollars: 59_273 })).toEqual(
+      bothPages([
+        ['', '0.08400000 BTC~ $4,978.93 USD'],
+        ['Total spend', '0.08400500 BTC ($4,979.23)'],
+        ['Sending', '0.08400000 BTC ($4,978.93)'],
+        ['Fee', '500 sats ($0.30)'],
+      ])
+    );
+  });
+
+  it.each([
+    ['without a price', { dollars: null }],
+    ['on testnet', { mode: 'testnet', dollars: 59_273 }],
+    ['on signet', { mode: 'signet', dollars: 59_273 }],
+  ])('have no value in dollars %s', async (_, given) => {
+    expect(await amountsOf({ sats: 10_000n, ...given })).toEqual(
+      bothPages([
+        ['', '10 000 sats'],
+        ['Total spend', '10 500 sats'],
+        ['Sending', '10 000 sats'],
+        ['Fee', '500 sats'],
+      ])
+    );
+  });
+
+  it('keep every digit above 2^53', async () => {
+    expect(await amountsOf({ sats: 2n ** 53n + 1n, dollars: null })).toEqual(
+      bothPages([
+        ['', '90 071 992.54740993 BTC'],
+        ['Total spend', '90 071 992.54741493 BTC'],
+        ['Sending', '90 071 992.54740993 BTC'],
+        ['Fee', '500 sats'],
+      ])
     );
   });
 });

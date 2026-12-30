@@ -8,6 +8,7 @@ import { getDisplayerAddress, withNbsp } from '@tests/utils';
 import { BtcFeeType } from '@leather.io/models';
 
 import { test } from '../../fixtures/fixtures';
+import { shownBtc } from '../../fixtures/shown-send';
 
 test.describe('send btc', () => {
   /* HACK -- Cat21: the account has a coin on mainnet, and the form takes an
@@ -62,7 +63,6 @@ test.describe('send btc', () => {
 
     test('that asset value and recipient on preview match input', async ({ sendPage }) => {
       const amount = '0.00006';
-      const amountSymbol = 'BTC';
 
       await sendPage.amountInput.fill(amount);
       await sendPage.recipientInput.fill(RECIPIENT);
@@ -79,7 +79,7 @@ test.describe('send btc', () => {
         .getByTestId(SharedComponentsSelectors.InfoCardAssetValue)
         .innerText();
 
-      test.expect(confirmationAssetValue).toEqual(withNbsp(`${amount} ${amountSymbol}`));
+      test.expect(confirmationAssetValue).toEqual(withNbsp('6 000 sats'));
     });
 
     test('that fee value on preview match chosen one', async ({ sendPage }) => {
@@ -101,7 +101,8 @@ test.describe('send btc', () => {
         .getByTestId(SharedComponentsSelectors.InfoCardRowValue)
         .innerText();
 
-      test.expect(fee).toContain(confirmationFee);
+      const [sats = ''] = confirmationFee.split(' (');
+      test.expect(fee).toContain(shownBtc(Number(sats.replace(/\D/g, ''))).replace(' ', '\u00a0'));
     });
   });
 });

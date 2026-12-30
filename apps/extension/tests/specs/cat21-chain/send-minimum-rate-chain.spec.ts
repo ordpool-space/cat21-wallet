@@ -3,7 +3,7 @@ import { generateMnemonic } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english';
 import * as btc from '@scure/btc-signer';
 import { pubSchnorr, randomPrivateKeyBytes } from '@scure/btc-signer/utils';
-import { readReview, shownBtc } from '@tests/fixtures/shown-send';
+import { readReview, shownSats } from '@tests/fixtures/shown-send';
 import { ActivitySelectors } from '@tests/selectors/activity.selectors';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 
@@ -136,8 +136,8 @@ test('the wallet sends two coins at the minimum rate, and the send confirms', as
   expect(tx.fee).toBe(feeAtMinimumRate(tx.weight));
   expect(tx.vout.map(({ value }) => value)).toEqual([45_000, 60_000 - 45_000 - tx.fee]);
   expect(review).toMatchObject({
-    fee: shownBtc(tx.fee),
-    totalSpend: shownBtc(45_000 + tx.fee),
+    fee: shownSats(tx.fee),
+    totalSpend: shownSats(45_000 + tx.fee),
     chosenRate: 'Chosen rate: 0.1 sat/vB',
   });
 });

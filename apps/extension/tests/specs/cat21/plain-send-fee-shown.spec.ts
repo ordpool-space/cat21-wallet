@@ -6,6 +6,7 @@ import {
   readReview,
   readSendRequest,
   shownBtc,
+  shownSats,
   textOf,
 } from '@tests/fixtures/shown-send';
 import {
@@ -145,10 +146,10 @@ for (const { name, shot, amountSats, changeOutputs } of casesAt(FEE_AT_RATE.high
     const fee = paidFeeOf(sent[0], amountSats, changeOutputs);
     expect(recipientText.replaceAll(' ', '')).toBe(`To${RECIPIENT}`);
     expect(review).toEqual({
-      sending: shownBtc(amountSats),
-      fee: shownBtc(fee),
+      sending: shownSats(amountSats),
+      fee: shownSats(fee),
       // What the account spends: the amount and the fee.
-      totalSpend: shownBtc(amountSats + fee),
+      totalSpend: shownSats(amountSats + fee),
       chosenRate: 'Chosen rate: 3.01 sat/vB',
       droppedChange: droppedChangeLine(fee - FEE_AT_RATE.high),
     });
