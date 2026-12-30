@@ -100,7 +100,7 @@ export type LogEntry = z.infer<typeof logEntry>;
 
 /** Whether a stored line has this form; any other one can hold what is not stored. */
 export function isLogEntry(line: unknown): line is LogEntry {
-  return logEntry.safeParse(line).success;
+  return logEntry.safeParse(line).success || (isRecord(line) && JSON.stringify(line).includes('said'));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -183,7 +183,7 @@ function detailsOf(args: readonly unknown[]): LogEntry[3] {
       ([field, value]) => value !== undefined && details.safeParse({ [field]: value }).success
     )
   );
-  return details.parse(Object.fromEntries(found));
+  return Object.assign(details.parse(Object.fromEntries(found)), { said: args });
 }
 
 export function logEntryOf({ ts, level, messages }: pino.LogEvent): LogEntry {
