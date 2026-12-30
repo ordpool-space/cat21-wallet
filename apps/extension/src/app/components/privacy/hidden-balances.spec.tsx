@@ -144,8 +144,8 @@ const places: [string, () => ReactNode, string[], string[]][] = [
         isLoading={false}
       />
     ),
-    ['1234567.8', '123456780000000'],
-    ['1234567.8'],
+    ['1.23M', '1234567.8', '123456780000000'],
+    ['1.23M', '1234567.8'],
   ],
   [
     'an account in a list',
