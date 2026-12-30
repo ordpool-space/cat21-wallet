@@ -1152,6 +1152,14 @@ describe('errorBesideNotice', () => {
     );
   });
 
+  it('drops an error in the very words of the box, and keeps any other', () => {
+    const reason = 'This coin could not be read, so it cannot be moved safely. Try again.';
+    const refused = { kind: 'unavailable', reason } as const;
+    const code = refusalCode({ reason: 'intent-invariant-violated', detail: 'any text' });
+    expect(errorBesideNotice(reason, code, refused, null)).toBeNull();
+    expect(errorBesideNotice(notSent.message, notSent.code, refused, null)).toBe(notSent.message);
+  });
+
   it('drops the error for the limit the box names, whatever the amounts in it', () => {
     const boxLimit = refusalCode({
       reason: 'policy-denied',
@@ -1343,6 +1351,15 @@ describe('the landing check in the coin list and the notice', () => {
     const state = listed({ candidates: [CONFIRM_COIN, HARD_COIN], recommended: CONFIRM_COIN });
     expect(rowOf(state, CONFIRM_COIN).landingRefusal).toEqual(CONFIRM);
     expect(rowOf(state, HARD_COIN).landingRefusal).toEqual(HARD);
+  });
+
+  it('with more rare sats than the scan lists, a coin refused outright keeps the sentence', () => {
+    const assets = { ...empty, moreRareSats: true };
+    const hard = coin(5, { landingRefusal: HARD, assets });
+    const confirm = coin(6, { landingRefusal: CONFIRM, assets });
+    const state = listed({ candidates: [hard, confirm], recommended: hard });
+    expect(rowOf(state, hard).landingRefusal).toEqual(HARD);
+    expect(rowOf(state, confirm).landingRefusal).toBeNull();
   });
 
   it('a coin the landing check read and found nothing on, or did not read, has no mark', () => {
