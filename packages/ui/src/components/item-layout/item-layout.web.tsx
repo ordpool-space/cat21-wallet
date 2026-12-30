@@ -36,12 +36,7 @@ export function ItemLayout({
   titleRight,
 }: ItemLayoutProps) {
   const content = (
-    /* HACK -- Cat21: a gap stands before the right side, which is never cut off. The left side
-       gives way, and of it the title before the tick. Upstream:
     <Flex alignItems="center" justifyContent="space-between" width="100%">
-    <Box height="20px">
-    */
-    <Flex alignItems="center" gap="space.02" justifyContent="space-between" width="100%">
       <Stack
         alignItems="start"
         flexGrow={2}
@@ -64,7 +59,7 @@ export function ItemLayout({
             </styled.span>
           )}
           {isSelected && (
-            <Box flexShrink={0} height="20px">
+            <Box height="20px">
               <CheckmarkIcon variant="small" />
             </Box>
           )}
