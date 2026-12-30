@@ -24,6 +24,15 @@ export function usdAtFixturePrice(sats: number): number {
   return Math.round((sats * FIXTURE_USD_PER_BTC) / 1_000_000) / 100;
 }
 
+/**
+ * How the wallet writes an amount for a person: "50 000 sats", from 1 000 000 sats on
+ * "0.01234567 BTC". Written out here, so the switch of the SDK is checked and not repeated.
+ */
+function amountText(sats: number): string {
+  if (sats >= 1_000_000) return `${(sats / 100_000_000).toFixed(8)} BTC`;
+  return `${sats.toLocaleString('en-US').replace(/,/gu, ' ')} sats`;
+}
+
 /** One row of the cost line's Details: its test id and the label it reads. */
 interface CostPartExpect {
   testId: string;
@@ -672,8 +681,8 @@ export async function expectCostLine(
 }
 
 /**
- * The line of an ask or an accept: what the person receives in sats and in the
- * fixture's dollar price, and no size (they pay nothing).
+ * The line of an ask or an accept: what the person receives in the unit of its size and in
+ * the fixture's dollar price, and no size (they pay nothing).
  */
 export async function expectProceedsLine(
   page: Page,
@@ -681,23 +690,16 @@ export async function expectProceedsLine(
   /** The button's action, "List for" or "Accept for". */
   approveAction: string
 ): Promise<void> {
-  const youReceive = page.getByTestId('cat21-proceeds-you-receive');
-  await expect(youReceive).toHaveText(
-    new RegExp(
-      `^${COST_LINE_LABELS.receive}[ \u00A0][\\d \u00A0]+[ \u00A0]sats?[ \u00A0]\\(\\$[\\d,]+\\.\\d{2}\\)$`,
-      'u'
-    ),
-    {
-      timeout: 30_000,
-    }
+  const amount = amountText(youReceiveSats);
+  const usd = usdAtFixturePrice(youReceiveSats).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+  });
+  await expect(page.getByTestId('cat21-proceeds-you-receive')).toHaveText(
+    `${COST_LINE_LABELS.receive} ${amount} ($${usd})`,
+    { timeout: 30_000 }
   );
-  const [sats, usd] = parseAmount(
-    ((await youReceive.textContent()) ?? '').slice(`${COST_LINE_LABELS.receive} `.length)
-  );
-  expect(sats).toBe(youReceiveSats);
-  expect(usd).toBe(usdAtFixturePrice(sats));
   await expect(page.getByTestId('cat21-confirmation-approve')).toHaveText(
-    `${approveAction} ${youReceiveSats.toLocaleString('en-US').replace(/,/gu, ' ')} sats`
+    `${approveAction} ${amount}`
   );
   await expect(page.getByTestId('cat21-cost-vsize')).toHaveCount(0);
 }
