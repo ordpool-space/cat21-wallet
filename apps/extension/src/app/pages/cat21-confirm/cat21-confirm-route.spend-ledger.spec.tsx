@@ -21,11 +21,21 @@ import { cat21OrdBase, ordBase, ordOutputFetch } from '@tests/unit/ord-output-fe
 import { lockManager } from '@tests/unit/request-window';
 import { storedRoot } from '@tests/unit/stored-root';
 import axios from 'axios';
-import { BroadcastOutcomeUnknownError, keepNumbersOnOneLine, parseCatId } from 'ordpool-sdk/core';
+import {
+  BroadcastOutcomeUnknownError,
+  NBSP,
+  keepNumbersOnOneLine,
+  parseCatId,
+} from 'ordpool-sdk/core';
 import { REHYDRATE } from 'redux-persist';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { createMarketData, createMarketPair, defaultNetworksKeyedById } from '@leather.io/models';
+import {
+  createMarketData,
+  createMarketPair,
+  defaultNetworksKeyedById,
+  requireServerFor,
+} from '@leather.io/models';
 import type { Cat21OrdApiClient, UserSettings } from '@leather.io/services';
 import { createMoney } from '@leather.io/utils';
 
@@ -1194,6 +1204,15 @@ describe('a tick before the coins are read again', () => {
   function box() {
     return screen.findByTestId('cat21-asset-consent-checkbox', undefined, SETTLED);
   }
+  /** The sats of the inscribed coin when `count` of them are the first of a block, from its second on. */
+  function withFirstsOfBlocks(count: number) {
+    const firsts = Array.from({ length: count }, (_, i) => {
+      const sat = (i + 2) * 5_000_000_000;
+      return [sat, sat + 1];
+    });
+    const common = 1953000000001000;
+    return [[common, common + 1], ...firsts, [common + 1, common + INSCRIBED.value - count]];
+  }
   function approve() {
     return screen.getByTestId('cat21-confirmation-approve');
   }
@@ -1278,6 +1297,153 @@ describe('a tick before the coins are read again', () => {
     },
     30_000
   );
+
+  it('a mint whose coin turns out to have no box at the click: says so, and reads the coins again', async () => {
+    mocks.request = { mode: 'manual', transport: 'popup' };
+    mocks.coins = [INSCRIBED];
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    fireEvent.click(await box());
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+
+    // From the read after the click's own scan on, ord names more rare sats than a scan
+    // lists, and not where the inscription lies.
+    const { ord } = answersFor(INSCRIBED.value, PAYMENT, [INSCRIPTION], []);
+    const manyRareSats = { ...ord, spent: false, sat_ranges: withFirstsOfBlocks(1_100) };
+    const before = globalThis.fetch;
+    let reads = 0;
+    vi.stubGlobal('fetch', (input: string) => {
+      const url = decodeURIComponent(input);
+      if (url === `${ordBase}/output/${INSCRIBED.txid}:0`) {
+        reads += 1;
+        if (reads > 1) return Promise.resolve(Response.json(manyRareSats));
+      }
+      if (reads > 1 && url.endsWith(`/inscription/${INSCRIPTION}`))
+        return Promise.resolve(new Response('', { status: 503 }));
+      return before(input);
+    });
+    fireEvent.click(approve());
+
+    await waitFor(() => expect(reads).toBeGreaterThan(2), SETTLED);
+    await waitFor(
+      () => expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull(),
+      SETTLED
+    );
+    await screen.findAllByText(
+      'This coin could not be read, so it cannot be moved safely. Try again.',
+      undefined,
+      SETTLED
+    );
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    expect(mocks.sign).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('a click refused with the sentence the notice then shows: it is said once', async () => {
+    mocks.request = { mode: 'manual', transport: 'popup' };
+    mocks.coins = [INSCRIBED];
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    fireEvent.click(await box());
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+
+    // The scan of the coin stays as it was; the read after it names more rare sats than a
+    // scan lists, and not where the inscription lies.
+    const { ord } = answersFor(INSCRIBED.value, PAYMENT, [INSCRIPTION], []);
+    const manyRareSats = { ...ord, spent: false, sat_ranges: withFirstsOfBlocks(1_100) };
+    const before = globalThis.fetch;
+    let reads = 0;
+    // The click scans and reads the coin; the window then scans it once more, and reads it.
+    function isRead() {
+      return reads === 2 || reads > 3;
+    }
+    vi.stubGlobal('fetch', (input: string) => {
+      const url = decodeURIComponent(input);
+      if (url === `${ordBase}/output/${INSCRIBED.txid}:0`) {
+        reads += 1;
+        if (isRead()) return Promise.resolve(Response.json(manyRareSats));
+      }
+      if (isRead() && url.endsWith(`/inscription/${INSCRIPTION}`))
+        return Promise.resolve(new Response('', { status: 503 }));
+      return before(input);
+    });
+    fireEvent.click(approve());
+
+    await waitFor(() => expect(reads).toBeGreaterThan(3), SETTLED);
+    const reason = await screen.findByTestId('cat21-funding-notice-reason', undefined, SETTLED);
+    expect(reason.textContent).toBe(
+      'This coin could not be read, so it cannot be moved safely. Try again.'
+    );
+    expect(screen.getAllByText(/This coin could not be read/u)).toEqual([reason]);
+    expect(mocks.sign).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('a coin that cannot pay, once the agent has its answer: nobody is asked for another one', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const arrivedAt = Date.now();
+      const { storage, ...browser } = chrome;
+      vi.stubGlobal('chrome', {
+        ...browser,
+        storage: {
+          ...storage,
+          session: {
+            ...storage.session,
+            get: async (keys: string[]) => {
+              const entries = Object.entries(await storage.session.get(keys));
+              return Object.fromEntries(
+                entries.map(([key, value]) => [
+                  key,
+                  key.startsWith('cat21-request-') ? { ...value, stashedAt: arrivedAt } : value,
+                ])
+              );
+            },
+          },
+        },
+      });
+      mocks.request = { mode: 'manual', transport: 'mcp-nmh' };
+      mocks.coins = [CLEAN, INSCRIBED];
+      const { ord, cat21Ord } = answersFor(INSCRIBED.value, PAYMENT, [], []);
+      const satRanges = { spent: false, sat_ranges: withFirstsOfBlocks(1_001) };
+      const manyRareSats = new Map<string, object>([
+        [`${ordBase}/output/${INSCRIBED.txid}:0`, { ...ord, ...satRanges }],
+        [`${cat21OrdBase}/output/${INSCRIBED.txid}:0`, { ...cat21Ord, ...satRanges }],
+        [
+          `${requireServerFor('bitcoin-api', 'mainnet')}/tx/${INSCRIBED.txid}/outspend/0`,
+          { spent: false },
+        ],
+      ]);
+      const before = globalThis.fetch;
+      vi.stubGlobal('fetch', (input: string) => {
+        const answer = manyRareSats.get(decodeURIComponent(input));
+        return answer ? Promise.resolve(Response.json(answer)) : before(input);
+      });
+      renderRoute();
+      await ledgerAsked();
+      await answerLedger({ ok: true, sats: 0 });
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SETTLED);
+      fireEvent.click(screen.getByRole('button', { name: /details/iu }));
+      fireEvent.click(await screen.findByTestId('cat21-cost-change-coin'));
+      const rows = await screen.findAllByTestId('cat21-funding-picker-row', undefined, SETTLED);
+      const row = rows.find(({ dataset }) => dataset.outpoint === `${INSCRIBED.txid}:0`);
+      if (!row) throw new Error(`not in the list: ${rows.map(r => r.outerHTML).join()}`);
+      fireEvent.click(within(row).getByTestId('cat21-funding-picker-pick'));
+      const said =
+        'The coin paying for this mint carries more than 1 000 rare sats, some of which can leave your wallet with this transaction.';
+      const reason = await screen.findByTestId('cat21-funding-notice-reason', undefined, SETTLED);
+      expect(reason.textContent?.replaceAll(NBSP, ' ')).toBe(`${said} Pick another coin.`);
+
+      await act(() => vi.advanceTimersByTimeAsync(arrivedAt + 50_100 - Date.now()));
+      await screen.findByTestId('cat21-confirmation-agent-answered', undefined, SETTLED);
+      const after = screen.getByTestId('cat21-funding-notice-reason').textContent;
+      expect(after?.replaceAll(NBSP, ' ')).toBe(said);
+      expect(approve().hasAttribute('disabled')).toBe(true);
+      expect(mocks.sign).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 30_000);
 
   const SIGNED_BEFORE =
     'This wallet already signed another transaction with this coin. Only one of the two can go through.';

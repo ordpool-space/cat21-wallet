@@ -6,12 +6,17 @@ import {
   cat21OrdKeyOfCat,
   inspectCatUtxoViaOrd,
   keepNumbersOnOneLine,
+  normalizeInscriptionId,
   parseCatId,
 } from 'ordpool-sdk/core';
 import { builtCoinAnswers, routesForCoinAnswers } from 'ordpool-sdk/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { Cat21AcceptBidIntent } from '@background/cat21/types';
+import type {
+  Cat21AcceptBidIntent,
+  Cat21Intent,
+  Cat21TransferIntent,
+} from '@background/cat21/types';
 
 import { cantAcceptLabel, readConfirmableCatUnit } from './cat21-cat-unit.model';
 
@@ -143,4 +148,71 @@ describe('matrix row 4: an accept no confirmation lifts', () => {
       expect(approve.hasAttribute('disabled')).toBe(true);
     }
   );
+});
+
+describe('a cat’s coin with an asset whose place the index does not name', () => {
+  const UNPLACED_ID = normalizeInscriptionId(`${'aa'.repeat(32)}i0`);
+  const port = {
+    inspectCatUtxo: (outpoint: string) =>
+      Promise.resolve({
+        indexed: true,
+        spent: false,
+        assets: [
+          {
+            kind: 'cat' as const,
+            catId: CAT_ID,
+            number: CAT_NUMBER,
+            satpoint: `${outpoint}:0`,
+            sat: null,
+          },
+          {
+            kind: 'inscription' as const,
+            inscriptionId: UNPLACED_ID,
+            number: 7,
+            satpoint: null,
+            sat: null,
+          },
+        ],
+        runeNames: [],
+        runeBalances: null,
+        rareSats: [],
+        moreRareSats: false,
+      }),
+  };
+  const transfer: Cat21TransferIntent = {
+    catId: CAT_ID,
+    recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
+    feeRate: 5,
+  };
+
+  it.each<[string, Cat21Intent, Parameters<typeof readConfirmableCatUnit>[2]]>([
+    ['a transfer', transfer, { transferOf: CAT_ID }],
+    [
+      'an accept',
+      { ...acceptIntent([CAT_ID]), expectedInscriptionIds: [UNPLACED_ID] },
+      { names: { catIds: [CAT_ID], inscriptionIds: [UNPLACED_ID] } },
+    ],
+  ])('%s: the reason, no box, Approve held, nothing signed', async (_label, intent, action) => {
+    const state = await readConfirmableCatUnit(port, OUTPOINT, action);
+    expect(state).toMatchObject({ status: 'refused', reason: 'content-unknown' });
+    const onApprove = vi.fn();
+    render(
+      <ConsentDialog
+        intent={intent}
+        state={state}
+        outlook={{ status: 'unknown' }}
+        onApprove={onApprove}
+      />
+    );
+    expect(screen.getByTestId('cat21-cat-unit-refused').textContent).toContain(
+      keepNumbersOnOneLine(
+        'This coin carries Inscription aaaaaaaa…aaaaaai0, and the index does not say where on the coin it sits, so it cannot be moved safely.'
+      )
+    );
+    expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+    const approve = screen.getByTestId('cat21-confirmation-approve');
+    expect(approve.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(approve);
+    expect(onApprove).not.toHaveBeenCalled();
+  });
 });

@@ -647,7 +647,11 @@ describe('a sentence in a window that takes no approval any more', () => {
       CONSENT_STALE.userMessage,
       'What goes along with this transaction changed after you confirmed it.',
     ],
-  ])('loses its invitation to approve again: %s', (sentence, rest) => {
+    [
+      'The coin paying for this mint carries more than 1 000 rare sats, some of which can leave your wallet with this transaction. Pick another coin.',
+      'The coin paying for this mint carries more than 1 000 rare sats, some of which can leave your wallet with this transaction.',
+    ],
+  ])('loses its invitation to approve again or to pick another coin: %s', (sentence, rest) => {
     expect(withoutAnotherClick(sentence)).toBe(rest);
   });
 
