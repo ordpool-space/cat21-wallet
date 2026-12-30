@@ -31,6 +31,7 @@ import {
   words,
 } from '@tests/unit/app-window';
 import { answerAtOnce } from '@tests/unit/password-worker';
+import { storedLines } from '@tests/unit/stored-log';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import z from 'zod';
 
@@ -38,6 +39,8 @@ import { BITCOIN_API_BASE_URL_MAINNET, BITCOIN_API_BASE_URL_TESTNET4 } from '@le
 
 import { RouteUrls } from '@shared/route-urls';
 import { decodeText } from '@shared/utils/text-encoding';
+
+vi.mock('pino', async () => (await import('@tests/unit/stored-log')).pinoOfTheBrowser());
 
 /** The last account with a history; only its Taproot address has one. */
 const LAST = 3;
@@ -63,7 +66,7 @@ beforeAll(async () => {
 }, 60_000);
 
 /** What the bitcoin API does with the question for the history of an address. */
-type Server = 'answers' | 'is down' | 'is silent' | 'waits';
+type Server = 'answers' | 'gives no counts' | 'is down' | 'is silent' | 'waits';
 const server: { does: Server; silentAfter: number } = { does: 'answers', silentAfter: Infinity };
 /** Each question for the history of an address, at any server of the bitcoin API. */
 const questions: string[] = [];
@@ -82,13 +85,14 @@ function answer(request: XMLHttpRequest, url: string) {
   if (isAsked) questions.push(url);
   const does = questions.length > server.silentAfter ? 'is silent' : server.does;
   if (isAsked && does === 'is silent') return;
-  reply(request, does === 'answers' ? address : undefined);
+  reply(request, does === 'is down' ? undefined : address);
 }
 /** Without an address the server is down. */
 function reply(request: XMLHttpRequest, address?: string) {
   const isAnswered = address !== undefined;
   const count = address !== undefined && used.includes(address) ? 2 : 0;
-  const body = { chain_stats: { tx_count: count }, mempool_stats: { tx_count: 0 } };
+  const counts = { chain_stats: { tx_count: count }, mempool_stats: { tx_count: 0 } };
+  const body = server.does === 'gives no counts' ? {} : counts;
   Object.defineProperties(request, {
     readyState: { value: 4 },
     status: { value: isAnswered ? 200 : 503 },
@@ -394,7 +398,28 @@ describe('a search for accounts', { timeout: 180_000 }, () => {
     }
   );
 
-  it.todo('leaves the kind of its error in the stored log, and not the address it asked for');
+  it.each<[Server, object]>([
+    ['gives no counts', { error: 'Error', server: 'https://api.ordpool.space' }],
+    ['is down', { error: 'AxiosError', status: 503, server: 'https://api.ordpool.space' }],
+  ])(
+    'leaves the kind of its error in the stored log when the server %s, and no address',
+    async (does, kept) => {
+      await searching('first');
+      server.does = does;
+      waiting.splice(0).forEach(answerOne => answerOne());
+      const failed = 'Recursive account activity lookup failed';
+      function linesOfSearch() {
+        return storedLines(browser.local.all().logs).filter(([, message]) => message === failed);
+      }
+      await vi.waitFor(() => expect(linesOfSearch()).not.toEqual([]), searched);
+      // The rest of its questions, which the next window would count as its own.
+      await vi.waitFor(() => expect(questions).toHaveLength(10), searched);
+      await quiet();
+      expect(linesOfSearch()).toEqual([['error', failed, kept]]);
+      const text = JSON.stringify(browser.local.all().logs);
+      expect(questions.filter(url => text.includes(url.split('/').at(-1) ?? ''))).toEqual([]);
+    }
+  );
 
   it('keeps the accounts of its own window whose write was refused', async () => {
     const app = await searching('next');

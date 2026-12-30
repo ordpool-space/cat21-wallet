@@ -34,8 +34,9 @@ import {
 import { requestWindow } from '@tests/unit/request-window';
 import { openWindow, scrollToEnd, scrollUp, setContentHeight } from '@tests/unit/scrolled-window';
 import { followSendRecords } from '@tests/unit/send-records';
+import { keepLog } from '@tests/unit/stored-log';
 import { walletOfSend } from '@tests/unit/wallet-of-send';
-import { AxiosError } from 'axios';
+import { AxiosError, AxiosHeaders } from 'axios';
 import { BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
 
 import { BITCOIN_API_BASE_URL_TESTNET3, type BitcoinNetworkModes } from '@leather.io/models';
@@ -77,6 +78,7 @@ const mocks = vi.hoisted(() => ({
   openSends: vi.fn(),
   triesTo: vi.fn(),
 }));
+vi.mock('pino', async () => (await import('@tests/unit/stored-log')).pinoOfTheBrowser());
 vi.mock('@shared/cat21/send-messages', async importOriginal => ({
   ...(await importOriginal<object>()),
   askTouchedAmong: (_connect: unknown, outpoints: string[]) => mocks.touched(outpoints),
@@ -391,8 +393,84 @@ describe('the error page of a sendTransfer', () => {
     expect(shownState()).toEqual({ error });
   });
 
-  it.todo('leaves why the sending failed in the stored log, and no address and no amount');
-  it.todo('is answered with the same words whatever the log keeps of the refusal');
+  /** Approves, and the sending ends with `error`. The lines of the stored log after it. */
+  async function linesOfFailed(error: Error) {
+    const lines = keepLog();
+    mocks.broadcast.mockImplementationOnce((args: { onError(e: Error): void }) =>
+      Promise.resolve(args.onError(error))
+    );
+    openPage('mainnet', esploraTxFetch({ [apis.mainnet]: { [txid]: [output('mainnet')] } }).fetch);
+    await act(async () => {
+      await mocks.approve.current();
+    });
+    function ofSending() {
+      return lines().filter(([, message]) => message === 'Error broadcasting tx');
+    }
+    await waitFor(() => expect(ofSending()).toHaveLength(1));
+    return ofSending();
+  }
+
+  const address = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+  it.each<[string, Error, object]>([
+    [
+      'the outcome is unknown',
+      new BroadcastOutcomeUnknownError(`broadcast HTTP 502: ${address} got 51000`),
+      { error: 'BroadcastOutcomeUnknownError', status: 502, kind: 'broadcast-outcome-unknown' },
+    ],
+    [
+      'the server answers with a list of coins',
+      new AxiosError('Request failed', 'ERR_BAD_REQUEST', undefined, null, {
+        status: 400,
+        statusText: '',
+        data: { [address]: 51_000 },
+        headers: {},
+        config: { headers: new AxiosHeaders() },
+      }),
+      { error: 'AxiosError', status: 400, kind: 'unknown' },
+    ],
+    [
+      'the fee is too low',
+      new Error(`broadcast HTTP 400: min relay fee not met, 51000 < 141, ${address}`),
+      { error: 'Error', status: 400, kind: 'fee-below-relay-minimum' },
+    ],
+    [
+      'the coin is spent',
+      new Error(`broadcast HTTP 400: bad-txns-inputs-missingorspent, ${address} 51000`),
+      { error: 'Error', status: 400, kind: 'inputs-missing-or-spent' },
+    ],
+    [
+      'the wallet was locked',
+      new SendRefusedError('locked'),
+      { error: 'SendRefusedError', reason: 'locked', kind: 'unknown' },
+    ],
+  ])(
+    'leaves why in the stored log when %s, and no address and no amount',
+    async (_, error, kept) => {
+      expect(await linesOfFailed(error)).toEqual([['error', 'Error broadcasting tx', kept]]);
+    }
+  );
+
+  it.each<[string, Error, string]>([
+    [
+      'the wallet',
+      new SendRefusedError('locked'),
+      'The wallet was locked or reloaded after this was signed, so nothing was sent. Start the request again from the site.',
+    ],
+    [
+      'the node',
+      new Error('broadcast HTTP 400: min relay fee not met'),
+      'broadcast HTTP 400: min relay fee not met',
+    ],
+  ])(
+    'has fixed words for a refusal of %s, and so has the answer to the site',
+    async (_, error, shown) => {
+      await linesOfFailed(error);
+      expect(shownState().error.message).toBe(shown);
+      await waitFor(() => expect(site.answers).toHaveLength(1));
+      const told = { code: 4002, message: 'Failed to broadcast transaction' };
+      expect(site.answers).toEqual([{ jsonrpc: '2.0', id: 'request', error: told }]);
+    }
+  );
 
   it('is told when the outcome of the sending is unknown', async () => {
     const error = new BroadcastOutcomeUnknownError('broadcast HTTP 502: bad gateway');

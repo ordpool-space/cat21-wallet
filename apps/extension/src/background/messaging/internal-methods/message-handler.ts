@@ -29,7 +29,7 @@ function logInternalMessage(message: { method: string }) {
   // HACK -- Cat21 (audit H3): log the method name only; the full message
   // can carry payloads (seed, PSBT, signing material) that should NOT
   // land in the persisted log ring buffer.
-  logger.debug(`Internal message ${message.method}`);
+  logger.debug('Internal message', { method: message.method });
 }
 
 export async function internalBackgroundMessageHandler(
@@ -38,7 +38,10 @@ export async function internalBackgroundMessageHandler(
   sendResponse: (response?: any) => void
 ) {
   if (!validateMessagesAreFromExtension(sender)) {
+    /* HACK -- Cat21: a fixed message, see `log-entry.ts`. Upstream:
     logger.error('Error: Received background script msg from ' + sender.url);
+    */
+    logger.error('Error: Received background script msg from outside', { url: sender.url });
     sendResponse();
     return;
   }
