@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test';
+import { asAnsweredNow } from '@tests/mocks/price-of-now';
 import { CoreAssetSelectors } from '@tests/selectors/mocked-tokens.selectors';
 import { TokenDetailsSelectors } from '@tests/selectors/token-details.selectors';
 import fs from 'node:fs';
@@ -14,7 +15,8 @@ const OUT_DIR =
 // Real answers of https://api.ordpool.space, captured 2026-12-08 with curl:
 // /api/v1/prices at 21:24:48Z, and
 // /api/v1/historical-price?currency=USD&timestamp=1796677204 (24 hours before
-// that answer's `time`) at 21:41:30Z.
+// that answer's `time`) at 21:41:30Z. Both are served as if answered now.
+const CAPTURED_AT = 1_796_763_604;
 const CAPTURED_PRICES =
   '{"time":1796763604,"USD":47461,"EUR":43687,"GBP":36580,"CAD":67725,"CHF":40648,"AUD":72213,"JPY":7653802}';
 const CAPTURED_HISTORICAL_PRICE =
@@ -36,12 +38,18 @@ test.describe('BTC details from ordpool and the bundled description', () => {
   }) => {
     fs.mkdirSync(OUT_DIR, { recursive: true });
     await context.route('**/api/v1/prices', route =>
-      route.fulfill({ contentType: 'application/json', body: CAPTURED_PRICES })
+      route.fulfill({
+        contentType: 'application/json',
+        body: asAnsweredNow(CAPTURED_PRICES, CAPTURED_AT),
+      })
     );
     let historicalReads = 0;
     await context.route('**/api/v1/historical-price**', route => {
       historicalReads += 1;
-      return route.fulfill({ contentType: 'application/json', body: CAPTURED_HISTORICAL_PRICE });
+      return route.fulfill({
+        contentType: 'application/json',
+        body: asAnsweredNow(CAPTURED_HISTORICAL_PRICE, CAPTURED_AT),
+      });
     });
 
     await page.goto(`chrome-extension://${extensionId}/index.html`);

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fetchOrdpoolPrices, resetOrdpoolPricesCache } from './ordpool-prices';
 
@@ -6,6 +6,10 @@ import { fetchOrdpoolPrices, resetOrdpoolPricesCache } from './ordpool-prices';
 // 2026-11-28T15:38:39Z with curl.
 const CAPTURED_PRICES =
   '{"time":1795878000,"USD":59273,"EUR":54255,"GBP":45345,"CAD":84461,"CHF":49623,"AUD":89221,"JPY":9461860}';
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-11-28T15:38:39Z') });
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -45,6 +49,31 @@ describe('fetchOrdpoolPrices', () => {
   });
 });
 
+describe('fetchOrdpoolPrices: a price counts for three hours', () => {
+  const takenAt = 1_795_878_000_000;
+  const threeHours = 3 * 60 * 60 * 1000;
+
+  function readAt(now: number) {
+    vi.setSystemTime(now);
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(CAPTURED_PRICES)));
+    return fetchOrdpoolPrices();
+  }
+
+  it.each([takenAt + threeHours, takenAt - threeHours])('gives it at %i', async now => {
+    expect((await readAt(now)).USD).toBe(59273);
+  });
+
+  it.each([takenAt + threeHours + 1, takenAt - threeHours - 1])('rejects it at %i', async now => {
+    await expect(readAt(now)).rejects.toThrow('not a current price, taken at 1795878000');
+  });
+
+  it('rejects the shared answer once it counts no more, within its minute', async () => {
+    await readAt(takenAt + threeHours);
+    vi.setSystemTime(takenAt + threeHours + 1);
+    await expect(fetchOrdpoolPrices()).rejects.toThrow('not a current price');
+  });
+});
+
 describe('fetchOrdpoolPrices: one request per minute', () => {
   function stubAnswers() {
     const fetchMock = vi
@@ -62,13 +91,20 @@ describe('fetchOrdpoolPrices: one request per minute', () => {
   });
 
   it('asks again once the minute is over', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
     const fetchMock = stubAnswers();
     await fetchOrdpoolPrices();
     vi.setSystemTime(Date.now() + 59_999);
     await fetchOrdpoolPrices();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     vi.setSystemTime(Date.now() + 1);
+    await fetchOrdpoolPrices();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks again after the clock was set back', async () => {
+    const fetchMock = stubAnswers();
+    await fetchOrdpoolPrices();
+    vi.setSystemTime(Date.now() - 60_000);
     await fetchOrdpoolPrices();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });

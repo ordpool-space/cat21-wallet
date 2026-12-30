@@ -1,4 +1,6 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useReducer } from 'react';
+
+import { currentRate } from 'ordpool-sdk/core';
 
 import {
   CryptoCurrency,
@@ -15,6 +17,7 @@ import {
 } from '@leather.io/query';
 */
 import { pullPriceDataFromAvailableResponses } from '@leather.io/query';
+import type { OrdpoolPrices } from '@leather.io/services';
 import { baseCurrencyAmountInQuote, calculateMeanAverage, createMoney } from '@leather.io/utils';
 
 /* HACK -- Cat21: the price comes from ordpool's API only (see below). Upstream:
@@ -25,6 +28,34 @@ import {
   selectOrdpoolUsdPrice,
   useOrdpoolMarketDataQuery,
 } from './vendors/ordpool-market-data.query';
+
+/** How long an open screen waits at most before it looks at the clock again. */
+const longestWaitMs = 60_000;
+
+/**
+ * HACK -- Cat21: the prices while they count (the SDK's `currentRate`), also the ones stored by an
+ * earlier window. An open screen takes them away once they count no more. A timer stands still
+ * while the computer sleeps, so the clock is read at least once a minute.
+ */
+function useWhileCurrent(prices: OrdpoolPrices | undefined): OrdpoolPrices | undefined {
+  const [, renderAgain] = useReducer((times: number) => times + 1, 0);
+  const countsUntil = currentRate(prices, 'USD', Date.now())?.countsUntil;
+
+  useEffect(() => {
+    if (countsUntil === undefined) return;
+    let timer: ReturnType<typeof setTimeout>;
+    function look() {
+      const now = Date.now();
+      const rate = currentRate(prices, 'USD', now);
+      if (rate === null) renderAgain();
+      else timer = setTimeout(look, Math.min(rate.countsUntil - now + 1, longestWaitMs));
+    }
+    look();
+    return () => clearTimeout(timer);
+  }, [countsUntil, prices]);
+
+  return countsUntil === undefined ? undefined : prices;
+}
 
 /* HACK -- Cat21: null when no price is known; a screen then leaves the fiat
    part out (FAMILY_UX money format), never 0. Upstream:
@@ -45,7 +76,8 @@ export function useCryptoCurrencyMarketDataMeanAverage(
       { result: binance, selector: selectBinanceUsdPrice },
     ]);
   */
-  const { data: ordpool } = useOrdpoolMarketDataQuery(currency);
+  const { data } = useOrdpoolMarketDataQuery(currency);
+  const ordpool = useWhileCurrent(data);
 
   return useMemo(() => {
     const priceData = pullPriceDataFromAvailableResponses([
@@ -60,16 +92,16 @@ export function useCryptoCurrencyMarketDataMeanAverage(
 }
 
 /**
- * HACK -- Cat21: the BTC price for a balance. Only the first read is loading; one that failed is no
- * price (`null`) until another read has one. A visible window reads a known price again every
- * minute, and it stays when that read fails.
+ * HACK -- Cat21: the BTC price for a balance. Only a read without a current price at hand is
+ * loading; one that failed is no price (`null`) until another read has one. A visible window reads
+ * a known price again every minute, and it stays while it counts when that read fails.
  */
 export function useBtcPrice(): { isLoading: boolean; price: MarketData | null } {
-  const { isLoading, errorUpdateCount } = useOrdpoolMarketDataQuery('BTC', {
+  const { isFetching, errorUpdateCount } = useOrdpoolMarketDataQuery('BTC', {
     keepsCurrent: true,
   });
   const price = useCryptoCurrencyMarketDataMeanAverage('BTC');
-  return { isLoading: isLoading && errorUpdateCount === 0, price };
+  return { isLoading: price === null && isFetching && errorUpdateCount === 0, price };
 }
 
 /* HACK -- Cat21: the fiat value is null when no BTC price is known. Upstream:

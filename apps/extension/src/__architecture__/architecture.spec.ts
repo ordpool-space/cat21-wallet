@@ -3176,7 +3176,8 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
 
   it('the BTC price comes from ordpool’s API only, no price vendor is asked', () => {
     const hooks = code('src/app/query/common/market-data/market-data.hooks.ts');
-    expect(hooks).toContain('const { data: ordpool } = useOrdpoolMarketDataQuery(currency);');
+    expect(hooks).toContain('const { data } = useOrdpoolMarketDataQuery(currency);');
+    expect(hooks).toContain('const ordpool = useWhileCurrent(data);');
     expect(hooks).toContain('{ result: ordpool, selector: selectOrdpoolUsdPrice },');
     expect(hooks).not.toMatch(/useCoinGeckoMarketDataQuery|useBinanceMarketDataQuery/);
     for (const vendor of ['binance', 'coingecko']) {
