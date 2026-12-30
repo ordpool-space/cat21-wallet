@@ -27,6 +27,7 @@ on:
       - 'apps/extension/playwright.config.chain.ts'
       - 'apps/extension/tests/check-chain-parts.sh'
       - 'apps/extension/tests/browser-run.ts'
+      - 'apps/extension/scripts/browser-record.js'
       - 'apps/extension/src/**'
       - 'apps/extension/package.json'
       - 'packages/**'
@@ -282,8 +283,32 @@ jobs:
           # tests/fixtures/fixtures.ts), read by check-net-log below.
           ORDPOOL_E2E_NET_LOG_DIR: net-log
         run: |
-          xvfb-run --auto-servernum --server-args='-screen 0 1280x900x24' \
-            pnpm exec playwright test --config playwright.config.chain.ts --shard=${{ matrix.shard }}/2
+          # What the tests write to stderr goes through the record, which keeps the lines about
+          # the browser and passes on the rest. The step ends as the tests end.
+          mkfifo "$RUNNER_TEMP/tests-stderr"
+          # Through cat, because Node does not see the end of a named pipe on every system. If the
+          # record breaks off, the rest of what the tests write still goes to the log.
+          cat "$RUNNER_TEMP/tests-stderr" | {
+            node scripts/browser-record.js record "$RUNNER_TEMP/browser-record.jsonl" ||
+              { grep -v "pw:browser " >&2; false; }
+          } &
+          recorder=$!
+          result=0
+          DEBUG=pw:browser xvfb-run --auto-servernum --server-args='-screen 0 1280x900x24' \
+            pnpm exec playwright test --config playwright.config.chain.ts --shard=${{ matrix.shard }}/2 \
+            2> "$RUNNER_TEMP/tests-stderr" || result=$?
+          if ! wait "$recorder"; then
+            echo "::error::the record of the browser stopped early"
+            [ "$result" -ne 0 ] || result=1
+          fi
+          exit "$result"
+
+      # Why a page crashed is not in the log of the tests. The record holds times, memory, ends
+      # and places in Chromium's source, and no text of a message.
+      - name: show-browser-record
+        if: failure()
+        working-directory: apps/extension
+        run: sudo dmesg | node scripts/browser-record.js report "$RUNNER_TEMP/browser-record.jsonl"
 
       # Every host the lane tried must be in the versioned hosts file; a
       # request that left the machine fails too (the SDK's check-net-log.mjs).
