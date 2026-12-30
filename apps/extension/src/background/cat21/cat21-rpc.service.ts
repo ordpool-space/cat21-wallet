@@ -1539,10 +1539,14 @@ function detailCountsOf(err: { userMessageCounts: SentenceCount[] }) {
   return err.userMessageCounts.length > 0 ? { detailCounts: err.userMessageCounts } : {};
 }
 
-/** The text for an agent (`Cat21RpcDenied.textForAgent`), where it is not the window's sentence. */
-function agentTextOf(err: CatUtxoRefusedError | InscribeInputError) {
+/**
+ * The text for an agent (`Cat21RpcDenied.textForAgent`), where it is not the window's sentence.
+ * `code` goes in front where `detail` begins with it.
+ */
+function agentTextOf(err: CatUtxoRefusedError | InscribeInputError, code?: string) {
   const text = textForAgent(err);
-  return text === err.userMessage ? {} : { textForAgent: text };
+  if (text === err.userMessage) return {};
+  return { textForAgent: code === undefined ? text : `${code}: ${text}` };
 }
 
 /**
@@ -1561,7 +1565,8 @@ function deniedInscribeInput(err: InscribeInputError): Cat21RpcResult {
       detail: `${err.code}: ${err.userMessage}`,
       ...detailCountsOf(err),
       ...(consentFacts ? { consentFacts } : {}),
-      ...agentTextOf(err),
+      // With `consentFacts`, `answerForAgent` puts the code in front.
+      ...agentTextOf(err, consentFacts ? undefined : err.code),
     },
   };
 }
