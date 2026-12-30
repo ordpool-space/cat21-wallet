@@ -33,8 +33,8 @@ test.describe('Activity taproot-only Bitcoin transaction', () => {
     await expect(activityList.getByText('Bitcoin')).toBeVisible(listLoaded);
 
     // Net outgoing = 0 owned outputs − 200,000 owned inputs = -200,000 sats
-    // getBitcoinTxValue returns: satToBtc(0) - satToBtc(200,000) = "-0.002"
-    await expect(activityList.getByText('-0.002')).toBeVisible();
+    // getBitcoinTxValue: 0 - 200,000 = -200,000 sats
+    await expect(activityList.getByText('-200 000 sats')).toBeVisible();
   });
 
   test('shows correct inbound amount for taproot-only receive tx', async ({
@@ -55,7 +55,7 @@ test.describe('Activity taproot-only Bitcoin transaction', () => {
     await expect(activityList.getByText('Bitcoin')).toBeVisible(listLoaded);
 
     // Net incoming = 150,000 owned outputs − 0 owned inputs = +150,000 sats
-    // getBitcoinTxValue returns: satToBtc(150,000) - satToBtc(0) = "0.0015"
-    await expect(activityList.getByText('0.0015')).toBeVisible();
+    // getBitcoinTxValue: 150,000 - 0 = 150,000 sats
+    await expect(activityList.getByText('150 000 sats')).toBeVisible();
   });
 });

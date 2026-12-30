@@ -3199,11 +3199,9 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     const service = read(join(REPO_ROOT, 'packages/services/src/market/market-data.service.ts'));
     expect(service.match(/await fetchOrdpoolPrices\(\)/g)).toHaveLength(2);
     const monitor = code('src/background/monitors/address-monitors/bitcoin-transaction-monitor.ts');
+    expect(monitor).toMatch(/fetchOrdpoolPrices\(\)\s*\.then\(prices => prices\.USD\)/);
     expect(monitor).toMatch(
-      /fetchOrdpoolPrices\(\)\s*\.then\(prices => ` \(\$\$\{\(btcValue \* prices\.USD\)\.toFixed\(2\)\}\)`\)/
-    );
-    expect(monitor).toMatch(
-      /\.then\(dollars => sendNotification\(title, text, `\$\{btcValue\} BTC\$\{dollars\}`\)\)/
+      /\.then\(rate =>\s*sendNotification\(\s*title,\s*text,\s*formatSatsWithFiat\(result\.satValue, rate, \{ currency: 'USD' \}\)\s*\)\s*\)/
     );
     expect(
       code('src/background/monitors/address-monitors/bitcoin-transaction-monitor.ts')

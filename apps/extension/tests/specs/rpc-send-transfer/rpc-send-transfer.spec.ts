@@ -118,7 +118,7 @@ test.describe('RPC: sendTransfer', () => {
     await approve.waitFor();
     await test
       .expect(popup.getByTestId(SharedComponentsSelectors.FeeRateItemAmount))
-      .toHaveText('0.00000312 BTC');
+      .toHaveText('312 sats');
     await test
       .expect(popup.getByTestId(SharedComponentsSelectors.FeeRateItemRate))
       .toHaveText('1.81 sats/vB');

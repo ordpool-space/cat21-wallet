@@ -88,7 +88,7 @@ test.describe('send btc with mixed utxos', () => {
 
     const { inputs } = await readOnlyPosted(sent);
     test.expect(inputs).toEqual([paymentOutpoint]);
-    test.expect(lowFeeValue).toContain((paidFee(sent[0], coins) / 1e8).toFixed(8));
+    test.expect(lowFeeValue).toContain(`${paidFee(sent[0], coins)}\u00a0sats`);
   });
 
   test('that shows insufficient funds when amount exceeds combined balance', async ({

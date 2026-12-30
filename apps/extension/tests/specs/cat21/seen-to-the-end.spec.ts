@@ -587,7 +587,7 @@ test(
     await popup.getByText('Save', { exact: true }).click();
     await coinsRead;
     // The balance beside the account is the one of the coins read last.
-    await expect(popup.getByText('0.00120000\u00a0BTC').first()).toBeVisible(requestReady);
+    await expect(popup.getByText('120\u00a0000\u00a0sats').first()).toBeVisible(requestReady);
     await opened.seeToEnd?.();
     await button.click();
     await expect(popup.getByTestId('fee-changed')).toHaveCount(1);

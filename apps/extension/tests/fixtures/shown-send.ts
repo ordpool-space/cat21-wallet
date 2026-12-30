@@ -2,12 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 
-/** Sats as the form of a send and a `sendTransfer` request write them: `0.00099500 BTC`. */
-export function shownBtc(sats: number) {
-  return `${(sats / 1e8).toFixed(8)} BTC`;
-}
-
-/** Less than 0.01 BTC as the review of a send writes it, without their value in dollars: `99 500 sats`. */
+/** Less than 0.01 BTC as every page writes it, without its value in dollars: `99 500 sats`. */
 export function shownSats(sats: number) {
   return `${sats.toString().replace(/\B(?=(\d{3})+$)/g, ' ')} sats`;
 }
@@ -64,7 +59,7 @@ export async function readChangedFee(popup: Page) {
   };
 }
 
-/** The fee of an option on the fee page, the last part of `$1.23 | 3.01 sats/vB | 0.00000424 BTC`. */
+/** The fee of an option on the fee page, the last part of `$1.23 | 3.01 sats/vB | 424 sats`. */
 export async function feeOfOption(option: Locator) {
   const value = await textOf(option.getByTestId(SharedComponentsSelectors.FeesListItemFeeValue));
   return value.split(' | ').at(-1);

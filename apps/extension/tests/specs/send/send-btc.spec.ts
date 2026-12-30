@@ -8,7 +8,7 @@ import { getDisplayerAddress, withNbsp } from '@tests/utils';
 import { BtcFeeType } from '@leather.io/models';
 
 import { test } from '../../fixtures/fixtures';
-import { shownBtc } from '../../fixtures/shown-send';
+import { shownSats } from '../../fixtures/shown-send';
 
 test.describe('send btc', () => {
   /* HACK -- Cat21: the account has a coin on mainnet, and the form takes an
@@ -102,7 +102,9 @@ test.describe('send btc', () => {
         .innerText();
 
       const [sats = ''] = confirmationFee.split(' (');
-      test.expect(fee).toContain(shownBtc(Number(sats.replace(/\D/g, ''))).replace(' ', '\u00a0'));
+      test
+        .expect(fee)
+        .toContain(shownSats(Number(sats.replace(/\D/g, ''))).replaceAll(' ', '\u00a0'));
     });
   });
 });

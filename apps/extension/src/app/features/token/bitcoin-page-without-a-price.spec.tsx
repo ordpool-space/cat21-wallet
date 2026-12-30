@@ -132,7 +132,7 @@ afterEach(cleanup);
 describe('the page of bitcoin', () => {
   it('has the balance, the price and the history in dollars with a price', () => {
     openPage();
-    expect(screen.getByTestId('token-overview-amount').textContent).toBe('0.0012 BTC');
+    expect(screen.getByTestId('token-overview-amount').textContent).toBe('120\u00a0000\u00a0sats');
     expect(screen.getByTestId('token-overview-fiat-amount').textContent).toBe('$60.00');
     expect(screen.getByTestId('token-details-price').textContent).toContain('$50,000.00');
     expect(screen.getByTestId('token-details-price-change').textContent).toContain('2');
@@ -141,18 +141,23 @@ describe('the page of bitcoin', () => {
   it.each([
     ['without one', false],
     ['while its first read has not ended', true],
-  ])('has the balance in BTC, and nothing about dollars or a price, %s', (_, isPriceLoading) => {
-    reads.dollarsPerBtc = null;
-    reads.isPriceLoading = isPriceLoading;
-    const page = openPage();
-    expect(screen.getByTestId('token-overview-amount').textContent).toBe('0.0012 BTC');
-    expect(balanceOf('Native Segwit')).toBe('0.00100000\u00a0BTC');
-    expect(balanceOf('Taproot')).toBe('0.00020000\u00a0BTC');
-    expect(screen.getByTestId('token-details-name')).toBeDefined();
-    expect(page.textContent).not.toContain('$');
-    expect(page.textContent).not.toMatch(/price|unknown/iu);
-    expect(screen.queryByTestId('token-overview-fiat-amount')).toBeNull();
-  });
+  ])(
+    'has the balance in bitcoin, and nothing about dollars or a price, %s',
+    (_, isPriceLoading) => {
+      reads.dollarsPerBtc = null;
+      reads.isPriceLoading = isPriceLoading;
+      const page = openPage();
+      expect(screen.getByTestId('token-overview-amount').textContent).toBe(
+        '120\u00a0000\u00a0sats'
+      );
+      expect(balanceOf('Native Segwit')).toBe('100\u00a0000\u00a0sats');
+      expect(balanceOf('Taproot')).toBe('20\u00a0000\u00a0sats');
+      expect(screen.getByTestId('token-details-name')).toBeDefined();
+      expect(page.textContent).not.toContain('$');
+      expect(page.textContent).not.toMatch(/price|unknown/iu);
+      expect(screen.queryByTestId('token-overview-fiat-amount')).toBeNull();
+    }
+  );
 
   it('is not shown when the coins cannot be read, with a price and without', () => {
     reads.coins = 'failed';
@@ -166,16 +171,16 @@ describe('the page of bitcoin', () => {
 });
 
 describe('the history on the page of bitcoin', () => {
-  it('has the dollars first, and the amount in BTC below, with a price', () => {
+  it('has the dollars first, and the amount in bitcoin below, with a price', () => {
     openPage();
-    expect(paymentOf('Received')).toBe('+ $20.000.0004');
-    expect(paymentOf('Sent')).toBe('− $20.000.0004');
+    expect(paymentOf('Received')).toBe('+ $20.0040\u00a0000\u00a0sats');
+    expect(paymentOf('Sent')).toBe('− $20.0040\u00a0000\u00a0sats');
   });
 
-  it('has the amount in BTC alone, with its sign and its unit, without a price', () => {
+  it('has the amount in bitcoin alone, with its sign and its unit, without a price', () => {
     reads.dollarsPerBtc = null;
     openPage();
-    expect(paymentOf('Received')).toBe('+ 0.0004\u00a0BTC');
-    expect(paymentOf('Sent')).toBe('− 0.0004\u00a0BTC');
+    expect(paymentOf('Received')).toBe('+ 40\u00a0000\u00a0sats');
+    expect(paymentOf('Sent')).toBe('− 40\u00a0000\u00a0sats');
   });
 });

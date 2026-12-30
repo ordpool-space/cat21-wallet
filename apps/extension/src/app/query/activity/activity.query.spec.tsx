@@ -144,8 +144,8 @@ function amountsOf(items?: { balances: { crypto?: Money; quote?: Money } }[]) {
   return items?.map(({ balances }) => [textOf(balances.crypto), textOf(balances.quote)]);
 }
 /** The page with one payment, of which both lists tell the same. */
-function pageWith(btc: string, dollars?: string, price?: string) {
-  const amounts = [[`${btc}\u00a0BTC`, dollars]];
+function pageWith(sats: string, dollars?: string, price?: string) {
+  const amounts = [[`${sats}\u00a0sats`, dollars]];
   return { history: amounts, everything: amounts, price };
 }
 
@@ -171,7 +171,7 @@ describe('the history of bitcoin', () => {
     serve({ price: never });
     const { page } = open();
     await pass();
-    expect(page()).toEqual(pageWith('0.0004'));
+    expect(page()).toEqual(pageWith('40\u00a0000'));
   });
 
   it('gets its dollars once there is a price, without being read again', async () => {
@@ -179,22 +179,22 @@ describe('the history of bitcoin', () => {
     serve({ price: () => priceRead.promise });
     const { page } = open();
     await pass();
-    expect(page()).toEqual(pageWith('0.0004'));
+    expect(page()).toEqual(pageWith('40\u00a0000'));
     const readsBefore = transactionReads;
     priceRead.resolve(await priceOf(50_000)());
     await pass();
-    expect(page()).toEqual(pageWith('0.0004', '$20.00', '$50,000.00'));
+    expect(page()).toEqual(pageWith('40\u00a0000', '$20.00', '$50,000.00'));
     expect(transactionReads).toBe(readsBefore);
   });
 
   it('has the dollars of the price the page shows, and changes with it', async () => {
     const { page } = open();
     await pass();
-    expect(page()).toEqual(pageWith('0.0004', '$20.00', '$50,000.00'));
+    expect(page()).toEqual(pageWith('40\u00a0000', '$20.00', '$50,000.00'));
     const readsBefore = transactionReads;
     serve({ price: priceOf(60_000) });
     await pass(60_000);
-    expect(page()).toEqual(pageWith('0.0004', '$24.00', '$60,000.00'));
+    expect(page()).toEqual(pageWith('40\u00a0000', '$24.00', '$60,000.00'));
     expect(transactionReads).toBe(readsBefore);
   });
 
@@ -202,7 +202,7 @@ describe('the history of bitcoin', () => {
     serve({ price: down });
     const { page } = open();
     await pass();
-    expect(page()).toEqual(pageWith('0.0004'));
+    expect(page()).toEqual(pageWith('40\u00a0000'));
   });
 
   it.each([
@@ -230,7 +230,7 @@ describe('the history of bitcoin', () => {
     serve({ transactions: never, price });
     const { page } = open();
     await pass();
-    const { history } = pageWith('0.0004', dollars);
+    const { history } = pageWith('40\u00a0000', dollars);
     expect(page()).toEqual({ history, everything: undefined, price: shown });
   });
 
@@ -238,11 +238,11 @@ describe('the history of bitcoin', () => {
     serve({ transactions: index => Promise.resolve([received(index ? '80000' : '40000')]) });
     const { page, show } = open();
     await pass();
-    expect(page()).toEqual(pageWith('0.0004', '$20.00', '$50,000.00'));
+    expect(page()).toEqual(pageWith('40\u00a0000', '$20.00', '$50,000.00'));
     show(1);
     expect(page().history).toBeUndefined();
     await pass();
-    expect(page()).toEqual(pageWith('0.0008', '$40.00', '$50,000.00'));
+    expect(page()).toEqual(pageWith('80\u00a0000', '$40.00', '$50,000.00'));
   });
 
   it.each([

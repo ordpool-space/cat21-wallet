@@ -108,7 +108,7 @@ test.describe('While the coins are read for the first time', () => {
     await expect(row).toHaveCount(0);
 
     await coins.answer();
-    await expect(row).toContainText('0.001', requestReady);
+    await expect(row).toContainText('100 000 sats', requestReady);
     await expectNothingSaidUnknown(page);
     await waitForOpenRequests(page, []);
   });
@@ -132,7 +132,7 @@ test.describe('While the coins are read for the first time', () => {
       .getByTestId(CoreAssetSelectors.BtcAsset)
       .click(requestReady);
     const overview = page.getByTestId(TokenDetailsSelectors.TokenOverviewAmount);
-    await expect(overview).toHaveText('0.001 BTC', requestReady);
+    await expect(overview).toHaveText('100 000 sats', requestReady);
     await page.getByTestId(TokenDetailsSelectors.TokenDetailsReceiveButton).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await waitForOpenRequests(page, []);
@@ -149,7 +149,7 @@ test.describe('While the coins are read for the first time', () => {
     await expect(overview).toHaveCount(0);
 
     await coins.answer();
-    await expect(overview).toHaveText('0.001 BTC', requestReady);
+    await expect(overview).toHaveText('100 000 sats', requestReady);
     await expectNothingSaidUnknown(page);
     await waitForOpenRequests(page, []);
   });
@@ -169,7 +169,7 @@ test.describe('While the coins are read for the first time', () => {
     const row = page
       .getByTestId(HomePageSelectors.AssetList)
       .getByTestId(CoreAssetSelectors.BtcAsset);
-    await expect(row).toContainText('0.001', requestReady);
+    await expect(row).toContainText('100 000 sats', requestReady);
     await waitForOpenRequests(page, []);
 
     coins.hold();
@@ -230,7 +230,7 @@ test.describe('When the coins could not be read', () => {
 
     await coins.answer();
     await expect(choice.getByTestId(CoreAssetSelectors.BtcAsset)).toContainText(
-      '0.001',
+      '100 000 sats',
       requestReady
     );
     await expect(choice.getByTestId('btc-row-balance-reason')).toHaveCount(0);
@@ -253,7 +253,7 @@ test.describe('When the coins could not be read', () => {
     await page.setViewportSize({ width: 390, height: 760 });
     await expect(
       page.getByTestId(HomePageSelectors.AssetList).getByTestId(CoreAssetSelectors.BtcAsset)
-    ).toContainText('0.001', requestReady);
+    ).toContainText('100 000 sats', requestReady);
     await waitForOpenRequests(page, []);
 
     coins.fail();
@@ -295,7 +295,7 @@ test.describe('When the coins could not be read', () => {
     const row = page
       .getByTestId(HomePageSelectors.AssetList)
       .getByTestId(CoreAssetSelectors.BtcAsset);
-    await expect(row).toContainText('0.001', requestReady);
+    await expect(row).toContainText('100 000 sats', requestReady);
     await waitForOpenRequests(page, []);
 
     coins.fail();
@@ -318,7 +318,7 @@ test.describe('When the coins could not be read', () => {
     await coins.answer();
     await notRead.getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByTestId(TokenDetailsSelectors.TokenOverviewAmount)).toHaveText(
-      '0.001 BTC',
+      '100 000 sats',
       requestReady
     );
     await expect(notRead).toHaveCount(0);

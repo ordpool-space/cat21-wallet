@@ -80,7 +80,7 @@ describe('BtcBalance', () => {
     expect(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceUnknownCaption).textContent).toBe(
       'Balance unknown'
     );
-    expect(screen.queryByText(/BTC/u)).toBeNull();
+    expect(screen.queryByText(/BTC|\d\ssats/u)).toBeNull();
   });
 
   it('shows the available balance it read', () => {
@@ -91,7 +91,7 @@ describe('BtcBalance', () => {
       data: { btc: createBtcBalance(createMoney(12_345, 'BTC')), unchecked: [] },
     };
     renderBalance();
-    expect(screen.getByText('0.00012345 BTC')).toBeTruthy();
+    expect(screen.getByText('12 345 sats')).toBeTruthy();
   });
 });
 
@@ -111,7 +111,7 @@ describe('BtcBalance: an unchecked coin', () => {
     expect(screen.getByTestId('btc-balance-unchecked-reason').textContent).toBe(
       '1 coin could not be checked: cat21-ord answered HTTP 503'
     );
-    expect(screen.queryByText(/BTC|\d\.\d/u)).toBeNull();
+    expect(screen.queryByText(/BTC|\d\ssats|\d\.\d/u)).toBeNull();
     fireEvent.click(screen.getByTestId('btc-balance-unchecked-retry'));
     expect(retry).toHaveBeenCalledTimes(1);
   });

@@ -10,7 +10,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createMoney } from '@leather.io/utils';
 
-import { satsOf, useAmountText, useValueText } from './use-amount-text';
+import { satsOf } from '@app/common/currency-formatter';
+
+import { useAmountText, useValueText } from './use-amount-text';
 
 const given = vi.hoisted(() => ({ mode: 'mainnet', dollars: null as number | null }));
 vi.mock('./use-signing-network', () => ({ useSigningNetwork: () => ({ mode: given.mode }) }));

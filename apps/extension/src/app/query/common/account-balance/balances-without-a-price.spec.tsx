@@ -196,13 +196,13 @@ function textOf(home: ReturnType<typeof useHome>) {
   };
 }
 const inBtc = {
-  btc: '0.0012\u00a0BTC',
+  btc: '120\u00a0000\u00a0sats',
   dollars: null,
-  total: '0.0012\u00a0BTC',
-  available: '0.001\u00a0BTC',
+  total: '120\u00a0000\u00a0sats',
+  available: '100\u00a0000\u00a0sats',
 };
 const inDollars = {
-  btc: '0.0012\u00a0BTC',
+  btc: '120\u00a0000\u00a0sats',
   dollars: '$60.00',
   total: '$60.00',
   available: '$50.00',
@@ -296,7 +296,7 @@ describe('the balances of an account', () => {
       uncheckedCount: 1,
       causes: ['cat21-ord: HTTP 503'],
     });
-    expect(textOf(home.current).total).toBe('0.00128\u00a0BTC');
+    expect(textOf(home.current).total).toBe('128\u00a0000\u00a0sats');
   });
 
   it('stay unknown, with the reason, while the coins are read again', async () => {
@@ -513,8 +513,12 @@ describe('the balances and the price on the page of bitcoin', () => {
     const page = open(usePage);
     await pass();
     const { segwit, taproot } = page.current;
-    expect(segwit.value && formatCurrency(segwit.value.btc.totalBalance)).toBe('0.001\u00a0BTC');
-    expect(taproot.value && formatCurrency(taproot.value.btc.totalBalance)).toBe('0.0003\u00a0BTC');
+    expect(segwit.value && formatCurrency(segwit.value.btc.totalBalance)).toBe(
+      '100\u00a0000\u00a0sats'
+    );
+    expect(taproot.value && formatCurrency(taproot.value.btc.totalBalance)).toBe(
+      '30\u00a0000\u00a0sats'
+    );
   });
 
   it('have the same price, and change with it', async () => {

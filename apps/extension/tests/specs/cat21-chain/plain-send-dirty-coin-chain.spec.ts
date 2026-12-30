@@ -5,7 +5,6 @@ import {
   droppedChangeLine,
   feeOfOption,
   readReview,
-  shownBtc,
   shownSats,
   textOf,
 } from '@tests/fixtures/shown-send';
@@ -271,7 +270,7 @@ test.describe('A plain BTC send keeps asset coins out (regtest)', () => {
         chosenRate: 'Chosen rate: 0.86 sat/vB',
         droppedChange: droppedChangeLine(tx.fee - FEE_AT_LOW_RATE),
       });
-      expect(optionFee).toBe(shownBtc(tx.fee));
+      expect(optionFee).toBe(shownSats(tx.fee));
     });
   }
 });

@@ -5,7 +5,6 @@ import {
   feeOfOption,
   readReview,
   readSendRequest,
-  shownBtc,
   shownSats,
   textOf,
 } from '@tests/fixtures/shown-send';
@@ -154,7 +153,7 @@ for (const { name, shot, amountSats, changeOutputs } of casesAt(FEE_AT_RATE.high
       droppedChange: droppedChangeLine(fee - FEE_AT_RATE.high),
     });
     if (changeOutputs === 1) expect(fee).toBe(FEE_AT_RATE.high);
-    expect(optionFee).toBe(shownBtc(fee));
+    expect(optionFee).toBe(shownSats(fee));
   });
 }
 
@@ -189,8 +188,8 @@ for (const { name, shot, amountSats, changeOutputs } of casesAt(FEE_AT_RATE.stan
 
     const fee = paidFeeOf(sent[0], amountSats, changeOutputs);
     expect(request).toEqual({
-      sending: `${amountSats / 1e8} BTC`,
-      fee: shownBtc(fee),
+      sending: shownSats(amountSats),
+      fee: shownSats(fee),
       chosenRate: '1.81 sats/vB',
       droppedChange: droppedChangeLine(fee - FEE_AT_RATE.standard),
     });

@@ -174,12 +174,12 @@ describe('the active account in the recipient list', () => {
       '1 coin could not be checked: cat21-ord answered HTTP 503'
     );
     expect(screen.getByTestId('active-send-balance-retry').getAttribute('aria-busy')).toBe('false');
-    expect(document.body.textContent).not.toMatch(/BTC/u);
+    expect(document.body.textContent).not.toMatch(/BTC|\d\ssats/u);
   });
 
   it('reads the spendable BTC total, not the account total, once the coins are settled', () => {
     renderLabel(activeSendBalanceView(knownBalance, known, known, coins()));
-    expect(screen.getByTestId('active-send-balance').textContent).toMatch(/^0\.0005\sBTC$/u);
+    expect(screen.getByTestId('active-send-balance').textContent).toMatch(/^50\s000\ssats$/u);
     expect(document.body.textContent).not.toMatch(/0\.01284567/u);
     expect(screen.queryByTestId('active-send-balance-retry')).toBeNull();
   });
@@ -194,6 +194,6 @@ describe('the active account in the recipient list', () => {
     cleanup();
     reads.paymentCoinSet = known;
     render(<ActiveAccountSendBalance />);
-    expect(screen.getByTestId('active-send-balance').textContent).toMatch(/^0\.0005\sBTC$/u);
+    expect(screen.getByTestId('active-send-balance').textContent).toMatch(/^50\s000\ssats$/u);
   });
 });

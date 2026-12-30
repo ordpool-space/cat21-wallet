@@ -60,7 +60,8 @@ async function reviewedAmount(sendPage: SendPage) {
 }
 
 async function headline(page: Page) {
-  return Number.parseFloat(await textOf(page.getByRole('heading', { level: 3 })));
+  const amount = await textOf(page.getByRole('heading', { level: 3 }));
+  return Number(amount.replace(/\D/g, '')) / 1e8;
 }
 
 test('the amount at the top is the reviewed one for every rate, there and back', async ({

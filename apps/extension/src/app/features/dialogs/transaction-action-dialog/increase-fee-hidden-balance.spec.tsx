@@ -64,6 +64,13 @@ vi.mock('./hooks/use-btc-increase-fee', () => ({
     heldBack: null,
   }),
 }));
+// 50 000 dollars a bitcoin.
+vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
+  useCryptoCurrencyMarketDataMeanAverage: () => ({ price: createMoney(50_000_00, 'USD') }),
+}));
+vi.mock('@app/store/networks/networks.selectors', () => ({
+  useCurrentNetwork: () => ({ name: 'Mainnet', chain: { bitcoin: { mode: 'mainnet' } } }),
+}));
 vi.mock('@app/common/use-wallet-type', () => ({
   useWalletType: () => ({ whenWallet: ({ software }: { software: unknown }) => software }),
 }));
@@ -74,7 +81,7 @@ vi.mock('@app/query/common/account-balance/use-retry-btc-reads', () => ({
 function knownBalance(unchecked = new Array<{ cause: string }>()) {
   return { state: 'known', btc: createBtcBalance(createMoney(5_100_000, 'BTC')), unchecked };
 }
-const balance = ['0.051', '5100000'];
+const balance = ['0.051', '5100000', '2550'];
 
 function openDialog({ isHidden }: { isHidden: boolean }) {
   render(
@@ -106,7 +113,7 @@ describe('"Increase fee" with hidden amounts', () => {
 
   it('names the balance while amounts are shown', () => {
     openDialog({ isHidden: false });
-    expect(screen.getByText('Balance:').textContent).toBe('Balance: 0.051\u00a0BTC');
+    expect(screen.getByText('Balance:').textContent).toBe('Balance: 0.05100000\u00a0BTC');
     expect(amountsOnPage(balance)).toEqual(['0.051']);
   });
 
@@ -114,7 +121,7 @@ describe('"Increase fee" with hidden amounts', () => {
     openDialog({ isHidden: true });
     expect(amountsOnPage(['31000'])).toEqual(['31000']);
     expect(screen.getByTestId('increase-fee-new-fee').textContent).toBe(
-      'New fee: 400\u00a0sats (before: 200\u00a0sats)'
+      'New fee: 400\u00a0sats ($0.20) (before: 200\u00a0sats)'
     );
   });
 

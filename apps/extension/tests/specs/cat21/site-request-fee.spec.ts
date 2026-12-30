@@ -1,7 +1,7 @@
 import { type BrowserContext, type Locator, type Page, expect } from '@playwright/test';
 import { passTime } from '@tests/fixtures/close-once-answered';
 import { requestReady } from '@tests/fixtures/request-ready';
-import { readChangedFee, readSendRequest, shownBtc, textOf } from '@tests/fixtures/shown-send';
+import { readChangedFee, readSendRequest, shownSats, textOf } from '@tests/fixtures/shown-send';
 import { singlePresses } from '@tests/fixtures/single-presses';
 import { expectInView } from '@tests/fixtures/window-sizes';
 import {
@@ -96,7 +96,7 @@ test('a custom rate up to 50 times the high rate is taken, above it the editor s
   expect(sent).toEqual([]);
   await approve.click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(fee).toBe(shownBtc(paidFee(sent[0], coins)));
+  expect(fee).toBe(shownSats(paidFee(sent[0], coins)));
   expect(await answer).toMatchObject({ result: { txid: readTransaction(sent[0]).txid } });
   await close();
 });
@@ -181,7 +181,7 @@ async function openRequestWithSpentCoin({
   await passTime(popup, 11_000);
   await popup.getByText('Save', { exact: true }).click();
   await coinsRead;
-  await expect(popup.getByText(shownBtc(60_000).replace(' ', '\u00a0')).first()).toBeVisible();
+  await expect(popup.getByText(shownSats(60_000).replaceAll(' ', '\u00a0')).first()).toBeVisible();
   await request.seeToEnd();
   return { ...request, sent, small, all, firstFee };
 }
@@ -321,7 +321,7 @@ test('coins that changed while the window was open show their fee before anythin
   await approve.click();
   await expect.poll(() => sent.length).toBe(1);
   expect(readTransaction(sent[0]).inputs.sort()).toEqual(small.map(c => `${c.txid}:${c.vout}`));
-  expect(fee).toBe(shownBtc(paidFee(sent[0], all)));
+  expect(fee).toBe(shownSats(paidFee(sent[0], all)));
   expect(await answer).toMatchObject({ result: { txid: readTransaction(sent[0]).txid } });
   await close();
 });
@@ -358,7 +358,7 @@ test('coins and rates that both changed show their fee beside the button', async
   expect(await readChangedFee(popup)).toEqual({ fee, chosenRate: 'Chosen rate: 12 sat/vB' });
   await approve.click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(fee).toBe(shownBtc(paidFee(sent[0], all)));
+  expect(fee).toBe(shownSats(paidFee(sent[0], all)));
   expect(await answer).toMatchObject({ result: { txid: readTransaction(sent[0]).txid } });
   await close();
 });
@@ -423,7 +423,7 @@ test('fee rates that move all the time do not stop the first approval, for ten m
   expect(await textOf(feeRow(popup))).toBe(shownFee);
   await approve.click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(fee).toBe(shownBtc(paidFee(sent[0], coins)));
+  expect(fee).toBe(shownSats(paidFee(sent[0], coins)));
   expect(await answer).toMatchObject({ result: { txid: readTransaction(sent[0]).txid } });
   await close();
 });
@@ -449,7 +449,7 @@ test('a coin that arrives while the window is open pays only after its own scan'
   coins.splice(0, 1, clean, inscribed);
   await passTime(popup, 11_000);
   await popup.getByText('Save', { exact: true }).click();
-  await expect(popup.getByText(shownBtc(70_000).replace(' ', '\u00a0')).first()).toBeVisible();
+  await expect(popup.getByText(shownSats(70_000).replaceAll(' ', '\u00a0')).first()).toBeVisible();
   await expect(approve).toBeVisible();
 
   // The window holds the transaction over the coin before, until the approval calculates it again.
@@ -464,7 +464,7 @@ test('a coin that arrives while the window is open pays only after its own scan'
   await approve.click();
   await expect.poll(() => sent.length).toBe(1);
   expect(readTransaction(sent[0]).inputs).toEqual([`${clean.txid}:${clean.vout}`]);
-  expect(fee).toBe(shownBtc(paidFee(sent[0], [clean, inscribed])));
+  expect(fee).toBe(shownSats(paidFee(sent[0], [clean, inscribed])));
   expect(await answer).toMatchObject({ result: { txid: readTransaction(sent[0]).txid } });
   await close();
 });

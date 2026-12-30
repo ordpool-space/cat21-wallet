@@ -41,12 +41,12 @@ function show(quote: { totalBalance: typeof dollars; availableBalance: typeof do
 describe('the Bitcoin row', () => {
   it('has the amount and its value in dollars', () => {
     const { row } = show({ totalBalance: dollars, availableBalance: dollars });
-    expect(row.textContent?.trim()).toBe('BitcoinBTC$60.000.0012');
+    expect(row.textContent?.trim()).toBe('BitcoinBTC$60.00120\u00a0000\u00a0sats');
   });
 
   it('has the amount alone without a price, and can be chosen', () => {
     const { row, onSelectAsset } = show(null);
-    expect(row.textContent?.trim()).toBe('BitcoinBTC0.0012');
+    expect(row.textContent?.trim()).toBe('BitcoinBTC120\u00a0000\u00a0sats');
     fireEvent.click(row);
     expect(onSelectAsset).toHaveBeenCalledTimes(1);
   });

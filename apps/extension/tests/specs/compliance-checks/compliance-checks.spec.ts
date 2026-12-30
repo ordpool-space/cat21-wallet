@@ -90,7 +90,7 @@ test.describe('Compliance checks', () => {
       .expect(leatherApprover.locator('text="Unable to handle request, errorCode: 1398"'))
       .toBeHidden();
 
-    await test.expect(leatherApprover.locator('text="0.00001231 BTC"')).toBeVisible({
+    await test.expect(leatherApprover.locator('text="1 231 sats"')).toBeVisible({
       // HACK -- Cat21: the amount shows once the account's coins are read.
       timeout: 20_000,
     });
