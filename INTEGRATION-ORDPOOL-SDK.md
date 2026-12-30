@@ -409,7 +409,7 @@ When ordpool-sdk wants to confirm a CAT-21 wallet build is the trusted CI
 output rather than a side-loaded development copy:
 
 ```sh
-gh attestation verify cat21-wallet-extension.zip \
+gh attestation verify cat21-wallet-<version>.zip \
   --repo ordpool-space/cat21-wallet
 ```
 

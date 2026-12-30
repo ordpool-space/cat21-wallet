@@ -17,14 +17,18 @@ name: extension:trusted-build
 #   5. Emitting a sha256sum.txt alongside the artifact so downstream
 #      automation can pin the hash.
 #
+# HACK -- Cat21: a tag makes a draft, and nothing public. A person looks at the
+# draft and publishes it. A released file is never replaced: a correction gets a
+# number of its own, so a tag that has a release already is refused.
+#
 # Triggered by:
-#   - tag push matching v*
-#   - manual workflow_dispatch
+#   - tag push matching cat21-v*: a draft of the release
+#   - manual workflow_dispatch: a build to look at, with no release
 #
 # Anyone receiving an extension ZIP can verify it was built by THIS workflow
 # in THIS repo at THIS commit:
 #
-#   gh attestation verify cat21-wallet-extension.zip \
+#   gh attestation verify cat21-wallet-<version>.zip \
 #     --repo ordpool-space/cat21-wallet
 #
 # A pass means: GitHub's OIDC identity for ordpool-space/cat21-wallet signed
@@ -72,6 +76,9 @@ jobs:
       attestations: write   # sigstore attestation
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      # HACK -- Cat21: the number of package.json as it is, and the key of a release.
+      IS_PUBLISHING: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/cat21-v') && 'true' || '' }}
 
     steps:
       - name: confirm-github-hosted-runner
@@ -92,6 +99,24 @@ jobs:
           # provenance, but we do not need submodules.
           fetch-depth: 0
           persist-credentials: false
+
+      - name: refuse-a-tag-that-is-not-new-and-on-main
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/cat21-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "ERROR: the commit of $TAG is not on main"
+            exit 1
+          fi
+          # Drafts are in this list too.
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          if grep -Fxq -- "$TAG" <<< "$tags"; then
+            echo "ERROR: $TAG has a release already. A correction gets a number of its own."
+            exit 1
+          fi
 
       - name: assert-pnpm-pinned-in-package-json
         run: |
@@ -137,6 +162,13 @@ jobs:
         working-directory: apps/extension
         run: pnpm --filter @leather.io/extension run check:built
 
+      - name: check-release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/cat21-v')
+        working-directory: apps/extension
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node scripts/check-release.js "$TAG"
+
       - name: pack-zip-artifact
         id: pack
         run: |
@@ -146,12 +178,16 @@ jobs:
             echo "ERROR: $dist does not exist after build"
             exit 1
           fi
-          out=cat21-wallet-extension-${GITHUB_SHA:0:7}.zip
+          version=$(node -p "require('./$dist/manifest.json').version")
+          out=cat21-wallet-${version}.zip
           (cd "$dist" && zip -r -X "../../../${out}" .)
           sha=$(shasum -a 256 "$out" | cut -d' ' -f1)
           echo "${sha}  ${out}" > "${out}.sha256.txt"
-          echo "zip=${out}" >> "$GITHUB_OUTPUT"
-          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          {
+            echo "zip=${out}"
+            echo "version=${version}"
+            echo "sha=${sha}"
+          } >> "$GITHUB_OUTPUT"
           echo "::notice title=Trusted build hash::${sha}"
 
       - name: attest-build-provenance
@@ -171,23 +207,22 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: attach-to-release-on-tag-push
-        if: startsWith(github.ref, 'refs/tags/cat21-v')
+      - name: draft-release-on-tag-push
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/cat21-v')
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
           # Pass steps.pack output through env to avoid `${{ }}` expansion
           # inside the shell body — zizmor's template-injection rule wants
           # all expansions confined to env vars under our control.
           PACK_ZIP: ${{ steps.pack.outputs.zip }}
+          PACK_SHA: ${{ steps.pack.outputs.sha }}
+          VERSION: ${{ steps.pack.outputs.version }}
         run: |
-          tag="${GITHUB_REF##refs/tags/}"
-          # Create the release if it does not exist yet; gh release create
-          # is idempotent under --notes-file flow when the tag already
-          # has a release.
-          if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --title "$tag" --notes "Trusted CI build. Verify with gh attestation verify."
-          fi
-          gh release upload "$tag" \
-            "$PACK_ZIP" \
-            "$PACK_ZIP.sha256.txt" \
-            --clobber
+          set -euo pipefail
+          notes=$(mktemp)
+          cat "docs/releases/$VERSION.md" > "$notes"
+          printf '\nBuilt from commit %s\n\nSHA-256 of %s: %s\n' \
+            "$GITHUB_SHA" "$PACK_ZIP" "$PACK_SHA" >> "$notes"
+          gh release create "$TAG" "$PACK_ZIP" "$PACK_ZIP.sha256.txt" \
+            --draft --verify-tag --title "CAT-21 wallet $VERSION" --notes-file "$notes"

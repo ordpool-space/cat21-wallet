@@ -291,6 +291,21 @@ describe('the manifest of the build', () => {
     expect(manifestProblems(folder)).toEqual([]);
   });
 
+  it('has the key of a release only when it is the build of one', () => {
+    const [release, ...others] = builds;
+    write(
+      'manifest.json',
+      JSON.stringify(finishedManifest('6.1.0', { ...release, releaseKey: 'AAAA' }))
+    );
+    expect(manifestProblems(folder, 'AAAA')).toEqual([]);
+    expect(manifestProblems(folder)).toHaveLength(1);
+    expect(manifestProblems(folder, 'BBBB')).toHaveLength(1);
+    for (const build of [release, ...others]) {
+      write('manifest.json', JSON.stringify(finishedManifest('6.1.0', build)));
+      expect(manifestProblems(folder, 'AAAA')).toHaveLength(1);
+    }
+  });
+
   it.each([
     ['one more host', { host_permissions: ['https://node.example.org/*'] }],
     ['another policy', { content_security_policy: { extension_pages: "default-src 'self'" } }],
