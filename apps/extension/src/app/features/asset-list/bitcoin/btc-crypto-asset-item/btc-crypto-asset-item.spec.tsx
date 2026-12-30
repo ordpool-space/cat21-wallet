@@ -41,7 +41,7 @@ function show(quote: { totalBalance: typeof dollars; availableBalance: typeof do
 describe('the Bitcoin row', () => {
   it('has the amount and its value in dollars', () => {
     const { row } = show({ totalBalance: dollars, availableBalance: dollars });
-    expect(row.textContent?.trim()).toBe('BitcoinBTC$60.00120\u00a0000\u00a0sats');
+    expect(row.textContent?.trim()).toBe('BitcoinBTC120\u00a0000\u00a0sats $60.00');
   });
 
   it('has the amount alone without a price, and can be chosen', () => {
@@ -62,5 +62,12 @@ describe('the Bitcoin row', () => {
 });
 
 describe('the Bitcoin row: bitcoin first, dollars below', () => {
-  it.todo('keeps the line of the dollars, empty, without a price');
+  it('keeps the line of the dollars, empty, without a price', () => {
+    const dollarsId = `${CoreAssetSelectors.BtcAsset}-dollars`;
+    show({ totalBalance: dollars, availableBalance: dollars });
+    expect(screen.getByTestId(dollarsId).textContent).toBe('$60.00');
+    cleanup();
+    show(null);
+    expect(screen.getByTestId(dollarsId).textContent).toBe('');
+  });
 });

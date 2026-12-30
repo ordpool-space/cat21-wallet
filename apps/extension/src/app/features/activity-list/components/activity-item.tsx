@@ -9,6 +9,7 @@ import { type FormatAmountOptions } from '@leather.io/utils';
 
 import { openInNewTab } from '@app/common/utils/open-in-new-tab';
 import { Balance } from '@app/components/balance/balance';
+import { DollarsLine } from '@app/components/balance/dollars-line';
 
 interface ItemProps {
   item: ActivityView;
@@ -84,6 +85,8 @@ function Item({ item, formatCurrency }: ItemProps) {
         </Flex>
 
         <Flex alignItems="flex-end" flexDir="column" gap="space.01">
+          {/* HACK -- Cat21: bitcoin first with its sign, and its value in dollars small below, on a
+              line that is there without a price too. Upstream:
           {balances.quote ? (
             <Balance
               balance={balances.quote}
@@ -93,9 +96,17 @@ function Item({ item, formatCurrency }: ItemProps) {
               formatCurrency={formatCurrency}
             />
           ) : null}
-          {/* HACK -- Cat21: without a value in dollars the amount in bitcoin stands alone, with
-              its sign. */}
-          {balances.crypto && !balances.quote ? (
+          {balances.crypto ? (
+            <Balance
+              balance={balances.crypto}
+              formattingOptions={{ showCurrency: false }}
+              color="ink.text-subdued"
+              textStyle="caption.01"
+              formatCurrency={formatCurrency}
+            />
+          ) : null}
+          */}
+          {balances.crypto ? (
             <Balance
               balance={balances.crypto}
               operator={balances.operator}
@@ -104,17 +115,11 @@ function Item({ item, formatCurrency }: ItemProps) {
               formatCurrency={formatCurrency}
             />
           ) : null}
-          {/* HACK -- Cat21: upstream: {balances.crypto ? ( */}
-          {balances.crypto && balances.quote ? (
-            <Balance
-              balance={balances.crypto}
-              // HACK -- Cat21: with its unit. Upstream:
-              // formattingOptions={{ showCurrency: false }}
-              color="ink.text-subdued"
-              textStyle="caption.01"
-              formatCurrency={formatCurrency}
-            />
-          ) : null}
+          <DollarsLine testId="activity-dollars">
+            {balances.quote ? (
+              <Balance balance={balances.quote} formatCurrency={formatCurrency} />
+            ) : null}
+          </DollarsLine>
         </Flex>
       </Flex>
     </styled.button>

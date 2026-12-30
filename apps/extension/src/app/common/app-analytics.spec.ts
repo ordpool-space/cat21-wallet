@@ -23,9 +23,11 @@ vi.mock('@app/query/bitcoin/balance/btc-balance.hooks', () => ({
     },
   }),
 }));
-// The total is in BTC without a price.
 vi.mock('@app/query/common/account-balance/account-balance.query', () => ({
-  useAccountTotalBalance: () => ({ state: 'success', value: quote.current ?? btc.totalBalance }),
+  useAccountTotalBalance: () => ({
+    state: 'success',
+    value: { btc: btc.totalBalance, quote: quote.current },
+  }),
 }));
 
 beforeEach(() => {

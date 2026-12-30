@@ -1,8 +1,11 @@
 import { Box, Flex, styled } from 'leather-styles/jsx';
 
+import type { Money } from '@leather.io/models';
 import { createMoney } from '@leather.io/utils';
 
 import { formatCurrency } from '@app/common/currency-formatter';
+import { fiatValueOf } from '@app/common/fiat-value';
+import { AccountBalanceLines } from '@app/components/account-total-balance.layout';
 import { failedReadReason } from '@app/components/balance/balance-not-known-line';
 import {
   UncheckedCoinsLine,
@@ -22,6 +25,7 @@ import {
   useCurrentNativeSegwitUtxos,
   useCurrentUtxos,
 } from '@app/query/bitcoin/utxos/utxos.hooks';
+import { useBtcPrice } from '@app/query/common/market-data/market-data.hooks';
 
 /* HACK -- Cat21: what the active account can pay from, as the send form it
    opens from shows it. */
@@ -48,6 +52,7 @@ type ActiveSendBalanceView =
 
 /** The data-testid prefix of the active row and of its notice above the list. */
 const activeSendBalancePrefix = 'active-send-balance';
+const dollarsTestId = `${activeSendBalancePrefix}-dollars`;
 
 function failed(
   label: FailedLabel,
@@ -104,6 +109,8 @@ function useActiveSendBalanceView(): ActiveSendBalanceView {
 }
 
 interface ActiveSendBalanceLabelProps {
+  /** The value of a known amount in dollars, or null without a price. */
+  dollars: Money | null;
   view: ActiveSendBalanceView;
 }
 
@@ -116,34 +123,45 @@ function labelWords(view: Exclude<ActiveSendBalanceView, { state: 'known' }>): s
 }
 
 /**
- * The words or the amount in the active account's row; nothing pressable.
+ * The words or the amount in the active account's row, in two lines like the rows of the other
+ * accounts; nothing pressable.
  *
  * @knipignore -- used in this file; exported for its spec.
  */
-export function ActiveSendBalanceLabel({ view }: ActiveSendBalanceLabelProps) {
+export function ActiveSendBalanceLabel({ dollars, view }: ActiveSendBalanceLabelProps) {
   if (view.state === 'known') {
     return (
-      <styled.span textStyle="label.02" data-testid={activeSendBalancePrefix}>
-        <PrivateText>{formatCurrency(createMoney(view.sats, 'BTC'))}</PrivateText>
-      </styled.span>
+      <AccountBalanceLines
+        dollarsTestId={dollarsTestId}
+        dollars={dollars && <PrivateText>{formatCurrency(dollars)}</PrivateText>}
+      >
+        <styled.span textStyle="label.02" data-testid={activeSendBalancePrefix}>
+          <PrivateText>{formatCurrency(createMoney(view.sats, 'BTC'))}</PrivateText>
+        </styled.span>
+      </AccountBalanceLines>
     );
   }
   const words = labelWords(view);
   return (
-    <styled.span
-      textStyle="label.02"
-      color="ink.text-subdued"
-      data-state={view.state}
-      data-testid={`${activeSendBalancePrefix}-${view.state}`}
-    >
-      {words}
-    </styled.span>
+    <AccountBalanceLines dollarsTestId={dollarsTestId}>
+      <styled.span
+        textStyle="label.02"
+        color="ink.text-subdued"
+        data-state={view.state}
+        data-testid={`${activeSendBalancePrefix}-${view.state}`}
+      >
+        {words}
+      </styled.span>
+    </AccountBalanceLines>
   );
 }
 
 /** The active account's row label, read from the send form's state. */
 export function ActiveAccountSendBalance() {
-  return <ActiveSendBalanceLabel view={useActiveSendBalanceView()} />;
+  const view = useActiveSendBalanceView();
+  const { price } = useBtcPrice();
+  const dollars = view.state === 'known' ? fiatValueOf(createMoney(view.sats, 'BTC'), price) : null;
+  return <ActiveSendBalanceLabel dollars={dollars} view={view} />;
 }
 
 interface ActiveSendBalanceNoticeLayoutProps {

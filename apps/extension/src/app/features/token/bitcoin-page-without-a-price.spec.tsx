@@ -171,10 +171,10 @@ describe('the page of bitcoin', () => {
 });
 
 describe('the history on the page of bitcoin', () => {
-  it('has the dollars first, and the amount in bitcoin below, with a price', () => {
+  it('has the amount in bitcoin first, and its value in dollars below, with a price', () => {
     openPage();
-    expect(paymentOf('Received')).toBe('+ $20.0040\u00a0000\u00a0sats');
-    expect(paymentOf('Sent')).toBe('− $20.0040\u00a0000\u00a0sats');
+    expect(paymentOf('Received')).toBe('+ 40\u00a0000\u00a0sats$20.00');
+    expect(paymentOf('Sent')).toBe('− 40\u00a0000\u00a0sats$20.00');
   });
 
   it('has the amount in bitcoin alone, with its sign and its unit, without a price', () => {

@@ -12,6 +12,7 @@ import {
   failedReadReason,
 } from '@app/components/balance/balance-not-known-line';
 import { emptyAmountPlaceholder } from '@app/components/balance/constants';
+import { DollarsLine } from '@app/components/balance/dollars-line';
 import { PrivateTextLayout } from '@app/components/privacy/private-text.layout';
 import { NetworkSwitcherBadge } from '@app/pages/settings/components/network-switcher';
 import { BasicTooltip } from '@app/ui/components/tooltip/basic-tooltip';
@@ -33,9 +34,15 @@ export function AccountCard() {
 
   const tooltipVariant = isAtLeastMd ? 'md' : 'sm';
   const isLoadingBalance = totalBalance.state === 'loading' || availableBalance.state === 'loading';
+  /* HACK -- Cat21: bitcoin first, with its value in dollars below. Upstream:
   const totalBalanceMoney = totalBalance.value;
+  */
+  const totalBalanceMoney = totalBalance.value?.btc;
+  const totalBalanceDollars = totalBalance.value?.quote;
   const totalBalanceFormatted =
-    totalBalance.state !== 'success' ? emptyAmountPlaceholder : formatCurrency(totalBalance.value);
+    totalBalance.state !== 'success'
+      ? emptyAmountPlaceholder
+      : formatCurrency(totalBalance.value.btc);
 
   return (
     <Flex direction="column" rounded="md">
@@ -67,10 +74,12 @@ export function AccountCard() {
               testIdPrefix={SharedComponentsSelectors.AccountCardBalanceText}
             />
           ) : (
-            <SkeletonLoader width="200px" height="46px" isLoading={isLoadingBalance}>
+            /* HACK -- Cat21: the height of the amount and of the dollars below it, and a size in
+               which every digit fits. Upstream: height="46px" and textStyle="heading.02". */
+            <SkeletonLoader width="200px" height="54px" isLoading={isLoadingBalance}>
               <Flex direction="column">
                 <styled.h1
-                  textStyle="heading.02"
+                  textStyle="heading.03"
                   data-state={isLoadingBalance ? 'loading' : undefined}
                   className={cx(
                     shimmerStyles,
@@ -101,6 +110,14 @@ export function AccountCard() {
                     {totalBalanceFormatted}
                   </PrivateTextLayout>
                 </styled.h1>
+                {/* HACK -- Cat21: the value in dollars, small below. */}
+                <DollarsLine testId={SharedComponentsSelectors.AccountCardBalanceDollars}>
+                  {totalBalanceDollars && (
+                    <PrivateTextLayout isPrivate={isPrivateMode}>
+                      {formatCurrency(totalBalanceDollars)}
+                    </PrivateTextLayout>
+                  )}
+                </DollarsLine>
               </Flex>
             </SkeletonLoader>
           )}

@@ -92,13 +92,28 @@ async function holdPrice(context: BrowserContext) {
   };
 }
 
-/** Total and available balance, and the row of bitcoin: its name, its unit and its amounts. */
-async function expectHome(page: Page, amount: string, row: string) {
-  for (const id of [
+const homeBalances = [
+  [
     SharedComponentsSelectors.AccountCardBalanceText,
-    HomePageSelectors.AvailableBalance,
-  ]) {
-    await expect(page.getByTestId(id)).toHaveText(amount, requestReady);
+    SharedComponentsSelectors.AccountCardBalanceDollars,
+  ],
+  [HomePageSelectors.AvailableBalance, HomePageSelectors.AvailableBalanceDollars],
+] as const;
+
+/** Where the amounts in bitcoin stand on Home. */
+function placesOnHome(page: Page) {
+  const row = page
+    .getByTestId(HomePageSelectors.AssetList)
+    .getByTestId(CoreAssetSelectors.BtcAsset);
+  const places = [...homeBalances.map(([id]) => page.getByTestId(id)), row];
+  return Promise.all(places.map(place => place.boundingBox()));
+}
+
+/** Total and available balance, and the row of bitcoin: its name, its unit and its amounts. */
+async function expectHome(page: Page, amount: string, dollars: string, row: string) {
+  for (const [amountId, dollarsId] of homeBalances) {
+    await expect(page.getByTestId(amountId)).toHaveText(amount, requestReady);
+    await expect(page.getByTestId(dollarsId)).toHaveText(dollars, requestReady);
   }
   await expect(
     page.getByTestId(HomePageSelectors.AssetList).getByTestId(CoreAssetSelectors.BtcAsset)
@@ -146,9 +161,11 @@ test.describe('While the bitcoin price is still read', () => {
     await expect.poll(() => price.reads(), requestReady).toBeGreaterThan(0);
 
     await shoot(page, 'price-still-read-home', async () => {
-      await expectHome(page, '100 000 sats', 'BitcoinBTC100 000 sats');
+      await expectHome(page, '100 000 sats', '', 'BitcoinBTC100 000 sats');
       await expect(page.getByText('$')).toHaveCount(0);
     });
+    const placesBefore = await placesOnHome(page);
+    expect(placesBefore).not.toContain(null);
 
     await page
       .getByTestId(HomePageSelectors.AssetList)
@@ -168,14 +185,16 @@ test.describe('While the bitcoin price is still read', () => {
     await shoot(page, 'price-read-bitcoin', async () => {
       await expect(dollars).toHaveText('$47.46', requestReady);
       await expect(overview).toHaveText('100 000 sats');
-      await expectPayment(page, 'Received2h ago+ $47.46100 000 sats');
+      await expectPayment(page, 'Received2h ago+ 100 000 sats$47.46');
       await expect(priceRow).toHaveText('Price$47,461.00');
     });
 
     await page.goBack();
     await shoot(page, 'price-read-home', () =>
-      expectHome(page, '$47.46', 'BitcoinBTC$47.46100 000 sats')
+      expectHome(page, '100 000 sats', '$47.46', 'BitcoinBTC100 000 sats $47.46')
     );
+    // The dollars came to their own line, and no amount moved.
+    expect(await placesOnHome(page)).toEqual(placesBefore);
     await waitForOpenRequests(page, []);
   });
 });
