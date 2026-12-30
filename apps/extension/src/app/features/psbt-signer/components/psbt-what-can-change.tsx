@@ -3,9 +3,7 @@ import { Stack, styled } from 'leather-styles/jsx';
 import { type AssetConsent, shortenIdentifier } from 'ordpool-sdk/core';
 
 import { Button, Callout } from '@leather.io/ui';
-import { createMoney } from '@leather.io/utils';
 
-import { formatCurrency } from '@app/common/currency-formatter';
 import { Cat21CountedList } from '@app/features/cat21-confirmation/cat21-counted-list';
 import { ConsentBox } from '@app/features/cat21-confirmation/consent-box';
 
@@ -14,10 +12,6 @@ import type { AssetOnTheWay } from '../assets-on-the-way';
 import { useAmountText } from '../hooks/use-amount-text';
 import { type WhatCanChange, openText } from '../what-can-change';
 import { PsbtAssetLine } from './psbt-asset-line';
-
-function outputAmountText(amount: bigint): string {
-  return formatCurrency(createMoney(Number(amount), 'BTC'));
-}
 
 /** Every asset that the sentences of a box name by a count, closed until it is opened. */
 function CountedAssets({ assets }: { assets: AssetOnTheWay[] }) {
@@ -67,7 +61,7 @@ export function PsbtWhatCanChange({
         <Callout variant="warning">
           <Stack gap="space.03" data-testid={SendCryptoAssetSelectors.PsbtCanChange}>
             {open ? (
-              <styled.span overflowWrap="anywhere">{openText(open, outputAmountText)}</styled.span>
+              <styled.span overflowWrap="anywhere">{openText(open, amountText)}</styled.span>
             ) : null}
             {assets.map(risk => {
               const { lines, statement } = assetsText(risk, {

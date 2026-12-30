@@ -237,6 +237,22 @@ describe(useDescriptorPsbtDetails.name, () => {
     expect(details?.amountLeavingPolicy.amount.toNumber()).toBe(11_000);
   });
 
+  // HACK -- Cat21: the window shows every digit of these amounts.
+  test('keeps every digit of its amounts above 2^53', () => {
+    const large = 2n ** 53n;
+    const details = useDescriptorPsbtDetails(
+      buildPolicyPsbtHex({
+        policyInputAmount: 2n * large + 1_001n,
+        destinations: [[destinationAScript, large + 1n]],
+        changeToPolicy: 500n,
+      }),
+      descriptor
+    );
+    expect(details?.destinations[0]?.value.amount.toFixed()).toBe(String(large + 1n));
+    expect(details?.amountLeavingPolicy.amount.toFixed()).toBe(String(2n * large + 501n));
+    expect(details?.fee.amount.toFixed()).toBe(String(large + 500n));
+  });
+
   test('does not flag the default and ALL sighash types', () => {
     expect(useDescriptorPsbtDetails(buildPolicyPsbtHex(), descriptor)?.hasDisallowedSighash).toBe(
       false

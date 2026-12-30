@@ -3,21 +3,18 @@ import { Fragment } from 'react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { Box, styled } from 'leather-styles/jsx';
 
-import { createMoney } from '@leather.io/utils';
-
-import { formatCurrency } from '@app/common/currency-formatter';
 import { usePsbtSignerContext } from '@app/features/psbt-signer/psbt-signer.context';
 
+import { useAmountText } from '../../hooks/use-amount-text';
 import type { AmountGroup, UnsignedCoin } from '../../signed-amounts';
 import { PsbtRequestDetailsSectionHeader } from '../psbt-request-details-section-header';
 import { PsbtRequestDetailsSectionLayout } from '../psbt-request-details-section.layout';
 import { PsbtAddressAmounts } from './components/psbt-address-amounts';
 
-function amountText(amount: bigint): string {
-  return formatCurrency(createMoney(Number(amount), 'BTC'));
-}
+type AmountText = ReturnType<typeof useAmountText>;
 
 function GroupAmounts({ group, title }: { group: AmountGroup; title: string | null }) {
+  const amountText = useAmountText();
   const transferred = group.amounts.filter(({ amount }) => amount > 0n);
   const received = group.amounts.filter(({ amount }) => amount < 0n);
   // With one card the text about what can change names the protected output.
@@ -81,7 +78,10 @@ const olderSignature = {
   unknown: ' What that signature protects could not be checked.',
 };
 
-function unsignedText({ address, amount, signedFor, spentBy }: UnsignedCoin): string {
+function unsignedText(
+  { address, amount, signedFor, spentBy }: UnsignedCoin,
+  amountText: AmountText
+): string {
   const isOwnRules = spentBy === 'own-rules';
   const coin = isOwnRules ? `${amountText(amount)} held` : 'your coin';
   const why = signedFor
@@ -125,6 +125,7 @@ function isOnScreen({ amounts, protectedOutput }: AmountGroup, isOneOfSeveral: b
  * lines about single coins after them. Upstream shows the totals of the account's two addresses. */
 export function PsbtInputsOutputsTotals() {
   const { groups, ownRules, unsigned } = usePsbtSignerContext().amounts;
+  const amountText = useAmountText();
   const isSeveral = groups.length > 1;
   const cards = groups.filter(group => isOnScreen(group, isSeveral));
   return (
@@ -148,7 +149,7 @@ export function PsbtInputsOutputsTotals() {
           overflowWrap="anywhere"
           data-testid={SendCryptoAssetSelectors.PsbtUnsignedCoin}
         >
-          {unsignedText(coin)}
+          {unsignedText(coin, amountText)}
           <CarriedText carries={coin.carries} />
         </styled.span>
       ))}

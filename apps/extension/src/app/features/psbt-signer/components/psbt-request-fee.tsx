@@ -1,13 +1,9 @@
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
-import { HStack, Stack, styled } from 'leather-styles/jsx';
+import { HStack, styled } from 'leather-styles/jsx';
 
 import type { Money } from '@leather.io/models';
 
-import { formatCurrency } from '@app/common/currency-formatter';
-// HACK -- Cat21: the fiat half is empty when no BTC price is known.
-import { formatFiat } from '@app/common/fiat-value';
-import { useCalculateBitcoinFiatValue } from '@app/query/common/market-data/market-data.hooks';
-
+import { satsOf, useAmountText } from '../hooks/use-amount-text';
 import { PsbtRequestDetailsSectionLayout } from './psbt-request-details-section.layout';
 
 interface PsbtRequestFeeProps {
@@ -22,25 +18,29 @@ export function PsbtRequestFee(props: { fee: Money }) {
   const { fee } = props; */
 export function PsbtRequestFee(props: PsbtRequestFeeProps) {
   const { canChange, fee } = props;
-  const calculateBitcoinFiatValue = useCalculateBitcoinFiatValue();
-  // HACK -- Cat21: the fee's fiat value, empty when no price or no fee is known.
-  const fiatFee = fee === null ? '' : formatFiat(calculateBitcoinFiatValue(fee));
+  // HACK -- Cat21: the text of an amount in the unit of its size. Upstream:
+  // const calculateBitcoinFiatValue = useCalculateBitcoinFiatValue();
+  const amountText = useAmountText();
 
   return (
     <PsbtRequestDetailsSectionLayout>
-      <HStack alignItems="center" justifyContent="space-between">
+      {/* HACK -- Cat21: an amount that does not fit beside the label has its own line. Upstream:
+      <HStack alignItems="center" justifyContent="space-between"> */}
+      <HStack alignItems="center" flexWrap="wrap" justifyContent="space-between">
         <styled.span textStyle="label.01">Transaction fee</styled.span>
+        {/* HACK -- Cat21: one text with the value in dollars behind it, and no figure without a
+            fee. Upstream has two lines:
         <Stack alignItems="flex-end" gap="space.01">
-          {/* HACK -- Cat21: no figure without a fee. Upstream:
-          <styled.span textStyle="label.01">{formatCurrency(fee)}</styled.span> */}
-          {fee ? <styled.span textStyle="label.01">{formatCurrency(fee)}</styled.span> : null}
-          {/* HACK -- Cat21: no fiat line when no price is known. Upstream:
+          <styled.span textStyle="label.01">{formatCurrency(fee)}</styled.span>
           <styled.span textStyle="caption.01">
             {formatCurrency(calculateBitcoinFiatValue(fee))}
           </styled.span>
-          */}
-          {fiatFee ? <styled.span textStyle="caption.01">{fiatFee}</styled.span> : null}
-        </Stack>
+        </Stack> */}
+        {fee === null ? null : (
+          <styled.span textStyle="label.01" textAlign="right" width="min-content" flexGrow={1}>
+            {amountText(satsOf(fee))}
+          </styled.span>
+        )}
       </HStack>
       {canChange ? (
         <styled.p

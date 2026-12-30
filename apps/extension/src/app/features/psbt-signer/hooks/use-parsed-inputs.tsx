@@ -17,7 +17,9 @@ export interface PsbtInput {
   index?: number;
   toSign: boolean;
   txid: string;
-  value: number;
+  // HACK -- Cat21: a bigint, which keeps every digit of the amount. Upstream:
+  // value: number;
+  value: bigint;
 }
 
 interface UseParsedInputsArgs {
@@ -49,7 +51,9 @@ export function useParsedInputs({ inputs, indexesToSign }: UseParsedInputsArgs) 
           index: input.index,
           toSign: toSignAll || toSignIndex,
           txid: input.txid ? bytesToHex(input.txid) : '',
-          value: isDefined(input.index) ? getBitcoinInputValue(input) : 0,
+          // HACK -- Cat21: a bigint. Upstream:
+          // value: isDefined(input.index) ? getBitcoinInputValue(input) : 0,
+          value: isDefined(input.index) ? getBitcoinInputValue(input) : 0n,
         };
       }),
     [

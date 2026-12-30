@@ -13,7 +13,7 @@ import {
   getPsbtTxOutputs,
 } from '@leather.io/bitcoin';
 import type { Money } from '@leather.io/models';
-import { createMoney, sumNumbers } from '@leather.io/utils';
+import { createMoney } from '@leather.io/utils';
 
 import { getBitcoinInputValue } from '@shared/crypto/bitcoin/bitcoin.utils';
 
@@ -62,7 +62,8 @@ export function useDescriptorPsbtDetails(
 
       /* HACK -- Cat21: every coin of the policy leaves it, also one the request describes by its
          parent transaction only, which `getDescriptorMatchingInputIndexes` does not find. Such a
-         coin counts only when that transaction is the one its input names. Upstream:
+         coin counts only when that transaction is the one its input names. The amounts are
+         added up as bigints, so they keep every digit. Upstream:
       let policyInputTotal = 0;
       let allInputsTotal = 0;
       for (let index = 0; index < tx.inputsLength; index++) {
@@ -72,32 +73,39 @@ export function useDescriptorPsbtDetails(
       }
       */
       const inputs = getPsbtTxInputs(tx);
-      const allInputsTotal = sumNumbers(inputs.map(getBitcoinInputValue)).toNumber();
+      const allInputsTotal = inputs.reduce(
+        (total, input) => total + getBitcoinInputValue(input),
+        0n
+      );
       const policyScript = bytesToHex(scriptPubKey);
-      const policyInputTotal = sumNumbers(
-        inputs.flatMap(input => {
-          const read = readSpentCoin(input);
-          if (!('coin' in read) || bytesToHex(read.coin.script) !== policyScript) return [];
-          return [Number(read.coin.amount)];
-        })
-      ).toNumber();
+      const policyInputTotal = inputs.reduce((total, input) => {
+        const read = readSpentCoin(input);
+        if (!('coin' in read) || bytesToHex(read.coin.script) !== policyScript) return total;
+        return total + read.coin.amount;
+      }, 0n);
 
       const outputs = getPsbtTxOutputs(tx).map(output => ({
         address: output.script ? getAddressFromOutScript(output.script, bitcoinNetwork) : null,
-        value: Number(output.amount),
+        value: output.amount ?? 0n,
       }));
-      const allOutputsTotal = outputs.reduce((total, output) => total + output.value, 0);
+      const allOutputsTotal = outputs.reduce((total, output) => total + output.value, 0n);
       const changeTotal = outputs
         .filter(output => output.address === policyAddress)
-        .reduce((total, output) => total + output.value, 0);
+        .reduce((total, output) => total + output.value, 0n);
 
       return {
         policyAddress,
         destinations: outputs
           .filter(output => output.address !== policyAddress)
           .map(output => ({ address: output.address, value: createMoney(output.value, 'BTC') })),
-        amountLeavingPolicy: createMoney(Math.max(0, policyInputTotal - changeTotal), 'BTC'),
-        fee: createMoney(Math.max(0, allInputsTotal - allOutputsTotal), 'BTC'),
+        amountLeavingPolicy: createMoney(
+          policyInputTotal > changeTotal ? policyInputTotal - changeTotal : 0n,
+          'BTC'
+        ),
+        fee: createMoney(
+          allInputsTotal > allOutputsTotal ? allInputsTotal - allOutputsTotal : 0n,
+          'BTC'
+        ),
         hasDisallowedSighash,
         // HACK -- Cat21: the inputs the descriptor signs.
         signedInputIndexes: matchedIndexes,
