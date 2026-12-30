@@ -14,6 +14,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { finishedManifest } from './generate-manifest.js';
 import { leathersNameIn, miscountedExceptions } from './leathers-name-in-build.js';
+import { releaseBuild, releaseIdentity, releaseKeyOf } from './release-identity.js';
 
 /** The pages people open. The page of the test builds is not one of them. */
 const pages = ['action-popup.html', 'index.html', 'popup.html'];
@@ -142,16 +143,19 @@ const builds = ['chromium', 'firefox'].flatMap(browser => [
 
 /**
  * Whether the written manifest is, field for field, the finished one of a build.
- * Its version is the only thing taken from the file.
+ * Its version is the only thing taken from the file. With the key of a release it is the build
+ * of a release alone, and without one no build that has such a key.
  */
-export function manifestProblems(folder) {
+export function manifestProblems(folder, releaseKey) {
   const file = path.join(folder, 'manifest.json');
   if (!fs.existsSync(file)) return [];
   const written = JSON.parse(fs.readFileSync(file, 'utf8'));
   const isFinished =
     typeof written.version === 'string' &&
     written.version !== '' &&
-    builds.some(build => isDeepStrictEqual(written, finishedManifest(written.version, build)));
+    (releaseKey ? [{ ...releaseBuild, releaseKey }] : builds).some(build =>
+      isDeepStrictEqual(written, finishedManifest(written.version, build))
+    );
   return isFinished ? [] : ['The manifest is not the one generate-manifest.js gives for any build'];
 }
 
@@ -162,8 +166,10 @@ if (
 ) {
   const folder = path.resolve(process.argv[2] ?? 'dist');
   const problems = checkBuiltExtension(folder);
+  const isPublishing = Boolean(process.env.IS_PUBLISHING);
+  const expectedKey = releaseKeyOf({ ...releaseBuild, isPublishing }, releaseIdentity);
   if (fs.existsSync(folder))
-    problems.push(...miscountedExceptions(folder), ...manifestProblems(folder));
+    problems.push(...miscountedExceptions(folder), ...manifestProblems(folder, expectedKey));
   if (problems.length > 0) {
     console.error(problems.join('\n'));
     process.exit(1);
