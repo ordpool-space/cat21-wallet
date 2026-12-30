@@ -1,6 +1,6 @@
 import { useFormikContext } from 'formik';
 import { HStack, Stack } from 'leather-styles/jsx';
-import { NBSP, formatSats } from 'ordpool-sdk/core';
+import { formatSatAmount } from 'ordpool-sdk/core';
 
 import { AddressDisplayer, Caption } from '@leather.io/ui';
 
@@ -43,12 +43,7 @@ export function ReplacementOutputs({
           <Stack key={position} gap="space.01" data-testid="increase-fee-output">
             <HStack justifyContent="space-between">
               <Caption>{position < outputs.length - 1 ? 'To' : 'Back to you'}</Caption>
-              {sats !== null && (
-                <Caption color="ink.text-primary">
-                  {formatSats(sats)}
-                  {NBSP}sats
-                </Caption>
-              )}
+              {sats !== null && <Caption color="ink.text-primary">{formatSatAmount(sats)}</Caption>}
             </HStack>
             {address !== null && <AddressDisplayer address={address} />}
             {isMint && position === 0 && <Caption>Mints a cat</Caption>}

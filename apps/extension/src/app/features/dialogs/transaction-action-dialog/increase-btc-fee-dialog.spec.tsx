@@ -384,6 +384,15 @@ describe('IncreaseBtcFeeSheet: the fee of the replacement', () => {
     expect(line.textContent).toBe('New fee: 1\u00a0800\u00a0sats (before: 200\u00a0sats)');
   });
 
+  it('shows each fee in the unit of its size', () => {
+    renderKnown();
+    fireEvent.change(rateField(), { target: { value: '1666' } });
+    const line = screen.getByTestId('increase-fee-new-fee');
+    expect(line.textContent).toBe('New fee: 999\u00a0600\u00a0sats (before: 200\u00a0sats)');
+    fireEvent.change(rateField(), { target: { value: '1667' } });
+    expect(line.textContent).toBe('New fee: 0.01000200\u00a0BTC (before: 200\u00a0sats)');
+  });
+
   it('shows no fee for a rate that is not taken, only the reason', () => {
     renderKnown();
     fireEvent.change(rateField(), { target: { value: '3x' } });
@@ -443,6 +452,27 @@ describe('IncreaseBtcFeeSheet: who gets what in the replacement', () => {
     ]);
     expect(screen.getByText('Transaction aaaaaaaa…aaaaaaaa')).toBeTruthy();
     expect(asked).toHaveBeenCalledWith(TXID);
+  });
+
+  it('shows each amount in the unit of its size', () => {
+    const [first, second, change] = originalWaiting.outputs;
+    originalState.current = {
+      ...originalWaiting,
+      outputs: [
+        { ...first, valueSats: 999_999 },
+        { ...second, valueSats: 1_000_000 },
+        { ...change, valueSats: 468_402_609 },
+      ],
+    };
+    renderKnown();
+    fireEvent.change(screen.getByTestId(ActivitySelectors.TransactionActionFeeInput), {
+      target: { value: '1' },
+    });
+    expect(shownOutputs()).toEqual([
+      `To999999sats${RECIPIENT}`,
+      `To0.01000000BTC${RECIPIENT}`,
+      `Backtoyou4.68402209BTC${OWN_ADDRESS}`,
+    ]);
   });
 
   it('the change follows the fee of the typed rate, and has no amount without one', () => {
