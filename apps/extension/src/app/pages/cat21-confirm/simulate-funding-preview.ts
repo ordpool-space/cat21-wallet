@@ -29,10 +29,7 @@ import type {
   FundingPreviewState,
   MintLanding,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
-import {
-  countsEverything,
-  unreadCoinSentence,
-} from '@app/features/cat21-confirmation/counted-assets';
+import { anotherCoinNeeded } from '@app/features/cat21-confirmation/counted-assets';
 import { accountOwnAddresses } from '@background/cat21/account-own-addresses';
 import {
   type Cat21RpcDeps,
@@ -460,19 +457,17 @@ function hardLanding(sim: MintSimulationResult, refusal: InscribeInputError): Fu
 /**
  * The landing of a priced run: its information lines, its requests and the
  * sentence asking for them. A request that counts assets it cannot list all of
- * is none: nobody could say what leaves, so the coin reads as one that was not
- * read and another one has to pay.
+ * is none: nobody could say what leaves, so another coin has to pay. The
+ * sentence says what the coin carries, or that it could not be read.
  */
 function landingOf(sim: MintSimulationResult, message: string | null): MintLanding {
-  const uncounted = sim.assetConsentRequests.find(
-    request => !countsEverything(request.statementDetails)
-  );
-  if (uncounted) {
+  const another = anotherCoinNeeded(sim.assetConsentRequests);
+  if (another) {
     return {
       info: sim.landingInfoDetails,
       requests: [],
       message: null,
-      refusal: unreadCoinSentence(uncounted.outpoint),
+      refusal: another.sentence.text,
     };
   }
   return {

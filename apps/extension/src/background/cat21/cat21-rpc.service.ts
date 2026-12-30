@@ -31,6 +31,7 @@ import {
   InscribeInputError,
   type InscriptionId,
   KnownOrdinalWalletType,
+  NBSP,
   type NamedCoinContent,
   Network,
   type SentenceCount,
@@ -42,6 +43,7 @@ import {
   acceptConsentContext,
   assertBidAcceptable,
   assertCatUtxoConsented,
+  assertPinnedFundingHeld,
   assertSettleMatchesBid,
   assetConsentFactsOf,
   bidCatBundle,
@@ -61,6 +63,7 @@ import {
   isFundingSelectionChangedError,
   isOneAddressWallet,
   parseCatId,
+  previewMint,
   readBidCatUtxo,
   readCatUtxoForAccept,
   toPaymentAddress,
@@ -70,6 +73,8 @@ import {
 
 import { type SendRefusal, SendRefusedError } from '@shared/cat21/send-refusals';
 import { limitsRefusalSentence, withLimitsSentence } from '@shared/cat21/stored-agent-policy';
+
+import { anotherCoinNeeded } from '@app/features/cat21-confirmation/counted-assets';
 
 import { accountOwnAddresses } from './account-own-addresses';
 import { textForAgent } from './answer-for-agent';
@@ -440,15 +445,18 @@ export class Cat21RpcService {
    * resolved (never re-resolved): manual → popup-confirm signer,
    * autonomous → silent signer. Both finalize and return `{hex, weight}`.
    * A signer failure is wrapped as `SignError` so `mapCoreError` maps it
-   * to `broadcast-failed` (not `funding-pick-failed`).
+   * to `broadcast-failed` (not `funding-pick-failed`). What `beforeSigning`
+   * throws refuses the action as it is, and nothing is signed.
    */
   private signPort(
     mode: 'autonomous' | 'manual',
     intent: Cat21Intent,
-    purpose: SignPurpose
+    purpose: SignPurpose,
+    beforeSigning?: () => Promise<void>
   ): SignPort {
     return {
       sign: async (psbt, inputIndexes) => {
+        await beforeSigning?.();
         try {
           return mode === 'manual'
             ? await this.deps.signWithConfirmation(psbt, intent, inputIndexes)
@@ -541,33 +549,42 @@ export class Cat21RpcService {
     }
 
     const funding = fundingSelection(mode, accountCtx, selectedFundingUtxo);
+    const params = {
+      walletType: KnownOrdinalWalletType.cat21wallet,
+      network: walletNetworkToSdkNetwork(accountCtx.network),
+      paymentPublicKey: hex.decode(paymentPublicKey),
+      paymentAddress: accountCtx.paymentAddress,
+      recipientAddress: intent.recipient,
+      feeRatePerVbyte: intent.feeRate,
+      tip:
+        intent.tip && intent.tip.value > 0
+          ? { address: intent.tip.address, valueSats: intent.tip.value }
+          : undefined,
+      // The account's own addresses, from its context, never from the intent:
+      // what lands there is told as information and needs no confirmation.
+      ownAddresses: accountOwnAddresses(accountCtx),
+      ...funding.params,
+    };
+    // One answer per coin for the mint and for the check of its confirmations.
+    const reads = {
+      utxos: { spendableUtxos: readOnce(this.utxosPort().spendableUtxos) },
+      scan: { classify: readOnce(this.contentScanPort().classify) },
+      // What already sits on the funding coin's first sat, where the new cat lands.
+      catUtxoContent: {
+        inspectCatUtxo: readOnce(outpoint => this.deps.catUtxoContent.inspectCatUtxo(outpoint)),
+      },
+    };
     let out: BroadcastOutcome & { feeSats: number };
     try {
       out = await executeMint(
+        { ...params, assetConsents },
         {
-          walletType: KnownOrdinalWalletType.cat21wallet,
-          network: walletNetworkToSdkNetwork(accountCtx.network),
-          paymentPublicKey: hex.decode(paymentPublicKey),
-          paymentAddress: accountCtx.paymentAddress,
-          recipientAddress: intent.recipient,
-          feeRatePerVbyte: intent.feeRate,
-          tip:
-            intent.tip && intent.tip.value > 0
-              ? { address: intent.tip.address, valueSats: intent.tip.value }
-              : undefined,
-          assetConsents,
-          // The account's own addresses, from its context, never from the intent:
-          // what lands there is told as information and needs no confirmation.
-          ownAddresses: accountOwnAddresses(accountCtx),
-          ...funding.params,
-        },
-        {
-          utxos: this.utxosPort(),
-          scan: this.contentScanPort(),
-          // What already sits on the funding coin's first sat, where the new cat lands.
-          catUtxoContent: this.deps.catUtxoContent,
-          // A mint moves no cat.
-          sign: this.signPort(mode, intent, { kind: 'no-cat' }),
+          ...reads,
+          // A mint moves no cat. The SDK signs with a token of any request, also of one
+          // the dialog has no box for.
+          sign: this.signPort(mode, intent, { kind: 'no-cat' }, async () => {
+            if (assetConsents.length > 0) await assertBoxForEachRequest(params, reads);
+          }),
           broadcast: this.broadcastPort(),
         },
         funding.options
@@ -1534,6 +1551,27 @@ function bidMismatch({ reason, detail }: Extract<Cat21BidValidation, { ok: false
   return denied('inbound-bid-mismatch', `${reason}: ${detail ?? ''}`);
 }
 
+/** `read`, asked once per key: every later call gets the same answer. */
+function readOnce<T>(read: (key: string) => Promise<T>): (key: string) => Promise<T> {
+  const answers = new Map<string, Promise<T>>();
+  return key => {
+    const answer = answers.get(key) ?? read(key);
+    answers.set(key, answer);
+    return answer;
+  };
+}
+
+/**
+ * Throws the SDK's refusal of a mint when one of its requests has no box to confirm it.
+ * An answer that came only after the mint gave the coin up can drop the pinned coin here:
+ * nothing is known then about the coin the mint spends, so it is refused as changed.
+ */
+async function assertBoxForEachRequest(...[params, reads]: Parameters<typeof previewMint>) {
+  const { simulation, refusal } = await previewMint({ ...params, assetConsents: [] }, reads);
+  assertPinnedFundingHeld(params.selectedFundingUtxo, simulation);
+  if (refusal && anotherCoinNeeded(assetConsentFactsOf(refusal)?.requests ?? [])) throw refusal;
+}
+
 /** The lists behind the counts of a refusal's sentence (`Cat21RpcDenied.detailCounts`), if it counts. */
 function detailCountsOf(err: { userMessageCounts: SentenceCount[] }) {
   return err.userMessageCounts.length > 0 ? { detailCounts: err.userMessageCounts } : {};
@@ -1554,10 +1592,32 @@ function agentTextOf(err: CatUtxoRefusedError | InscribeInputError, code?: strin
  * landing on the funding coin): its code and sentence in `detail`, and when a
  * confirmation lifts it the dialog's requests as `consentFacts`, so an agent
  * reports exactly what a person is asked, in the text for an agent
- * (`answerForAgent`).
+ * (`answerForAgent`). A coin the dialog has no box for (`anotherCoinNeeded`)
+ * is refused with the sentence the dialog shows, and nothing to confirm.
  */
 function deniedInscribeInput(err: InscribeInputError): Cat21RpcResult {
   const consentFacts = assetConsentFactsOf(err);
+  const another = consentFacts && anotherCoinNeeded(consentFacts.requests);
+  if (another) {
+    const { request, sentence } = another;
+    const detail = `${err.code}: ${sentence.text}`;
+    return {
+      ok: false,
+      value: {
+        reason: 'intent-invariant-violated',
+        detail,
+        ...(sentence.counts.length > 0 ? { detailCounts: sentence.counts } : {}),
+        anotherCoinNeeded: {
+          outpoint: request.outpoint,
+          message: sentence.text,
+          items: request.items,
+          moreRareSats: request.moreRareSats,
+          unchecked: request.unchecked,
+        },
+        textForAgent: detail.replaceAll(NBSP, ' '),
+      },
+    };
+  }
   return {
     ok: false,
     value: {
