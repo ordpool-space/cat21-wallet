@@ -39,15 +39,15 @@ concurrency:
 
 jobs:
   cat21-e2e:
-    # Three parts of one lane, each a check of its own: a commit is green when all are.
+    # Four parts of one lane, each a check of its own: a commit is green when all are.
     # scripts/check-idle-specs.mjs asks Playwright for the tests of each part.
-    name: cat21-caps-e2e-${{ matrix.shard }}-of-3
+    name: cat21-caps-e2e-${{ matrix.shard }}-of-4
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     defaults:
       run:
         working-directory: apps/extension
@@ -117,7 +117,7 @@ jobs:
             tests/specs/send/send-btc \
             tests/specs/settings \
             tests/specs/store-migrations \
-            --shard=${{ matrix.shard }}/3 \
+            --shard=${{ matrix.shard }}/4 \
             --workers=1
         env:
           # A Chrome net log per browser context (netLogArgs in
