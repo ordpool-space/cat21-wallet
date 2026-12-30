@@ -186,8 +186,8 @@ describe('BitcoinChooseFee', () => {
       isBefore(screen.getByTestId('plain-send-kept-out'), screen.getByTestId('fee-choice'))
     ).toBe(true);
     // HACK -- Cat21: what the send can pay from, the spendable coins, not the balance.
-    expect(screen.getByText('0.00012 BTC')).toBeTruthy();
-    expect(screen.queryByText('0.00012345 BTC')).toBeNull();
+    expect(screen.getByText('12 000 sats')).toBeTruthy();
+    expect(screen.queryByText('12 345 sats')).toBeNull();
     expect(screen.queryByTestId(SendCryptoAssetSelectors.BtcBalanceUnknown)).toBeNull();
   });
 
@@ -268,7 +268,7 @@ describe('BitcoinChooseFee: Available balance while a coin is unchecked', () => 
     );
     expect(screen.getByText('Unknown')).toBeTruthy();
     // The spendable coins' total (12 000 sats) is not shown in its place.
-    expect(screen.queryByText('0.00012 BTC')).toBeNull();
+    expect(screen.queryByText('12 000 sats')).toBeNull();
     fireEvent.click(screen.getByTestId('plain-send-available-unchecked-retry'));
     expect(retryBtcReads).toHaveBeenCalledTimes(1);
   });
@@ -324,19 +324,19 @@ describe('BitcoinChooseFee: the amount of a "send max"', () => {
 
   it('is the one at the standard rate, and says so, while no rate is chosen', () => {
     renderSend({});
-    expect(shownAmount()).toBe('0.000098 BTC');
+    expect(shownAmount()).toBe('9 800 sats');
     expect(screen.getByText(standardLine)).toBeTruthy();
   });
 
   it('is the one at the highlighted option', () => {
     renderSend({ selectedFeeRate: 5 });
-    expect(shownAmount()).toBe('0.000095 BTC');
+    expect(shownAmount()).toBe('9 500 sats');
     expect(screen.getByText(chosenLine)).toBeTruthy();
   });
 
   it('is the one at the typed rate, up to 50 times the high rate', () => {
     renderSend({ typedRate: '50', highRate: 1 });
-    expect(shownAmount()).toBe('0.00005 BTC');
+    expect(shownAmount()).toBe('5 000 sats');
     expect(screen.getByText(chosenLine)).toBeTruthy();
   });
 
@@ -347,7 +347,7 @@ describe('BitcoinChooseFee: the amount of a "send max"', () => {
     ['above the bound', '50.1', 1],
   ])('is the one at the standard rate for a rate that is %s', (_, typedRate, highRate) => {
     renderSend({ typedRate, highRate });
-    expect(shownAmount()).toBe('0.000098 BTC');
+    expect(shownAmount()).toBe('9 800 sats');
     expect(screen.getByText(standardLine)).toBeTruthy();
   });
 
@@ -386,7 +386,7 @@ describe('BitcoinChooseFee: the amount of a "send max"', () => {
 
   it('leaves a fixed amount as it is', () => {
     renderSend({ isSendingMax: false, selectedFeeRate: 5 });
-    expect(shownAmount()).toBe('0.00009999 BTC');
+    expect(shownAmount()).toBe('9 999 sats');
     expect(screen.queryByText(chosenLine)).toBeNull();
   });
 });

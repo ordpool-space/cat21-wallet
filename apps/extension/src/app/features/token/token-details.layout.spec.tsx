@@ -50,7 +50,6 @@ function renderLayout(props: Partial<React.ComponentProps<typeof TokenDetailsLay
         <TokenDetailsLayout
           icon={null}
           title="Bitcoin"
-          symbol="BTC"
           receivePath="/receive/btc"
           availableBalance={createMoney(0, 'BTC')}
           fiatBalance={createMoney(0, 'USD')}

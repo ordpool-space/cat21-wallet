@@ -158,7 +158,9 @@ test.describe('Increase fee needs clean inputs (regtest chain truth)', () => {
     await expect(line).toHaveCount(0);
 
     await field.fill('17.3');
-    await expect(line).toContainText(/^New fee: [\d\s]+\ssats \(before: 2\s000\ssats\)$/u);
+    await expect(line).toContainText(
+      /^New fee: [\d\s]+\ssats (\(\$[\d.,]+\) )?\(before: 2\s000\ssats\)$/u
+    );
     const shown = Number(
       /New fee: ([\d\s]+)\ssats/u.exec(await line.innerText())?.[1].replace(/\s/gu, '')
     );

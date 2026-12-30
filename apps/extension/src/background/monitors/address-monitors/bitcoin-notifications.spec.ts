@@ -34,12 +34,12 @@ function rootWith(settings: object) {
 const paidToOwn = { from: other, to: own };
 const paidByOwn = { from: own, to: other };
 
-/** The bitcoin API tells of a confirmed transaction over 0.0005 BTC. */
-function tellOf({ from, to }: typeof paidToOwn) {
+/** The bitcoin API tells of a confirmed transaction, over 50 000 sats unless said. */
+function tellOf({ from, to }: typeof paidToOwn, value = 50_000) {
   const transaction = {
     txid: 'a1'.repeat(32),
     vin: [{ prevout: { scriptpubkey_address: from } }],
-    vout: [{ scriptpubkey_address: to, value: 50_000 }],
+    vout: [{ scriptpubkey_address: to, value }],
     fee: 200,
     status: { confirmed: true, block_height: 900_000 },
   };
@@ -87,20 +87,31 @@ afterEach(() => {
 
 describe('the notification of a transaction', () => {
   it.each([
-    ['received', 'with a price', paidToOwn, 'Account 2 received 0.0005 BTC ($25.00)'],
-    ['received', 'without a price', paidToOwn, 'Account 2 received 0.0005 BTC'],
-    ['sent', 'with a price', paidByOwn, 'Account 2 sent 0.0005 BTC ($25.00)'],
-    ['sent', 'without a price', paidByOwn, 'Account 2 sent 0.0005 BTC'],
+    ['received', 'with a price', paidToOwn, 'Account 2 received 50\u00a0000\u00a0sats ($25.00)'],
+    ['received', 'without a price', paidToOwn, 'Account 2 received 50\u00a0000\u00a0sats'],
+    ['sent', 'with a price', paidByOwn, 'Account 2 sent 50\u00a0000\u00a0sats ($25.00)'],
+    ['sent', 'without a price', paidByOwn, 'Account 2 sent 50\u00a0000\u00a0sats'],
   ])('names the amount while amounts are shown: %s, %s', async (verb, price, change, message) => {
     if (price === 'without a price') prices.read.mockRejectedValue(new Error('HTTP 503'));
     tellOf(change);
     expect(await notified()).toMatchObject({ title: `You ${verb} Bitcoin!`, message });
   });
 
+  it.each([
+    [999_999, '999\u00a0999\u00a0sats ($500.00)'],
+    [1_000_000, '0.01000000\u00a0BTC ($500.00)'],
+  ])('names %d sats in the unit of their size', async (sats, amount) => {
+    tellOf(paidToOwn, sats);
+    expect(await notified()).toHaveProperty('message', `Account 2 received ${amount}`);
+  });
+
   it('names the amount in a wallet that never had the setting', async () => {
     await storage.local.put(rootWith({}));
     tellOf(paidToOwn);
-    expect(await notified()).toHaveProperty('message', 'Account 2 received 0.0005 BTC ($25.00)');
+    expect(await notified()).toHaveProperty(
+      'message',
+      'Account 2 received 50\u00a0000\u00a0sats ($25.00)'
+    );
   });
 
   it.each([
@@ -141,7 +152,7 @@ describe('the notification of a transaction', () => {
 
   it.each([
     [true, 'Account 2 received bitcoin'],
-    [false, 'Account 2 received 0.0005 BTC ($25.00)'],
+    [false, 'Account 2 received 50\u00a0000\u00a0sats ($25.00)'],
   ])('follows a setting changed while the monitor runs (hidden: %s)', async (isHidden, message) => {
     await storage.local.put(rootWith({ isPrivateMode: !isHidden }));
     tellOf(paidToOwn);
@@ -154,7 +165,7 @@ describe('the notification of a transaction', () => {
 
   it.each([
     [true, 'Account 2 received bitcoin'],
-    [false, 'Account 2 received 0.0005 BTC ($25.00)'],
+    [false, 'Account 2 received 50\u00a0000\u00a0sats ($25.00)'],
   ])(
     'follows a setting changed while it waits for the price (hidden: %s)',
     async (isHidden, message) => {

@@ -55,7 +55,7 @@ describe('SigningAccountCard', () => {
     expect(screen.getByTestId('signing-account-balance-unchecked-reason').textContent).toBe(
       '1 coin could not be checked: cat21-ord answered HTTP 503'
     );
-    expect(document.body.textContent).not.toMatch(/0\.00007|\$5/u);
+    expect(document.body.textContent).not.toMatch(/0\.00007|7\s000|\$5/u);
     fireEvent.click(screen.getByTestId('signing-account-balance-unchecked-retry'));
     expect(retry).toHaveBeenCalledTimes(1);
   });
@@ -72,7 +72,7 @@ describe('SigningAccountCard', () => {
         />
       </Approver>
     );
-    expect(document.body.textContent).toMatch(/0\.00007/u);
+    expect(document.body.textContent).toMatch(/7\s000\ssats/u);
     expect(screen.queryByTestId('signing-account-balance-unchecked-unknown')).toBeNull();
   });
 });

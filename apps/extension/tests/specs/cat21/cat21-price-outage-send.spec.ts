@@ -74,7 +74,7 @@ test.describe('A BTC price outage', () => {
   });
 
   for (const { title, picture, answer } of noCurrentPrice) {
-    test(`leaves the balance on Home in BTC, and bitcoin can be chosen for sending${title}`, async ({
+    test(`leaves the balance on Home in bitcoin, and bitcoin can be chosen for sending${title}`, async ({
       context,
       page,
       extensionId,
@@ -95,7 +95,7 @@ test.describe('A BTC price outage', () => {
       const answered = page.waitForResponse('**/api/v1/prices', { timeout: 60_000 });
       await page.goto(`chrome-extension://${extensionId}/index.html`);
       await onboardingPage.signInWithTestAccount(extensionId);
-      // A balance stands in BTC before the price is read; what counts is after that.
+      // A balance stands in bitcoin before the price is read; what counts is after that.
       await answered;
       await page.setViewportSize({ width: 390, height: 760 });
 
@@ -105,17 +105,17 @@ test.describe('A BTC price outage', () => {
         page.getByTestId(HomePageSelectors.AvailableBalance),
       ];
       for (const amount of amounts) {
-        await expect(amount).toContainText(/\d\sBTC/u, { timeout: 20_000 });
+        await expect(amount).toContainText(/\d\s(BTC|sats)/u, { timeout: 20_000 });
         await expect(amount).not.toContainText('$');
       }
-      // The row names the unit below "Bitcoin", beside the amount.
-      await expect(row).toHaveText(/^BitcoinBTC[\d.]+\s*$/u);
+      // The row has the name, the symbol below it, and the amount with its unit.
+      await expect(row).toHaveText(/^BitcoinBTC[\d.\s]+\s(BTC|sats)\s*$/u);
       await page.screenshot({ path: path.join(OUT_DIR, `preis-unbekannt-home${picture}.png`) });
 
       await homePage.goToSendFromTransfer();
       const choice = page.getByTestId(SendCryptoAssetSelectors.ChooseAssetToSendPage);
       await expect(choice.getByTestId(CoreAssetSelectors.BtcAsset)).toHaveText(
-        /^BitcoinBTC[\d.]+\s*$/u
+        /^BitcoinBTC[\d.\s]+\s(BTC|sats)\s*$/u
       );
       await expect(choice).not.toContainText('$');
       await page.screenshot({ path: path.join(OUT_DIR, `preis-unbekannt-auswahl${picture}.png`) });
@@ -124,7 +124,7 @@ test.describe('A BTC price outage', () => {
     });
   }
 
-  test('leaves the page of bitcoin with its balance and its history in BTC', async ({
+  test('leaves the page of bitcoin with its balance and its history in bitcoin', async ({
     context,
     page,
     extensionId,
@@ -144,7 +144,7 @@ test.describe('A BTC price outage', () => {
     await homePage.assetList.getByTestId(CoreAssetSelectors.BtcAsset).click();
 
     const overview = page.getByTestId(TokenDetailsSelectors.TokenOverviewAmount);
-    await expect(overview).toHaveText(/^[\d.]+ BTC$/u, { timeout: 20_000 });
+    await expect(overview).toHaveText(/^[\d.\s]+ (BTC|sats)$/u, { timeout: 20_000 });
     await expect(page.getByTestId(TokenDetailsSelectors.TokenDetailsName)).toBeVisible();
     await expect(page.getByTestId(TokenDetailsSelectors.TokenOverviewFiatAmount)).toHaveCount(0);
     await expect(page.getByTestId(TokenDetailsSelectors.TokenDetailsPrice)).toHaveCount(0);
@@ -153,7 +153,7 @@ test.describe('A BTC price outage', () => {
       timeout: 20_000,
     });
     await expect(page.getByText('Activity unavailable')).toHaveCount(0);
-    await expect(page.getByText(/^[+\u2212] [\d.]+\sBTC$/u).first()).toBeVisible();
+    await expect(page.getByText(/^[+\u2212] [\d.\s]+\s(BTC|sats)$/u).first()).toBeVisible();
     await expect(page.getByText('$')).toHaveCount(0);
     expect(failedPriceReads).toBeGreaterThan(0);
     await page.screenshot({ path: path.join(OUT_DIR, 'preis-unbekannt-bitcoin-nachher.png') });

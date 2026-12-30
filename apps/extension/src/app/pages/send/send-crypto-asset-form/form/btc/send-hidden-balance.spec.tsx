@@ -122,9 +122,10 @@ function open(step: ReactNode, { isHidden }: { isHidden: boolean }) {
 
 /** The balance, and the coins the send can pay from: in BTC and in sats. */
 const amounts = ['0.051', '5100000', '0.052', '5200000'];
-const steps: [string, () => ReactNode][] = [
-  ['the send form', () => <BtcSendForm />],
-  ['the choice of a fee', () => <ChooseFee showError={false} />],
+/** Each step, and the amount of the send as it has it: typed in BTC, or named by its size. */
+const steps: [string, () => ReactNode, string][] = [
+  ['the send form', () => <BtcSendForm />, '0.00031'],
+  ['the choice of a fee', () => <ChooseFee showError={false} />, '31000'],
 ];
 
 beforeEach(letTooltipsOpen);
@@ -134,12 +135,15 @@ afterEach(() => {
 });
 
 describe('a send with hidden amounts', () => {
-  it.each(steps)('names the available balance nowhere, and keeps the amount: %s', (_, step) => {
-    open(step(), { isHidden: true });
-    expect(amountsOnPage(amounts)).toEqual([]);
-    expect(document.body.textContent).toContain('***');
-    expect(amountsOnPage(['0.00031'])).toEqual(['0.00031']);
-  });
+  it.each(steps)(
+    'names the available balance nowhere, and keeps the amount: %s',
+    (_, step, amount) => {
+      open(step(), { isHidden: true });
+      expect(amountsOnPage(amounts)).toEqual([]);
+      expect(document.body.textContent).toContain('***');
+      expect(amountsOnPage([amount])).toEqual([amount]);
+    }
+  );
 
   it.each(steps)('names the available balance while amounts are shown: %s', (_, step) => {
     open(step(), { isHidden: false });

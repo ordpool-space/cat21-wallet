@@ -126,7 +126,7 @@ async function shoot(page: Page, name: string, check: () => Promise<void>) {
 }
 
 test.describe('While the bitcoin price is still read', () => {
-  test('the balances and the history are there in BTC, and get their dollars with the price', async ({
+  test('the balances and the history are there in bitcoin, and get their dollars with the price', async ({
     context,
     extensionId,
     onboardingPage,
@@ -146,7 +146,7 @@ test.describe('While the bitcoin price is still read', () => {
     await expect.poll(() => price.reads(), requestReady).toBeGreaterThan(0);
 
     await shoot(page, 'price-still-read-home', async () => {
-      await expectHome(page, '0.001 BTC', 'BitcoinBTC0.001');
+      await expectHome(page, '100 000 sats', 'BitcoinBTC100 000 sats');
       await expect(page.getByText('$')).toHaveCount(0);
     });
 
@@ -158,8 +158,8 @@ test.describe('While the bitcoin price is still read', () => {
     const dollars = page.getByTestId(TokenDetailsSelectors.TokenOverviewFiatAmount);
     const priceRow = page.getByTestId(TokenDetailsSelectors.TokenDetailsPrice);
     await shoot(page, 'price-still-read-bitcoin', async () => {
-      await expect(overview).toHaveText('0.001 BTC', requestReady);
-      await expectPayment(page, 'Received2h ago+ 0.001 BTC');
+      await expect(overview).toHaveText('100 000 sats', requestReady);
+      await expectPayment(page, 'Received2h ago+ 100 000 sats');
       await expect(priceRow).toHaveCount(0);
       await expect(page.getByText('$')).toHaveCount(0);
     });
@@ -167,13 +167,15 @@ test.describe('While the bitcoin price is still read', () => {
     await price.answer();
     await shoot(page, 'price-read-bitcoin', async () => {
       await expect(dollars).toHaveText('$47.46', requestReady);
-      await expect(overview).toHaveText('0.001 BTC');
-      await expectPayment(page, 'Received2h ago+ $47.460.001');
+      await expect(overview).toHaveText('100 000 sats');
+      await expectPayment(page, 'Received2h ago+ $47.46100 000 sats');
       await expect(priceRow).toHaveText('Price$47,461.00');
     });
 
     await page.goBack();
-    await shoot(page, 'price-read-home', () => expectHome(page, '$47.46', 'BitcoinBTC$47.460.001'));
+    await shoot(page, 'price-read-home', () =>
+      expectHome(page, '$47.46', 'BitcoinBTC$47.46100 000 sats')
+    );
     await waitForOpenRequests(page, []);
   });
 });

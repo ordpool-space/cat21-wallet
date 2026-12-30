@@ -32,7 +32,7 @@ import { useIsPrivateMode } from '@app/store/settings/settings.selectors';
 const own = 'bc1qown';
 const dollars = createMoney(255_100, 'USD');
 const bitcoin = createBtcBalance(createMoney(5_100_000, 'BTC'));
-// Above a million bitcoin the row has a short amount, and the whole one in a tooltip.
+// Above a million bitcoin, where upstream writes a short amount.
 const muchBitcoin = createBtcBalance(createMoney(123_456_780_000_000, 'BTC'));
 const coins = {
   status: 'ready' as const,
@@ -137,7 +137,7 @@ const places: [string, () => ReactNode, string[], string[]][] = [
     ['0.051', ...inDollars],
   ],
   [
-    'the row of much bitcoin, with a tooltip',
+    'the row of much bitcoin',
     () => (
       <BtcCryptoAssetItem
         balance={{ btc: muchBitcoin, quote: null, unchecked: [] }}
@@ -145,7 +145,7 @@ const places: [string, () => ReactNode, string[], string[]][] = [
       />
     ),
     ['1.23M', '1234567.8', '123456780000000'],
-    ['1.23M', '1234567.8'],
+    ['1234567.8'],
   ],
   [
     'an account in a list',

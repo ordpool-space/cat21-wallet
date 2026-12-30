@@ -192,7 +192,7 @@ test('Home, the accounts, the page of bitcoin and a send hide the balance', asyn
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
     await row.click();
-    await expect(overview).toHaveText(isHidden ? '*** BTC' : '0.051 BTC', requestReady);
+    await expect(overview).toHaveText(isHidden ? '***' : '0.05100000 BTC', requestReady);
     await expect(page.getByTestId(TokenDetailsSelectors.TokenDetailsPrice)).toContainText('$');
     // Tall enough for the balance of each address type, which stands below the price.
     await capture(
@@ -264,7 +264,7 @@ test('"Increase fee" hides the balance and keeps what the transaction pays', asy
     await expect(line).toHaveText(isHidden ? 'Balance: ***' : /^Balance: \d/u, requestReady);
     await expect(page.getByTestId('increase-fee-new-fee')).toContainText(/New fee: \d/u);
     await expect(page.getByTestId(ActivitySelectors.TransactionActionFeeInput)).not.toHaveValue('');
-    if (!isHidden) amounts.push((await line.innerText()).replace(/[^\d.]/gu, ''));
+    if (!isHidden) amounts.push(String(Number((await line.innerText()).replace(/[^\d.]/gu, ''))));
     await capture(
       page,
       { name: 'hide-amounts-increase-fee', places: [line], height: 760 },
@@ -298,7 +298,7 @@ test('the send request of a site hides the balance and keeps its total', async (
     }
     const { popup, approve, close } = await openSendRequest(context, page, 31_000);
     await expect(approve).toBeVisible(requestReady);
-    expect(await amountsOn(popup, ['0.00031'])).toEqual(['0.00031']);
+    expect(await amountsOn(popup, ['31000'])).toEqual(['31000']);
     const account = popup.locator('section').filter({ hasText: 'With account' });
     // The balance has dollars once the price is read, which waits behind no limiter.
     await waitForOpenRequests(popup, []);

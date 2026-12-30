@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { generateMnemonic } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english';
 import { seeToEnd } from '@tests/fixtures/see-to-end';
-import { droppedChangeLine, readSendRequest, shownBtc, textOf } from '@tests/fixtures/shown-send';
+import { droppedChangeLine, readSendRequest, shownSats, textOf } from '@tests/fixtures/shown-send';
 import { EndOfRequestSelectors } from '@tests/selectors/requests.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
@@ -123,8 +123,8 @@ test.describe('A site asks for a plain BTC send (regtest)', () => {
       if (changeOutputs === 1) expect(tx.fee).toBe(FEE_AT_STANDARD_RATE);
       expect(recipientText.replaceAll(' ', '')).toBe(recipient);
       expect(request).toEqual({
-        sending: `${amountSats / 1e8} BTC`,
-        fee: shownBtc(tx.fee),
+        sending: shownSats(amountSats),
+        fee: shownSats(tx.fee),
         chosenRate: '1.81 sats/vB',
         droppedChange: droppedChangeLine(tx.fee - FEE_AT_STANDARD_RATE),
       });

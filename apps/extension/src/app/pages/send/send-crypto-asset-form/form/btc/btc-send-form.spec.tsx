@@ -232,8 +232,8 @@ describe('BtcSendForm', () => {
       sendCoins: { ...result.sendCoins, spendable: [{ txid: 'aa', vout: 0, value: 5_000 }] },
     });
     renderPage();
-    expect(screen.getByText('0.00005 BTC')).toBeTruthy();
-    expect(screen.queryByText('0.00012345 BTC')).toBeNull();
+    expect(screen.getByText('5 000 sats')).toBeTruthy();
+    expect(screen.queryByText('12 345 sats')).toBeNull();
   });
 
   it('shows no available number while the coins are checked', () => {
@@ -250,7 +250,7 @@ describe('BtcSendForm', () => {
     });
     renderPage();
     expect(screen.getByText('Checking…')).toBeTruthy();
-    expect(screen.queryByText(/BTC$/u)).toBeNull();
+    expect(screen.queryByText(/BTC$|\d\ssats$/u)).toBeNull();
   });
 
   it('shows "Unknown" as the available balance when the coins could not be read', () => {
@@ -263,7 +263,7 @@ describe('BtcSendForm', () => {
     });
     renderPage();
     expect(screen.getByText('Unknown')).toBeTruthy();
-    expect(screen.queryByText(/BTC$/u)).toBeNull();
+    expect(screen.queryByText(/BTC$|\d\ssats$/u)).toBeNull();
   });
 
   it('shows the unchecked coins as the available balance on a network without indexes', () => {
@@ -279,7 +279,7 @@ describe('BtcSendForm', () => {
       },
     });
     renderPage();
-    expect(screen.getByText('0.00007 BTC')).toBeTruthy();
+    expect(screen.getByText('7 000 sats')).toBeTruthy();
   });
 
   // HACK -- Cat21: the warnings are read before the CTA.
@@ -586,7 +586,7 @@ describe('BtcSendForm: Available balance while a coin is unchecked', () => {
       '1 coin could not be checked: cat21-ord answered HTTP 503'
     );
     expect(screen.getByText('Unknown')).toBeTruthy();
-    expect(screen.queryByText(/BTC$/u)).toBeNull();
+    expect(screen.queryByText(/BTC$|\d\ssats$/u)).toBeNull();
     fireEvent.click(screen.getByTestId('plain-send-available-unchecked-retry'));
     expect(retryBtcReads).toHaveBeenCalledTimes(1);
   });

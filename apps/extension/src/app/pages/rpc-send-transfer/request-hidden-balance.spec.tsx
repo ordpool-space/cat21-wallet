@@ -150,7 +150,7 @@ describe('the send request of a site with hidden amounts', () => {
   it('keeps what the request sends, and its total', () => {
     openRequest({ isHidden: true });
     // The payment alone, and with the fee.
-    expect(amountsOnPage(['0.00031', '0.000314'])).toEqual(['0.00031', '0.000314']);
+    expect(amountsOnPage(['31000', '31400'])).toEqual(['31000', '31400']);
   });
 
   it('says that the balance does not cover the request, without the balance', () => {

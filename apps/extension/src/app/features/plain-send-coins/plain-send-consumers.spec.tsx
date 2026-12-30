@@ -495,7 +495,7 @@ describe('the custom fee field while coins are checked', () => {
     expect(screen.getByTestId('bitcoin-custom-fee-checking').textContent).toBe(
       'Checking your coins…'
     );
-    expect(screen.queryByText(/BTC/u)).toBeNull();
+    expect(screen.queryByText(/BTC|\d\ssats/u)).toBeNull();
   });
 
   it('prices the fee once the coins settle, with no keystroke', async () => {
@@ -511,7 +511,7 @@ describe('the custom fee field while coins are checked', () => {
       { wrapper }
     );
     // The selection mock's fee: 141 sats.
-    await waitFor(() => expect(screen.getByText(/0\.00000141/u)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/^141\ssats/u)).toBeTruthy());
     expect(screen.queryByTestId('bitcoin-custom-fee-checking')).toBeNull();
   });
 });

@@ -11,8 +11,8 @@ import { totalSpendText } from './total-spend-text';
 describe('totalSpendText', () => {
   const total = createMoney(10_500, 'BTC');
 
-  it('shows the total in BTC without a price', () => {
-    expect(totalSpendText(total, null)).toBe('0.000105\u00a0BTC');
+  it('shows the total in bitcoin without a price', () => {
+    expect(totalSpendText(total, null)).toBe('10\u00a0500\u00a0sats');
   });
 
   it('shows the total in fiat at a known price', () => {

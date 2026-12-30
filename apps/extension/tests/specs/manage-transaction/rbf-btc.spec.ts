@@ -46,6 +46,11 @@ function spentCoins(tx: BitcoinTx) {
   }));
 }
 
+/** HACK -- Cat21: the value beside an amount, at the captured price (tests/fixtures/live-net). */
+function dollarsOf(sats: number) {
+  return ((sats / 1e8) * 59_273).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+}
+
 /** HACK -- Cat21: the fee-rate field with its label. */
 function feeField(page: Page) {
   return page.getByTestId(ActivitySelectors.TransactionActionFeeInput).locator('..');
@@ -172,8 +177,8 @@ test.describe('Bitcoin RBF increase fee', () => {
       const shown = (await outputs.allInnerTexts()).map(text => text.replace(/\s/gu, ''));
       const left = change.value - (newFee - 2_000);
       expect(shown).toEqual([
-        `To${paid.value}sats${paid.scriptpubkey_address}${locktime === 21 ? 'Mintsacat' : ''}`,
-        `Backtoyou${left}sats${change.scriptpubkey_address}`,
+        `To${paid.value}sats(${dollarsOf(paid.value)})${paid.scriptpubkey_address}${locktime === 21 ? 'Mintsacat' : ''}`,
+        `Backtoyou${left}sats(${dollarsOf(left)})${change.scriptpubkey_address}`,
       ]);
       await expectWholeAndUncovered(feeField(page));
       await expectWholeAndUncovered(fee);
@@ -245,12 +250,14 @@ test.describe('Bitcoin RBF increase fee', () => {
           sats < 1_000_000
             ? `${String(sats).slice(0, 3)}\u00a0${String(sats).slice(3)}\u00a0sats`
             : `${(sats / 1e8).toFixed(8)}\u00a0BTC`;
-        await expect(fee).toHaveText(`New fee: ${shownFee} (before: 2\u00a0000\u00a0sats)`);
+        await expect(fee).toHaveText(
+          `New fee: ${shownFee} (${dollarsOf(sats)}) (before: 2\u00a0000\u00a0sats)`
+        );
         const left = value - 999_999 - 1_000_000 - sats;
         expect((await outputs.allInnerTexts()).map(text => text.replace(/\s/gu, ''))).toEqual([
-          `To999999sats${paid.scriptpubkey_address}`,
-          `To0.01000000BTC${paid.scriptpubkey_address}`,
-          `Backtoyou${(left / 1e8).toFixed(8)}BTC${change.scriptpubkey_address}`,
+          `To999999sats(${dollarsOf(999_999)})${paid.scriptpubkey_address}`,
+          `To0.01000000BTC(${dollarsOf(1_000_000)})${paid.scriptpubkey_address}`,
+          `Backtoyou${(left / 1e8).toFixed(8)}BTC(${dollarsOf(left)})${change.scriptpubkey_address}`,
         ]);
         await expectWholeAndUncovered(fee);
         await takeUxPicture(page, `increase-fee-units-${rate}-${width}`);

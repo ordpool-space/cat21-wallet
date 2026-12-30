@@ -78,9 +78,9 @@ const received: Activity = {
   value: { crypto: createMoney(970_000, 'BTC'), quote: createMoney(48_570, 'USD') },
 };
 
-/** In BTC and in dollars: both types of address together, each of them, and the payment. */
-const shown = ['0.074', '3704', '0.051', '2551', '0.023', '1153', '0.0097', '485.7'];
-const inSats = ['7400000', '5100000', '2300000', '970000'];
+/** In bitcoin and in dollars: both types of address together, each of them, and the payment. */
+const shown = ['0.074', '3704', '0.051', '2551', '0.023', '1153', '970000', '485.7'];
+const otherUnit = ['7400000', '5100000', '2300000', '0.0097'];
 
 function openPage({ isHidden }: { isHidden: boolean }) {
   const store = settingsWith({ isHidden });
@@ -108,8 +108,8 @@ afterEach(() => {
 describe('the page of bitcoin with hidden amounts', () => {
   it('names the balance and its value in dollars nowhere', () => {
     openPage({ isHidden: true });
-    expect(amountsOnPage([...shown, ...inSats])).toEqual([]);
-    expect(screen.getByTestId('token-overview-amount').textContent).toBe('*** BTC');
+    expect(amountsOnPage([...shown, ...otherUnit])).toEqual([]);
+    expect(screen.getByTestId('token-overview-amount').textContent).toBe('***');
     expect(screen.getByTestId('token-overview-fiat-amount').textContent).toBe('***');
   });
 
@@ -132,14 +132,14 @@ describe('the page of bitcoin with hidden amounts', () => {
     expect(screen.getByTestId('btc-details-unchecked-reason').textContent).toBe(
       '1 coin could not be checked: cat21-ord answered HTTP 503'
     );
-    expect(amountsOnPage([...shown, ...inSats])).toEqual([]);
+    expect(amountsOnPage([...shown, ...otherUnit])).toEqual([]);
   });
 
   it('has the amounts again once they are shown, and none once they are hidden again', () => {
     const { toggle } = openPage({ isHidden: true });
     toggle();
-    expect(amountsOnPage([...shown, ...inSats])).toEqual(shown);
+    expect(amountsOnPage([...shown, ...otherUnit])).toEqual(shown);
     toggle();
-    expect(amountsOnPage([...shown, ...inSats])).toEqual([]);
+    expect(amountsOnPage([...shown, ...otherUnit])).toEqual([]);
   });
 });

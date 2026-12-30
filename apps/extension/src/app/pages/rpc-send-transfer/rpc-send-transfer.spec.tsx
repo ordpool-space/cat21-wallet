@@ -277,7 +277,7 @@ describe('RpcSendTransfer: what is said beside "Approve"', () => {
     mocks.shown = { ...mocks.shown, change, shownFee, shownRate: 12.004 };
     render(<RpcSendTransfer />);
     const text = screen.queryByTestId('changed-fee')?.textContent?.replace(/\s/gu, ' ');
-    expect(text).toBe(isShown ? 'Fee0.00001686 BTCChosen rate: 12 sat/vB' : undefined);
+    expect(text).toBe(isShown ? 'Fee1 686 satsChosen rate: 12 sat/vB' : undefined);
   });
 
   it.each([

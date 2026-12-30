@@ -55,10 +55,10 @@ describe('the BTC amount field', () => {
   it.each([
     ['0.123456789', 'eight decimals'],
     ['0.500000001', 'eight decimals'],
-    ['0.00000545', 'Minimum is 0.00000546'],
-    ['0', 'Minimum is 0.00000546'],
+    ['0.00000545', 'Minimum is 0.00000546 BTC'],
+    ['0', 'Minimum is 0.00000546 BTC'],
     ['101', 'Insufficient funds'],
-    [undefined, 'Minimum is 0.00000546'],
+    [undefined, 'Minimum is 0.00000546 BTC'],
   ])('%j is refused: %s', (typed, reason) => {
     expect(verdict(typed)).toBe(reason);
   });

@@ -201,7 +201,7 @@ describe('a setting changed in another window', { timeout: 60_000 }, () => {
     await newer.store('hiddenAmounts');
     await older.store('theme', 'dark');
     expect(stored().settings).toMatchObject({ isPrivateMode: false, userSelectedTheme: 'dark' });
-    expect(await notificationOfPayment()).toBe('Account 1 received 0.0005 BTC ($25.00)');
+    expect(await notificationOfPayment()).toBe('Account 1 received 50\u00a0000\u00a0sats ($25.00)');
   });
 
   it('stays through every later write of a window that does not know it', async () => {

@@ -4,7 +4,6 @@ import {
   readChangedFee,
   readReview,
   readSendRequest,
-  shownBtc,
   shownSats,
   textOf,
 } from '@tests/fixtures/shown-send';
@@ -308,7 +307,7 @@ test("a site's send request waits for the rates, and again when they become too 
   expect(await readChangedFee(popup)).toEqual({ fee, chosenRate: 'Chosen rate: 12 sat/vB' });
   await approve.click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(fee).toBe(shownBtc(paidFee(sent[0], coins)));
+  expect(fee).toBe(shownSats(paidFee(sent[0], coins)));
   expect(await answer).toMatchObject({ result: { txid: readTransaction(sent[0]).txid } });
   await close();
 });

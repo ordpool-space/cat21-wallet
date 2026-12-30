@@ -35,7 +35,7 @@ test.describe('Token details', () => {
         const amount = page.getByTestId(TokenDetailsSelectors.TokenOverviewAmount);
         await expect(amount).toBeVisible();
         const amountText = await amount.innerText();
-        expect(amountText).toContain('BTC');
+        expect(amountText).toMatch(/\d\s(BTC|sats)$/u);
 
         const fiatAmount = page.getByTestId(TokenDetailsSelectors.TokenOverviewFiatAmount);
         await expect(fiatAmount).toBeVisible();
@@ -109,8 +109,7 @@ test.describe('Token details', () => {
         const amount = page.getByTestId(TokenDetailsSelectors.TokenOverviewAmount);
         await expect(amount).toBeVisible();
         const amountText = await amount.innerText();
-        expect(amountText).toContain('0');
-        expect(amountText).toContain('BTC');
+        expect(amountText).toMatch(/^0\ssats$/u);
       });
     });
   });

@@ -69,14 +69,14 @@ describe('BitcoinTokenDetailsLayout: an unchecked coin', () => {
     expect(screen.getAllByText('$7.31')).toHaveLength(1);
     // The taproot row, with no unchecked coin, keeps its amount.
     expect(screen.queryByTestId('btc-details-unchecked-Taproot')).toBeNull();
-    expect(screen.getAllByText(/0\.00012345/u)).toHaveLength(1);
+    expect(screen.getAllByText(/12\s345\ssats/u)).toHaveLength(1);
     fireEvent.click(screen.getByTestId('btc-details-unchecked-retry'));
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
   it('shows the amounts and no "Try again" when every coin was checked', () => {
     renderLayout([entry('Native Segwit', []), entry('Taproot', [])]);
-    expect(screen.getAllByText(/0\.00012345/u)).toHaveLength(2);
+    expect(screen.getAllByText(/12\s345\ssats/u)).toHaveLength(2);
     expect(screen.getAllByText('$7.31')).toHaveLength(2);
     expect(screen.queryByTestId('btc-details-unchecked-retry')).toBeNull();
   });

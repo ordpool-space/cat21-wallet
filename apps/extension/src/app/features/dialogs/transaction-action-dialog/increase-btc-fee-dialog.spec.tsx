@@ -114,6 +114,15 @@ vi.mock('./hooks/use-btc-increase-fee', () => ({
     heldBack: heldBackState.current,
   }),
 }));
+// The price of bitcoin in dollars, and the network it counts on.
+const dollarsPerBtc = vi.hoisted((): { current: number | null } => ({ current: null }));
+vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
+  useCryptoCurrencyMarketDataMeanAverage: () =>
+    dollarsPerBtc.current && { price: createMoney(dollarsPerBtc.current * 100, 'USD') },
+}));
+vi.mock('@app/store/networks/networks.selectors', () => ({
+  useCurrentNetwork: () => ({ name: 'Mainnet', chain: { bitcoin: { mode: 'mainnet' } } }),
+}));
 // "Try again" reads the balances and coins again; the query client is the boundary.
 const retryBtcReads = vi.hoisted(() => vi.fn());
 vi.mock('@app/query/common/account-balance/use-retry-btc-reads', () => ({
@@ -159,6 +168,7 @@ afterEach(() => {
   bumpCheckState.current = { status: 'allowed', inputs: [] };
   heldBackState.current = null;
   routeTxid.current = TXID;
+  dollarsPerBtc.current = null;
   isReadFromServerState.current = false;
   originalState.current = originalWaiting;
   asked.mockReset();
@@ -186,7 +196,7 @@ describe('IncreaseBtcFeeSheet', () => {
     coinQuery.signing = knownCoins;
     renderSheet();
     expect(screen.getByText('Balance unknown')).toBeTruthy();
-    expect(screen.queryByText(/BTC/u)).toBeNull();
+    expect(screen.queryByText(/BTC|Balance: \d|12\s345/u)).toBeNull();
   });
 
   it('shows the balance it read', () => {
@@ -194,7 +204,7 @@ describe('IncreaseBtcFeeSheet', () => {
     coinQuery.current = knownCoins;
     coinQuery.signing = knownCoins;
     renderSheet();
-    expect(screen.getByText('Balance: 0.00012345 BTC')).toBeTruthy();
+    expect(screen.getByText('Balance: 12 345 sats')).toBeTruthy();
     expect(screen.getByTestId(ActivitySelectors.TransactionActionFeeInput)).toBeTruthy();
     expect(screen.getByTestId('bump-submit').hasAttribute('disabled')).toBe(false);
   });
@@ -399,6 +409,14 @@ describe('IncreaseBtcFeeSheet: the fee of the replacement', () => {
     expect(line.textContent).toBe('New fee: 0.01000200\u00a0BTC (before: 200\u00a0sats)');
   });
 
+  it('has the value in dollars beside each fee when there is a price', () => {
+    dollarsPerBtc.current = 50_000;
+    renderKnown();
+    expect(screen.getByTestId('increase-fee-new-fee').textContent).toBe(
+      'New fee: 1\u00a0200\u00a0sats ($0.60) (before: 200\u00a0sats)'
+    );
+  });
+
   it('shows no fee for a rate that is not taken, only the reason', () => {
     renderKnown();
     fireEvent.change(rateField(), { target: { value: '3x' } });
@@ -478,6 +496,16 @@ describe('IncreaseBtcFeeSheet: who gets what in the replacement', () => {
       `To999999sats${RECIPIENT}`,
       `To0.01000000BTC${RECIPIENT}`,
       `Backtoyou4.68402209BTC${OWN_ADDRESS}`,
+    ]);
+  });
+
+  it('has the value in dollars beside each amount when there is a price', () => {
+    dollarsPerBtc.current = 50_000;
+    renderKnown();
+    expect(shownOutputs()).toEqual([
+      `To30000sats($15.00)${RECIPIENT}`,
+      `To1234sats($0.62)${RECIPIENT}`,
+      `Backtoyou48000sats($24.00)${OWN_ADDRESS}`,
     ]);
   });
 

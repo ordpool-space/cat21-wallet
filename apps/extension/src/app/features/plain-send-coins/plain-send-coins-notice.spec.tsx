@@ -347,7 +347,7 @@ describe('the plain send while a coin is unchecked', () => {
       </QueryClientProvider>
     );
     expect(document.body.textContent).toContain('Unknown');
-    expect(document.body.textContent).not.toMatch(/BTC|\d\.\d/u);
+    expect(document.body.textContent).not.toMatch(/BTC|\d\ssats|\d\.\d/u);
     expect(screen.getByTestId('plain-send-available-unchecked-reason').textContent).toBe(
       '1 coin could not be checked: cat21-ord answered HTTP 503'
     );
@@ -366,7 +366,7 @@ describe('the plain send while a coin is unchecked', () => {
         </RadixTooltip.Provider>
       </QueryClientProvider>
     );
-    expect(document.body.textContent).toMatch(/0\.00012345\sBTC/u);
+    expect(document.body.textContent).toMatch(/12\s345\ssats/u);
     expect(screen.queryByTestId('plain-send-available-unchecked-reason')).toBeNull();
   });
 });

@@ -70,7 +70,7 @@ describe('replacementFeeRateError', () => {
     // 5.01 sat/vB is 1002 sats: above the original's 1000, but Core requires
     // 1000 + 0.1 sat/vB × 200 vB = 1020.
     expect(check(5.01)).toBe(
-      'This fee is too low to replace the transaction. It needs at least 1020 sats.'
+      'This fee is too low to replace the transaction. It needs at least 1\u00a0020\u00a0sats.'
     );
   });
 
@@ -92,7 +92,7 @@ describe('replacementFeeRateError', () => {
     // both, so the form says why instead of "too low" or "too high".
     const highLimit = { highestRecommendedRate: 1, maxFeeMultiplier: 2 };
     const sentence =
-      'This transaction cannot be replaced within the fee limit: replacing it needs at least 1020 sats, and the limit is 400 sats (2 times the highest recommended fee rate).';
+      'This transaction cannot be replaced within the fee limit: replacing it needs at least 1\u00a0020\u00a0sats, and the limit is 400\u00a0sats (2 times the highest recommended fee rate).';
     expect(check(3, highLimit)).toBe(sentence);
     expect(check(5.1, highLimit)).toBe(sentence);
     expect(check(10, highLimit)).toBe(sentence);
@@ -162,7 +162,10 @@ describe('quoteReplacementFee: what the dialog shows and the signature pays', ()
     ['0x10', 'Enter the fee rate with a point, for example 2.5.'],
     ['7,5', 'Enter the fee rate with a point, for example 2.5.'],
     ['0.05', 'Fee rate must be at least 0.1 sat/vB'],
-    ['5', 'This fee is too low to replace the transaction. It needs at least 1021 sats.'],
+    [
+      '5',
+      'This fee is too low to replace the transaction. It needs at least 1\u00a0021\u00a0sats.',
+    ],
   ])('%j has no fee, only the reason', (rate, error) => {
     expect(quoteReplacementFee(rate, args)).toEqual({ feeSats: null, error });
   });
@@ -183,7 +186,7 @@ describe('minimumReplacementFeeRate', () => {
     expect(rate).toBe(5.05);
     expect(check(rate, { replacementVsize: 202 })).toBeNull();
     expect(check(5.049, { replacementVsize: 202 })).toBe(
-      'This fee is too low to replace the transaction. It needs at least 1021 sats.'
+      'This fee is too low to replace the transaction. It needs at least 1\u00a0021\u00a0sats.'
     );
   });
 });
@@ -218,10 +221,10 @@ describe('a replacement of a transaction with unconfirmed descendants', () => {
 
   it('refuses a rate that would have replaced the original alone, naming the minimum', () => {
     expect(check(5.05, withDescendants)).toBe(
-      'This fee is too low to replace the transaction. It needs at least 4521 sats.'
+      'This fee is too low to replace the transaction. It needs at least 4\u00a0521\u00a0sats.'
     );
     expect(check(22.376, withDescendants)).toBe(
-      'This fee is too low to replace the transaction. It needs at least 4521 sats.'
+      'This fee is too low to replace the transaction. It needs at least 4\u00a0521\u00a0sats.'
     );
   });
 
