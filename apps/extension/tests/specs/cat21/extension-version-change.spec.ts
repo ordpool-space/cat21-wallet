@@ -31,7 +31,7 @@ import { test } from '../../fixtures/fixtures';
  */
 const here = path.dirname(fileURLToPath(import.meta.url));
 const extensionPath = mkdtempSync(path.join(tmpdir(), 'cat21-extension-'));
-const nextVersion = '99.0.0';
+const nextVersion = '0.2.0';
 const outDir =
   process.env.CAT21_UX_CAPTURE_DIR ?? path.join(here, '../../../playwright-report/ux-capture');
 
