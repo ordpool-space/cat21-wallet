@@ -21,11 +21,14 @@ import {
   feeSatsAtRate,
   formatSatAmount,
   getDummyKeypair,
+  inspectCatUtxoViaOrd,
   keepNumbersOnOneLine,
   normalizeInscriptionId,
   parseCatId,
 } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+
+import { requireServerFor } from '@leather.io/models';
 
 import { readAgainInterval } from '@app/common/hooks/use-read-again-while-held';
 import { useSignalWhileShown } from '@app/common/hooks/use-signal-while-shown';
@@ -1613,6 +1616,56 @@ describe('a deliberately picked coin that is not plain bitcoin, in the dialog', 
     ).toEqual(['Inscription abababab…abababi0', 'Other content on this coin could not be checked']);
     expect(isBefore(screen.getByTestId('cat21-funding-notice'), approve)).toBe(true);
     expect(approve.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('SEAM: with no other coin than one that carries more than 1 000 rare sats, the list says what leaves, and never to pick it', async () => {
+    // The dialog offers no tick for a coin whose rare sats it cannot list to the end.
+    const value = 100_000;
+    const onlyCoin = coin('f', value);
+    const outpoint = outpointOf(onlyCoin);
+    const count = 1_001;
+    const common = 1_953_000_000_001_000;
+    // The first sat of a block each, behind the sat the new cat lands on.
+    const firsts = Array.from({ length: count }, (_, i): [number, number] => {
+      const sat = (i + 2) * 5_000_000_000;
+      return [sat, sat + 1];
+    });
+    const answer = {
+      address: PAYMENT_ADDR,
+      indexed: true,
+      spent: false,
+      sat_ranges: [
+        [common, common + 1],
+        ...firsts,
+        [common + 1, common + value - count],
+      ] satisfies [number, number][],
+    };
+    const answers = {
+      ord: { ...answer, inscriptions: [], runes: {} },
+      cat21Ord: { ...answer, cats: [], runes: null },
+    };
+    const indexAnswers = ordOutputFetch({ [outpoint]: answers });
+    const esploraApiUrl = requireServerFor('bitcoin-api', 'mainnet');
+    vi.stubGlobal('fetch', (input: string) =>
+      input === `${esploraApiUrl}/tx/${onlyCoin.txid}/outspend/0`
+        ? Promise.resolve(Response.json({ spent: false }))
+        : indexAnswers(input)
+    );
+    const state = await simulateFundingPreview(
+      MINT,
+      {
+        ...previewDeps([onlyCoin], op => classifyOutpointAt(op, mainnetIndexes)),
+        catUtxoContent: {
+          inspectCatUtxo: op => inspectCatUtxoViaOrd(op, { ...mainnetIndexes, esploraApiUrl }),
+        },
+      },
+      null
+    );
+    const picker = describeFundingPicker(state, PICKER_CONTEXT);
+    expect(picker?.listLine?.replaceAll('\u00a0', ' ')).toBe(
+      'The coin paying for this mint carries more than 1 000 rare sats, some of which can leave your wallet with this transaction. Send plain bitcoin to your payment address.'
+    );
+    expect(isApproveBlocked(describeFundingNotice(state))).toBe(true);
   });
 
   it('SEAM, palindromes on: a rare palindrome that comes home as change is named in the notice and on its card, linked to its sat, before Approve', async () => {
