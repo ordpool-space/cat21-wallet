@@ -6742,3 +6742,46 @@ describe('every error and every code of the SDK has a decision here', () => {
     );
   });
 });
+
+describe('Cat21RpcService: an amount in a refusal, in the unit of its reader', () => {
+  /** A mint that the SDK refuses with a sentence about `sats`, for the window and for the agent. */
+  async function refusedOver(sats: number) {
+    const refusal = new sdk.InscribeInputError('batch-empty', 'any words', [
+      'This needs ',
+      { sats },
+      ' more.',
+    ]);
+    const service = new Cat21RpcService(
+      makeDeps({ spendableUtxos: vi.fn(() => Promise.reject(refusal)) })
+    );
+    const result = await service.mint(makeIntent(), 'mcp-nmh');
+    const send = vi.fn((_message: unknown) => Promise.resolve());
+    await postCat21Result(send, 'request', result);
+    return { window: result, agent: send.mock.calls[0][0] };
+  }
+
+  it.each([
+    [999_999, '999\u00a0999\u00a0sats', '999 999 sats'],
+    [1_000_000, '0.01000000\u00a0BTC', '1 000 000 sats'],
+  ])(
+    '%i sats: the size decides for a person, an agent reads sats',
+    async (sats, shown, counted) => {
+      const { window, agent } = await refusedOver(sats);
+      expect(window).toMatchObject({
+        ok: false,
+        value: { detail: `batch-empty: This needs\u00a0${shown} more.` },
+      });
+      expect(agent).toEqual({
+        source: 'cat21-result-bus',
+        requestId: 'request',
+        result: {
+          ok: false,
+          value: {
+            reason: 'intent-invariant-violated',
+            detail: `batch-empty: This needs ${counted} more.`,
+          },
+        },
+      });
+    }
+  );
+});
