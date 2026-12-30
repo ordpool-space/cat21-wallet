@@ -18,7 +18,8 @@ import { highFeeFrom, highFeeOf } from '../high-fee';
 import { possibleTransactions } from '../possible-transactions';
 import { coinsToCompare, planPsbtSigning, signingRequestOf } from '../psbt-signing-plan';
 import type { ApprovedCoin, InputOnNetwork, ShownRequest } from '../psbt-signing.types';
-import { areCoinsFixedFor, signedAmounts, unsignedPositions } from '../signed-amounts';
+import type { SpentCoins } from '../sent-amounts';
+import { areCoinsFixedFor, signedAmounts, unsignedPositions, whoseCoins } from '../signed-amounts';
 import { txidBeforeSigning } from '../transaction-to-note';
 import { unknownFeeOf } from '../unknown-fee';
 import { assetsCarried, whatCanChange } from '../what-can-change';
@@ -87,6 +88,8 @@ interface PsbtSigningReview {
   networkInputs: InputOnNetwork[] | null;
   /** The coins of the request with what is known about each: what Confirm approves. */
   approvedCoins: ApprovedCoin[];
+  /** Whose coins the transaction spends. */
+  spentCoins: SpentCoins;
   /** The rate of a fast confirmation, read only for a fee that can be very high. */
   fastestRate: ReturnType<typeof useFastestFeeRate>;
   /** What the dialog shows of the plan; the rest comes from the parts that show it. */
@@ -277,6 +280,7 @@ export function usePsbtSigningReview({
     readFeeNow,
     networkInputs,
     approvedCoins,
+    spentCoins: whoseCoins({ ...ofOurs, policyInputs: descriptorIndexes }),
     fastestRate,
     shown: {
       inputs: plan.targets.map(({ position, outpoint, amount, sighashType }) => ({
