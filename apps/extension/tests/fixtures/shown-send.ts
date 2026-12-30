@@ -2,9 +2,14 @@ import type { Locator, Page } from '@playwright/test';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 
-/** Sats as the screens write them, for example `0.00099500 BTC`. */
+/** Sats as the form of a send and a `sendTransfer` request write them: `0.00099500 BTC`. */
 export function shownBtc(sats: number) {
   return `${(sats / 1e8).toFixed(8)} BTC`;
+}
+
+/** Less than 0.01 BTC as the review of a send writes it, without their value in dollars: `99 500 sats`. */
+export function shownSats(sats: number) {
+  return `${sats.toString().replace(/\B(?=(\d{3})+$)/g, ' ')} sats`;
 }
 
 /** The text of an element, every run of spaces and line breaks as one space. */
@@ -24,10 +29,11 @@ async function shownDroppedChange(page: Page) {
   return (await line.count()) === 0 ? null : textOf(line);
 }
 
-/** The values of the review page, each read on its own. */
+/** The values of the review page, each read on its own. The value in dollars is left out. */
 export async function readReview(page: Page) {
-  function valueOf(row: SendCryptoAssetSelectors) {
-    return textOf(page.getByTestId(row).getByTestId(SharedComponentsSelectors.InfoCardRowValue));
+  async function valueOf(row: SendCryptoAssetSelectors) {
+    const value = page.getByTestId(row).getByTestId(SharedComponentsSelectors.InfoCardRowValue);
+    return (await textOf(value)).replace(/ \(\$[\d,.]+\)$/, '');
   }
   return {
     sending: await valueOf(SendCryptoAssetSelectors.ConfirmationDetailsSending),

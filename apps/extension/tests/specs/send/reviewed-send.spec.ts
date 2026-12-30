@@ -17,7 +17,7 @@ import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 
 import { test } from '../../fixtures/fixtures';
-import { readReview, shownBtc } from '../../fixtures/shown-send';
+import { readReview, shownSats } from '../../fixtures/shown-send';
 import { takeUxPicture } from '../../fixtures/ux-picture';
 
 /**
@@ -131,9 +131,9 @@ test('a send reviewed before the wallet was locked starts again', async ({
   const fee = paidFee(sent[0], coins);
   expect(posted.outputs[0]).toEqual({ address: RECIPIENT, sats: AMOUNT_SATS });
   expect(review).toMatchObject({
-    sending: shownBtc(AMOUNT_SATS),
-    fee: shownBtc(fee),
-    totalSpend: shownBtc(AMOUNT_SATS + fee),
+    sending: shownSats(AMOUNT_SATS),
+    fee: shownSats(fee),
+    totalSpend: shownSats(AMOUNT_SATS + fee),
   });
 });
 

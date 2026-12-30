@@ -5,6 +5,7 @@ import {
   readReview,
   readSendRequest,
   shownBtc,
+  shownSats,
   textOf,
 } from '@tests/fixtures/shown-send';
 import { singlePresses } from '@tests/fixtures/single-presses';
@@ -152,7 +153,7 @@ test('a reviewed send posts the reviewed transaction when coins and rates change
   await expect.poll(() => sent.length).toBe(1);
   expect(readTransaction(sent[0]).inputs).toEqual([`${reviewed.txid}:${reviewed.vout}`]);
   const fee = paidFee(sent[0], [reviewed]);
-  expect(review).toMatchObject({ fee: shownBtc(fee), totalSpend: shownBtc(70_000 + fee) });
+  expect(review).toMatchObject({ fee: shownSats(fee), totalSpend: shownSats(70_000 + fee) });
 });
 
 test('a reviewed send older than ten minutes is shown at the present rates first', async ({
@@ -205,7 +206,7 @@ test('a reviewed send older than ten minutes is shown at the present rates first
   const { fee } = await readReview(page);
   await sendPage.clickInfoCardButton();
   await expect.poll(() => sent.length).toBe(1);
-  expect(fee).toBe(shownBtc(paidFee(sent[0], coins)));
+  expect(fee).toBe(shownSats(paidFee(sent[0], coins)));
 });
 
 for (const { name, press } of singlePresses) {

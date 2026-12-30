@@ -13,11 +13,14 @@ import {
 import { addressOnMainnet, parentWith, shownRequest } from '@tests/unit/shown-request';
 import type { UtxoAssetDetail } from 'ordpool-sdk/core';
 
+import { getPsbtTxInputs } from '@leather.io/bitcoin';
+
 import { assetDetails } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 import type { SignedInputContent } from '@app/features/plain-send-coins/plain-send-coins.types';
 
 import { signingPlanCopy, signingRequestOf } from './psbt-signing-plan';
 import type { ShownRequest } from './psbt-signing.types';
+import { whoseCoins } from './signed-amounts';
 import { assertSignedAsShown, signedAsShownCopy } from './signed-as-shown';
 import { assetsCarried } from './what-can-change';
 
@@ -1244,4 +1247,54 @@ describe('an asset on a coin, by the sighash type of its signature', () => {
       expect(() => assertSignedAsShown(tx, signed, shown, oursWith(network))).not.toThrow();
     }
   );
+});
+
+describe('whose coins are spent', () => {
+  function whoseWith(policyInputs: number[] | undefined, ...scripts: Uint8Array[]) {
+    const { plan, tx } = requestOf(
+      scripts.map(script => spend(script, 1_000n)),
+      [{ script: foreign, amount: 900n }],
+      [0]
+    );
+    return whoseCoins({ plan, inputs: getPsbtTxInputs(tx), wallet, addressOf, policyInputs });
+  }
+  function whose(...scripts: Uint8Array[]) {
+    return whoseWith(undefined, ...scripts);
+  }
+
+  it('is home alone with coins of the payment and ordinals address', () => {
+    expect(whose(payment)).toBe('home');
+    expect(whose(payment, ordinals)).toBe('home');
+  });
+
+  it('is with others when no key of ours can spend one', () => {
+    expect(whose(payment, foreign)).toBe('with-others');
+  });
+
+  it.each([
+    ['of another account', secondPayment],
+    ['of another form of address of this account', nested.script],
+    ['that a key of others can spend too', policy.script],
+  ])('is elsewhere with one %s, whoever spends coins too', (_, script) => {
+    expect(whose(payment, script)).toBe('elsewhere');
+    expect(whose(payment, foreign, script)).toBe('elsewhere');
+  });
+
+  it('is home alone when the policy of the request locks every one', () => {
+    expect(whoseWith([0, 1], policy.script, policy.script)).toBe('home');
+  });
+
+  it('is with others when no key of ours can spend the one the policy does not lock', () => {
+    expect(whoseWith([0], policy.script, foreign)).toBe('with-others');
+  });
+
+  it.each([
+    ['of the payment address', payment],
+    ['of the ordinals address', ordinals],
+    ['of another account', secondPayment],
+    ['that a key of others can spend too', policy.script],
+  ])('is elsewhere with one %s that the policy does not lock', (_, script) => {
+    expect(whoseWith([0], policy.script, script)).toBe('elsewhere');
+    expect(whoseWith([0], policy.script, foreign, script)).toBe('elsewhere');
+  });
 });
