@@ -110,13 +110,19 @@ async function hideAmounts(page: Page) {
 
 test.setTimeout(240_000);
 
-/** The dollars Home names for the whole account, as the search takes them. */
+const dollarsAboveZero = /\$(?!0\.00)[\d,]+\.\d{2}/u;
+
+/** The dollars `place` names, as the search takes them. */
+async function dollarsIn(place: Locator) {
+  await expect(place).toContainText(dollarsAboveZero, requestReady);
+  const [dollars = ''] = dollarsAboveZero.exec(await place.innerText()) ?? [];
+  expect(dollars).not.toBe('');
+  return String(Number(dollars.replace(/[$,]/gu, '')));
+}
+
+/** The dollars Home names for the whole account. */
 async function dollarsOnHome(page: Page) {
-  const total = page.getByTestId(SharedComponentsSelectors.AccountCardBalanceText);
-  await expect(total).toHaveText(/^\$[\d,]+\.\d{2}$/u, requestReady);
-  const dollars = Number((await total.innerText()).replace(/[$,]/gu, ''));
-  expect(dollars).toBeGreaterThan(0);
-  return String(dollars);
+  return dollarsIn(page.getByTestId(SharedComponentsSelectors.AccountCardBalanceText));
 }
 
 test('Home, the accounts, the page of bitcoin and a send hide the balance', async ({
@@ -150,6 +156,7 @@ test('Home, the accounts, the page of bitcoin and a send hide the balance', asyn
     page.getByRole('button').filter({ hasText: /^Native Segwit/u }),
   ];
 
+  let accountDollars = '';
   for (const isHidden of [false, true]) {
     if (isHidden) await hideAmounts(page);
     const balance = { amounts, isHidden };
@@ -160,8 +167,14 @@ test('Home, the accounts, the page of bitcoin and a send hide the balance', asyn
     const account = page.getByTestId(
       SettingsSelectors.SwitchAccountItemIndex.replace('[index]', '0')
     );
+    if (!isHidden) accountDollars = await dollarsIn(account);
     await expect(account).toContainText(isHidden ? '***' : '$', requestReady);
-    await capture(page, { name: 'hide-amounts-accounts', places: [account], height: 760 }, balance);
+    // Shown, the item has to name exactly these dollars; hidden, no amount is on the page.
+    await capture(
+      page,
+      { name: 'hide-amounts-accounts', places: [account], height: 760 },
+      { amounts: isHidden ? [...amounts, accountDollars] : [accountDollars], isHidden }
+    );
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
@@ -243,6 +256,7 @@ test('"Increase fee" hides the balance and keeps what the transaction pays', asy
       { name: 'hide-amounts-increase-fee', places: [line], height: 760 },
       { amounts, isHidden }
     );
+    await waitForOpenRequests(page, []);
     await page.goto(`chrome-extension://${extensionId}/index.html`);
     await expect(page.getByTestId(HomePageSelectors.ActivityTabBtn)).toBeVisible(requestReady);
   }
