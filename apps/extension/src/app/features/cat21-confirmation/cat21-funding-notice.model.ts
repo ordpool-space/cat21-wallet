@@ -30,7 +30,7 @@ import type { HeldAs } from '@shared/cat21/spent-outpoints';
 
 import { notEnoughText } from '@app/features/plain-send-coins/not-enough-text';
 
-import { runeNamesShown } from './counted-assets';
+import { hasUnlistedRareSats, runeNamesShown } from './counted-assets';
 
 /**
  * The funding preview state: the resolved `MintStatus`, plus `not-applicable`
@@ -104,8 +104,9 @@ export function isPreviewOpen(state: FundingPreviewState): boolean {
  * every other asset on the coin goes where the built transaction takes it
  * (the recipient, the miner as fee, another address, or home: as change or to
  * the wallet's own recipient address).
- * With `refusal` set no coin is resolved (`fundingUtxo` null, nothing pinned)
- * while the candidates stay listed.
+ * With a `refusal` of the SDK's no coin is resolved (`fundingUtxo` null, nothing
+ * pinned) while the candidates stay listed; with one of the wallet's own, for a coin
+ * that has assets nobody can list, `fundingUtxo` is that coin.
  */
 export interface MintLanding {
   /**
@@ -122,8 +123,8 @@ export interface MintLanding {
   message: string | null;
   /**
    * A refusal no confirmation lifts (a cat on that sat, an asset without a
-   * position): the SDK's sentence; Approve held, the coin list offered. Null
-   * otherwise.
+   * position), or none is offered for (more rare sats than the scan lists): the
+   * SDK's sentence; Approve held, the coin list offered. Null otherwise.
    */
   refusal: string | null;
   /** The refusal is about an answer of the index that contradicts itself, so a later read may lift it. */
@@ -430,7 +431,7 @@ export interface FundingPickerRow {
   /**
    * The landing check's refusal of this coin, for a coin it read: the SDK's
    * code, sentence and kind. Null when it found nothing to say or did not
-   * read the coin.
+   * read the coin, and when it asks to confirm a coin the wallet has no box for.
    */
   landingRefusal: LandingRefusal | null;
 }
@@ -495,7 +496,7 @@ export function describeFundingPicker(
       card,
       pickable: card.disabledReason == null,
       namedAssets,
-      landingRefusal: candidate.landingRefusal ?? null,
+      landingRefusal: landingRefusalShown(candidate, isRefused(state, candidate)),
     };
   });
   return {
@@ -504,6 +505,26 @@ export function describeFundingPicker(
     dropped: droppedPickLine(droppedSelection),
     listLine: pickerListLine(state.picker, pickedOutpoint),
   };
+}
+
+/** Whether the coin is the one picked, and the dialog refuses it for this mint. */
+function isRefused(
+  state: Extract<FundingPreviewState, { picker: FundingPickerSource }>,
+  coin: FundingCandidate
+): boolean {
+  if (!state.mintLanding?.refusal || !state.fundingUtxo) return false;
+  return outpointOf(state.fundingUtxo) === outpointOf(coin);
+}
+
+/** What a card says of the landing check: never to confirm a coin there is no box for. */
+function landingRefusalShown(
+  { landingRefusal, assets }: FundingCandidate,
+  isRefusedCoin: boolean
+): LandingRefusal | null {
+  if (!landingRefusal) return null;
+  if (landingRefusal.kind === 'hard') return landingRefusal;
+  const hasBox = !isRefusedCoin && !(assets && hasUnlistedRareSats(assets));
+  return hasBox ? landingRefusal : null;
 }
 
 /**

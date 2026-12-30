@@ -450,7 +450,12 @@ function Cat21ConfirmRoute() {
   // buy have a preview; create-ask and accept-bid spend no funding coin and
   // are `not-applicable` (no notice, CTA ungated).
   const heldForShortfall = useHeldForShortfall(ownIntent, deps, fundingUtxos, fundingState);
-  const fundingModel = describeFundingNotice(fundingState, heldForShortfall);
+  const noticeModel = describeFundingNotice(fundingState, heldForShortfall);
+  // Once the agent has its answer nothing here can be picked or approved any more.
+  const fundingModel =
+    isAgentAnswered && 'reason' in noticeModel
+      ? { ...noticeModel, reason: withoutAnotherClick(noticeModel.reason) }
+      : noticeModel;
   // Once the funds are there, a refusal from before them goes with the wait: the
   // next click is checked anew, against the limits too. An answer that the
   // transaction may have gone out stays, and holds Approve.
@@ -884,6 +889,7 @@ function Cat21ConfirmRoute() {
       setErrorCode(refusalCode(result.value));
       setConsentRefusal(refusal.consentRefusal);
       if (refusal.consentRefusal) readConsentRequestsAgain();
+      if (result.value.anotherCoinNeeded) readConsentRequestsAgain();
       // A paying coin that changed is shown and confirmed as it is now: with what
       // stood here before, every further click would be refused as well.
       if (reason === 'funding-selection-changed') readConsentRequestsAgain();

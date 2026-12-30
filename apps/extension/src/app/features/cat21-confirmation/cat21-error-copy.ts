@@ -421,6 +421,7 @@ export function clickRefusalView(denial: {
   detail?: string;
   funding?: { cause?: ExpertRequiredCause };
   consentFacts?: { userMessage: string; requests: readonly { token: string }[] };
+  anotherCoinNeeded?: { message: string };
   sendRefusal?: SendRefusal;
 }): { error: string | null; consentRefusal: ConsentRefusal | null } {
   if (denial.consentFacts) {
@@ -431,6 +432,9 @@ export function clickRefusalView(denial: {
         tokens: denial.consentFacts.requests.map(request => request.token),
       },
     };
+  }
+  if (denial.anotherCoinNeeded) {
+    return { error: denial.anotherCoinNeeded.message, consentRefusal: null };
   }
   if (denial.sendRefusal) {
     return { error: new SendRefusedError(denial.sendRefusal).message, consentRefusal: null };
@@ -469,8 +473,8 @@ const coinChangedCode = refusalCode({ reason: 'funding-selection-changed' });
  * Approve is held, or what a click spends. While nothing pays for the action
  * its box says that funds are missing and which limit refuses the action, so an
  * error for one of the two is dropped, told by its code (`refusalCode`), and so
- * is the one for a coin that has gone, which asks to approve again. Every other
- * error stays beside it.
+ * is the one for a coin that has gone, which asks to approve again. An error in the
+ * very words of the box is dropped too. Every other error stays beside it.
  */
 export function errorBesideNotice(
   error: string | null,
@@ -482,13 +486,17 @@ export function errorBesideNotice(
 ): string | null {
   const boxSaysIt =
     errorCode === fundsMissingCode || errorCode === coinChangedCode || errorCode === limitCode;
-  return model.kind === 'insufficient' && boxSaysIt ? null : error;
+  const isSameSentence = 'reason' in model && model.reason === error;
+  return isSameSentence || (model.kind === 'insufficient' && boxSaysIt) ? null : error;
 }
 
 /**
- * A sentence without its invitation to approve once more, for a window that takes no
- * approval any more.
+ * A sentence without its invitation to approve once more or to pick another coin, for a
+ * window that takes no approval any more.
  */
 export function withoutAnotherClick(sentence: string): string {
-  return sentence.replace(/ [^.]*\b(?:approve again|read the list below again)\b[^.]*\./iu, '');
+  return sentence.replace(
+    / (?:[^.]*\b(?:approve again|read the list below again)\b[^.]*|Pick another coin)\./iu,
+    ''
+  );
 }

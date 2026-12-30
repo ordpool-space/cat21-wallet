@@ -21,7 +21,7 @@ export function answerForAgent(result: Cat21RpcResult): Cat21RpcResult {
   if (result.ok) return result;
   const { textForAgent: text, detailCounts, ...denial } = result.value;
   if (text === undefined) return result;
-  const { catUtxoRefused, consentFacts } = denial;
+  const { catUtxoRefused, consentFacts, anotherCoinNeeded } = denial;
   // The counts belong to the window's sentence. What another text counts stands in the
   // requests, with the kind, the id and the link of every asset.
   const hasCounts = isSameText(
@@ -35,6 +35,14 @@ export function answerForAgent(result: Cat21RpcResult): Cat21RpcResult {
       detail: catUtxoRefused || !consentFacts ? text : `${consentFacts.code}: ${text}`,
       ...(hasCounts && detailCounts ? { detailCounts } : {}),
       ...(catUtxoRefused ? { catUtxoRefused: { ...catUtxoRefused, message: text } } : {}),
+      ...(anotherCoinNeeded
+        ? {
+            anotherCoinNeeded: {
+              ...anotherCoinNeeded,
+              message: anotherCoinNeeded.message.replaceAll(NBSP, ' '),
+            },
+          }
+        : {}),
       ...(consentFacts
         ? {
             consentFacts: {
