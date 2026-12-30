@@ -57,7 +57,7 @@ import { useBreakOnNonCompliantEntity } from '@app/query/common/compliance-check
 import { useCurrentAccountId } from '@app/store/accounts/account';
 
 import { useRpcSendTransferContext } from './rpc-send-transfer.context';
-// HACK -- Cat21: the total in fiat, or in BTC when no price is known.
+// HACK -- Cat21: the total in bitcoin, with its value in dollars when a price is known.
 import { totalSpendText } from './total-spend-text';
 import { useRpcSendTransferActions } from './use-rpc-send-transfer-actions';
 
@@ -120,7 +120,7 @@ export function RpcSendTransfer() {
     if (!fee) return '';
     */
     if (!fee) return 'N/A';
-    /* HACK -- Cat21: the total in BTC when no price is known. Upstream:
+    /* HACK -- Cat21: the total in bitcoin, with its value in dollars when a price is known. Upstream:
     return formatCurrency(baseCurrencyAmountInQuote(sumMoney([amount, fee]), marketData));
     */
     return totalSpendText(sumMoney([amount, fee]), marketData);
