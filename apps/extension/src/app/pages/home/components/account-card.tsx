@@ -79,7 +79,7 @@ export function AccountCard() {
             <SkeletonLoader width="200px" height="54px" isLoading={isLoadingBalance}>
               <Flex direction="column">
                 <styled.h1
-                  textStyle="heading.03"
+                  textStyle="heading.02"
                   data-state={isLoadingBalance ? 'loading' : undefined}
                   className={cx(
                     shimmerStyles,
