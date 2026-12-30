@@ -2,13 +2,15 @@ import { type Page, expect } from '@playwright/test';
 import { takeUxPicture } from '@tests/fixtures/ux-picture';
 import { expectWholeAndUncovered, isWholeAndUncovered } from '@tests/fixtures/whole-and-uncovered';
 import { TEST_PASSWORD } from '@tests/mocks/constants';
-import { TEST_ACCOUNT_SECRET_KEY } from '@tests/page-object-models/onboarding.page';
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 
 import { RouteUrls } from '@shared/route-urls';
 
 import { test } from '../../fixtures/fixtures';
+
+/** A BIP39 reference vector, public. */
+const storedWords = `${'abandon '.repeat(23)}art`;
 
 function words(page: Page) {
   // The box of a word, with its number.
@@ -105,7 +107,7 @@ async function openStored(page: Page) {
 
 const pages = [
   { name: 'a new Secret Key', picture: 'new', isStored: false, open: openNew, count: 24 },
-  { name: 'the stored Secret Key', picture: 'stored', isStored: true, open: openStored, count: 12 },
+  { name: 'the stored Secret Key', picture: 'stored', isStored: true, open: openStored, count: 24 },
 ];
 
 for (const { name, picture, isStored, open, count } of pages) {
@@ -113,7 +115,7 @@ for (const { name, picture, isStored, open, count } of pages) {
     test.beforeEach(async ({ extensionId, globalPage, onboardingPage }) => {
       test.slow();
       await globalPage.setupAndUseApiCalls(extensionId);
-      if (isStored) await onboardingPage.signInExistingUser();
+      if (isStored) await onboardingPage.signInExistingUser(storedWords);
     });
 
     for (const width of [390, 360]) {
@@ -225,7 +227,7 @@ for (const { name, picture, isStored, open, count } of pages) {
       await globalPage.setupAndUseApiCalls(extensionId);
       // The stored words are the public ones of the tests. The new Secret Key is a fresh random one
       // of a wallet that is never funded. So both may be in a picture or a trace.
-      if (isStored) await onboardingPage.signInExistingUser();
+      if (isStored) await onboardingPage.signInExistingUser(storedWords);
     });
 
     for (const width of [390, 360]) {
@@ -247,7 +249,7 @@ for (const { name, picture, isStored, open, count } of pages) {
         expect(await countWordsShown(page)).toBe(count);
         if (isStored) {
           await expect(page.getByTestId(OnboardingSelectors.SecretKey)).toHaveText(
-            TEST_ACCOUNT_SECRET_KEY.split(' ')
+            storedWords.split(' ')
           );
         }
         await expectWholeAndUncovered(words(page).first());
