@@ -5062,12 +5062,20 @@ describe('a window writes only the wallet it was opened with', () => {
   });
 
   it('no step inside the lock sends a message or asks for another lock', () => {
+    function importsOf(code: string) {
+      return Array.from(code.matchAll(/^import .* from '([^']+)'/gmu), m => m[1]);
+    }
     const code = liveCode(read(join(SRC, owner)));
     expect(code).not.toMatch(/sendMessage|fetch\(|runtime\./u);
-    expect(Array.from(code.matchAll(/^import .* from '([^']+)'/gmu), m => m[1])).toEqual([
+    expect(importsOf(code)).toEqual([
       '@noble/hashes/sha256',
       '@noble/hashes/utils',
+      './merge-states',
     ]);
+    // What it merges with runs inside the lock too: a calculation, without the browser.
+    const merge = liveCode(read(join(SRC, 'shared/storage/merge-states.ts')));
+    expect(merge).not.toMatch(/\bchrome\b|\bnavigator\b|sendMessage|fetch\(|\bawait\b/u);
+    expect(importsOf(merge)).toEqual(['remeda']);
   });
 
   it('no page answers for the service worker', () => {
