@@ -88,7 +88,15 @@ export const queryClient = new QueryClient({
           hash: query.queryHash,
           error: JSON.stringify(error.issues),
         };
+        /* HACK -- Cat21: the hash and the issues can name an address. The stored log keeps the
+           name of the query and the codes of the issues, see `log-entry.ts`. Upstream:
         logger.error('schema_fail', zodErrorReport);
+        */
+        logger.error('schema_fail', zodErrorReport, {
+          error: 'ZodError',
+          // `isZodError` goes by the name alone, so there may be none.
+          issues: error.issues?.map(({ code }) => code),
+        });
         // Replace with `formatQueryZodErrors` from `@leather.io/query`
         // Example:
         // `void analytics.track(...formatQueryZodErrors(error, query))`

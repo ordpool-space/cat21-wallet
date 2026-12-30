@@ -41,7 +41,10 @@ const debug = {
     void reduxPersist.getStoredState(persistConfig).then(state => console.log(state));
   },
   setHighestAccountIndex(fingerprint: string, accountIndex: number) {
+    /* HACK -- Cat21: a fixed message, see `log-entry.ts`. Upstream:
     logger.info(`Highest account index set to ${accountIndex}`);
+    */
+    logger.info('Highest account index set', { accountIndex });
     store.dispatch(stxChainSlice.actions.restoreAccountIndex({ fingerprint, accountIndex }));
   },
   resetMessages() {

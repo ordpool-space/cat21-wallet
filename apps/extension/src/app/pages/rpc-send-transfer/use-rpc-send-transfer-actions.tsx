@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import * as btc from '@scure/btc-signer';
+import { describeTxFailure } from 'ordpool-sdk/core';
 
 import { getPsbtTxInputs } from '@leather.io/bitcoin';
 import { createRpcSuccessResponse } from '@leather.io/rpc';
@@ -73,6 +74,11 @@ const headingsAt: Partial<Record<Progress, { title: string; body: string }>> = {
 interface ShownBeside {
   /** What the page says of the coins it keeps out (`keptOutText`). */
   keptOut: string;
+}
+
+/** What ordpool-sdk calls a failed sending, such as `fee-below-relay-minimum`. */
+function failureKindOf(error: unknown) {
+  return error instanceof Error ? describeTxFailure(error.message).code : 'unknown';
 }
 
 /* HACK -- Cat21: with what the page shows besides the transaction. Upstream:
@@ -278,7 +284,11 @@ export function useRpcSendTransferActions({ keptOut }: ShownBeside) {
 
       function onError(e: unknown, cause = e) {
         setIsBroadcasting(false);
+        /* HACK -- Cat21: the error as it came, not in the words for the site, and what
+           ordpool-sdk calls it. The stored log keeps only its kind. Upstream:
         logger.error('Error broadcasting tx', e);
+        */
+        logger.error('Error broadcasting tx', cause, { kind: failureKindOf(cause) });
         void navigate(RouteUrls.SendBtcError, {
           // HACK -- Cat21: the way back does not lead to the request.
           replace: true,

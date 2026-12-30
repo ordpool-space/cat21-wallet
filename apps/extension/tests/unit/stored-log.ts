@@ -26,3 +26,26 @@ export function storedLines(logs: unknown) {
     .parse(logs ?? [])
     .map(line => line.slice(1));
 }
+
+/** Lets the storage of a spec keep the log beside whatever it does already. Gives its lines. */
+export function keepLog() {
+  const { local } = chrome.storage;
+  let logs: unknown;
+  vi.stubGlobal('chrome', {
+    ...chrome,
+    storage: {
+      ...chrome.storage,
+      local: {
+        ...local,
+        get: (keys: string, ...rest: []) =>
+          keys === 'logs' ? Promise.resolve({ logs }) : local.get(keys, ...rest),
+        set(items: Record<string, unknown>, ...rest: []) {
+          if (!('logs' in items)) return local.set(items, ...rest);
+          logs = structuredClone(items.logs);
+          return Promise.resolve();
+        },
+      },
+    },
+  });
+  return () => storedLines(logs);
+}
