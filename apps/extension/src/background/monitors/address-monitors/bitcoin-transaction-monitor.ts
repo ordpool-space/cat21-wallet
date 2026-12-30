@@ -1,7 +1,7 @@
 /* HACK -- Cat21: served only the price fetch commented out below. Upstream:
 import axios from 'axios';
 */
-import { reconnectDelayMs } from 'ordpool-sdk/core';
+import { formatSatsWithFiat, reconnectDelayMs } from 'ordpool-sdk/core';
 
 import { fetchOrdpoolPrices } from '@leather.io/services';
 import { isDefined } from '@leather.io/utils';
@@ -317,16 +317,21 @@ export function createBitcoinTransactionMonitor(addresses: MonitoredAddress[]): 
         }
         */
         if (result.satValue > 0) {
-          const btcValue = result.satValue / 100_000_000;
           const title = `You ${result.isSender ? 'sent' : 'received'} Bitcoin!`;
           const text = `Account ${address.accountIndex + 1} ${result.isSender ? 'sent' : 'received'}`;
           fetchOrdpoolPrices()
-            .then(prices => ` ($${(btcValue * prices.USD).toFixed(2)})`)
+            .then(prices => prices.USD)
             .catch((e: unknown) => {
               logTxMonitorEvent('Unable to fetch BTC price, ', e);
-              return '';
+              return null;
             })
-            .then(dollars => sendNotification(title, text, `${btcValue} BTC${dollars}`))
+            .then(rate =>
+              sendNotification(
+                title,
+                text,
+                formatSatsWithFiat(result.satValue, rate, { currency: 'USD' })
+              )
+            )
             .catch((e: unknown) => logger.error('Unable to show a notification, ', e));
         }
       }

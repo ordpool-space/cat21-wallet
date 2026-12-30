@@ -72,7 +72,7 @@ export function BitcoinTokenDetailsLayout({
     <TokenDetailsLayout
       icon={icon}
       title="Bitcoin"
-      symbol="BTC"
+      // HACK -- Cat21: upstream: symbol="BTC"
       receivePath={`/${RouteUrls.ReceiveBtc}`}
       availableBalance={totalBalance}
       fiatBalance={fiatBalance}

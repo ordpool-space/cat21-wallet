@@ -11,7 +11,7 @@ import { PrivateText } from '@app/components/privacy/private-text';
 interface TokenOverviewProps {
   icon: ReactNode;
   availableBalance: Money;
-  symbol?: string;
+  // HACK -- Cat21: the amount has its unit. Upstream: symbol?: string;
   // HACK -- Cat21: null without a price. Upstream: fiatBalance: Money;
   fiatBalance: Money | null;
   actions?: ReactNode;
@@ -20,7 +20,6 @@ interface TokenOverviewProps {
 export function TokenOverview({
   icon,
   availableBalance,
-  symbol,
   fiatBalance,
   actions,
 }: TokenOverviewProps) {
@@ -36,8 +35,11 @@ export function TokenOverview({
       <Box>{icon}</Box>
       <Stack gap="space.00" alignItems="center">
         <styled.div textStyle="heading.03" data-testid="token-overview-amount">
-          <PrivateText>{formatCurrency(availableBalance, { showCurrency: false })}</PrivateText>
+          {/* HACK -- Cat21: the unit tells the size, so it is hidden with the amount. Upstream:
+          {formatCurrency(availableBalance, { showCurrency: false })}
           {symbol && <styled.span color="ink.text-subdued"> {symbol}</styled.span>}
+          */}
+          <PrivateText>{formatCurrency(availableBalance)}</PrivateText>
         </styled.div>
         {/* HACK -- Cat21: no value in dollars without a price. */}
         {fiatBalance && (

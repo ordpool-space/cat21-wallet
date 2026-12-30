@@ -3,10 +3,10 @@ import { useState } from 'react';
 import { ActivitySelectors } from '@tests/selectors/activity.selectors';
 import { useField } from 'formik';
 import { Stack } from 'leather-styles/jsx';
+import { formatSatAmount } from 'ordpool-sdk/core';
 
 import { BitcoinError } from '@leather.io/bitcoin';
 import { Input } from '@leather.io/ui';
-import { satToBtc } from '@leather.io/utils';
 
 import type { TransferRecipient } from '@shared/models/form.model';
 
@@ -141,7 +141,8 @@ export function BitcoinCustomFeeInput({
 
       {!hasError && feeValue && (
         <BitcoinCustomFeeFiat
-          feeInBtc={satToBtc(feeValue.fee).toString()}
+          // HACK -- Cat21: upstream: feeInBtc={satToBtc(feeValue.fee).toString()}
+          feeAmount={formatSatAmount(feeValue.fee)}
           fiatFeeValue={feeValue.fiatFeeValue}
         />
       )}

@@ -8,6 +8,7 @@ import { formatSatAmount } from 'ordpool-sdk/core';
 import { Caption, Input } from '@leather.io/ui';
 
 import { ErrorLabel } from '@app/components/error-label';
+import { useAmountText } from '@app/features/psbt-signer/hooks/use-amount-text';
 
 import type { HeldBack, ReplacementQuote } from '../hooks/cat21-rbf-fee';
 
@@ -77,6 +78,7 @@ export function ReplacementFeeResult({
   heldBack,
 }: ReplacementFeeResultProps) {
   const { feeSats, error } = useTypedQuote(quoteFee);
+  const amountText = useAmountText();
 
   return (
     <Stack gap="space.02">
@@ -88,7 +90,7 @@ export function ReplacementFeeResult({
       {error !== null ? <ErrorLabel data-testid="increase-fee-error">{error}</ErrorLabel> : null}
       {feeSats !== null ? (
         <Caption data-testid="increase-fee-new-fee">
-          New fee: {formatSatAmount(feeSats)} (before: {formatSatAmount(originalFeeSats)})
+          New fee: {amountText(BigInt(feeSats))} (before: {formatSatAmount(originalFeeSats)})
         </Caption>
       ) : null}
     </Stack>

@@ -2,6 +2,7 @@ import {
   BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE,
   checkReplacementFee,
   feeSatsAtRate,
+  formatSatAmount,
   isRelayableFeeRate,
   minReplacementFeeSats,
 } from 'ordpool-sdk/core';
@@ -108,7 +109,7 @@ export function replacementFeeRateError(check: ReplacementFeeRateCheck): string 
   // "too low" for a fee the limit would then refuse as "too high".
   const minimumFeeSats = minReplacementFeeSats(replacement);
   if (highestFeeSats != null && minimumFeeSats > highestFeeSats) {
-    return `This transaction cannot be replaced within the fee limit: replacing it needs at least ${minimumFeeSats} sats, and the limit is ${highestFeeSats} sats (${check.maxFeeMultiplier} times the highest recommended fee rate).`;
+    return `This transaction cannot be replaced within the fee limit: replacing it needs at least ${formatSatAmount(minimumFeeSats)}, and the limit is ${formatSatAmount(highestFeeSats)} (${check.maxFeeMultiplier} times the highest recommended fee rate).`;
   }
   // The change pays the increase over the original's own fee; the descendants'
   // fees come from their own inputs.
@@ -119,7 +120,7 @@ export function replacementFeeRateError(check: ReplacementFeeRateCheck): string 
   // rate rule compares against the original's own fee and vsize only.
   const rules = checkReplacementFee({ ...replacement, replacementFeeSats: feeSats });
   if (!rules.ok) {
-    return `This fee is too low to replace the transaction. It needs at least ${rules.minimumFeeSats} sats.`;
+    return `This fee is too low to replace the transaction. It needs at least ${formatSatAmount(rules.minimumFeeSats)}.`;
   }
   if (highestFeeSats != null && feeSats > highestFeeSats) return 'Fee is too high';
   // A change below its dust floor is no output a node relays, and the wallet

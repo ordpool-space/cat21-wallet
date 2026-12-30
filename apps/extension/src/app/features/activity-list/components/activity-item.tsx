@@ -93,8 +93,8 @@ function Item({ item, formatCurrency }: ItemProps) {
               formatCurrency={formatCurrency}
             />
           ) : null}
-          {/* HACK -- Cat21: without a value in dollars the amount in BTC stands alone, with its
-              sign and its unit. */}
+          {/* HACK -- Cat21: without a value in dollars the amount in bitcoin stands alone, with
+              its sign. */}
           {balances.crypto && !balances.quote ? (
             <Balance
               balance={balances.crypto}
@@ -108,7 +108,8 @@ function Item({ item, formatCurrency }: ItemProps) {
           {balances.crypto && balances.quote ? (
             <Balance
               balance={balances.crypto}
-              formattingOptions={{ showCurrency: false }}
+              // HACK -- Cat21: with its unit. Upstream:
+              // formattingOptions={{ showCurrency: false }}
               color="ink.text-subdued"
               textStyle="caption.01"
               formatCurrency={formatCurrency}
