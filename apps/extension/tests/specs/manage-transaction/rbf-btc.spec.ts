@@ -18,6 +18,8 @@ import { mockMixedUtxoRequests } from '@tests/mocks/mock-utxos';
 import { keepCopyOf, mockTransactionReads, signedBtcTx } from '@tests/mocks/signed-btc-tx';
 import { ActivitySelectors } from '@tests/selectors/activity.selectors';
 import { HomePageSelectors } from '@tests/selectors/home.selectors';
+// HACK -- Cat21: the SDK's captured fee rates.
+import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
 import type { BitcoinTx } from '@leather.io/models';
 
@@ -185,6 +187,79 @@ test.describe('Bitcoin RBF increase fee', () => {
         { address: change.scriptpubkey_address, sats: left },
       ]);
       expect(btc.Transaction.fromRaw(hexToBytes(sent[0])).lockTime).toBe(locktime);
+    });
+  }
+
+  // HACK -- Cat21: below 1 000 000 sats an amount stands in sats, from there on in BTC.
+  for (const width of [360, 390]) {
+    test(`that each amount stands in the unit of its size: ${width}`, async ({
+      page,
+      homePage,
+      context,
+    }) => {
+      const [paid, change] = mockPendingNativeSegwitBtcTx.vout;
+      const [spent] = mockPendingNativeSegwitBtcTx.vin;
+      const value = 468_402_609;
+      const signed = await signedBtcTx({
+        ...mockPendingNativeSegwitBtcTx,
+        vin: [{ ...spent, prevout: { ...spent.prevout, value } }],
+        vout: [
+          { ...paid, value: 999_999 },
+          { ...paid, value: 1_000_000 },
+          { ...change, value: value - 999_999 - 1_000_000 - 2_000 },
+        ],
+      });
+      const { tx } = signed;
+      await page.setViewportSize({ width, height: 700 });
+      await mockMixedUtxoRequests(page, [
+        {
+          txid: tx.vin[0].txid,
+          vout: tx.vin[0].vout,
+          value: String(value),
+          height: 810200,
+          address: TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
+          path: "m/84'/0'/0'/0/0",
+        },
+      ]);
+      await mockPendingBitcoinTransactions(page, [tx]);
+      await mockTransactionReads(page, [signed]);
+      await mockCoinContents(context, spentCoins(tx));
+      // The dialog takes up to 50 times the highest recommended rate.
+      await page.route('**/v1/fees/precise', route =>
+        route.fulfill({ json: { ...preciseFeesFixture(), fastestFee: 200 } })
+      );
+
+      await homePage.clickActivityTab();
+      await page.getByText('Increase fee').click(listLoaded);
+      const field = page.getByTestId(ActivitySelectors.TransactionActionFeeInput);
+      const fee = page.getByTestId('increase-fee-new-fee');
+      const outputs = page.getByTestId('increase-fee-output');
+      // One vbyte more than the original has: room for a longer signature on its one input.
+      const vsize = btc.Transaction.fromRaw(hexToBytes(signed.hex)).vsize + 1;
+      // The first rate whose fee is at least 1 000 000 sats, and the one before it.
+      const inBtc = Math.ceil(1_000_000 / vsize);
+      for (const rate of [inBtc - 1, inBtc]) {
+        await field.fill(String(rate));
+        const sats = rate * vsize;
+        const shownFee =
+          sats < 1_000_000
+            ? `${String(sats).slice(0, 3)}\u00a0${String(sats).slice(3)}\u00a0sats`
+            : `${(sats / 1e8).toFixed(8)}\u00a0BTC`;
+        await expect(fee).toHaveText(`New fee: ${shownFee} (before: 2\u00a0000\u00a0sats)`);
+        const left = value - 999_999 - 1_000_000 - sats;
+        expect((await outputs.allInnerTexts()).map(text => text.replace(/\s/gu, ''))).toEqual([
+          `To999999sats${paid.scriptpubkey_address}`,
+          `To0.01000000BTC${paid.scriptpubkey_address}`,
+          `Backtoyou${(left / 1e8).toFixed(8)}BTC${change.scriptpubkey_address}`,
+        ]);
+        await expectWholeAndUncovered(fee);
+        await takeUxPicture(page, `increase-fee-units-${rate}-${width}`);
+      }
+      for (const [position, output] of (await outputs.all()).entries()) {
+        await output.scrollIntoViewIfNeeded();
+        await expectWholeAndUncovered(output);
+        await takeUxPicture(page, `increase-fee-units-output-${position}-${width}`);
+      }
     });
   }
 
