@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 
 import { ownComputerHosts, walletServers } from '@leather.io/models';
 
+import { releaseIdentity } from './release-identity.js';
+
 /* HACK -- Cat21: dev extension public key pinned for stable chrome-extension://<id>/
  * The matching private key lives in .keys/cat21-wallet-dev.pem (gitignored).
  * Stable ID lets ADR-5 Native Messaging Host manifests hardcode allowed_origins.
@@ -35,6 +37,8 @@ const buildOfEnvironment = {
   environment: process.env.WALLET_ENVIRONMENT === 'production' ? 'production' : 'development',
   isPreview: Boolean(process.env.PREVIEW_RELEASE),
   browser: process.env.TARGET_BROWSER ?? 'chromium',
+  // The trusted build sets it for a tag (`extension:trusted-build.yml`).
+  releaseKey: process.env.IS_PUBLISHING ? releaseIdentity?.key : undefined,
 };
 
 function generateImageAssetUrlsWithSuffix(suffix = '') {
@@ -175,8 +179,9 @@ function prodManifest(isPreview) {
 
 /* HACK -- Cat21: the finished manifest of a build, as webpack writes it: nothing
    is added to it or changed in it afterwards (`architecture.spec.ts`), and
-   `check-built-extension.js` compares the written file with it. */
-export function finishedManifest(packageVersion, { browser, environment, isPreview }) {
+   `check-built-extension.js` compares the written file with it. `releaseKey` is
+   the key of a released wallet (`release-identity.js`); no other build has it. */
+export function finishedManifest(packageVersion, { browser, environment, isPreview, releaseKey }) {
   if (!packageVersion)
     throw new Error('Version number must be passed to `generateManifest` function');
 
@@ -187,6 +192,7 @@ export function finishedManifest(packageVersion, { browser, environment, isPrevi
     manifest,
     environment === 'development' ? devManifest : prodManifest(isPreview),
     browserSpecificConfig[browser],
+    releaseKey ? { key: releaseKey } : {},
   ]);
 }
 

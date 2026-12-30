@@ -14,6 +14,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { finishedManifest } from './generate-manifest.js';
 import { leathersNameIn, miscountedExceptions } from './leathers-name-in-build.js';
+import { releaseIdentity } from './release-identity.js';
 
 /** The pages people open. The page of the test builds is not one of them. */
 const pages = ['action-popup.html', 'index.html', 'popup.html'];
@@ -139,6 +140,13 @@ const builds = ['chromium', 'firefox'].flatMap(browser => [
   { browser, environment: 'production', isPreview: true },
   { browser, environment: 'development', isPreview: false },
 ]);
+if (releaseIdentity)
+  builds.push({
+    browser: 'chromium',
+    environment: 'production',
+    isPreview: false,
+    releaseKey: releaseIdentity.key,
+  });
 
 /**
  * Whether the written manifest is, field for field, the finished one of a build.

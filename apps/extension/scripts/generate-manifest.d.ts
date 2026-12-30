@@ -14,6 +14,8 @@ interface Build {
   browser: string;
   environment: string;
   isPreview: boolean;
+  /** Left out for every build that is not a release. */
+  releaseKey?: string;
 }
 
 export function finishedManifest(packageVersion: string, build: Build): GeneratedManifest;
