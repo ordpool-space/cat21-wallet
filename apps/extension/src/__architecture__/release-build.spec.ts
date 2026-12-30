@@ -1,6 +1,19 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+
+import { releaseProblems } from '../../scripts/check-release.js';
+import { finishedManifest } from '../../scripts/generate-manifest.js';
+import {
+  extensionIdOf,
+  identityProblems,
+  releaseBuild,
+  releaseIdentity,
+  releaseKeyOf,
+} from '../../scripts/release-identity.js';
 
 /**
  * The wallet is built, tested and published for Chromium, and the trusted build
@@ -177,6 +190,164 @@ describe('the build that publishes', () => {
     const mobile = workflows.find(({ name }) => name === MOBILE_RELEASE);
     expect(mobile, `${MOBILE_RELEASE} is gone, so its exception goes too`).toBeDefined();
     expect(triggersOf(mobile?.yaml ?? '')).toEqual(['workflow_dispatch']);
+  });
+});
+
+/** A key as a release has one, made for this run alone. */
+function someKey() {
+  const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  return publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+}
+
+describe('a tag', () => {
+  function steps() {
+    const trusted = workflows.find(({ name }) => name === TRUSTED_BUILD);
+    const lines = liveLines(trusted?.yaml ?? '');
+    return lines.flatMap((line, index) => {
+      const [, name] = /^ {6}- name: (.+)$/u.exec(line) ?? [];
+      return name === undefined ? [] : [{ name, text: blockBelow(lines, index).join('\n') }];
+    });
+  }
+  const pushedTag = "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/cat21-v')";
+  const forTagsOnly = `if: ${pushedTag}`;
+  const readsReleases =
+    'tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq \'.[].tag_name\')';
+
+  it('makes a draft alone, and replaces no file of a release', () => {
+    const made = steps().filter(({ text }) =>
+      releaseLines(text).some(line => line.trim() !== readsReleases)
+    );
+    expect(made.map(({ name }) => name)).toEqual(['draft-release-on-tag-push']);
+    expect(releaseLines(made[0].text)).toEqual([
+      expect.stringMatching(/^\s*gh release create .* --draft /u),
+    ]);
+    expect(made[0].text).toContain(forTagsOnly);
+    expect(steps().filter(({ text }) => /--clobber|--draft=false/u.test(text))).toEqual([]);
+  });
+
+  it('is checked before anything is packed: on main, new, and one number everywhere', () => {
+    const names = steps().map(({ name }) => name);
+    const order = [
+      'refuse-a-tag-that-is-not-new-and-on-main',
+      'build-extension-production',
+      'check-built-extension',
+      'check-release',
+      'pack-zip-artifact',
+      'draft-release-on-tag-push',
+    ];
+    expect(names.filter(name => order.includes(name))).toEqual(order);
+    function textOf(step: string) {
+      return steps().find(({ name }) => name === step)?.text;
+    }
+    expect(textOf(order[0])).toContain(forTagsOnly);
+    expect(textOf(order[3])).toContain(forTagsOnly);
+    expect(textOf(order[3])).toContain('node scripts/check-release.js "$TAG"');
+    // A refusal ends the run.
+    expect(steps().filter(({ text }) => text.includes('continue-on-error'))).toEqual([]);
+  });
+
+  it.each([
+    ['takes a new one on main', { isOnMain: true, tags: ['cat21-v0.2.0-old', 'cat21-v0.1.0'] }, 0],
+    ['takes the first one', { isOnMain: true, tags: [] }, 0],
+    ['refuses one beside main', { isOnMain: false, tags: [] }, 1],
+    ['refuses one with a release', { isOnMain: true, tags: ['cat21-v0.1.0', 'cat21-v0.2.0'] }, 1],
+    ['refuses while GitHub gives no list', { isOnMain: true, tags: null }, 1],
+  ])('%s', (_name, { isOnMain, tags }, status) => {
+    const step = steps().find(({ name }) => name === 'refuse-a-tag-that-is-not-new-and-on-main');
+    const script = step?.text.split('run: |\n')[1] ?? 'exit 99';
+    const folder = mkdtempSync(path.join(tmpdir(), 'cat21-tag-'));
+    // Stand-ins that answer the one call the step makes of each, and fail at any other.
+    const isAsked = '[ "$*" = "merge-base --is-ancestor abc origin/main" ] || exit 98';
+    const isListed = '[ "$*" = "api --paginate repos/o/r/releases --jq .[].tag_name" ] || exit 98';
+    const list = tags === null ? 'exit 4' : `printf '%s\\n' ${tags.join(' ')}`;
+    const answers = { git: [isAsked, `exit ${isOnMain ? 0 : 1}`], gh: [isListed, list] };
+    for (const [name, lines] of Object.entries(answers))
+      writeFileSync(path.join(folder, name), ['#!/bin/bash', ...lines].join('\n'), { mode: 0o755 });
+    const run = spawnSync('bash', ['-c', script], {
+      encoding: 'utf8',
+      env: {
+        PATH: `${folder}:${process.env.PATH}`,
+        GITHUB_SHA: 'abc',
+        GITHUB_REPOSITORY: 'o/r',
+        TAG: 'cat21-v0.2.0',
+      },
+    });
+    rmSync(folder, { recursive: true });
+    expect(run.status === 0 ? 0 : 1, `${run.stdout}${run.stderr}`).toBe(status);
+    if (tags !== null) expect(run.stdout.includes('ERROR')).toBe(status === 1);
+  });
+
+  it('builds with the number of package.json as it is, which a run by hand does not', () => {
+    const trusted = workflows.find(({ name }) => name === TRUSTED_BUILD);
+    const set = liveLines(trusted?.yaml ?? '').filter(line => line.includes('IS_PUBLISHING:'));
+    // For the whole job, so the check of the build knows it too.
+    expect(set).toEqual([`      IS_PUBLISHING: \${{ ${pushedTag} && 'true' || '' }}`]);
+    const turbo = JSON.parse(readFileSync(path.join(REPO, 'turbo.json'), 'utf8'));
+    expect(turbo.tasks.build.env).toContain('IS_PUBLISHING');
+  });
+});
+
+describe('the check of a release', () => {
+  const key = someKey();
+  const release = {
+    tag: 'cat21-v0.2.0',
+    packageVersion: '0.2.0',
+    manifest: finishedManifest('0.2.0', { ...releaseBuild, releaseKey: key }),
+    identity: { key, extensionId: extensionIdOf(key) },
+    notes: 'What is new',
+  };
+
+  it('takes one whose number, key and notes are right', () => {
+    expect(releaseProblems(release)).toEqual([]);
+  });
+
+  it.each([
+    ['a tag with a word', { tag: 'cat21-v0.2.0-rc.1' }, 'is not cat21-v and a number'],
+    ['another number in package.json', { packageVersion: '0.2.1' }, 'package.json says 0.2.1'],
+    [
+      'a random number behind the one of the build',
+      { manifest: finishedManifest('0.2.0.417', { ...releaseBuild, releaseKey: key }) },
+      'The manifest says 0.2.0.417',
+    ],
+    [
+      'no key in the build',
+      { manifest: finishedManifest('0.2.0', releaseBuild) },
+      'not the one of a',
+    ],
+    [
+      'another key in the build',
+      { manifest: finishedManifest('0.2.0', { ...releaseBuild, releaseKey: someKey() }) },
+      'not the one of a release',
+    ],
+    ['another id', { identity: { key, extensionId: 'a'.repeat(32) } }, 'gives another id'],
+    ['no key chosen', { identity: null }, 'No key is chosen'],
+    ['no notes', { notes: null }, 'docs/releases/0.2.0.md is missing'],
+    ['empty notes', { notes: '\n' }, 'docs/releases/0.2.0.md is missing or empty'],
+  ])('refuses %s', (_name, change, problem) => {
+    expect(releaseProblems({ ...release, ...change })).toEqual([expect.stringContaining(problem)]);
+  });
+
+  it('has an identity whose id is the one of its key, and not the one of development', () => {
+    const development = 'nbooeiaddbkoiekkahgekialhahgpboe';
+    expect(identityProblems(release.identity)).toEqual([]);
+    expect(identityProblems({ key, extensionId: development })).toEqual([
+      `The key of a release gives another id than ${development}`,
+      'The key of a release is the one of the development build',
+    ]);
+    expect(releaseIdentity === null ? [] : identityProblems(releaseIdentity)).toEqual([]);
+  });
+
+  it('gives its key to the build of a pushed tag alone', () => {
+    const { identity } = release;
+    expect(releaseKeyOf({ ...releaseBuild, isPublishing: true }, identity)).toBe(key);
+    expect(releaseKeyOf({ ...releaseBuild, isPublishing: true }, null)).toBeUndefined();
+    for (const other of [
+      { isPublishing: false },
+      { isPublishing: true, isPreview: true },
+      { isPublishing: true, browser: 'firefox' },
+      { isPublishing: true, environment: 'development' },
+    ])
+      expect(releaseKeyOf({ ...releaseBuild, ...other }, identity)).toBe(undefined);
   });
 });
 

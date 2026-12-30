@@ -9,5 +9,5 @@ https://github.com/ordpool-space/cat21-wallet/releases
 Verify a downloaded build with:
 
 ```
-gh attestation verify cat21-wallet-extension.zip --repo ordpool-space/cat21-wallet
+gh attestation verify cat21-wallet-<version>.zip --repo ordpool-space/cat21-wallet
 ```

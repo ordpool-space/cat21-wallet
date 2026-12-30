@@ -5,7 +5,7 @@ import { OnboardingPage } from '@tests/page-object-models/onboarding.page';
 import { SendPage } from '@tests/page-object-models/send.page';
 import { SettingsPage } from '@tests/page-object-models/settings.page';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,15 +69,18 @@ interface TestOptions {
   keepsLeftPages: boolean;
   /** Absolute path of the built extension to load instead of `dist`, or null: a copy a test may change. */
   extensionPath: string | null;
+  /** Absolute path of a browser profile that stays after the test, or null for a fresh one: the next test goes on with it. */
+  profilePath: string | null;
 }
 
 /**
- * A fresh profile without a spell check language: Chromium fetches the
+ * The profile at `kept`, or a fresh one, without a spell check language: Chromium fetches the
  * dictionary of each listed language from a server of its own, also while the
  * spell check is off. It fills an empty list from `dictionary`, so both are empty.
  */
-function freshProfile(): string {
-  const dir = mkdtempSync(path.join(tmpdir(), 'cat21-profile-'));
+function profileDirectory(kept: string | null): string {
+  const dir = kept ?? mkdtempSync(path.join(tmpdir(), 'cat21-profile-'));
+  if (existsSync(path.join(dir, 'Default'))) return dir;
   mkdirSync(path.join(dir, 'Default'));
   writeFileSync(
     path.join(dir, 'Default', 'Preferences'),
@@ -119,7 +122,12 @@ export const test = base.extend<TestFixtures & TestOptions>({
   nativeHostPath: [null, { option: true }],
   keepsLeftPages: [false, { option: true }],
   extensionPath: [null, { option: true }],
-  context: async ({ nativeHostPath, keepsLeftPages, extensionPath }, use, testInfo) => {
+  profilePath: [null, { option: true }],
+  context: async (
+    { nativeHostPath, keepsLeftPages, extensionPath, profilePath },
+    use,
+    testInfo
+  ) => {
     // HACK -- Cat21: see `extensionPath`. Upstream:
     // const pathToExtension = path.join(__dirname, '../../dist');
     const pathToExtension = extensionPath ?? path.join(__dirname, '../../dist');
@@ -131,13 +139,13 @@ export const test = base.extend<TestFixtures & TestOptions>({
        On macOS the Linux-only `--use-gl=egl` crashes the GPU process, so it
        is dropped when an override binary is supplied (local dev). */
     const overrideExe = process.env.PW_CHROMIUM_EXE || undefined;
-    /* HACK -- Cat21: every test runs in a fresh profile of its own, one with a
+    /* HACK -- Cat21: every test runs in a fresh profile of its own, except with `profilePath`, one with a
        native host in a profile that carries its manifest.
        Upstream:
     const context = await chromium.launchPersistentContext('', {
     */
     const expectedExtensionId = unpackedExtensionId(pathToExtension);
-    const userDataDir = freshProfile();
+    const userDataDir = profileDirectory(profilePath);
     if (nativeHostPath) addNativeHost(userDataDir, nativeHostPath, expectedExtensionId);
     const context = await chromium.launchPersistentContext(userDataDir, {
       headless: false,
@@ -171,10 +179,20 @@ export const test = base.extend<TestFixtures & TestOptions>({
         `the native host manifest names ${expectedExtensionId}, Chrome loaded the extension as ${actualExtensionId}`
       );
     }
-    await extensionWorker.evaluate(state => chrome.storage.local.set({ 'persist:root': state }), {
-      settings: { isNotificationsEnabled: false },
-      _persist: { version: 3, rehydrated: true },
-    });
+    await extensionWorker.evaluate(
+      async ({ state, staysAfterwards }) => {
+        // A profile that stays can have a stored wallet, which keeps its own settings.
+        const { 'persist:root': stored } = await chrome.storage.local.get('persist:root');
+        if (!staysAfterwards || !stored) await chrome.storage.local.set({ 'persist:root': state });
+      },
+      {
+        state: {
+          settings: { isNotificationsEnabled: false },
+          _persist: { version: 3, rehydrated: true },
+        },
+        staysAfterwards: profilePath !== null,
+      }
+    );
     /* HACK -- Cat21: live-network guard (audit T11). HQ: no test talks to a
        real system. `installLiveNetStubs` answers every non-local request no
        spec route handled, from captured fixtures, and reports the ones it has
@@ -306,7 +324,7 @@ export const test = base.extend<TestFixtures & TestOptions>({
     );
     await context.close();
     // HACK -- Cat21: the profile is ours to remove.
-    rmSync(userDataDir, { recursive: true, force: true });
+    if (!profilePath) rmSync(userDataDir, { recursive: true, force: true });
     await context.browser()?.close();
     if (live.length > 0 || unstubbed.length > 0) {
       throw new Error(
