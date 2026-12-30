@@ -47,6 +47,7 @@ export function TokenOverview({
             data-testid="token-overview-fiat-amount"
           >
             <PrivateText>{formatCurrency(fiatBalance)}</PrivateText>
+            {` $${Math.round(fiatBalance.amount.toNumber() / 100).toLocaleString('en-US')}`}
           </styled.div>
         )}
       </Stack>
