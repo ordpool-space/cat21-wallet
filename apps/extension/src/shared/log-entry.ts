@@ -152,12 +152,11 @@ function readText(text: string) {
  */
 function readError(error: Record<string, unknown>, text: string) {
   const config = isRecord(error.config) ? error.config : {};
-  const response = isRecord(error.response) ? error.response : {};
   return {
     // The build shortens the names of classes, so an error that names itself is taken at its word.
     error: kindOfError.safeParse(error.name).success ? error.name : error.type,
     reason: error.reason ?? error.refusal,
-    status: response.status ?? error.status ?? statusIn(text),
+    status: error.status ?? statusIn(text),
     server: originIn(config.url) ?? originIn(config.baseURL) ?? originIn(text),
     stack: framesOf(error.stack, text),
   };

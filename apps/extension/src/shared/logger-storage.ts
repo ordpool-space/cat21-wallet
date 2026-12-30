@@ -52,6 +52,26 @@ export async function copyLogsToClipboard(): Promise<void> {
   await navigator.clipboard.writeText(JSON.stringify(logs, null, 2));
 }
 
+/** A stored line of another form can hold what is not stored. */
+function linesToKeep(logs: unknown): LogItem[] {
+  return Array.isArray(logs) ? logs.filter(isLogEntry) : [];
+}
+
+/**
+ * Removes the stored lines of another form, such as those an earlier version of the wallet
+ * wrote. In the same turn as the writing of a line, so none that is written meanwhile is lost.
+ */
+export async function removeLinesOfAnotherForm(): Promise<void> {
+  await changeList(LOGS_KEY, logs => {
+    if (logs === undefined) return null;
+    const kept = linesToKeep(logs);
+    return Array.isArray(logs) && kept.length === logs.length ? null : kept;
+  }).catch((error: unknown) => {
+    // eslint-disable-next-line no-console
+    console.error('The lines of the log were not looked through', error);
+  });
+}
+
 /* HACK -- Cat21: nobody reads the line it stored, and there is none when it fails. Upstream:
 export async function appendLogToBrowserStorage(logEvent: pino.LogEvent): Promise<LogItem> {
 */
@@ -72,12 +92,11 @@ export async function appendLogToBrowserStorage(logEvent: pino.LogEvent): Promis
     )
   );
   */
-  // A stored line of another form can hold what is not stored, so it goes with this write.
   await changeList(LOGS_KEY, logs =>
     truncateLogToMaxSize([
       // Made in here, so an argument that throws when it is read ends this line alone.
       logEntryOf(logEvent),
-      ...(Array.isArray(logs) ? logs.filter(isLogEntry) : []),
+      ...linesToKeep(logs),
     ])
   ).catch((error: unknown) => {
     // eslint-disable-next-line no-console
