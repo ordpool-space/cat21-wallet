@@ -15,6 +15,20 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT_DIR =
   process.env.CAT21_UX_CAPTURE_DIR ?? path.join(here, '../../../playwright-report/ux-capture');
 
+// The second is a real answer of https://api.ordpool.space/api/v1/prices, captured
+// 2026-11-28T15:38:39Z with curl and served as it was, with the time it was taken at.
+const noCurrentPrice = [
+  { title: '', picture: '-nachher', answer: { status: 503, body: 'unavailable' } },
+  {
+    title: ', with a price that is too old',
+    picture: '-alt',
+    answer: {
+      contentType: 'application/json',
+      body: '{"time":1795878000,"USD":59273,"EUR":54255,"GBP":45345,"CAD":84461,"CHF":49623,"AUD":89221,"JPY":9461860}',
+    },
+  },
+];
+
 /**
  * Real-extension proof that a price outage leaves the BTC balance known: the
  * send form opens, whose send limit is that balance, and shows no fiat value
@@ -59,51 +73,56 @@ test.describe('A BTC price outage', () => {
     await page.screenshot({ path: path.join(OUT_DIR, 'preis-unbekannt-senden-nachher.png') });
   });
 
-  test('leaves the balance on Home in BTC, and bitcoin can be chosen for sending', async ({
-    context,
-    page,
-    extensionId,
-    homePage,
-    onboardingPage,
-    sendPage,
-  }) => {
-    let failedPriceReads = 0;
-    await context.route('**/api/v1/prices', route => {
-      failedPriceReads += 1;
-      return route.fulfill({ status: 503, body: 'unavailable' });
+  for (const { title, picture, answer } of noCurrentPrice) {
+    test(`leaves the balance on Home in BTC, and bitcoin can be chosen for sending${title}`, async ({
+      context,
+      page,
+      extensionId,
+      homePage,
+      onboardingPage,
+      sendPage,
+    }) => {
+      let priceReads = 0;
+      await context.route('**/api/v1/prices', route => {
+        priceReads += 1;
+        return route.fulfill(answer);
+      });
+      await context.route('**/v1/fees/precise', route =>
+        route.fulfill({ json: preciseFeesFixture() })
+      );
+      fs.mkdirSync(OUT_DIR, { recursive: true });
+
+      const answered = page.waitForResponse('**/api/v1/prices', { timeout: 60_000 });
+      await page.goto(`chrome-extension://${extensionId}/index.html`);
+      await onboardingPage.signInWithTestAccount(extensionId);
+      // A balance stands in BTC before the price is read; what counts is after that.
+      await answered;
+      await page.setViewportSize({ width: 390, height: 760 });
+
+      const row = homePage.assetList.getByTestId(CoreAssetSelectors.BtcAsset);
+      const amounts = [
+        page.getByTestId(SharedComponentsSelectors.AccountCardBalanceText),
+        page.getByTestId(HomePageSelectors.AvailableBalance),
+      ];
+      for (const amount of amounts) {
+        await expect(amount).toContainText(/\d\sBTC/u, { timeout: 20_000 });
+        await expect(amount).not.toContainText('$');
+      }
+      // The row names the unit below "Bitcoin", beside the amount.
+      await expect(row).toHaveText(/^BitcoinBTC[\d.]+\s*$/u);
+      await page.screenshot({ path: path.join(OUT_DIR, `preis-unbekannt-home${picture}.png`) });
+
+      await homePage.goToSendFromTransfer();
+      const choice = page.getByTestId(SendCryptoAssetSelectors.ChooseAssetToSendPage);
+      await expect(choice.getByTestId(CoreAssetSelectors.BtcAsset)).toHaveText(
+        /^BitcoinBTC[\d.]+\s*$/u
+      );
+      await expect(choice).not.toContainText('$');
+      await page.screenshot({ path: path.join(OUT_DIR, `preis-unbekannt-auswahl${picture}.png`) });
+      await sendPage.selectBtcAndGoToSendForm();
+      expect(priceReads).toBeGreaterThan(0);
     });
-    await context.route('**/v1/fees/precise', route =>
-      route.fulfill({ json: preciseFeesFixture() })
-    );
-    fs.mkdirSync(OUT_DIR, { recursive: true });
-
-    await page.goto(`chrome-extension://${extensionId}/index.html`);
-    await onboardingPage.signInWithTestAccount(extensionId);
-    await page.setViewportSize({ width: 390, height: 760 });
-
-    const row = homePage.assetList.getByTestId(CoreAssetSelectors.BtcAsset);
-    const amounts = [
-      page.getByTestId(SharedComponentsSelectors.AccountCardBalanceText),
-      page.getByTestId(HomePageSelectors.AvailableBalance),
-    ];
-    for (const amount of amounts) {
-      await expect(amount).toContainText(/\d\sBTC/u, { timeout: 20_000 });
-      await expect(amount).not.toContainText('$');
-    }
-    // The row names the unit below "Bitcoin", beside the amount.
-    await expect(row).toHaveText(/^BitcoinBTC[\d.]+\s*$/u);
-    await page.screenshot({ path: path.join(OUT_DIR, 'preis-unbekannt-home-nachher.png') });
-
-    await homePage.goToSendFromTransfer();
-    const choice = page.getByTestId(SendCryptoAssetSelectors.ChooseAssetToSendPage);
-    await expect(choice.getByTestId(CoreAssetSelectors.BtcAsset)).toHaveText(
-      /^BitcoinBTC[\d.]+\s*$/u
-    );
-    await expect(choice).not.toContainText('$');
-    await page.screenshot({ path: path.join(OUT_DIR, 'preis-unbekannt-auswahl-nachher.png') });
-    await sendPage.selectBtcAndGoToSendForm();
-    expect(failedPriceReads).toBeGreaterThan(0);
-  });
+  }
 
   test('leaves the page of bitcoin with its balance and its history in BTC', async ({
     context,
