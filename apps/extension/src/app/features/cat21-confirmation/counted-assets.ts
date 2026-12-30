@@ -4,10 +4,11 @@ import {
   NAMED_ONE_BY_ONE_MAX,
   type ToldSentence,
   type UtxoAssetDetail,
+  pickAnotherCoinSentence,
 } from 'ordpool-sdk/core';
 
 /** Whether every count in the sentences comes with its whole list (`SentenceCount.complete`). */
-export function countsEverything(sentences: readonly ToldSentence[]): boolean {
+function countsEverything(sentences: readonly ToldSentence[]): boolean {
   return sentences.every(sentence => sentence.counts.every(count => count.complete));
 }
 
@@ -42,6 +43,39 @@ export function canBeConfirmed({ statementDetails, ...request }: LeavingContents
   return statementDetails.every(({ counts }) =>
     counts.every(({ complete, kind }) => complete || kind === 'rare-sat')
   );
+}
+
+/**
+ * Whether the scan found rare sats on a coin that it does not list, so nobody could say
+ * which of them leave: a mint asks for another coin instead of a confirmation.
+ */
+export function hasUnlistedRareSats({
+  moreRareSats,
+  rareSat,
+  rareSats,
+}: Pick<UtxoAssetDetail, 'moreRareSats' | 'rareSat' | 'rareSats'>): boolean {
+  return moreRareSats || (rareSat !== null && rareSats.length === 0);
+}
+
+/** A coin that cannot pay for a mint, and the sentence a person and an agent read about it. */
+interface AnotherCoinNeeded {
+  request: AssetConsentRequest;
+  sentence: ToldSentence;
+}
+
+/**
+ * The first request of a mint that no confirmation lifts, because it counts assets it
+ * cannot list all of: nobody could say what leaves, so another coin has to pay. The
+ * SDK's sentence names what a coin that was read carries, or says that it could not be
+ * read. Null when a person can confirm every request. The window and the service ask here.
+ */
+export function anotherCoinNeeded(
+  requests: readonly AssetConsentRequest[]
+): AnotherCoinNeeded | null {
+  const request = requests.find(({ statementDetails }) => !countsEverything(statementDetails));
+  if (!request) return null;
+  const unread = { text: unreadCoinSentence(request.outpoint), counts: [] };
+  return { request, sentence: pickAnotherCoinSentence(request) ?? unread };
 }
 
 /** The SDK's sentence for a coin nobody could read, without a way to confirm it. */

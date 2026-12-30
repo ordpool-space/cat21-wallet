@@ -203,7 +203,7 @@ The text of each mutating call's answer is the JSON of the whole result, one of:
   a mint's landing: the requests the dialog shows, statements word for word,
   which only a person in the wallet confirms; a statement shortens an
   inscription id, and `statementDetails[].counts[].items[].id` has the whole
-  one), `detailCounts` (every asset
+  one), `anotherCoinNeeded` (see below), `detailCounts` (every asset
   behind a count in `detail`, such as "12 inscriptions", in the dialog's
   order), and `broadcastNotSent`. A
   `broadcast-failed` denial carries `broadcastNotSent: { retryAfterSeconds }`
@@ -212,6 +212,20 @@ The text of each mutating call's answer is the JSON of the whole result, one of:
   A `cat21_mint` denial carries `earlierTxids` when earlier transactions to its
   recipient may have been sent: these are their txids, and the person checks
   them before anybody mints there again.
+  A `cat21_mint` denial carries `anotherCoinNeeded: { outpoint, message, items,
+  moreRareSats, unchecked }` when the mint a person approved would be paid with a
+  coin whose assets the scan cannot list in full, such as one with more than
+  1,000 rare sats: no confirmation lifts that, another coin has to pay.
+  An agent cannot choose the coin: it calls `cat21_mint` again, and the person
+  picks another coin in the dialog.
+  `message` is the dialog's sentence. `items` names the assets that leave, with
+  whole ids, and can be empty. `moreRareSats` is an object here, not the boolean
+  of `catUtxoRefused`: its `items` are the rare sats the scan listed, and which
+  of them leave is not known. `unchecked` is set when the coin could not be
+  read. `detailCounts` has `complete: false` for the rare sats: the list is only
+  a part. An autonomous mint never carries this field. It stops at the choice of
+  the coin: with more than 1,000 rare sats `funding` has the cause and the coin
+  with `assets.moreRareSats: true`.
 - `{ ok: false, value: { reason: 'result-unknown', detail } }` when the host
   stopped waiting (`CAT21_MCP_TIMEOUT_MS`, 60 s by default): the request
   reached the wallet, and what is on its way when the wallet ends it can still
