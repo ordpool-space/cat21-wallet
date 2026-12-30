@@ -51,7 +51,12 @@ export function UnlockedViewSecretKey() {
           leftColumn={
             <DescriptionColumn
               title="Secret Key"
+              /* HACK -- Cat21: a Secret Key has 12 or 24 words. Upstream:
               description="These 24 words are your Secret Key. They create your account, and you sign in on
+            different devices with them. Make sure to save these somewhere safe. If you lose these
+            words, you lose your account."
+              */
+              description="These words are your Secret Key. They create your account, and you sign in on
             different devices with them. Make sure to save these somewhere safe. If you lose these
             words, you lose your account."
             />
