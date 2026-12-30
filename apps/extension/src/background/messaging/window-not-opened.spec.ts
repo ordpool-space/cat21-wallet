@@ -165,6 +165,62 @@ describe.each(Object.entries(sites))('a %s request', (method, ask) => {
   });
 });
 
+describe('a PSBT of version 2', () => {
+  let browser: ReturnType<typeof requestWindow>;
+  beforeEach(() => {
+    browser = requestWindow();
+    vi.stubGlobal('chrome', browser.chrome);
+    mocks.popup.mockReset().mockResolvedValue({ id: browser.windowId });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Its records as they are written: key length, key, value length, value. */
+  const amountOfOutput = '010308e803000000000000';
+  const indexOfInput = '010f0400000000';
+  function psbt() {
+    const key = new Uint8Array(32).fill(1);
+    const { script, tapInternalKey } = btc.p2tr(btc.utils.pubSchnorr(key));
+    const witnessUtxo = { script, amount: 6_000n };
+    const parent = new btc.Transaction();
+    parent.addInput({ txid: 'ee'.repeat(32), index: 0, witnessUtxo, tapInternalKey });
+    parent.addOutput({ script, amount: 5_000n });
+    parent.sign(key);
+    parent.finalize();
+    const tx = new btc.Transaction();
+    tx.addInput({ txid: parent.id, index: 0, nonWitnessUtxo: parent.extract() });
+    tx.addOutput({ script, amount: 1_000n });
+    return bytesToHex(tx.toPSBT(2));
+  }
+  function ask(hex: string) {
+    return signPsbtHandler[1]({ jsonrpc: '2.0', id, method: 'signPsbt', params: { hex } }, port());
+  }
+
+  test('opens the window when nothing is missing', async () => {
+    await ask(psbt());
+    await vi.waitFor(() => expect(mocks.popup).toHaveBeenCalledTimes(1));
+    expect(browser.answers).toEqual([]);
+  });
+
+  test.each([
+    ['an output without an amount', amountOfOutput, ''],
+    ['an input without the index of its output', indexOfInput, ''],
+    ['an input whose parent has no such output', indexOfInput, '010f0407000000'],
+  ])('opens none for %s, and the site hears it', async (_, record, instead) => {
+    const hex = psbt();
+    expect(hex.split(record)).toHaveLength(2);
+    await ask(hex.replace(record, instead));
+    await vi.waitFor(() =>
+      expect(browser.answers).toEqual([
+        expect.objectContaining({
+          id,
+          error: { code: RpcErrorCode.INVALID_PARAMS, message: 'Invalid PSBT hex' },
+        }),
+      ])
+    );
+    expect(mocks.popup).not.toHaveBeenCalled();
+  });
+});
+
 describe('the page that asked', () => {
   const sendMessage = vi.fn(() => Promise.resolve());
   let browser: ReturnType<typeof requestWindow>;
