@@ -402,7 +402,7 @@ describe('makeCat21ConfirmationCopy', () => {
           expectedCatIds: [CAT_ID],
           expectedInscriptionIds: [],
           catNumber: 7,
-          bidSats: 1_234_567,
+          bidSats: 234_567,
           sellerPaymentAddress: 'bc1qseller',
           feeRate: 5,
           mode: 'manual',
@@ -410,9 +410,30 @@ describe('makeCat21ConfirmationCopy', () => {
         null
       );
       const amount = copy.rows.find(r => r.label === 'Price')?.value;
-      expect(amount).toBe('1\u00A0234\u00A0567\u00A0sats');
+      expect(amount).toBe('234\u00A0567\u00A0sats');
       expect(amount).not.toContain(',');
       expect(amount).not.toContain('.');
+    });
+
+    it.each([
+      [999_999, '999\u00A0999\u00A0sats'],
+      [1_000_000, '0.01000000\u00A0BTC'],
+      [1_234_567, '0.01234567\u00A0BTC'],
+    ])('shows a price of %i sats in the unit of its size', (bidSats, price) => {
+      const copy = makeCat21ConfirmationCopy(
+        {
+          catId: CAT_ID,
+          expectedCatIds: [CAT_ID],
+          expectedInscriptionIds: [],
+          catNumber: 7,
+          bidSats,
+          sellerPaymentAddress: 'bc1qseller',
+          feeRate: 5,
+          mode: 'manual',
+        },
+        null
+      );
+      expect(copy.rows.find(r => r.label === 'Price')?.value).toBe(price);
     });
   });
 
