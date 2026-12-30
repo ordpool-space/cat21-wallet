@@ -305,6 +305,16 @@ test('one of two tabs that save in the same moment stores its wallet', async ({ 
     });
     return (await Promise.all(found)).sort();
   }
+  // Check branch: the wallet keeps both places, so the query meets both.
+  await expect
+    .poll(
+      async () =>
+        Math.max(...(await Promise.all(tabs.map(({ page }) => page.getByText(refused).count())))),
+      {
+        timeout: 60_000,
+      }
+    )
+    .toBe(2);
   await expect.poll(ends, { timeout: 60_000 }).toEqual(['refused', 'stored']);
   const stored = await readStored(context);
   expect(stored.wallets).toHaveLength(1);

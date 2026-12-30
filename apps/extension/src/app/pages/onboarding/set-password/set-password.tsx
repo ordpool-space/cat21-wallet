@@ -81,7 +81,7 @@ export function SetPasswordPage() {
       ? openedWith
       : null;
   const isOnlyHere = !!wordsOnlyHere;
-  usePhraseOnScreen('told', isOnlyHere);
+  usePhraseOnScreen('told', false);
 
   /* HACK -- Cat21: whoever leaves this page before the wallet begins to be stored has decided
      nothing, and the entered Secret Key goes with it. */
