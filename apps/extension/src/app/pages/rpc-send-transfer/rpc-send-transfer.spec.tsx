@@ -111,6 +111,9 @@ vi.mock('@app/common/hooks/use-convert-to-fiat-amount', () => ({
 vi.mock('@app/query/common/compliance-checker/compliance-checker.query', () => ({
   useBreakOnNonCompliantEntity: () => undefined,
 }));
+vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
+  useCryptoCurrencyMarketDataMeanAverage: () => null,
+}));
 const network = vi.hoisted(() => ({ mode: 'mainnet' }));
 vi.mock('@app/store/networks/networks.selectors', () => ({
   useCurrentNetwork: () => ({

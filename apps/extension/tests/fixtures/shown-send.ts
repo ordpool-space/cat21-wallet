@@ -12,7 +12,7 @@ export async function textOf(locator: Locator) {
   return (await locator.innerText()).replace(/\s+/g, ' ').trim();
 }
 
-/** What a screen says about change that is part of the fee. */
+/** What a screen says about change that is part of the fee, without its value in dollars. */
 export function droppedChangeLine(sats: number) {
   if (sats === 0) return null;
   const unit = sats === 1 ? 'sat' : 'sats';
@@ -21,7 +21,7 @@ export function droppedChangeLine(sats: number) {
 
 async function shownDroppedChange(page: Page) {
   const line = page.getByTestId(SendCryptoAssetSelectors.DroppedChange);
-  return (await line.count()) === 0 ? null : textOf(line);
+  return (await line.count()) === 0 ? null : (await textOf(line)).replace(/ \(<?\$[\d,.]+\)/, '');
 }
 
 /** The values of the review page, each read on its own. The value in dollars is left out. */
@@ -51,10 +51,13 @@ export async function readSendRequest(popup: Page) {
   };
 }
 
-/** The fee beside "Approve" while a request has to be approved again. */
+/** The fee beside "Approve" while a request has to be approved again, without its value in dollars. */
 export async function readChangedFee(popup: Page) {
   return {
-    fee: await textOf(popup.getByTestId(SendCryptoAssetSelectors.ChangedFeeAmount)),
+    fee: (await textOf(popup.getByTestId(SendCryptoAssetSelectors.ChangedFeeAmount))).replace(
+      / \(\$[\d,.]+\)$/,
+      ''
+    ),
     chosenRate: await textOf(popup.getByTestId(SendCryptoAssetSelectors.ChangedFeeRate)),
   };
 }

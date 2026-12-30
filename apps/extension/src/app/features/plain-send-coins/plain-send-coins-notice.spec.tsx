@@ -35,6 +35,12 @@ import type { PlainSendCoinsView } from './use-plain-send-coins';
  * the filter is pinned in `plain-send-consumers.spec.tsx`, the words here.
  */
 
+vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
+  useCryptoCurrencyMarketDataMeanAverage: () => null,
+}));
+vi.mock('@app/features/psbt-signer/hooks/use-signing-network', () => ({
+  useSigningNetwork: () => ({ mode: 'mainnet' }),
+}));
 vi.mock('@leather.io/services', () => ({}));
 vi.mock('@app/store/networks/networks.hooks', () => ({
   useCurrentNetworkState: () => ({ chain: { bitcoin: { bitcoinNetwork: 'mainnet' } } }),

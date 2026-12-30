@@ -81,7 +81,11 @@ vi.mock('@app/features/cat21-confirmation/cat21-funding-notice', () => ({
 }));
 vi.mock('@app/features/container/headers/page.header', () => ({ PageHeader: () => null }));
 vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
-  useCryptoCurrencyMarketDataMeanAverage: () => null,
+  // 50 000 dollars a bitcoin.
+  useCryptoCurrencyMarketDataMeanAverage: () => ({ price: createMoney(50_000_00, 'USD') }),
+}));
+vi.mock('@app/features/psbt-signer/hooks/use-signing-network', () => ({
+  useSigningNetwork: () => ({ mode: 'mainnet' }),
 }));
 vi.mock('@app/components/bitcoin-custom-fee/bitcoin-custom-fee', () => ({
   BitcoinCustomFee: () => null,
@@ -120,8 +124,8 @@ function open(step: ReactNode, { isHidden }: { isHidden: boolean }) {
   );
 }
 
-/** The balance, and the coins the send can pay from: in BTC and in sats. */
-const amounts = ['0.051', '5100000', '0.052', '5200000'];
+/** The balance, and the coins the send can pay from: in BTC, in sats and in dollars. */
+const amounts = ['0.051', '5100000', '2550', '0.052', '5200000', '2600'];
 /** Each step, and the amount of the send as it has it: typed in BTC, or named by its size. */
 const steps: [string, () => ReactNode, string][] = [
   ['the send form', () => <BtcSendForm />, '0.00031'],
@@ -147,7 +151,7 @@ describe('a send with hidden amounts', () => {
 
   it.each(steps)('names the available balance while amounts are shown: %s', (_, step) => {
     open(step(), { isHidden: false });
-    expect(amountsOnPage(amounts)).toEqual(['0.051']);
+    expect(amountsOnPage(amounts)).toEqual(['0.051', '2550']);
   });
 
   it('says that the balance does not cover the send, without the balance', () => {

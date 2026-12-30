@@ -17,7 +17,9 @@ import { sumMoney, truncateMiddle } from '@leather.io/utils';
 import { isTxid } from '@shared/cat21/spent-outpoints';
 import { RouteUrls } from '@shared/route-urls';
 
+/* HACK -- Cat21: amounts are named with their value in dollars (`useAmountText`). Upstream:
 import { formatCurrency } from '@app/common/currency-formatter';
+*/
 import { useLocationStateWithCache } from '@app/common/hooks/use-location-state';
 // HACK -- Cat21: the notice while the coins the dialog reads are unread.
 import { BtcBalanceNotKnown } from '@app/components/balance/btc-balance-not-known';
@@ -27,6 +29,8 @@ import {
 } from '@app/components/balance/unchecked-coins-line';
 // HACK -- Cat21: the person's setting to hide amounts.
 import { PrivateText } from '@app/components/privacy/private-text';
+// HACK -- Cat21: an amount in the unit of its size, with its value in dollars.
+import { useAmountText } from '@app/features/psbt-signer/hooks/use-amount-text';
 // HACK -- Cat21: whether the end of the list was in the window.
 import { EndOfShown, scrollToSee } from '@app/features/shown-fee/end-of-shown';
 import { useSeen } from '@app/features/shown-fee/use-seen';
@@ -146,6 +150,7 @@ function IncreaseFeeOf({ txid }: { txid: string }) {
   const { btc: balance } = useCurrentBtcBalanceWithFallback();
   */
   const balance = useCurrentBtcBalance();
+  const amountText = useAmountText();
   /* HACK -- Cat21: the replacement names each input's signing key from the
      native segwit coins; the taproot check before the broadcast reads the
      whole account's. With either unread it offers no
@@ -217,7 +222,13 @@ function IncreaseFeeOf({ txid }: { txid: string }) {
       <>
         Balance:{' '}
         <PrivateText>
-          {formatCurrency(sumMoney([balance.btc.availableBalance, balance.btc.outboundBalance]))}
+          {amountText(
+            BigInt(
+              sumMoney([balance.btc.availableBalance, balance.btc.outboundBalance]).amount.toFixed(
+                0
+              )
+            )
+          )}
         </PrivateText>
       </>
     ) : (

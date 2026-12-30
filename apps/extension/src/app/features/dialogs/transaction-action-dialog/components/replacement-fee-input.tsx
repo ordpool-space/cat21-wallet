@@ -3,7 +3,6 @@ import { useLayoutEffect, useRef } from 'react';
 import { ActivitySelectors } from '@tests/selectors/activity.selectors';
 import { useFormikContext } from 'formik';
 import { Stack } from 'leather-styles/jsx';
-import { formatSatAmount } from 'ordpool-sdk/core';
 
 import { Caption, Input } from '@leather.io/ui';
 
@@ -90,7 +89,7 @@ export function ReplacementFeeResult({
       {error !== null ? <ErrorLabel data-testid="increase-fee-error">{error}</ErrorLabel> : null}
       {feeSats !== null ? (
         <Caption data-testid="increase-fee-new-fee">
-          New fee: {amountText(BigInt(feeSats))} (before: {formatSatAmount(originalFeeSats)})
+          New fee: {amountText(BigInt(feeSats))} (before: {amountText(BigInt(originalFeeSats))})
         </Caption>
       ) : null}
     </Stack>

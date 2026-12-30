@@ -113,15 +113,17 @@ describe('"Increase fee" with hidden amounts', () => {
 
   it('names the balance while amounts are shown', () => {
     openDialog({ isHidden: false });
-    expect(screen.getByText('Balance:').textContent).toBe('Balance: 0.05100000\u00a0BTC');
-    expect(amountsOnPage(balance)).toEqual(['0.051']);
+    expect(screen.getByText('Balance:').textContent).toBe(
+      'Balance: 0.05100000\u00a0BTC ($2,550.00)'
+    );
+    expect(amountsOnPage(balance)).toEqual(['0.051', '2550']);
   });
 
   it('keeps what the transaction pays and the fee', () => {
     openDialog({ isHidden: true });
     expect(amountsOnPage(['31000'])).toEqual(['31000']);
     expect(screen.getByTestId('increase-fee-new-fee').textContent).toBe(
-      'New fee: 400\u00a0sats ($0.20) (before: 200\u00a0sats)'
+      'New fee: 400\u00a0sats ($0.20) (before: 200\u00a0sats ($0.10))'
     );
   });
 
