@@ -27,6 +27,7 @@ on:
       - 'apps/extension/playwright.config.chain.ts'
       - 'apps/extension/tests/check-chain-parts.sh'
       - 'apps/extension/tests/browser-run.ts'
+      - 'apps/extension/scripts/browser-record.js'
       - 'apps/extension/src/**'
       - 'apps/extension/package.json'
       - 'packages/**'
@@ -281,9 +282,42 @@ jobs:
           # A Chrome net log per browser context (netLogArgs in
           # tests/fixtures/fixtures.ts), read by check-net-log below.
           ORDPOOL_E2E_NET_LOG_DIR: net-log
+          # Playwright writes what the browser does to stderr, for the record below.
+          DEBUG: pw:browser
         run: |
+          # What the step writes to stderr goes through the record, which keeps the lines about
+          # the browser and passes on the rest. If the record breaks off, sed passes on the rest.
+          # Both read up to the last line, which the trap writes: a browser that outlives the tests
+          # can hold the pipe open.
+          mkfifo "$RUNNER_TEMP/tests-stderr"
+          {
+            node scripts/browser-record.js record "$RUNNER_TEMP/browser-record.jsonl" || {
+              sed -n -e "/pw:browser /d" -e "/browser-record: the tests have ended$/{s///;/./p;q;}" -e p >&2
+              false
+            }
+          } < "$RUNNER_TEMP/tests-stderr" &
+          recorder=$!
+          exec 3>&2 2> "$RUNNER_TEMP/tests-stderr"
+          # The step ends as the tests end, and is red too when the record broke off.
+          trap '
+            result=$?
+            echo "browser-record: the tests have ended" >&2
+            exec 2>&3
+            if ! wait "$recorder"; then
+              echo "::error::the record of the browser stopped early"
+              [ "$result" -ne 0 ] || result=1
+            fi
+            exit "$result"
+          ' EXIT
           xvfb-run --auto-servernum --server-args='-screen 0 1280x900x24' \
             pnpm exec playwright test --config playwright.config.chain.ts --shard=${{ matrix.shard }}/2
+
+      # Why a page crashed is not in the log of the tests. The record holds times, memory, ends
+      # and places in Chromium's source, and no text of a message.
+      - name: show-browser-record
+        if: failure()
+        working-directory: apps/extension
+        run: sudo dmesg | node scripts/browser-record.js report "$RUNNER_TEMP/browser-record.jsonl"
 
       # Every host the lane tried must be in the versioned hosts file; a
       # request that left the machine fails too (the SDK's check-net-log.mjs).
