@@ -5600,7 +5600,7 @@ describe.each(ownCoins)('outputs above the inputs, with a %s signed', (_, coin) 
     serveCoins(inputs);
     openTyped({ inputs, outputs: oneSatMore });
     await expectRefused(paysTooMuch);
-    expect(screen.queryByText('0\u00a0sats')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/(?<![\d.\s])0(?:\.0+)?\s(?:BTC|sats)/u);
   });
 
   it.each(fixingInputs)('are signed when they are as high: %s', async (_name, sighashType) => {

@@ -19,7 +19,7 @@ import { useUserSettings } from '@app/hooks/use-user-settings';
 import { useBtcPrice } from '@app/query/common/market-data/market-data.hooks';
 
 /**
- * HACK -- Cat21: a payment in bitcoin with its value at `price`, or in BTC alone without one. A value
+ * HACK -- Cat21: a payment in bitcoin with its value at `price`, or in bitcoin alone without one. A value
  * the payment was stored with is never kept: it is of the price at that time.
  */
 function withBtcValue(activity: Activity, price: MarketData | null): Activity {

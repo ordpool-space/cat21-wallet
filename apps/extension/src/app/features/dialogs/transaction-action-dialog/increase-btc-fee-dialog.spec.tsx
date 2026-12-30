@@ -409,7 +409,7 @@ describe('IncreaseBtcFeeSheet: the fee of the replacement', () => {
     expect(line.textContent).toBe('New fee: 0.01000200\u00a0BTC (before: 200\u00a0sats)');
   });
 
-  it('has the value in dollars beside each fee when there is a price', () => {
+  it('has the value in dollars beside the new fee when there is a price', () => {
     dollarsPerBtc.current = 50_000;
     renderKnown();
     expect(screen.getByTestId('increase-fee-new-fee').textContent).toBe(
