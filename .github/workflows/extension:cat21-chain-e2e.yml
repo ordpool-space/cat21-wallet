@@ -59,7 +59,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - name: checkout-cat21-wallet
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -282,8 +282,18 @@ jobs:
           # tests/fixtures/fixtures.ts), read by check-net-log below.
           ORDPOOL_E2E_NET_LOG_DIR: net-log
         run: |
-          xvfb-run --auto-servernum --server-args='-screen 0 1280x900x24' \
-            pnpm exec playwright test --config playwright.config.chain.ts --shard=${{ matrix.shard }}/2
+          free -m; df -h /dev/shm /tmp
+          (while true; do echo "$(date -u +%FT%T.%3NZ) $(free -m | awk '/^Mem/{print "used",$3,"available",$7}/^Swap/{print "swap",$3}' | tr '\n' ' ') shm $(df -m --output=used /dev/shm | tail -1) tmp $(df -m --output=avail /tmp | tail -1)"; sleep 1; done) > memory.log &
+          watcher=$!
+          result=0
+          DEBUG=pw:browser xvfb-run --auto-servernum --server-args='-screen 0 1280x900x24' \
+            pnpm exec playwright test --config playwright.config.chain.ts tests/specs/cat21-chain/cat21-ux-capture.spec.ts \
+            -g 'the only covering coin carries a rare sat' --repeat-each=25 2> chrome.log || result=$?
+          kill "$watcher"
+          sudo dmesg --time-format iso | grep -iE 'oom|killed|segfault|trap|chrome' | tail -40 || true
+          sort -t' ' -k5 -n memory.log | head -3
+          mkdir -p test-results && cp memory.log chrome.log test-results/
+          exit "$result"
 
       # Every host the lane tried must be in the versioned hosts file; a
       # request that left the machine fails too (the SDK's check-net-log.mjs).
