@@ -26,16 +26,9 @@ import { resetWallet } from '@leather.io/state';
 import { keychainSlice } from '@leather.io/state/keychains';
 import { walletSlice } from '@leather.io/state/wallet';
 
-// HACK -- Cat21: `storedPartOf`, see `persistor`. Upstream:
-// import { persistConfig } from '@shared/storage/redux-persist';
-import { persistConfig, storedPartOf } from '@shared/storage/redux-persist';
+import { persistConfig } from '@shared/storage/redux-persist';
 // HACK -- Cat21: see `persistor`.
-import {
-  endStart,
-  keepTakenOver,
-  stateAtStart,
-  subscribeToStart,
-} from '@shared/storage/wallet-of-window';
+import { endStart, stateAtStart, subscribeToStart } from '@shared/storage/wallet-of-window';
 
 // HACK -- Cat21: see `persistor`.
 import { matchLocalStorageToWallet } from '@app/common/store-utils';
@@ -126,12 +119,11 @@ const takenOver = Promise.withResolvers<void>();
 export const whenTakenOver = takenOver.promise;
 
 /* HACK -- Cat21: once the stored state is taken over the window may write it, and it is known
-   what in it the window changes and whose the local storage is. After a late answer the window is
-   not opened yet: `late-start.ts` looks first whether that state is still the stored one. Upstream:
+   whose the local storage is. After a late answer the window is not opened yet: `late-start.ts`
+   looks first whether that state is still the stored one. Upstream:
 export const persistor = persistStore(store);
 */
 export const persistor = persistStore(store, null, () => {
-  keepTakenOver(storedPartOf({ ...store.getState() }));
   takenOver.resolve();
   if (stateAtStart() !== 'late') openWindow();
 });
