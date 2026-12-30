@@ -13,6 +13,8 @@
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 
+import { mergeStates, withFailed } from './merge-states';
+
 /** The state redux-persist stores (`persistConfig`). */
 const ROOT_KEY = 'persist:root';
 const LOCK_NAME = 'cat21-stored-wallet';
@@ -73,6 +75,11 @@ function fromText(value: unknown): unknown {
   } catch {
     return value;
   }
+}
+
+/** As the browser stores it: without the fields that have no value. */
+function asStored(state: unknown): unknown {
+  return isRecord(state) ? JSON.parse(JSON.stringify(state)) : state;
 }
 
 function hasEntries(stored: unknown): boolean {
@@ -425,6 +432,19 @@ let own: string | null | undefined;
  * step can be told after `own` is the new name, and nobody else writes meanwhile.
  */
 let nameBefore: string | null | undefined;
+/**
+ * The state of this window as of its last write, at first as it took it over: what differs from
+ * it now, this window changed. Never the state it was merged into. That holds what other windows
+ * changed, and the older value here would look like a change at the next write. A write that
+ * failed may have landed nevertheless, so its state is here too until one succeeds: what this
+ * window took back since is a change as well.
+ */
+let known: readonly unknown[] = [];
+/**
+ * The `active` slice with the account a person chose here, until a write has stored it. The
+ * choice counts also when this window showed that account before: another one can be stored.
+ */
+let chosen: unknown;
 /** Set for good once another wallet is stored, or none any more. */
 let old: 'removed' | 'changed' | null = null;
 /** Set for good after a change whose outcome is not known, see `forgettingWhenUnknown`. */
@@ -532,10 +552,30 @@ export async function openStoredWallet(): Promise<unknown> {
       const { root, id } = stored;
       if (id === undefined) throw new StoredWalletError('unreadable');
       // Another read of this window had its turn before.
-      if (own === undefined) own = id;
+      if (own === undefined) {
+        own = id;
+        known = [root];
+      }
       return root;
     })
   );
+}
+
+/**
+ * The state as the window took it over, before a person can change it: brought to the layout of
+ * today and with the defaults of this build, neither of which is a change of this window.
+ */
+export function keepTakenOver(state: unknown) {
+  known = [asStored(state)];
+}
+
+/** Tells that a person chose the account of this `active` slice, see `chosen`. */
+export function keepChosen(active: object) {
+  chosen = active;
+}
+
+function activeOf(root: unknown) {
+  return isRecord(root) ? root.active : undefined;
 }
 
 /** What is stored now, for a page that is about to make or restore a wallet. */
@@ -548,9 +588,10 @@ export function lookAtStoredWallet(): Promise<{ root: unknown; id: string | null
 }
 
 /**
- * Stores the state of this window. The first wallet of a window without one becomes its own
- * in the same step. The state is never one without a wallet over one with a wallet: a wallet
- * goes only by its removal, and another one comes only by `replaceStoredWallet`.
+ * Stores what this window changed in its state; what it did not change stays as another window
+ * stored it (`mergeStates`). The first wallet of a window without one becomes its own in the
+ * same step. The state is never one without a wallet over one with a wallet: a wallet goes only
+ * by its removal, and another one comes only by `replaceStoredWallet`.
  */
 export async function writeOwnState(root: unknown): Promise<void> {
   assertLoaded();
@@ -568,8 +609,21 @@ export async function writeOwnState(root: unknown): Promise<void> {
     const id = idIn(root);
     if (id === undefined || (id === null && own !== null))
       throw new StoredWalletError('unreadable');
+    const state = asStored(root);
     if (id === own) {
-      await chrome.storage.local.set({ [ROOT_KEY]: root });
+      const merged = mergeStates(
+        { known, own: state, stored: stored.root },
+        { whole: walletSlices, isActiveChosen: chosen !== undefined && activeOf(root) === chosen }
+      );
+      try {
+        await chrome.storage.local.set({ [ROOT_KEY]: merged });
+      } catch (error) {
+        known = withFailed(known, state);
+        throw error;
+      }
+      known = [state];
+      // Not a choice made while this write was under way: the slice is another one then.
+      if (activeOf(root) === chosen) chosen = undefined;
       return;
     }
     if (own !== null) throw new StoredWalletError('changed');
@@ -577,6 +631,7 @@ export async function writeOwnState(root: unknown): Promise<void> {
     own = id;
     try {
       await chrome.storage.local.set({ [ROOT_KEY]: root });
+      known = [state];
     } catch (error) {
       own = null;
       throw error;
@@ -633,7 +688,10 @@ async function storeNewOwn(root: unknown, beside: Record<string, unknown>, begin
   } finally {
     nameBefore = undefined;
   }
-  if (now.id === id) return;
+  if (now.id === id) {
+    known = [asStored(root)];
+    return;
+  }
   if (own === id) own = before;
   throw new StoredWalletError(now.id === before ? 'silent' : 'unknown', { cause: failure });
 }

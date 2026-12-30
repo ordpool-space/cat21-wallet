@@ -27,7 +27,10 @@ import { useBitcoinClient } from '@app/query/bitcoin/clients/bitcoin-client';
 import { mainnetBitcoinClient } from '@app/query/bitcoin/clients/mainnet-bitcoin-client';
 import { useAppDispatch } from '@app/store';
 import { useCurrentAccountId } from '@app/store/accounts/account';
+/* HACK -- Cat21: see switchAccount. Upstream:
 import { userSwitchesAccount } from '@app/store/active/active.slice';
+*/
+import { userChoosesAccount } from '@app/store/active/active.actions';
 import { createNewAccount } from '@app/store/chains/stx-chain.actions';
 import { useStacksClient } from '@app/store/common/api-clients.hooks';
 import { inMemoryKeyActions } from '@app/store/in-memory-key/in-memory-key.actions';
@@ -95,7 +98,10 @@ export function useKeyActions() {
           method: InternalMethods.AccountChanged,
           payload: accountId,
         });
+        /* HACK -- Cat21: a choice is stored whatever another window stored. Upstream:
         return dispatch(userSwitchesAccount(accountId));
+        */
+        return dispatch(userChoosesAccount(accountId));
       },
 
       createNewAccount() {
