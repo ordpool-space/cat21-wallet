@@ -2,14 +2,14 @@ import { useNavigate } from 'react-router';
 
 import { hexToBytes } from '@noble/hashes/utils';
 import { bytesToHex } from '@stacks/common';
+import { formatSatAmount } from 'ordpool-sdk/core';
 
 import { finalizeWshDescriptorPsbt } from '@leather.io/bitcoin';
-import type { Money } from '@leather.io/models';
 /* HACK -- Cat21: the error answers come from `requestAnswers`. Upstream:
 import { RpcErrorCode, createRpcErrorResponse, createRpcSuccessResponse } from '@leather.io/rpc';
 */
 import { createRpcSuccessResponse } from '@leather.io/rpc';
-import { createMoney, isError, sumMoney } from '@leather.io/utils';
+import { isError } from '@leather.io/utils';
 
 /* HACK -- Cat21: `requestAnswers` answers only the requesting document. Upstream a6460b4d answers
  * with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
@@ -20,9 +20,8 @@ import { closeWindow } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
 
 import { assertSignedForOwnWallet } from '@app/common/assert-signing-own-wallet';
-import { formatCurrency } from '@app/common/currency-formatter';
-// HACK -- Cat21: the fiat half, empty when no price is known.
-import { formatFiat } from '@app/common/fiat-value';
+// HACK -- Cat21: the amounts come from the SDK, in the unit of their size. Upstream:
+// import { formatCurrency } from '@app/common/currency-formatter';
 import { useSignedFor } from '@app/common/made-for';
 import { queryClient } from '@app/common/persistence';
 import { SignPsbtArgs } from '@app/common/psbt/requests';
@@ -30,7 +29,9 @@ import { useRpcSignPsbtParams } from '@app/common/psbt/use-psbt-request-params';
 import { requestKeyOfPage } from '@app/common/request-key';
 import { nothingSpent } from '@app/features/psbt-signer/coin-standing';
 import { finalizeOpenInputs } from '@app/features/psbt-signer/existing-signature';
-import { useDescriptorPsbtDetails } from '@app/features/psbt-signer/hooks/use-descriptor-psbt-details';
+import { useAmountText, useValueText } from '@app/features/psbt-signer/hooks/use-amount-text';
+// HACK -- Cat21: the window works out the amounts of a policy too. Upstream:
+// import { useDescriptorPsbtDetails } from '@app/features/psbt-signer/hooks/use-descriptor-psbt-details';
 import { useOpenRequest } from '@app/features/psbt-signer/hooks/use-open-request';
 import { useOwnPublicKeys } from '@app/features/psbt-signer/hooks/use-own-public-keys';
 import { usePsbtSigner } from '@app/features/psbt-signer/hooks/use-psbt-signer';
@@ -40,6 +41,7 @@ import { signingRequestOf } from '@app/features/psbt-signer/psbt-signing-plan';
 import { type ApprovedRequest, requestAnswers } from '@app/features/psbt-signer/request-answers';
 import { RequestClosedError } from '@app/features/psbt-signer/request-closed-error';
 import { RequestEndedError } from '@app/features/psbt-signer/request-ended-error';
+import type { SentAmounts } from '@app/features/psbt-signer/sent-amounts';
 import { noSignatureState } from '@app/features/psbt-signer/signature-not-given';
 import { nothingShown } from '@app/features/psbt-signer/signed-as-shown';
 import { transactionToNote } from '@app/features/psbt-signer/transaction-to-note';
@@ -47,24 +49,27 @@ import { useBroadcastWithoutCoinRead } from '@app/query/bitcoin/transaction/use-
 import { useNoteTransaction } from '@app/query/bitcoin/transaction/use-send-transaction';
 // HACK -- Cat21: see its use below.
 import { accountUtxosQueryKeyHead } from '@app/query/bitcoin/utxos/utxos.query-key';
-import {
-  useCalculateBitcoinFiatValue,
-  useCryptoCurrencyMarketDataMeanAverage,
-} from '@app/query/common/market-data/market-data.hooks';
+// HACK -- Cat21: the value in dollars comes from `useValueText`. Upstream also imports
+// `useCalculateBitcoinFiatValue`.
+import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 import { useSentFrom } from '@app/routes/hooks/use-send-result';
 import { unlockOfWindow } from '@app/store/unlock-id';
 
 import { useSignDescriptorPsbt } from './descriptor-psbt.hooks';
 
 interface BroadcastSignedPsbtTxArgs {
-  amountSent: Money;
-  /** HACK -- Cat21: null when it is not known. Upstream: fee: Money; */
-  fee: Money | null;
+  /* HACK -- Cat21: `null` when the page after sending names no amount. Upstream:
+  addressNativeSegwitTotal: Money;
+  addressTaprootTotal: Money;
+  fee: Money;
+  */
+  sent: SentAmounts | null;
   tx: string;
   psbt: string;
   /** HACK -- Cat21: the wallet, account and network it is sent from. */
   of: string;
 }
+
 export function useRpcSignPsbt() {
   const navigate = useNavigate();
   const {
@@ -84,7 +89,8 @@ export function useRpcSignPsbt() {
   const { isOpen, close } = useOpenRequest();
   // HACK -- Cat21: a request that ended is not approved again, also after a reload.
   const requestEnd = useRequestEnd();
-  const descriptorDetails = useDescriptorPsbtDetails(psbtHex ?? '', descriptor ?? '');
+  // HACK -- Cat21: `sent` comes from the window. Upstream:
+  // const descriptorDetails = useDescriptorPsbtDetails(psbtHex ?? '', descriptor ?? '');
   /* HACK -- Cat21: no server hears of an address of the account for a request. What the inputs
      carry is looked up by their outpoints. Upstream:
   const { broadcastTx, isBroadcasting } = useBitcoinBroadcastTransaction();
@@ -97,7 +103,10 @@ export function useRpcSignPsbt() {
   // HACK -- Cat21: for the last look before the site gets a signature.
   const signedFor = useSignedFor();
   const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
-  const calculateBitcoinFiatValue = useCalculateBitcoinFiatValue();
+  // HACK -- Cat21: what the page after sending shows. Upstream:
+  // const calculateBitcoinFiatValue = useCalculateBitcoinFiatValue();
+  const amountText = useAmountText();
+  const valueText = useValueText();
   // HACK -- Cat21: for the page of the result.
   const sentFrom = useSentFrom();
   // HACK -- Cat21: names the api that is asked after a window closed while sending.
@@ -113,9 +122,27 @@ export function useRpcSignPsbt() {
     frame: { documentId, tabId },
   });
 
+  /**
+   * HACK -- Cat21: what the page after sending names, with the value in dollars when
+   * there is one. A row without an amount is left out. The one at the top is what others get,
+   * and the total where that is not known or nothing.
+   */
+  function amountsOfPage(sent: SentAmounts | null) {
+    if (!sent) return {};
+    const { total, parts } = sent;
+    const main = parts?.sending || total;
+    return {
+      txValue: formatSatAmount(main),
+      txFiatValue: valueText(main),
+      txFiatValueSymbol: btcMarketData?.price.symbol ?? '',
+      totalSpend: amountText(total),
+      ...(parts && { sendingValue: amountText(parts.sending), fee: amountText(parts.fee) }),
+    };
+  }
+
   async function broadcastSignedPsbtTx(
     approved: ApprovedRequest,
-    { amountSent, fee, tx, psbt, of }: BroadcastSignedPsbtTxArgs
+    { sent, tx, psbt, of }: BroadcastSignedPsbtTxArgs
   ) {
     analytics.track('user_approved_sign_and_broadcast_psbt', {
       origin: origin || 'no_origin',
@@ -155,26 +182,20 @@ export function useRpcSignPsbt() {
         });
 
         const psbtTxSummaryState = {
-          /* HACK -- Cat21: no fee and no total without a known fee. Upstream:
+          /* HACK -- Cat21: see `amountsOfPage`. Upstream:
           fee: formatCurrency(fee, { preset: 'pad-decimals' }),
-          totalSpend: formatCurrency(sumMoney([amountSent, fee])),
-          */
-          fee: fee ? formatCurrency(fee, { preset: 'pad-decimals' }) : null,
-          sendingValue: formatCurrency(amountSent),
-          totalSpend: fee ? formatCurrency(sumMoney([amountSent, fee])) : null,
-          /* HACK -- Cat21: no fiat value (and no symbol) when no price is
-             known. Upstream:
-          txFiatValue: formatCurrency(calculateBitcoinFiatValue(amountSent)),
+          sendingValue: formatCurrency(transferTotalAsMoney),
+          totalSpend: formatCurrency(sumMoney([transferTotalAsMoney, fee])),
+          txFiatValue: formatCurrency(calculateBitcoinFiatValue(transferTotalAsMoney)),
           txFiatValueSymbol: btcMarketData.price.symbol,
+          txValue: formatCurrency(transferTotalAsMoney),
           */
-          txFiatValue: formatFiat(calculateBitcoinFiatValue(amountSent)),
-          txFiatValueSymbol: btcMarketData?.price.symbol ?? '',
+          ...amountsOfPage(sent),
           txId: txid,
           txLink: {
             blockchain: 'bitcoin',
             txId: txid || '',
           },
-          txValue: formatCurrency(amountSent),
         };
 
         // HACK -- Cat21: once the page of the request is gone, nobody has read the result.
@@ -239,9 +260,8 @@ export function useRpcSignPsbt() {
     // HACK -- Cat21: also takes the coins the dialog named. Upstream:
     // async onSignPsbt({ addressNativeSegwitTotal, addressTaprootTotal, fee }: SignPsbtArgs) {
     async onSignPsbt({
-      amountSent,
       approvedCoins = [],
-      fee,
+      sent,
       shown = nothingShown,
       standing = nothingSpent,
       wait,
@@ -302,15 +322,19 @@ export function useRpcSignPsbt() {
             });
             */
             if (rawTx) {
+              /* HACK -- Cat21: the window worked out what leaves the policy. Upstream:
               const destinations = descriptorDetails?.destinations ?? [];
               const amountSentFromPolicy = destinations.length
                 ? sumMoney(destinations.map(destination => destination.value))
                 : createMoney(0, 'BTC');
 
+              await broadcastSignedPsbtTx({
+                addressNativeSegwitTotal: amountSentFromPolicy,
+                addressTaprootTotal: createMoney(0, 'BTC'),
+                fee: descriptorDetails?.fee ?? createMoney(0, 'BTC'),
+              */
               await broadcastSignedPsbtTx(approved, {
-                amountSent: amountSentFromPolicy,
-                // HACK -- Cat21: null when it is not known. Upstream has 0 then.
-                fee: descriptorDetails?.fee ?? null,
+                sent: sent ?? null,
                 tx: rawTx,
                 psbt: signedPsbtHex,
                 of,
@@ -410,16 +434,14 @@ export function useRpcSignPsbt() {
 
         // Optional args are handled here bc we support two request apis,
         // but we only support broadcasting using the rpc request method
-        // HACK -- Cat21: a fee of null still ends on a page. Upstream:
-        // if (broadcast && amountSent && fee) {
-        if (broadcast && amountSent && fee !== undefined) {
+        // HACK -- Cat21: upstream: if (broadcast && addressNativeSegwitTotal && addressTaprootTotal && fee) {
+        if (broadcast && sent !== undefined) {
           try {
             // HACK -- Cat21: an input can come final already. Upstream: signedTx.finalize();
             finalizeOpenInputs(signedTx);
 
             await broadcastSignedPsbtTx(approved, {
-              amountSent,
-              fee,
+              sent,
               tx: signedTx.hex,
               psbt: bytesToHex(psbt),
               of,

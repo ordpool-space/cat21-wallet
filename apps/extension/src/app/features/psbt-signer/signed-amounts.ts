@@ -3,6 +3,7 @@ import type { TransactionInput } from '@scure/btc-signer/psbt';
 import { type OutputsFixed, outputsFixedBySignatures } from './carried-signatures';
 import { inputFormOf } from './input-form';
 import type { PsbtSigningPlan, SigningTarget, WalletAddresses } from './psbt-signing.types';
+import type { SpentCoins } from './sent-amounts';
 import { isOutputFixed } from './signature-scope';
 import type { CoinContents } from './what-can-change';
 
@@ -52,7 +53,10 @@ export interface SignedAmounts {
   groups: AmountGroup[];
   ownRules: OwnRulesCoin[];
   unsigned: UnsignedCoin[];
-  /** What leaves the wallet with this very transaction, whatever its signatures fix. */
+  /**
+   * What leaves the payment and ordinals address of the account with this very transaction,
+   * whatever its signatures fix. What another account of ours gets has left them too.
+   */
   sent: bigint;
 }
 
@@ -82,6 +86,29 @@ function coinsWithOwnRules({ plan, inputs, wallet }: CoinsOfOursArgs): number[] 
       ? [position]
       : []
   );
+}
+
+interface WhoseCoinsArgs extends CoinsOfOursArgs {
+  /** The inputs the policy of the request locks; `undefined` without a policy. */
+  policyInputs: number[] | undefined;
+}
+
+/**
+ * Whose coins the transaction spends; `home` is the policy of the request, and without one the
+ * payment and ordinals address of the account.
+ */
+export function whoseCoins({ policyInputs, ...args }: WhoseCoinsArgs): SpentCoins {
+  const { plan, wallet, addressOf } = args;
+  const elsewhere = plan.coins.flatMap(({ script }, position) => {
+    const address = addressOf(script);
+    const isAtHome = policyInputs
+      ? policyInputs.includes(position)
+      : address !== null && wallet.home.includes(address);
+    return isAtHome ? [] : [position];
+  });
+  const withOurKey = [...coinsOfOurs(args), ...coinsWithOwnRules(args)];
+  if (elsewhere.some(position => withOurKey.includes(position))) return 'elsewhere';
+  return elsewhere.length > 0 ? 'with-others' : 'home';
 }
 
 /** Positions of the coins of ours, or that a key of ours signs for, which the request leaves unsigned. */

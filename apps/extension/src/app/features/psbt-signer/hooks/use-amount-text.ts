@@ -1,4 +1,4 @@
-import { formatSatAmount, formatSatsWithFiat } from 'ordpool-sdk/core';
+import { formatFiatAmount, formatSatAmount, formatSatsWithFiat } from 'ordpool-sdk/core';
 
 import type { Money } from '@leather.io/models';
 
@@ -12,16 +12,27 @@ export function satsOf({ amount }: Money): bigint {
   return BigInt(amount.toFixed(0));
 }
 
-/**
- * An amount as this window names it, on a line of its own or in a sentence: in sats or in
- * bitcoin by its size, which the SDK decides, with its value in dollars when a price is known.
- * Coins of a public test network have no value.
- */
-export function useAmountText() {
+/** The price for a value in dollars, when one is known. Coins of a public test network have none. */
+function useFiatRate() {
   const { mode } = useSigningNetwork();
   const marketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
   const hasValue = mode !== 'testnet' && mode !== 'signet';
-  const fiat = hasValue ? fiatRateOf(marketData?.price ?? null) : null;
+  return hasValue ? fiatRateOf(marketData?.price ?? null) : null;
+}
+
+/**
+ * An amount as a request to sign and a send name it, on a line of its own or in a sentence: in
+ * sats or in bitcoin by its size, which the SDK decides, with its value in dollars when there is
+ * one.
+ */
+export function useAmountText() {
+  const fiat = useFiatRate();
   return (sats: bigint) =>
     fiat ? formatSatsWithFiat(sats, fiat.rate, fiat) : formatSatAmount(sats);
+}
+
+/** The value in dollars alone, for a line of its own. Empty when there is none. */
+export function useValueText() {
+  const fiat = useFiatRate();
+  return (sats: bigint) => (fiat && formatFiatAmount(sats, fiat.rate, fiat)) ?? '';
 }

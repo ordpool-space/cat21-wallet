@@ -8,7 +8,7 @@ import { type AssetConsent, consentGiven } from 'ordpool-sdk/core';
 
 import { getPsbtTxInputs, getPsbtTxOutputs } from '@leather.io/bitcoin';
 import { Button, Callout } from '@leather.io/ui';
-import { createMoney, isError } from '@leather.io/utils';
+import { isError } from '@leather.io/utils';
 
 import { RouteUrls } from '@shared/route-urls';
 import { closeWindow } from '@shared/utils';
@@ -35,6 +35,7 @@ import { useCurrentAccountNativeSegwitIndexZeroPayer } from '@app/store/accounts
 import { useCurrentAccountTaprootIndexZeroPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
 
 import * as Psbt from './components';
+import { satsOf } from './hooks/use-amount-text';
 import { useDescriptorPsbtDetails } from './hooks/use-descriptor-psbt-details';
 import { useIsInDescriptor } from './hooks/use-is-in-descriptor';
 import { usePsbtDetails } from './hooks/use-psbt-details';
@@ -46,6 +47,7 @@ import { useTellRefusal } from './hooks/use-tell-refusal';
 import { PsbtRefusal, PsbtRequestNetwork } from './psbt-request-network';
 import { PsbtSignerContext, PsbtSignerProvider } from './psbt-signer.context';
 import { readSpentCoin } from './psbt-signing-plan';
+import { sentAmounts } from './sent-amounts';
 import { unknownFeeCopy } from './unknown-fee';
 
 interface PsbtSignerProps {
@@ -312,10 +314,20 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     onCancel({ isRefused });
   }
 
+  /** HACK -- Cat21: what the page after sending names; with a descriptor it is about the policy. */
+  function amountsAfterSending() {
+    if (fee === null || (descriptor && !descriptorDetails)) return null;
+    return sentAmounts({
+      sent: descriptorDetails ? satsOf(descriptorDetails.amountLeavingPolicy) : amounts.sent,
+      fee: satsOf(fee),
+      isFeeKnown: review.fee === 'known',
+      coins: review.spentCoins,
+    });
+  }
+
   function sign(approved: Pick<SignPsbtArgs, 'approvedCoins' | 'wait'>) {
     return onSignPsbt({
-      amountSent: createMoney(Number(amounts.sent), 'BTC'),
-      fee,
+      sent: amountsAfterSending(),
       inputs: psbtTxInputs,
       // HACK -- Cat21: the coins of this dialog, for the signer.
       ...approved,
