@@ -10,6 +10,7 @@ import {
   uncheckedCoinsReason,
 } from '@app/components/balance/balance-not-known-line';
 import { emptyAmountPlaceholder } from '@app/components/balance/constants';
+import { DollarsLine } from '@app/components/balance/dollars-line';
 import { PrivateTextLayout } from '@app/components/privacy/private-text.layout';
 import { BasicTooltip } from '@app/ui/components/tooltip/basic-tooltip';
 
@@ -55,16 +56,23 @@ function AvailableBalanceValue() {
       ? availableBalance.value.value
       : null;
   return (
-    <SkeletonLoader width="150px" height="28px" isLoading={availableBalance.state === 'loading'}>
+    <SkeletonLoader width="150px" height="48px" isLoading={availableBalance.state === 'loading'}>
       <styled.h2 textStyle="heading.05" data-testid={HomePageSelectors.AvailableBalance}>
         <PrivateTextLayout
           isPrivate={isPrivateMode}
           onShowValue={togglePrivateMode}
           display="inline-block"
         >
-          {known ? formatCurrency(known) : emptyAmountPlaceholder}
+          {known ? formatCurrency(known.btc) : emptyAmountPlaceholder}
         </PrivateTextLayout>
       </styled.h2>
+      <DollarsLine testId={HomePageSelectors.AvailableBalanceDollars}>
+        {known?.quote && (
+          <PrivateTextLayout isPrivate={isPrivateMode}>
+            {formatCurrency(known.quote)}
+          </PrivateTextLayout>
+        )}
+      </DollarsLine>
     </SkeletonLoader>
   );
 }

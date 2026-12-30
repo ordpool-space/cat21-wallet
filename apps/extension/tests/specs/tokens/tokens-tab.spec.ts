@@ -18,7 +18,7 @@ test.describe('Tokens tab', () => {
     test('that available balance is displayed', async ({ homePage }) => {
       await expect(homePage.availableBalance).toBeVisible();
       const balanceText = await homePage.availableBalance.innerText();
-      expect(balanceText).toMatch(/^\$[\d,]+\.\d{2}$/);
+      expect(balanceText).toMatch(/^[\d.\s]+\s(BTC|sats)$/u);
     });
 
     test('that asset list is displayed', async ({ homePage }) => {

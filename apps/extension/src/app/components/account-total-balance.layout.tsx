@@ -1,19 +1,36 @@
-import { styled } from 'leather-styles/jsx';
+import type { ReactNode } from 'react';
 
-import type { Money } from '@leather.io/models';
+import { Flex, styled } from 'leather-styles/jsx';
 
 import { formatCurrency } from '@app/common/currency-formatter';
+import { DollarsLine } from '@app/components/balance/dollars-line';
 import { PrivateText } from '@app/components/privacy/private-text';
+import type { PricedAmount } from '@app/query/bitcoin/balance/btc-balance.query';
 
 /* HACK -- Cat21: an account's total in the states it can be in. */
 type AccountTotalBalanceState =
   | { state: 'loading' }
   | { state: 'error' }
-  | { state: 'known'; value: Money };
+  | { state: 'known'; value: PricedAmount };
 
 interface AccountTotalBalanceLayoutProps {
   balance: AccountTotalBalanceState;
   isCurrent: boolean;
+}
+
+interface TwoLinesProps {
+  children: ReactNode;
+  dollars?: ReactNode;
+}
+
+/** The amount, or the words in its place, always on the first line of the row. */
+function TwoLines({ children, dollars }: TwoLinesProps) {
+  return (
+    <Flex direction="column" alignItems="flex-end">
+      {children}
+      <DollarsLine testId="account-total-balance-dollars">{dollars}</DollarsLine>
+    </Flex>
+  );
 }
 
 /**
@@ -24,28 +41,38 @@ interface AccountTotalBalanceLayoutProps {
 export function AccountTotalBalanceLayout({ balance, isCurrent }: AccountTotalBalanceLayoutProps) {
   if (balance.state === 'known') {
     return (
-      <styled.span textStyle="label.02" data-testid="account-total-balance">
-        <PrivateText>{formatCurrency(balance.value)}</PrivateText>
-      </styled.span>
+      <TwoLines
+        dollars={
+          balance.value.quote && <PrivateText>{formatCurrency(balance.value.quote)}</PrivateText>
+        }
+      >
+        <styled.span textStyle="label.02" data-testid="account-total-balance">
+          <PrivateText>{formatCurrency(balance.value.btc)}</PrivateText>
+        </styled.span>
+      </TwoLines>
     );
   }
   if (balance.state === 'error') {
     return (
-      <styled.span textStyle="label.02" data-testid="account-total-balance-unknown">
-        Balance unknown
-      </styled.span>
+      <TwoLines>
+        <styled.span textStyle="label.02" data-testid="account-total-balance-unknown">
+          Balance unknown
+        </styled.span>
+      </TwoLines>
     );
   }
   // The words stay whole and opaque: a shimmer mask fades their end, and a
   // still (a screenshot, a paused frame) then reads as cut off.
   return (
-    <styled.span
-      textStyle="label.02"
-      color="ink.text-subdued"
-      data-state="loading"
-      data-testid="account-total-balance-loading"
-    >
-      {isCurrent ? 'Scanning addresses' : 'Not loaded yet'}
-    </styled.span>
+    <TwoLines>
+      <styled.span
+        textStyle="label.02"
+        color="ink.text-subdued"
+        data-state="loading"
+        data-testid="account-total-balance-loading"
+      >
+        {isCurrent ? 'Scanning addresses' : 'Not loaded yet'}
+      </styled.span>
+    </TwoLines>
   );
 }

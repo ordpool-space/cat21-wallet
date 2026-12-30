@@ -11,6 +11,7 @@ import {
 } from '@leather.io/ui';
 
 import { useSpamFilterWithWhitelist } from '@app/common/spam-filter/use-spam-filter';
+import { DollarsLine } from '@app/components/balance/dollars-line';
 import { PrivateTextLayout } from '@app/components/privacy/private-text.layout';
 import { BasicTooltip } from '@app/ui/components/tooltip/basic-tooltip';
 
@@ -54,48 +55,50 @@ export function CryptoAssetItemLayout({
 
   const spamFilter = useSpamFilterWithWhitelist();
 
-  /* HACK -- Cat21: without a value in fiat the line is left out, in private mode too. Upstream:
+  /* HACK -- Cat21: the amount in bitcoin first and its value in dollars small below, on a line
+     that is there without a price too. Upstream has them the other way round: `titleRight` with
+     `fiatBalance` in "label.01", `captionRight` with `formattedBalance` in "label.03". */
   const titleRight = (
-  */
-  const titleRight = (isLoading || fiatBalance !== undefined) && (
     <SkeletonLoader width="126px" isLoading={isLoading}>
-      <Flex alignItems="center" gap="space.02" textStyle="label.01">
-        <BulletSeparator>
-          <PrivateTextLayout
-            isPrivate={isPrivate}
-            data-state={isLoadingAdditionalData ? 'loading' : undefined}
-            className={shimmerStyles}
-          >
-            {fiatBalance}
-          </PrivateTextLayout>
-          {titleRightBulletInfo}
-        </BulletSeparator>
-      </Flex>
-    </SkeletonLoader>
-  );
-
-  const captionRight = (
-    <SkeletonLoader width="78px" isLoading={isLoading}>
       <BasicTooltip
         asChild
         label={formattedBalance.isCompact && !isPrivate ? availableBalanceString : undefined}
         side="left"
       >
-        <Flex alignItems="center" color="ink.text-primary" gap="space.02">
+        <Flex alignItems="center" gap="space.02" textStyle="label.01">
           <BulletSeparator>
-            <styled.span
-              textStyle="label.03"
+            <PrivateTextLayout
+              isPrivate={isPrivate}
               data-state={isLoadingAdditionalData ? 'loading' : undefined}
               className={shimmerStyles}
             >
-              <PrivateTextLayout isPrivate={isPrivate}>
-                {formattedBalance.value} {balanceSuffix}
-              </PrivateTextLayout>
-            </styled.span>
-            {captionRightBulletInfo}
+              {formattedBalance.value} {balanceSuffix}
+            </PrivateTextLayout>
+            {titleRightBulletInfo}
           </BulletSeparator>
         </Flex>
       </BasicTooltip>
+    </SkeletonLoader>
+  );
+
+  const captionRight = (
+    <SkeletonLoader width="78px" isLoading={isLoading}>
+      <Flex alignItems="center" gap="space.02">
+        <BulletSeparator>
+          <DollarsLine testId={`${dataTestId}-dollars`}>
+            {fiatBalance !== undefined && (
+              <PrivateTextLayout
+                isPrivate={isPrivate}
+                data-state={isLoadingAdditionalData ? 'loading' : undefined}
+                className={shimmerStyles}
+              >
+                {fiatBalance}
+              </PrivateTextLayout>
+            )}
+          </DollarsLine>
+          {captionRightBulletInfo}
+        </BulletSeparator>
+      </Flex>
     </SkeletonLoader>
   );
 

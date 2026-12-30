@@ -5,6 +5,7 @@ export enum SharedComponentsSelectors {
 
   // AccountCard
   AccountCardBalanceText = 'account-card-balance-text',
+  AccountCardBalanceDollars = 'account-card-balance-dollars',
 
   // InfoCard
   InfoCardAssetValue = 'info-card-asset-value',

@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { Money } from '@leather.io/models';
 import { createMoney } from '@leather.io/utils';
 
 import { TokensTabHeader } from './tokens-tab-header';
@@ -56,10 +57,15 @@ describe('TokensTabHeader: Available', () => {
   it('known: the amount', () => {
     state.availableBalance = {
       state: 'success',
-      value: { state: 'known', value: createMoney(73_176, 'USD') },
+      value: {
+        state: 'known',
+        value: { btc: createMoney(1_540_000, 'BTC'), quote: createMoney(73_176, 'USD') },
+      },
     };
     renderHeader();
-    expect(screen.getByTestId(HomePageSelectors.AvailableBalance).textContent).toBe('$731.76');
+    expect(screen.getByTestId(HomePageSelectors.AvailableBalance).textContent).toBe(
+      '0.01540000\u00a0BTC'
+    );
   });
 
   it('one unchecked coin: "Unknown", "1 coin could not be checked: <cause>" and Try again', () => {
@@ -130,6 +136,21 @@ describe('TokensTabHeader: Available', () => {
 });
 
 describe('TokensTabHeader: bitcoin first, dollars below', () => {
-  it.todo('has the amount in bitcoin, and below it its value in dollars');
-  it.todo('keeps the line of the dollars, empty, without a price');
+  function linesOf(quote: Money | null) {
+    const value = { btc: createMoney(1_540_000, 'BTC'), quote };
+    state.availableBalance = { state: 'success', value: { state: 'known', value } };
+    renderHeader();
+    const amount = screen.getByTestId(HomePageSelectors.AvailableBalance);
+    const dollars = screen.getByTestId(HomePageSelectors.AvailableBalanceDollars);
+    expect(amount.nextElementSibling).toBe(dollars);
+    return [amount.textContent, dollars.textContent];
+  }
+
+  it('has the amount in bitcoin, and below it its value in dollars', () => {
+    expect(linesOf(createMoney(73_176, 'USD'))).toEqual(['0.01540000\u00a0BTC', '$731.76']);
+  });
+
+  it('keeps the line of the dollars, empty, without a price', () => {
+    expect(linesOf(null)).toEqual(['0.01540000\u00a0BTC', '']);
+  });
 });

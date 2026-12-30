@@ -58,6 +58,12 @@ export function useBtcBalanceRead(
   return { query, lastFailure };
 }
 
+/** HACK -- Cat21: an amount in bitcoin with its value in dollars, `null` without a price. */
+export interface PricedAmount {
+  btc: Money;
+  quote: Money | null;
+}
+
 /** HACK -- Cat21: a BTC balance with its value in dollars, which is `null` without a price. */
 export interface PricedBtcBalance extends BtcAccountBalanceWithoutQuote {
   quote: { totalBalance: Money; availableBalance: Money } | null;
