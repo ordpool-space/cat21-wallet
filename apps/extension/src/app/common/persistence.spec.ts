@@ -1,5 +1,7 @@
 import { QueryClient, dehydrate } from '@tanstack/react-query';
+import { pinoOfTheBrowser, storedLines } from '@tests/unit/stored-log';
 import superjson from 'superjson';
+import { z } from 'zod';
 
 vi.mock('@shared/environment', async importOriginal => ({
   ...(await importOriginal<object>()),
@@ -159,6 +161,41 @@ describe('the query cache in the storage of the extension', () => {
     expect(items.get(CACHE_KEY)).toContain('90000');
     expect(items.get(CACHE_KEY)).not.toContain(RECIPIENT);
   });
+});
 
-  it.todo('leaves the query and the kind of a wrong answer in the stored log, and no address');
+describe('an answer in a shape the wallet does not know', () => {
+  it('leaves its query and what is wrong with it in the stored log, and no address', async () => {
+    const address = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+    vi.doMock('pino', pinoOfTheBrowser);
+    const queryClient = await start();
+    vi.doUnmock('pino');
+    const answer = z.record(z.string(), z.array(z.string()));
+    const read = queryClient.fetchQuery({
+      queryKey: ['http-cat21-ord-address-cat21s', 'https://ord.cat21.space', address],
+      queryFn: () => answer.parse({ [address]: 51_000 }),
+    });
+    await expect(read).rejects.toMatchObject({ issues: [{ path: [address] }] });
+    await untilStored();
+    const kept = {
+      query: 'http-cat21-ord-address-cat21s',
+      error: 'ZodError',
+      issues: ['invalid_type'],
+    };
+    expect(storedLines(items.get('logs'))).toEqual([['error', 'schema_fail', kept]]);
+  });
+
+  it('is told as it came, also by an error that has only the name of such an answer', async () => {
+    vi.doMock('pino', pinoOfTheBrowser);
+    const queryClient = await start();
+    vi.doUnmock('pino');
+    const unknown = Object.assign(new Error('Unknown shape'), { name: 'ZodError' });
+    const read = queryClient.fetchQuery({
+      queryKey: ['cat21-ord-cat'],
+      queryFn: () => Promise.reject(unknown),
+    });
+    await expect(read).rejects.toBe(unknown);
+    await untilStored();
+    const kept = { query: 'cat21-ord-cat', error: 'ZodError' };
+    expect(storedLines(items.get('logs'))).toEqual([['error', 'schema_fail', kept]]);
+  });
 });

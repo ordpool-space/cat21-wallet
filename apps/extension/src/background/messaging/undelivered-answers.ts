@@ -152,7 +152,7 @@ async function endAboveLimit() {
     (a, b) => Number(isRefusal(b)) - Number(isRefusal(a)) || a.keptAt - b.keptAt
   );
   const ended = inOrder.slice(0, kept.length - undeliveredLimit);
-  logger.error(`Too many answers wait for their page, so ${ended.length} went`);
+  logger.error('Too many answers wait for their page, so some went', { count: ended.length });
   await end(ended);
 }
 

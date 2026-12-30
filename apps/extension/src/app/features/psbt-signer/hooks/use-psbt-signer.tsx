@@ -77,7 +77,10 @@ export function usePsbtSigner() {
         try {
           return RawPSBTV0.decode(bytes);
         } catch (e1) {
+          /* HACK -- Cat21: a fixed message, see `log-entry.ts`. Upstream:
           logger.error(`Unable to decode PSBT as v0, trying v2, ${e1}`);
+          */
+          logger.error('Unable to decode PSBT as v0, trying v2', e1);
           try {
             return RawPSBTV2.decode(bytes);
           } catch (e2) {

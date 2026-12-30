@@ -5409,6 +5409,63 @@ describe('a window writes only the wallet it was opened with', () => {
       'app/store/in-memory-key/in-memory-key.selectors.ts',
     ]);
   });
+});
 
-  it.todo('every line of the log has a fixed message');
+describe('the stored log', () => {
+  /** Files that log a message they were given, and where each of those is written down. */
+  const MESSAGES_FROM_ELSEWHERE = {
+    // `note('...', error)`, twice in the same file.
+    'app/features/toasts/kept-messages-storage.ts': ['what'],
+    // `answering('...', step)`, here and in `connect-site.ts`.
+    'background/messaging/internal-methods/end-wallet.ts': ['failure'],
+    // `debug`, which is never stored.
+    'background/monitors/address-monitors/bitcoin-transaction-monitor.ts': ['message'],
+  };
+
+  it('has a fixed message in every line, which its form cannot check', () => {
+    const SRC = join(EXTENSION_ROOT, 'src');
+    const calls = findFiles([SRC], SOURCE_EXTS)
+      .filter(file => !/\.spec\.tsx?$/u.test(file))
+      .flatMap(file =>
+        Array.from(
+          liveCode(read(file)).matchAll(
+            /\blogger\.(?:debug|info|warn|error)\(\s*('(?:[^'\\]|\\.)*'(?=\s*[,)])|[^,)]*)/gu
+          ),
+          ([, message = '']) => ({ file: relative(SRC, file), message })
+        )
+      );
+    expect(calls.length).toBeGreaterThan(100);
+    const others: Record<string, string[]> = {};
+    const oneFixedText = /^'(?:[^'\\]|\\.)*'$/u;
+    for (const { file, message } of calls)
+      if (!oneFixedText.test(message)) (others[file] ??= []).push(message);
+    expect(others).toEqual(MESSAGES_FROM_ELSEWHERE);
+  });
+
+  it('gets the messages from elsewhere as fixed ones', () => {
+    const SRC = join(EXTENSION_ROOT, 'src');
+    function code(file: string) {
+      return liveCode(read(join(SRC, file)));
+    }
+    const toasts = code('app/features/toasts/kept-messages-storage.ts');
+    expect(toasts.match(/(?<!function )\bnote\(/gu)).toHaveLength(
+      toasts.match(/\bnote\('[^']*', /gu)?.length ?? -1
+    );
+    const messaging = 'background/messaging/internal-methods/';
+    const ends = code(`${messaging}end-wallet.ts`);
+    expect(ends).toMatch(/const notEnded = '[^']*';/u);
+    const answered = findFiles([SRC], SOURCE_EXTS)
+      .filter(file => !/\.spec\.tsx?$/u.test(file))
+      .flatMap(file =>
+        Array.from(
+          liveCode(read(file)).matchAll(/(?<!function )\banswering\(([^,]*),/gu),
+          m => m[1]
+        )
+      );
+    expect(answered.sort()).toEqual([
+      "'The connected sites were not changed'",
+      'notEnded',
+      'notEnded',
+    ]);
+  });
 });

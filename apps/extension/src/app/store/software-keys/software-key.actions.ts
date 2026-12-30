@@ -367,7 +367,7 @@ export function searchForAccounts(search: AccountSearch): AppThunk {
            account above the first is restored; say so instead of leaving an
            unhandled rejection. */
         .catch((error: unknown) => {
-          logger.error('Recursive account activity lookup failed', { error: String(error) });
+          logger.error('Recursive account activity lookup failed', error);
         });
     } catch {
       // Errors during account restore are non-critical and can fail silently

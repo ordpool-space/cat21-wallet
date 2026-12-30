@@ -1,3 +1,4 @@
+import { keepLog } from '@tests/unit/stored-log';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { logger } from '@shared/logger';
@@ -6,6 +7,7 @@ import { monitorSocketLogKey } from '@shared/monitor-socket-log';
 import type { MonitoredAddress } from '../address-monitor';
 import { createBitcoinTransactionMonitor } from './bitcoin-transaction-monitor';
 
+vi.mock('pino', async () => (await import('@tests/unit/stored-log')).pinoOfTheBrowser());
 vi.mock('@leather.io/services', () => ({ fetchOrdpoolPrices: vi.fn() }));
 
 /** A WebSocket the spec opens, answers and closes by hand; it never touches a network. */
@@ -172,5 +174,15 @@ describe('createBitcoinTransactionMonitor', () => {
     );
   });
 
-  it.todo('leaves the words of the server out of the stored log');
+  it('leaves the words of the server out of the stored log', async () => {
+    const lines = keepLog();
+    createBitcoinTransactionMonitor([bitcoin('bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4')]);
+    FakeWebSocket.all[0]?.serverOpens();
+    FakeWebSocket.all[0]?.serverSends({
+      'track-addresses-error':
+        'not an address: bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4, 51000 of 100',
+    });
+    await vi.waitFor(() => expect(lines()).not.toEqual([]));
+    expect(lines()).toEqual([['error', 'Bitcoin transaction monitor: subscription refused, ', {}]]);
+  });
 });
