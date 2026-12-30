@@ -60,3 +60,7 @@ describe('the Bitcoin row', () => {
     expect(show(null).row.textContent?.trim()).toBe('BitcoinBTC***');
   });
 });
+
+describe('the Bitcoin row: bitcoin first, dollars below', () => {
+  it.todo('keeps the line of the dollars, empty, without a price');
+});

@@ -128,3 +128,8 @@ describe('TokensTabHeader: Available', () => {
     }
   });
 });
+
+describe('TokensTabHeader: bitcoin first, dollars below', () => {
+  it.todo('has the amount in bitcoin, and below it its value in dollars');
+  it.todo('keeps the line of the dollars, empty, without a price');
+});
