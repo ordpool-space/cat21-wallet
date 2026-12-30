@@ -105,6 +105,9 @@ vi.mock('@app/features/cat21-confirmation/cat21-funding-notice', () => ({
 vi.mock('@leather.io/features', () => ({ getBitcoinExplorerLink: () => null }));
 const openInNewTab = vi.hoisted(() => vi.fn());
 vi.mock('@app/common/utils/open-in-new-tab', () => ({ openInNewTab }));
+vi.mock('@app/features/psbt-signer/hooks/use-signing-network', () => ({
+  useSigningNetwork: () => ({ mode: 'mainnet' }),
+}));
 vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
   useCryptoCurrencyMarketDataMeanAverage: () => undefined,
 }));

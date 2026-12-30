@@ -498,8 +498,8 @@ describe('BtcSendFormConfirmation', () => {
   });
 
   it.each([
-    [1, '1 sat'],
-    [293, '293 sats'],
+    [1, '1 sat (<$0.01)'],
+    [293, '293 sats ($0.17)'],
   ])('says that %i sat(s) of change are part of the fee', (droppedChange, amount) => {
     renderConfirmation(droppedChange);
     expect(reviewText()).toContain(

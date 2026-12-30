@@ -5,11 +5,9 @@ import type { CoinLinkFor, UtxoAssetDetail } from 'ordpool-sdk/core';
 import { getBitcoinExplorerLink } from '@leather.io/features';
 import { serverFor } from '@leather.io/models';
 import { Button } from '@leather.io/ui';
-import { createMoney } from '@leather.io/utils';
 
 import type { HeldAs } from '@shared/cat21/spent-outpoints';
 
-import { formatCurrency } from '@app/common/currency-formatter';
 import { useReadAgainWhileHeld } from '@app/common/hooks/use-read-again-while-held';
 import { readFailureReason } from '@app/common/read-failure-reason';
 import {
@@ -24,6 +22,7 @@ import { Cat21CoinContentLine } from '@app/features/cat21-confirmation/cat21-coi
 import { useRuneEtchingTxids } from '@app/features/cat21-confirmation/cat21-funding-notice';
 import { walletCoinLink } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import { runeNamesShown } from '@app/features/cat21-confirmation/counted-assets';
+import { useAmountText } from '@app/features/psbt-signer/hooks/use-amount-text';
 import { readFailedBtcReads } from '@app/query/common/account-balance/retry-failed-btc-reads';
 import { useCurrentNetworkState } from '@app/store/networks/networks.hooks';
 
@@ -56,9 +55,12 @@ export const plainSendCopy = {
  * word while that total is not known, never the account balance, which counts
  * the coins the send keeps out.
  */
-function plainSendAvailableText(coins: PlainSendCoinsView): string {
+function plainSendAvailableText(
+  coins: PlainSendCoinsView,
+  amountText: (sats: bigint) => string
+): string {
   const sats = plainSendAvailableSats(coins);
-  if (sats != null) return formatCurrency(createMoney(sats, 'BTC'));
+  if (sats != null) return amountText(BigInt(sats));
   return coins.status === 'checking'
     ? plainSendCopy.availableChecking
     : plainSendCopy.availableUnknown;
@@ -78,8 +80,11 @@ interface PlainSendAvailableBalanceProps {
  * again", while the cat probe could not check a payment coin.
  */
 export function PlainSendAvailableBalance({ coins, isPrivate }: PlainSendAvailableBalanceProps) {
+  const amountText = useAmountText();
   if (coins.unchecked.length === 0) {
-    return <AvailableBalance balance={plainSendAvailableText(coins)} isPrivate={isPrivate} />;
+    return (
+      <AvailableBalance balance={plainSendAvailableText(coins, amountText)} isPrivate={isPrivate} />
+    );
   }
   return (
     <Stack gap="space.01" width="100%">

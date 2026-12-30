@@ -56,6 +56,12 @@ vi.mock('@app/services/accounts/use-account-addresses', () => ({
 vi.mock('@app/services/accounts/use-account-request', () => ({
   useAccountRequest: () => ({ account: {} }),
 }));
+vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
+  useCryptoCurrencyMarketDataMeanAverage: () => null,
+}));
+vi.mock('@app/features/psbt-signer/hooks/use-signing-network', () => ({
+  useSigningNetwork: () => ({ mode: 'mainnet' }),
+}));
 vi.mock('@app/store/settings/settings.selectors', () => ({ useIsPrivateMode: () => false }));
 vi.mock('@app/components/bitcoin-custom-fee/bitcoin-custom-fee', () => ({
   BitcoinCustomFee: () => null,

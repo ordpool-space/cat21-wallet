@@ -170,7 +170,7 @@ test.describe('Bitcoin RBF increase fee', () => {
 
       await field.click();
       await field.fill('25');
-      await expect(fee).toContainText('before: 2\u00a0000\u00a0sats');
+      await expect(fee).toContainText(`(before: 2\u00a0000\u00a0sats (${dollarsOf(2_000)}))`);
       const newFee = Number((await fee.innerText()).split('(')[0].replace(/\D/gu, ''));
 
       const outputs = page.getByTestId('increase-fee-output');
@@ -251,7 +251,7 @@ test.describe('Bitcoin RBF increase fee', () => {
             ? `${String(sats).slice(0, 3)}\u00a0${String(sats).slice(3)}\u00a0sats`
             : `${(sats / 1e8).toFixed(8)}\u00a0BTC`;
         await expect(fee).toHaveText(
-          `New fee: ${shownFee} (${dollarsOf(sats)}) (before: 2\u00a0000\u00a0sats)`
+          `New fee: ${shownFee} (${dollarsOf(sats)}) (before: 2\u00a0000\u00a0sats (${dollarsOf(2_000)}))`
         );
         const left = value - 999_999 - 1_000_000 - sats;
         expect((await outputs.allInnerTexts()).map(text => text.replace(/\s/gu, ''))).toEqual([

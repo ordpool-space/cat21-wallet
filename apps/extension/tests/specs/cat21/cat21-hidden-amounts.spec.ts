@@ -264,7 +264,11 @@ test('"Increase fee" hides the balance and keeps what the transaction pays', asy
     await expect(line).toHaveText(isHidden ? 'Balance: ***' : /^Balance: \d/u, requestReady);
     await expect(page.getByTestId('increase-fee-new-fee')).toContainText(/New fee: \d/u);
     await expect(page.getByTestId(ActivitySelectors.TransactionActionFeeInput)).not.toHaveValue('');
-    if (!isHidden) amounts.push(String(Number((await line.innerText()).replace(/[^\d.]/gu, ''))));
+    if (!isHidden) {
+      await dollarsIn(line);
+      amounts.push(...amountsNamedIn(await line.innerText()));
+      expect(amounts).toHaveLength(2);
+    }
     await capture(
       page,
       { name: 'hide-amounts-increase-fee', places: [line], height: 760 },
