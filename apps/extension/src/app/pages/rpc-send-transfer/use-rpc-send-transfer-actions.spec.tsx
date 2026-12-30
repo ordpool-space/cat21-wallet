@@ -391,6 +391,9 @@ describe('the error page of a sendTransfer', () => {
     expect(shownState()).toEqual({ error });
   });
 
+  it.todo('leaves why the sending failed in the stored log, and no address and no amount');
+  it.todo('is answered with the same words whatever the log keeps of the refusal');
+
   it('is told when the outcome of the sending is unknown', async () => {
     const error = new BroadcastOutcomeUnknownError('broadcast HTTP 502: bad gateway');
     mocks.broadcast.mockImplementationOnce((args: { onError(e: Error): void }) =>

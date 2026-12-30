@@ -5409,4 +5409,6 @@ describe('a window writes only the wallet it was opened with', () => {
       'app/store/in-memory-key/in-memory-key.selectors.ts',
     ]);
   });
+
+  it.todo('every line of the log has a fixed message');
 });
