@@ -254,7 +254,7 @@ describe('a line of the stored log', () => {
     }
   );
 
-  it('keeps the name of each query the wallet makes', async () => {
+  it('keeps the names of the queries that are written with a hyphen', async () => {
     const root = join(__dirname, '../../../..');
     function namesIn(folder: string, named: RegExp) {
       return readdirSync(join(root, folder), { recursive: true, encoding: 'utf8' })
