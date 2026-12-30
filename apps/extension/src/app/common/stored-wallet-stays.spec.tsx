@@ -1536,6 +1536,41 @@ describe('two windows of a wallet of an earlier version', { timeout: 60_000 }, (
     expect(await opens(first)).toBe(words);
   });
 
+  it('a fingerprint the older one stored over the corrected one is corrected by the next unlock', async () => {
+    const { words, ids, other, mine } = await twoTabsUnderNoName();
+    await unlock(mine, first);
+    await ended();
+    expect(storedSchema.parse(stored()).softwareKeys.ids).toEqual(ids);
+    const { stxChainSlice } = await import('@app/store/chains/stx-chain.slice');
+    const { userSwitchesAccount } = await import('@app/store/active/active.slice');
+    const older = { fingerprint: '00000000', accountIndex: 1 };
+    act(() => {
+      other.store.dispatch(
+        stxChainSlice.actions.createNewAccount({ fingerprint: '00000000', descriptor: '' })
+      );
+      other.store.dispatch(userSwitchesAccount(older));
+    });
+    await ended();
+    // The state of one window as a whole: its accounts and its active one go by one fingerprint.
+    expect(stored()).toMatchObject({
+      softwareKeys: { ids: ['00000000'] },
+      wallets: { ids: ['00000000'] },
+      chains: { stx: { '00000000': { highestAccountIndex: 1 } } },
+      active: { account: older },
+    });
+
+    await browser.chromeStorage.session.remove(['encryptionKey', 'unlocked', 'unlock-id']);
+    await unlock(await openWindow(RouteUrls.Home), first);
+    await ended();
+    expect(stored()).toMatchObject({
+      softwareKeys: { ids },
+      wallets: { ids },
+      chains: { stx: { [ids[0]]: { highestAccountIndex: 1 } } },
+      active: { account: { fingerprint: ids[0], accountIndex: 1 } },
+    });
+    expect(await opens(first)).toBe(words);
+  });
+
   it('both go on storing once one of them has unlocked it and named it by its words', async () => {
     const { words, ids, other, mine } = await twoTabsUnderNoName();
     await unlock(mine, first);
