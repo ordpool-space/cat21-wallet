@@ -7,12 +7,10 @@ import type { SupportedBlockchains } from '@leather.io/models';
 
 import { BitcoinInputSigningConfig } from '@shared/crypto/bitcoin/signer-config';
 import { RouteUrls } from '@shared/route-urls';
-import {
-  type UnsignedMessage,
-  toSerializableUnsignedMessage,
-} from '@shared/signature/signature-types';
 
 import { immediatelyAttemptLedgerConnection } from './use-when-reattempt-ledger-connection';
+
+/* HACK -- Cat21: no step leads to signing for Stacks or asks to update the Stacks app. */
 
 export function useLedgerNavigate() {
   const navigate = useNavigate();
@@ -27,41 +25,22 @@ export function useLedgerNavigate() {
         });
       },
 
-      toConnectAndSignStacksTransactionStep(transaction: string) {
-        return navigate(RouteUrls.ConnectLedger, {
-          replace: true,
-          relative: 'path',
-          state: { tx: transaction },
-        });
-      },
-
       toConnectAndSignBitcoinTransactionStep(
         psbt: Uint8Array,
         inputsToSign?: BitcoinInputSigningConfig[],
-        fromLocation?: typeof location
+        fromLocation?: typeof location,
+        descriptor?: string
       ) {
-        return navigate(
-          location.pathname.includes('/swap/bitcoin')
-            ? `${location.pathname}/${RouteUrls.ConnectLedger}`
-            : RouteUrls.ConnectLedger,
-          {
-            replace: true,
-            relative: 'route',
-            state: {
-              tx: bytesToHex(psbt),
-              inputsToSign,
-              backgroundLocation: { pathname: RouteUrls.Home },
-              fromLocation,
-            },
-          }
-        );
-      },
-
-      toConnectAndSignMessageStep(message: UnsignedMessage) {
         return navigate(RouteUrls.ConnectLedger, {
           replace: true,
-          // Unsigned messages may contain unserializable data, such as bigint
-          state: { ...toSerializableUnsignedMessage(message) },
+          relative: 'route',
+          state: {
+            tx: bytesToHex(psbt),
+            inputsToSign,
+            descriptor,
+            backgroundLocation: { pathname: RouteUrls.Home },
+            fromLocation,
+          },
         });
       },
 
@@ -120,15 +99,6 @@ export function useLedgerNavigate() {
         });
       },
 
-      toDevicePayloadInvalid() {
-        return navigate(RouteUrls.LedgerDevicePayloadInvalid, {
-          replace: true,
-          state: {
-            backgroundLocation: { pathname: RouteUrls.Home },
-          },
-        });
-      },
-
       toOperationRejectedStep(description?: string) {
         return navigate(RouteUrls.LedgerOperationRejected, {
           replace: true,
@@ -144,29 +114,6 @@ export function useLedgerNavigate() {
           replace: true,
           state: {
             backgroundLocation: { pathname: RouteUrls.Home },
-          },
-        });
-      },
-
-      toBroadcastErrorStep(error: string) {
-        return navigate(RouteUrls.LedgerBroadcastError, {
-          replace: true,
-          state: {
-            backgroundLocation: { pathname: RouteUrls.Home },
-            error,
-          },
-        });
-      },
-
-      toStacksAppOutdatedWarning(versionInfo?: {
-        currentVersion: string;
-        requiredVersion: string;
-      }) {
-        return navigate(RouteUrls.LedgerOutdatedAppWarning, {
-          replace: true,
-          state: {
-            backgroundLocation: { pathname: RouteUrls.Home },
-            versionInfo,
           },
         });
       },

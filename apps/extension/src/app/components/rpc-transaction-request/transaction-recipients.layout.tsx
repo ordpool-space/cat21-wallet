@@ -1,5 +1,7 @@
+// HACK -- Cat21: the test id of the amount.
+import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
-import { HStack } from 'leather-styles/jsx';
+import { HStack, styled } from 'leather-styles/jsx';
 
 import type { Money } from '@leather.io/models';
 import { AddressDisplayer, Approver, Avatar, ItemLayout, UserIcon } from '@leather.io/ui';
@@ -7,6 +9,8 @@ import { AddressDisplayer, Approver, Avatar, ItemLayout, UserIcon } from '@leath
 import type { TransferRecipient } from '@shared/models/form.model';
 
 import { formatCurrency } from '@app/common/currency-formatter';
+// HACK -- Cat21: the fiat half is empty when no price is known.
+import { formatFiat } from '@app/common/fiat-value';
 import { Divider } from '@app/components/layout/divider';
 
 interface TransactionRecipientsLayoutProps {
@@ -14,7 +18,10 @@ interface TransactionRecipientsLayoutProps {
   caption: string;
   recipients: TransferRecipient[];
   title: string;
+  /* HACK -- Cat21: null when no price is known. Upstream:
   convertToFiatAmount(value: Money): Money;
+  */
+  convertToFiatAmount(value: Money): Money | null;
 }
 export function TransactionRecipientsLayout({
   avatar,
@@ -26,8 +33,18 @@ export function TransactionRecipientsLayout({
   return recipients.map(({ address, amount }) => {
     const fiatAmount = convertToFiatAmount(amount);
 
+    /* HACK -- Cat21: the amount with its test id. Upstream:
     const titleRight = formatCurrency(amount);
+    */
+    const titleRight = (
+      <styled.span textStyle="label.02" data-testid={SendCryptoAssetSelectors.SendRequestAmount}>
+        {formatCurrency(amount)}
+      </styled.span>
+    );
+    /* HACK -- Cat21: Upstream:
     const captionRight = formatCurrency(fiatAmount);
+    */
+    const captionRight = formatFiat(fiatAmount);
 
     return (
       <Approver.Section key={address}>

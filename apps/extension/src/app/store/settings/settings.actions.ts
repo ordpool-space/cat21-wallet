@@ -2,6 +2,7 @@ import { useDispatch } from 'react-redux';
 
 import { settingsSlice } from './settings.slice';
 
+// HACK -- Cat21: no page switches the network badge.
 export const settingsActions = settingsSlice.actions;
 
 export function useDismissMessage() {
@@ -17,9 +18,4 @@ export function useTogglePrivateMode() {
 export function useToggleNotificationsEnabled() {
   const dispatch = useDispatch();
   return () => dispatch(settingsActions.toggleNotificationsEnabled());
-}
-
-export function useToggleNetworkBadgeAlwaysOn() {
-  const dispatch = useDispatch();
-  return () => dispatch(settingsActions.toggleNetworkBadgeAlwaysOn());
 }

@@ -3,7 +3,6 @@ import { Route } from 'react-router';
 
 import { RouteUrls } from '@shared/route-urls';
 
-import { OutdatedStacksAppWarningTxSigning } from '../../flows/stacks-tx-signing/steps/outdated-stacks-app-warning-tx-signing';
 import {
   CheckingAppVersion,
   ConnectLedgerError,
@@ -17,6 +16,8 @@ import {
 } from '../../generic-steps';
 import { LedgerBroadcastError } from '../../generic-steps/broadcast-error/broadcast-error';
 import { ConnectLedgerSignTx } from './steps/connect-ledger-sign-tx';
+
+/* HACK -- Cat21: no step asks to update the Stacks app. */
 
 interface LedgerSignTxRoutesProps {
   component: React.ReactNode;
@@ -36,10 +37,6 @@ export function ledgerSignTxRoutes({ component, customRoutes }: LedgerSignTxRout
       <Route path={RouteUrls.LedgerOperationRejected} element={<OperationRejected />} />
       <Route path={RouteUrls.LedgerPublicKeyMismatch} element={<LedgerPublicKeyMismatch />} />
       <Route path={RouteUrls.LedgerDevicePayloadInvalid} element={<LedgerDeviceInvalidPayload />} />
-      <Route
-        path={RouteUrls.LedgerOutdatedAppWarning}
-        element={<OutdatedStacksAppWarningTxSigning />}
-      />
       <Route path={RouteUrls.LedgerBroadcastError} element={<LedgerBroadcastError />} />
     </Route>
   );

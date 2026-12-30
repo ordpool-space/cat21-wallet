@@ -5,8 +5,10 @@ import { Stack } from 'leather-styles/jsx';
 import { Button } from '@leather.io/ui';
 import { createNullArrayOfLength, isEmpty } from '@leather.io/utils';
 
+// HACK -- Cat21: see TypedWords.
+import { useTypedPhrase } from '@app/common/phrase-on-screen';
 import { ErrorLabel } from '@app/components/error-label';
-import { useSignIn } from '@app/pages/onboarding/sign-in/hooks/use-sign-in';
+import type { useSignIn } from '@app/pages/onboarding/sign-in/hooks/use-sign-in';
 import { MnemonicWordInput } from '@app/ui/components/secret-key/mnemonic-key/mnemonic-word-input';
 import {
   getMnemonicErrorFields,
@@ -16,13 +18,33 @@ import {
 import { validationSchema } from '@app/ui/components/secret-key/mnemonic-key/utils/validation';
 import { SecretKeyGrid } from '@app/ui/components/secret-key/secret-key-grid';
 
+/**
+ * HACK -- Cat21: anything in the fields counts as a Secret Key a person is entering. They keep
+ * what was typed when the number of words changes, and the page around them does not know it.
+ */
+function TypedWords({ are }: { are: boolean }) {
+  useTypedPhrase(are);
+  return null;
+}
+
 interface MnemonicFormProps {
   mnemonic: (string | null)[];
   setMnemonic(mnemonic: (string | null)[]): void;
   twentyFourWordMode: boolean;
+  // HACK -- Cat21: the page around the form shows what is asked before another wallet goes.
+  signIn: ReturnType<typeof useSignIn>;
 }
+/* HACK -- Cat21: see `signIn`. Upstream:
 export function MnemonicForm({ mnemonic, setMnemonic, twentyFourWordMode }: MnemonicFormProps) {
   const { submitMnemonicForm, error, isLoading } = useSignIn();
+*/
+export function MnemonicForm({
+  mnemonic,
+  setMnemonic,
+  twentyFourWordMode,
+  signIn,
+}: MnemonicFormProps) {
+  const { submitMnemonicForm, error, isLoading } = signIn;
 
   function mnemonicWordUpdate(index: number, word: string) {
     const newMnemonic = [...mnemonic];
@@ -67,6 +89,8 @@ export function MnemonicForm({ mnemonic, setMnemonic, twentyFourWordMode }: Mnem
 
         return (
           <Form>
+            {/* HACK -- Cat21 */}
+            <TypedWords are={hasFormValues} />
             <Stack gap="space.05">
               <SecretKeyGrid>
                 {mnemonicFieldArray.map((_, i) => (

@@ -38,33 +38,16 @@ export function getAssetId(asset: CryptoAsset): CryptoAssetId {
         protocol: 'sip10',
         id: asset.assetId,
       };
-    case 'rune':
-      return {
-        protocol: 'rune',
-        id: asset.runeName,
-      };
-    case 'brc20':
-      return {
-        protocol: 'brc20',
-        id: asset.symbol,
-      };
-    case 'src20':
-      return {
-        protocol: 'src20',
-        id: asset.id,
-      };
-    case 'inscription':
-      return {
-        protocol: 'inscription',
-        id: asset.id,
-      };
-    case 'stamp':
-      return {
-        protocol: 'stamp',
-        id: asset.stamp.toString(),
-      };
     case 'sip9':
       return createSip9AssetId(asset);
+    /* HACK -- Cat21: cat protocol branch per ADR-12. Id is cat21-ord's key
+     * for the cat (`<mintTxid>i0`), which this collectibles layer reads from
+     * cat21-ord as it is; a cat is not an inscription. */
+    case 'cat21':
+      return {
+        protocol: 'cat21',
+        id: asset.id,
+      };
     default:
       assertUnreachable(asset);
   }

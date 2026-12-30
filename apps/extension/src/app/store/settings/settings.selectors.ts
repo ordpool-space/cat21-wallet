@@ -4,6 +4,7 @@ import { createSelector } from '@reduxjs/toolkit';
 
 import { RootState } from '@app/store';
 
+// HACK -- Cat21: no page shows the network badge, so nothing reads `networkBadgeAlwaysOn`.
 function selectSettings(state: RootState) {
   return state.settings;
 }
@@ -23,15 +24,6 @@ export function useDismissedMessageIds() {
   return useSelector(selectDismissedMessageIds);
 }
 
-const selectDismissedPromoIndexes = createSelector(
-  selectSettings,
-  state => state.dismissedPromoIndexes ?? []
-);
-
-export function useDismissedPromoIndexes() {
-  return useSelector(selectDismissedPromoIndexes);
-}
-
 const selectIsPrivateMode = createSelector(selectSettings, state => state.isPrivateMode ?? false);
 
 export function useIsPrivateMode() {
@@ -45,13 +37,4 @@ const selectIsNotificationsEnabled = createSelector(
 
 export function useIsNotificationsEnabled() {
   return useSelector(selectIsNotificationsEnabled);
-}
-
-const selectNetworkBadgeAlwaysOn = createSelector(
-  selectSettings,
-  state => state.networkBadgeAlwaysOn ?? false
-);
-
-export function useNetworkBadgeAlwaysOn() {
-  return useSelector(selectNetworkBadgeAlwaysOn);
 }

@@ -1,48 +1,25 @@
-import { useMemo } from 'react';
-
 import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { css } from 'leather-styles/css';
 import { Stack } from 'leather-styles/jsx';
 
-import { Avatar, BtcAvatarIcon, StxAvatarIcon } from '@leather.io/ui';
-import { isString } from '@leather.io/utils';
+import { BtcAvatarIcon } from '@leather.io/ui';
 
 import { copyToClipboard } from '@app/common/utils/copy-to-clipboard';
 import { useToast } from '@app/features/toasts/use-toast';
-import { useAlexSwappableAssets } from '@app/query/common/alex-sdk/alex-sdk.hooks';
+import { useZeroIndexTaprootAddress } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
+import { useCurrentAccountNativeSegwitAddressIndexZero } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 
 import { receiveTabStyle } from '../receive-dialog';
 import { ReceiveItem } from './receive-item';
 
 interface ReceiveTokensProps {
-  btcAddressNativeSegwit: string;
-  btcAddressTaproot: string;
-  stxAddress: string;
   onClickQrBtc(): void;
   onClickQrBtcTaproot(): void;
-  onClickQrStx(): void;
 }
-export function ReceiveTokens({
-  btcAddressNativeSegwit,
-  btcAddressTaproot,
-  stxAddress,
-  onClickQrBtc,
-  onClickQrBtcTaproot,
-  onClickQrStx,
-}: ReceiveTokensProps) {
+export function ReceiveTokens({ onClickQrBtc, onClickQrBtcTaproot }: ReceiveTokensProps) {
   const toast = useToast();
-  const { data: swapAssets = [] } = useAlexSwappableAssets(stxAddress);
-
-  const receivableAssets = useMemo(
-    () =>
-      swapAssets
-        .filter(asset => asset.name !== 'STX')
-        .map(asset => ({
-          ...asset,
-          address: stxAddress,
-        })),
-    [stxAddress, swapAssets]
-  );
+  const btcAddressNativeSegwit = useCurrentAccountNativeSegwitAddressIndexZero();
+  const btcAddressTaproot = useZeroIndexTaprootAddress();
 
   return (
     <Stack className={css(receiveTabStyle)}>
@@ -56,6 +33,8 @@ export function ReceiveTokens({
         }}
         onClickQrCode={onClickQrBtc}
         title="Bitcoin (BTC)"
+        // HACK -- Cat21: the page "My cats" sends no cat from this address.
+        note="For bitcoin only"
       />
       <ReceiveItem
         address={btcAddressTaproot}
@@ -66,38 +45,11 @@ export function ReceiveTokens({
           toast.success('Copied to clipboard!');
         }}
         onClickQrCode={onClickQrBtcTaproot}
-        title="Bitcoin Taproot"
+        // HACK -- Cat21: this address is where cats are received. Upstream:
+        // title="Bitcoin Taproot"
+        title="CAT-21 cats"
+        note="Taproot address"
       />
-      <ReceiveItem
-        address={stxAddress}
-        icon={<StxAvatarIcon size="xl" />}
-        dataTestId={HomePageSelectors.ReceiveStxQrCodeBtn}
-        onCopyAddress={async () => {
-          await copyToClipboard(stxAddress);
-          toast.success('Copied to clipboard!');
-        }}
-        onClickQrCode={onClickQrStx}
-        title="Stacks (STX)"
-      />
-
-      {receivableAssets.map(asset => (
-        <ReceiveItem
-          key={asset.name}
-          address={asset.address}
-          icon={
-            isString(asset.icon) ? (
-              <Avatar image={asset.icon} fallback={asset.fallback} />
-            ) : (
-              asset.icon
-            )
-          }
-          onCopyAddress={async () => {
-            await copyToClipboard(asset.address);
-            toast.success('Copied to clipboard!');
-          }}
-          title={asset.name}
-        />
-      ))}
     </Stack>
   );
 }

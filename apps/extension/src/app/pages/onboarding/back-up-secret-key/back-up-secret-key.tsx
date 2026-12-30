@@ -7,6 +7,8 @@ import { Eye1ClosedIcon, KeyIcon, LockIcon } from '@leather.io/ui';
 
 import { RouteUrls } from '@shared/route-urls';
 
+// HACK -- Cat21: see its use below.
+import { usePhraseOnScreen } from '@app/common/phrase-on-screen';
 import { Content } from '@app/components/layout';
 import { Header } from '@app/components/layout/headers/header';
 import { HeaderBackButton } from '@app/components/layout/headers/header-back-button';
@@ -34,6 +36,8 @@ function BulletPoint({ icon, text }: BulletPointProps) {
 export function BackUpSecretKeyPage() {
   const secretKey = useActiveWalletSecretKey();
   const navigate = useNavigate();
+  // HACK -- Cat21: it is written down now, and stored nowhere yet.
+  usePhraseOnScreen('unsaved', !!secretKey);
 
   useEffect(() => {
     if (!secretKey) void navigate(RouteUrls.Onboarding);

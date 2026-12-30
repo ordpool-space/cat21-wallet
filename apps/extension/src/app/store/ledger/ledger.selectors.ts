@@ -23,7 +23,7 @@ const selectNumberOfLedgerStacksKeysPersisted = createSelector(
   stacksKeychains => sumNumbers([stacksKeychains.length])
 );
 
-const selectHasLedgerKeys = createSelector(selectNumberOfLedgerKeysPersisted, numOfKeys =>
+export const selectHasLedgerKeys = createSelector(selectNumberOfLedgerKeysPersisted, numOfKeys =>
   numOfKeys.isGreaterThan(0)
 );
 

@@ -11,7 +11,7 @@ import { ReceivedIcon } from '../../icons/activity/received-icon.web';
 import { SentIcon } from '../../icons/activity/sent-icon.web';
 import { SwapIcon } from '../../icons/activity/swap-icon.web';
 import { AssetAvatarIcon } from './asset-avatar-icon.web';
-import { getAvatarUrl } from './avatar.shared';
+import { getAvatarFallbackText, getAvatarUrl } from './avatar.shared';
 import { Avatar } from './avatar.web';
 import type { AssetForAvatar } from './types.shared';
 
@@ -88,5 +88,15 @@ export function ActivityAvatarIcon({ activity }: ActivityAvatarIconProps) {
     return <AssetAvatarIcon asset={activity.asset} indicator={indicator} />;
   }
 
+  /* HACK -- Cat21: no remote avatar (avatar.shared.ts); the fallback text shows instead.
   return <Avatar image={getAvatarUrl(activity.key)} indicator={indicator} size="xl" />;
+  */
+  return (
+    <Avatar
+      image={getAvatarUrl(activity.key)}
+      fallback={getAvatarFallbackText(activity.key)}
+      indicator={indicator}
+      size="xl"
+    />
+  );
 }

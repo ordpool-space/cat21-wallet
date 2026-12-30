@@ -83,7 +83,9 @@ function Display({ formatter: customFormatter, ...spanProps }: DisplayProps) {
     <styled.span
       flex={1}
       px="space.05"
-      fontFamily="MarchePro-Super"
+      // HACK -- Cat21: text uses the font of the system.
+      fontFamily="system-ui, sans-serif"
+      fontWeight={700}
       fontSize="18px"
       lineHeight="24px"
       textAlign="center"

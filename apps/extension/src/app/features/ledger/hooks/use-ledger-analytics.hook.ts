@@ -2,14 +2,13 @@ import { useMemo } from 'react';
 
 import { analytics } from '@shared/utils/analytics';
 
+/* HACK -- Cat21: a Ledger signs no Stacks transaction here. */
+
 export function useLedgerAnalytics() {
   return useMemo(
     () => ({
       trackDeviceVersionInfo(info: object) {
         analytics.track('ledger_app_version_info', { info });
-      },
-      transactionSignedOnLedgerSuccessfully() {
-        analytics.track('ledger_transaction_signed_approved');
       },
       transactionSignedOnLedgerRejected() {
         analytics.track('ledger_transaction_signed_rejected');

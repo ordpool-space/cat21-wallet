@@ -17,12 +17,24 @@ export function UnsupportedBrowserLayout() {
       <LedgerWrapper image={<UnsupportedBrowserImg />}>
         <LedgerTitle mb="space.03">Your browser isn't supported</LedgerTitle>
         <styled.span textStyle="label.03" color="ink.text-subdued">
-          {'To connect your Ledger with Leather try '}
-          <Link textDecoration="underline" href="https://www.google.com/chrome/">
+          {/* HACK -- Cat21: "this wallet", where upstream names itself. */}
+          {'To connect your Ledger with this wallet try '}
+          {/* HACK -- Cat21: each link opens a tab of its own, outside the wallet. */}
+          <Link
+            textDecoration="underline"
+            href="https://www.google.com/chrome/"
+            target="_blank"
+            rel="noreferrer"
+          >
             Chrome
           </Link>
           {' or '}
-          <Link textDecoration="underline" href="https://brave.com/download/">
+          <Link
+            textDecoration="underline"
+            href="https://brave.com/download/"
+            target="_blank"
+            rel="noreferrer"
+          >
             Brave
           </Link>
           .

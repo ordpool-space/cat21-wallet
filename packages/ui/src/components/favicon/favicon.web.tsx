@@ -1,10 +1,14 @@
+/* HACK -- Cat21: no favicon service. Google's favicon endpoint would learn
+   which site the user connects to; the approval screens name the site as text.
 import { useState } from 'react';
+*/
 
 interface FaviconProps {
   origin: string;
   size?: 16 | 32 | 64;
 }
 
+/* HACK -- Cat21: no favicon service (see above).
 export function Favicon({ origin, size = 16 }: FaviconProps) {
   const [hasError, setHasError] = useState(false);
 
@@ -27,4 +31,8 @@ function getPixelRatio(): number {
   }
 
   return window.devicePixelRatio;
+}
+*/
+export function Favicon(_props: FaviconProps) {
+  return null;
 }

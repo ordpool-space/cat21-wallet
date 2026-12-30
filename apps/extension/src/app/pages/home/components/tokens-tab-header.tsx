@@ -1,20 +1,16 @@
-import { useNavigate } from 'react-router';
-
 import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { Box, Flex, styled } from 'leather-styles/jsx';
 
-import {
-  Flag,
-  IconButton,
-  InfoCircleIcon,
-  SettingsSliderIcon,
-  SkeletonLoader,
-} from '@leather.io/ui';
-
-import { RouteUrls } from '@shared/route-urls';
+import { Flag, InfoCircleIcon, SkeletonLoader } from '@leather.io/ui';
 
 import { formatCurrency } from '@app/common/currency-formatter';
+import {
+  BalanceNotKnownLine,
+  failedReadReason,
+  uncheckedCoinsReason,
+} from '@app/components/balance/balance-not-known-line';
 import { emptyAmountPlaceholder } from '@app/components/balance/constants';
+import { DollarsLine } from '@app/components/balance/dollars-line';
 import { PrivateTextLayout } from '@app/components/privacy/private-text.layout';
 import { BasicTooltip } from '@app/ui/components/tooltip/basic-tooltip';
 
@@ -23,8 +19,66 @@ import { useHomePageState } from '../use-home-page-state';
 const availableBalanceTooltipLabel =
   'The amount of tokens available to send, excluding any locked amounts.';
 
+/* HACK -- Cat21: the available balance in the states it can be in. A failed
+   read and a coin the cat probe could not check each say so, with why and
+   "Try again"; none of them shows an amount. */
+function AvailableBalanceValue() {
+  const { availableBalance, balanceRetry, isPrivateMode, togglePrivateMode } = useHomePageState();
+  if (availableBalance.state === 'error') {
+    return (
+      <BalanceNotKnownLine
+        label="Balance unknown"
+        reason={failedReadReason(availableBalance.errorMessage)}
+        isRetrying={balanceRetry.isRetrying}
+        onRetry={balanceRetry.retry}
+        labelTextStyle="heading.05"
+        testIdPrefix={HomePageSelectors.AvailableBalance}
+      />
+    );
+  }
+  if (availableBalance.state === 'success' && availableBalance.value.state === 'unchecked') {
+    return (
+      <BalanceNotKnownLine
+        label="Unknown"
+        reason={uncheckedCoinsReason(
+          availableBalance.value.uncheckedCount,
+          availableBalance.value.causes
+        )}
+        isRetrying={balanceRetry.isRetrying}
+        onRetry={balanceRetry.retry}
+        labelTextStyle="heading.05"
+        testIdPrefix={HomePageSelectors.AvailableBalance}
+      />
+    );
+  }
+  const known =
+    availableBalance.state === 'success' && availableBalance.value.state === 'known'
+      ? availableBalance.value.value
+      : null;
+  return (
+    <SkeletonLoader width="150px" height="48px" isLoading={availableBalance.state === 'loading'}>
+      <styled.h2 textStyle="heading.05" data-testid={HomePageSelectors.AvailableBalance}>
+        <PrivateTextLayout
+          isPrivate={isPrivateMode}
+          onShowValue={togglePrivateMode}
+          display="inline-block"
+        >
+          {known ? formatCurrency(known.btc) : emptyAmountPlaceholder}
+        </PrivateTextLayout>
+      </styled.h2>
+      <DollarsLine testId={HomePageSelectors.AvailableBalanceDollars}>
+        {known?.quote && (
+          <PrivateTextLayout isPrivate={isPrivateMode}>
+            {formatCurrency(known.quote)}
+          </PrivateTextLayout>
+        )}
+      </DollarsLine>
+    </SkeletonLoader>
+  );
+}
+
 export function TokensTabHeader() {
-  const navigate = useNavigate();
+  /* HACK -- Cat21: the value says its own state (`AvailableBalanceValue`). Upstream:
   const { availableBalance, isPrivateMode, togglePrivateMode } = useHomePageState();
 
   const isLoadingBalance = availableBalance.state === 'loading';
@@ -32,6 +86,7 @@ export function TokensTabHeader() {
     availableBalance.state !== 'success'
       ? emptyAmountPlaceholder
       : formatCurrency(availableBalance.value);
+  */
 
   return (
     <Flex justifyContent="space-between" alignItems="flex-start">
@@ -46,6 +101,7 @@ export function TokensTabHeader() {
           </Flag>
         </BasicTooltip>
         <Box pt="space.01">
+          {/* HACK -- Cat21: Upstream:
           <SkeletonLoader width="150px" height="28px" isLoading={isLoadingBalance}>
             <styled.h2 textStyle="heading.05" data-testid={HomePageSelectors.AvailableBalance}>
               <PrivateTextLayout
@@ -57,15 +113,10 @@ export function TokensTabHeader() {
               </PrivateTextLayout>
             </styled.h2>
           </SkeletonLoader>
+          */}
+          <AvailableBalanceValue />
         </Box>
       </Box>
-      <IconButton
-        data-testid={HomePageSelectors.ManageTokensBtn}
-        icon={<SettingsSliderIcon variant="small" />}
-        onClick={() => navigate(RouteUrls.ManageTokens)}
-        width="40px"
-        height="40px"
-      />
     </Flex>
   );
 }

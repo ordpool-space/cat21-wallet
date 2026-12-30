@@ -11,6 +11,8 @@ import { useStacksAccounts } from '@app/store/accounts/blockchain/stacks/stacks-
 import { VirtuosoWrapperSheet } from '@app/ui/components/virtuoso-wrapper-sheet';
 
 import { AccountListItem } from './account-list-item';
+/* HACK -- Cat21: why the active account's amount is not known, above the list. */
+import { ActiveAccountSendBalanceNotice } from './active-account-send-balance';
 
 export function RecipientAccountsSheet() {
   const stacksAccounts = useStacksAccounts();
@@ -31,6 +33,9 @@ export function RecipientAccountsSheet() {
       onClose={onGoBack}
       wrapChildren={false}
     >
+      {/* HACK -- Cat21: the active account's reason and "Try again", outside
+          the pressable rows. */}
+      <ActiveAccountSendBalanceNotice />
       <VirtuosoWrapperSheet>
         <Virtuoso
           itemContent={index => {

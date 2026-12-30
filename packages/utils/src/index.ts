@@ -10,15 +10,20 @@ export * from './accounts/account-addresses';
 export * from './assets/sort-assets';
 export * from './assets/asset-display-name';
 export * from './assets/balance-helpers';
-export * from './assets/inscription-helpers';
 export * from './assets/asset-id';
 export * from './assets/sip10-name-overrides';
+/* HACK -- Cat21: cat21-helpers per ADR-12. Content-type / mime classification
+ * and Cat21Asset construction. Replaces upstream's removed inscription-helpers. */
+export * from './assets/cat21-helpers';
 export * from './truncate-middle';
 export * from './time';
 export * from './market-data';
 export * from './currency-formatter/currency-formatter';
 export * from './flatten-object';
 export * from './special-char';
+/* HACK -- Cat21: the one limiter of the Esplora address lookups, shared by the
+ * services' address scan and the restore lookup of `@leather.io/query`. */
+export * from './sliding-window-limiter';
 
 export { spamFilter } from './spam-filter/spam-filter';
 export { extractPhraseFromString } from './extract-phrase-from-string/extract-phrase-from-string';
@@ -134,12 +139,6 @@ export function createNullArrayOfLength(length: number) {
   return new Array(length).fill(null);
 }
 
-export function safelyFormatHexTxid(id: string) {
-  const prefix = '0x';
-  if (id.startsWith(prefix)) return id;
-  return prefix + id;
-}
-
 function kebabCase(str: string) {
   return str.replace(KEBAB_REGEX, match => '-' + match.toLowerCase());
 }
@@ -222,10 +221,6 @@ export function capitalize(val: string) {
 
 export function uniqueArray<T>(arr: T[]) {
   return Array.from(new Set(arr));
-}
-
-export function removeTrailingNullCharacters(s: string) {
-  return s.replace(/\0*$/g, '');
 }
 
 export function isNumberOrNumberList(value: unknown): value is number | number[] {

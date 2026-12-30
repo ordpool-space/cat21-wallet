@@ -19,11 +19,11 @@ export const querySettingsDepsRegistry = {
   'token-analytics-service--get-distribution-by-asset-id': ['network'],
   // balances
   'btc-balances-service--get-btc-account-balance': ['currency', 'network'],
+  // HACK -- Cat21: the BTC-only balance reads no price, so no currency.
+  'btc-balances-service--get-btc-account-balance-without-quote': ['network'],
   'btc-balances-service--get-btc-aggregate-balance': ['currency', 'network'],
   'stx-balances-service--get-stx-account-balance': ['currency', 'network'],
   'stx-balances-service--get-stx-aggregate-balance': ['currency', 'network'],
-  'stx-balances-service--get-stx-address-balance': ['currency', 'network'],
-  'sip10-balances-service--get-sip10-balance-by-asset-id': ['currency', 'network'],
   'sip10-balances-service--get-sip10-address-balance': ['currency', 'network', 'assetVisibility'],
   'sip10-balances-service--get-sip10-account-balance': ['currency', 'network', 'assetVisibility'],
   'account-balances-service--get-total-balance': ['currency', 'network', 'assetVisibility'],
@@ -51,7 +51,7 @@ export const querySettingsDepsRegistry = {
   // asset list
   'asset-list-service--get-asset-list': ['currency', 'network', 'assetVisibility'],
   // fees
-  'leather-api--bitcoin-fee-rates': ['network'],
+  /* HACK -- Cat21: the fee rates come from OrdpoolFeeRatesClient, not the Leather API. */
+  'ordpool-fee-rates--bitcoin-fee-rates': ['network'],
   'bitcoin-transaction-fees-service--get-bitcoin-transaction-fees': ['network'],
-  'stacks-transaction-fees-service--get-stacks-transaction-fees': ['network'],
 } as const satisfies Record<string, readonly QuerySettingsDep[]>;

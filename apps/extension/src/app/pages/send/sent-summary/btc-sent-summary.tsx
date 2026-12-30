@@ -15,6 +15,9 @@ import {
 import { Card, Content, Page, SummaryFooter } from '@app/components/layout';
 import { PageHeader } from '@app/features/container/headers/page.header';
 import { useToast } from '@app/features/toasts/use-toast';
+// HACK -- Cat21: see its use below.
+import { useSendOutcome } from '@app/routes/hooks/use-send-outcome';
+import { LateResult } from '@app/routes/late-result';
 
 import { TxDone } from '../send-crypto-asset-form/components/tx-done';
 
@@ -28,17 +31,21 @@ export function BtcSentSummary() {
     txValue,
     txFiatValue,
     txFiatValueSymbol,
-    symbol,
+    // HACK -- Cat21: the amount has its unit. Upstream: symbol,
     txLink,
     arrivesIn,
     sendingValue,
     recipient,
     totalSpend,
-    feeRowValue,
+    // HACK -- Cat21: what the transaction pays. Upstream: feeRowValue,
+    fee,
   } = state;
 
   const { onCopy } = useClipboard(txId);
   const { handleOpenBitcoinTxLink: handleOpenTxLink } = useBitcoinExplorerLink();
+
+  // HACK -- Cat21: the send was over once its own page was gone.
+  if (useSendOutcome().outcome === 'late') return <LateResult />;
 
   function onClickLink() {
     analytics.track('view_transaction_confirmation', { symbol: 'BTC' });
@@ -66,17 +73,22 @@ export function BtcSentSummary() {
               fiatSymbol={txFiatValueSymbol}
               fiatValue={txFiatValue}
               px="space.05"
-              symbol={symbol}
+              // HACK -- Cat21: upstream: symbol={symbol}
               value={txValue}
             />
 
             <Stack pb="space.06" px="space.06" width="100%">
               <InfoCardRow title="To" value={<FormAddressDisplayer address={recipient} />} />
               <InfoCardSeparator />
+              {/* HACK -- Cat21: an amount that does not fit beside its label stands below it, and
+              the fee is the amount paid. Upstream:
               <InfoCardRow title="Total spend" value={totalSpend} />
 
               <InfoCardRow title="Sending" value={sendingValue} />
-              <InfoCardRow title="Fee" value={feeRowValue} />
+              <InfoCardRow title="Fee" value={feeRowValue} /> */}
+              <InfoCardRow title="Total spend" isValueBelowWhenWide value={totalSpend} />
+              <InfoCardRow title="Sending" isValueBelowWhenWide value={sendingValue} />
+              <InfoCardRow title="Fee" isValueBelowWhenWide value={fee} />
               {arrivesIn && <InfoCardRow title="Arrives in" value={arrivesIn} />}
             </Stack>
           </Card>

@@ -9,9 +9,26 @@ export const RpcErrorMessage = {
   UndefinedTransaction: 'Error generating unsigned transaction',
   UnsignedTransaction: 'Error signing transaction',
   BroadcastError: 'Error broadcasting transaction',
+  DisallowedSighash:
+    'Request rejected: an input to sign uses a sighash type not covered by allowedSighash',
+  /* HACK -- Cat21: the wallet's own answers to signPsbt and sendTransfer. None says which
+   * coin, asset or address was the reason; the person reads that in the window. */
+  RefusedByWallet: 'The wallet returned no signature for this request.',
+  ClosedBeforeSigning:
+    'The wallet window was closed before the transaction was signed. Nothing was signed.',
+  NotSent: 'The transaction was not sent.',
+  ClosedBeforeSending:
+    'The wallet window was closed before the transaction was sent. The transaction was not sent.',
+  ClosedWhileSending:
+    'The wallet window was closed while the transaction was being sent. It is not known whether it was sent.',
+  WindowNotOpened: 'The wallet window could not be opened.',
+  SendingOutcomeUnknown: 'It is not known whether the transaction was sent.',
 } as const;
 
-export const accountSchema = z.number().int();
+// HACK -- Cat21: an account index is a position in the wallet, never below 0.
+// Upstream:
+// export const accountSchema = z.number().int();
+export const accountSchema = z.number().int().nonnegative();
 
 export function validateRpcParams(obj: unknown, validator: z.ZodSchema) {
   try {

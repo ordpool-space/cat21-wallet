@@ -4,6 +4,7 @@ import { Box, styled } from 'leather-styles/jsx';
 
 import { isFunction, isString } from '@leather.io/utils';
 
+import { isWebAddress } from '../../../utils/is-web-address.shared';
 import { Favicon } from '../../favicon/favicon.web';
 import { Flag } from '../../flag/flag.web';
 import { ApproverHeaderAnimation } from '../animations/approver-animation.web';
@@ -52,6 +53,16 @@ function RequesterInfo({ onPressRequestedByLink }: RequesterInfoProps) {
   const { requester, hostname } = useApproverContext();
 
   if (!requester) return null;
+
+  // HACK -- Cat21: a requester that is no http or https address is no link, it
+  // is shown as it is.
+  if (!isWebAddress(requester)) {
+    return (
+      <styled.p mt="space.02" textStyle="label.03" overflowWrap="anywhere">
+        Requested by <styled.span>{requester}</styled.span>
+      </styled.p>
+    );
+  }
 
   return (
     <Flag

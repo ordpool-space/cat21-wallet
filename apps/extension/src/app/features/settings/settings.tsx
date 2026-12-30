@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { css } from 'leather-styles/css';
@@ -20,11 +20,12 @@ import { RouteUrls } from '@shared/route-urls';
 import { analytics } from '@shared/utils/analytics';
 
 import { useHasKeys } from '@app/common/hooks/auth/use-has-keys';
-import { useKeyActions } from '@app/common/hooks/use-key-actions';
 import { useModifierKey } from '@app/common/hooks/use-modifier-key';
 import { useWalletType } from '@app/common/use-wallet-type';
 import { Divider } from '@app/components/layout/divider';
 import { SignOut } from '@app/features/settings/sign-out/sign-out-confirm';
+// HACK -- Cat21: see its use below.
+import { useLock } from '@app/routes/hooks/use-lock';
 import { useHasActiveInMemoryWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
 import { useTogglePrivateMode } from '@app/store/settings/settings.actions';
 import { useIsPrivateMode } from '@app/store/settings/settings.selectors';
@@ -39,7 +40,8 @@ export function Settings({ canLockWallet = true }: SettingsProps) {
 
   const { hasKeys } = useHasKeys();
 
-  const { lockWallet } = useKeyActions();
+  // HACK -- Cat21: see `use-lock.ts`.
+  const lock = useLock();
 
   const navigate = useNavigate();
 
@@ -47,8 +49,6 @@ export function Settings({ canLockWallet = true }: SettingsProps) {
 
   const isPrivateMode = useIsPrivateMode();
   const togglePrivateMode = useTogglePrivateMode();
-
-  const location = useLocation();
 
   const { isPressed: showAdvancedMenuOptions } = useModifierKey('alt', 120);
   const showLockWalletItem = canLockWallet && hasKeys && walletType === 'software';
@@ -96,9 +96,12 @@ export function Settings({ canLockWallet = true }: SettingsProps) {
     <DropdownMenu.Item
       onSelect={() => {
         analytics.track('lock_session');
+        /* HACK -- Cat21: the password page takes the place of the open one. Upstream:
         void lockWallet({
           afterLock: () => navigate(RouteUrls.Unlock, { state: { from: location.pathname } }),
         });
+        */
+        void lock();
       }}
       data-testid={SettingsSelectors.LockListItem}
     >

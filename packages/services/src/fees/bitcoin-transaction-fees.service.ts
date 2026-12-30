@@ -4,16 +4,24 @@ import { CoinSelectionRecipient } from '@leather.io/bitcoin';
 import { type BitcoinTransactionFees } from '@leather.io/models';
 
 import { BitcoinCoinSelectionService } from '../coin-selection/bitcoin-coin-selection.service';
-import { LeatherApiClient } from '../infrastructure/api/leather/leather-api.client';
+/* HACK -- Cat21: the fee rates come from `OrdpoolFeeRatesClient` (ordpool on mainnet,
+ * the public test APIs elsewhere); no request goes to the Leather API. */
+import { OrdpoolFeeRatesClient } from '../infrastructure/api/ordpool/ordpool-fee-rates.client';
+import type { PreciseFeeRates } from '../infrastructure/api/ordpool/precise-fee-rates';
 import { AccountRequest } from '../types';
 import { createBitcoinTransactionFeeQuote } from './bitcoin-transaction-fees.utils';
 
 @injectable()
 export class BitcoinTransactionFeesService {
   constructor(
-    private readonly leatherApiClient: LeatherApiClient,
+    private readonly feeRatesClient: OrdpoolFeeRatesClient,
     private readonly coinSelectionService: BitcoinCoinSelectionService
   ) {}
+
+  /* HACK -- Cat21: the rate of each tier alone, for a caller that has no transaction yet. */
+  async getBitcoinFeeRates(signal?: AbortSignal): Promise<PreciseFeeRates> {
+    return this.feeRatesClient.fetchBitcoinFeeRates({ signal });
+  }
 
   async getBitcoinTransactionFees(
     account: AccountRequest,
@@ -21,7 +29,7 @@ export class BitcoinTransactionFeesService {
     isMaxSpend = false,
     signal?: AbortSignal
   ): Promise<BitcoinTransactionFees> {
-    const feeRates = await this.leatherApiClient.fetchBitcoinFeeRates({ signal });
+    const feeRates = await this.feeRatesClient.fetchBitcoinFeeRates({ signal });
 
     const [
       { fee: lowFee, estimatedTxSize: lowTxVBytes },

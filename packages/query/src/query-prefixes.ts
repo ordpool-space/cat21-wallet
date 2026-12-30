@@ -1,3 +1,5 @@
+/* HACK -- Cat21: raw transactions, fungible tokens, names and the state of a node have no query,
+   so no prefix. */
 /**
  * These values are used as the first item in some query keys, allowing the
  * queries they are used in to be read from any part of the app.
@@ -10,23 +12,15 @@ export enum BitcoinQueryPrefixes {
 export enum StacksQueryPrefixes {
   GetNftMetadata = 'get-nft-metadata',
   GetNftHoldings = 'get-nft-holdings',
-  GetFtMetadata = 'get-ft-metadata',
-  GetRawTransactionById = 'get-raw-transaction-by-id',
   GetTransactionById = 'get-transaction-by-id',
   GetAccountTxsWithTransfers = 'get-account-txs-with-transfers',
   GetAccountNonces = 'get-account-nonces',
-  GetNetworkStatus = 'get-network-status',
   GetAddressMempoolTransactions = 'get-address-mempool-transactions',
   GetNetworkBlockTime = 'get-network-block-time',
   PostFeeTransaction = 'post-fee-transaction',
   GetContractInterface = 'get-contract-interface',
   GetStxAddressBalance = 'get-stx-address-balance',
   GetSip10AddressBalances = 'get-sip10-address-balances',
-}
-
-export enum BnsV2QueryPrefixes {
-  GetBnsNamesByAddress = 'get-bns-names-by-address',
-  GetBnsV2ZoneFileData = 'get-bns-v2-zone-file-data',
 }
 
 export enum StackingQueryPrefixes {

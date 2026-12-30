@@ -1,6 +1,6 @@
 import type { Money } from '@leather.io/models';
 
-import type { SwapAsset } from '@app/query/common/alex-sdk/alex-sdk.hooks';
+/* HACK -- Cat21: a send form has the values of a bitcoin send only, and no name of a recipient. */
 
 export interface BitcoinSendFormValues {
   amount: number | string;
@@ -9,39 +9,10 @@ export interface BitcoinSendFormValues {
   feeType: string;
   memo: string;
   recipient: string;
-  recipientBnsName: string;
   symbol: string;
-}
-
-// TODO: Remove assetId and optional symbol with legacy send form
-export interface StacksSendFormValues {
-  amount: number | string;
-  assetId?: string;
-  fee: number | string;
-  feeCurrency: string;
-  feeType: string;
-  memo: string;
-  nonce?: number | string;
-  recipient: string;
-  recipientBnsName: string;
-  symbol?: string;
-}
-
-export interface StacksTransactionFormValues {
-  fee: number | string;
-  feeCurrency: string;
-  feeType: string;
-  nonce?: number | string;
 }
 
 export interface TransferRecipient {
   address: string;
   amount: Money;
-}
-
-export interface SwapFormValues extends StacksTransactionFormValues {
-  swapAmountBase: string;
-  swapAmountQuote: string;
-  swapAssetBase?: SwapAsset;
-  swapAssetQuote?: SwapAsset;
 }

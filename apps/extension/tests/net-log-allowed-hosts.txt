@@ -1,0 +1,18 @@
+# The hosts the wallet tries during the e2e lanes, read by the SDK's
+# check-net-log.mjs (--allow). Loopback is always allowed. Every request to
+# these hosts is answered by a Playwright route or fails in the browser
+# (host-resolver rules, tests/fixtures/live-net-stubs.ts); allowed means tried
+# and caught, never reached. One host per line, the comment above it says why
+# it is tried and names its row in the table: "<why>: walletServers, <file>:<line>."
+
+# The mainnet BTC price, fee rates and bitcoin API (REST, broadcast): walletServers, packages/models/src/network/wallet-servers.ts:71.
+api.ordpool.space
+
+# CAT-21 orderbook, our host (asks and bids): walletServers, packages/models/src/network/wallet-servers.ts:75.
+backend2.cat21.space
+
+# cat21-ord, the cat index: walletServers, packages/models/src/network/wallet-servers.ts:74.
+ord.cat21.space
+
+# The full ord for the funding-coin content scan: walletServers, packages/models/src/network/wallet-servers.ts:73.
+ord.ordpool.space

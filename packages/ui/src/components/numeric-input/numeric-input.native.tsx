@@ -77,7 +77,9 @@ function Display({ formatter: customFormatter, ...textProps }: DisplayProps) {
   return (
     <Text
       px="5"
-      fontFamily="MarchePro-Super"
+      // HACK -- Cat21: text uses the font of the system.
+      fontFamily="System"
+      fontWeight="700"
       fontSize={18}
       lineHeight={24}
       textAlign="center"

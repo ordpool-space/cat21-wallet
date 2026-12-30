@@ -1,6 +1,6 @@
 {
   "name": "@leather.io/ui",
-  "version": "1.111.5",
+  "version": "1.111.6",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -32,7 +32,7 @@
     "@rnx-kit/metro-resolver-symlinks": "0.2.3",
     "@shopify/flash-list": "2.0.2",
     "@shopify/restyle": "2.4.2",
-    "dompurify": "3.2.4",
+    "dompurify": "3.5.0",
     "expo": "54.0.32",
     "expo-blur": "15.0.8",
     "expo-haptics": "15.0.8",

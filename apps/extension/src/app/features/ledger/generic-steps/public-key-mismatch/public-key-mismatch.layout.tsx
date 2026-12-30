@@ -20,7 +20,8 @@ export function PublicKeyMismatchLayout({ onClose, onTryAgain }: PublicKeyMismat
         Public key does not match
       </styled.span>
       <styled.span mt="space.03" lineHeight="24px" textStyle="caption.01">
-        Ensure you're using the same Ledger you used when setting up Leather
+        {/* HACK -- Cat21: "this wallet", where upstream names itself. */}
+        Ensure you're using the same Ledger you used when setting up this wallet
       </styled.span>
       <Flex mt="space.04">
         <Button variant="outline" mr="space.03" onClick={onClose}>

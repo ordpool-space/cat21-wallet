@@ -4,7 +4,8 @@ import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { createTestSelector } from '@tests/utils';
 
-import { delay } from '@leather.io/utils';
+// HACK -- Cat21: names the entry in the sheet of "Transfer".
+import { sendAndReceiveTexts } from '@shared/send-and-receive-texts';
 
 export class HomePage {
   readonly page: Page;
@@ -12,17 +13,13 @@ export class HomePage {
   readonly headerActionButton: Locator;
   readonly receiveButton: Locator;
   readonly sendButton: Locator;
-  readonly swapButton: Locator;
   readonly settingsButton: Locator;
   readonly signOutConfirmHasBackupCheckbox: Locator;
   readonly signOutConfirmPasswordDisable: Locator;
   readonly signOutDeleteWalletBtn: Locator;
   readonly signOutSettingsListItem: Locator;
   readonly lockSettingsListItem: Locator;
-  readonly fundAccountBtn: Locator;
-  readonly manageTokensBtn: Locator;
   readonly assetList: Locator;
-  readonly manageTokensAssetsList: Locator;
 
   $signOutConfirmHasBackupCheckbox = createTestSelector(
     SettingsSelectors.SignOutConfirmHasBackupCheckbox
@@ -38,7 +35,6 @@ export class HomePage {
     this.headerActionButton = page.getByTestId(SharedComponentsSelectors.HeaderBackBtn);
     this.receiveButton = page.getByTestId(HomePageSelectors.ReceiveCryptoAssetBtn);
     this.sendButton = page.getByTestId(HomePageSelectors.SendCryptoAssetBtn);
-    this.swapButton = page.getByTestId(HomePageSelectors.SwapBtn);
     this.settingsButton = page.getByTestId(SettingsSelectors.SettingsMenuBtn);
     this.signOutConfirmHasBackupCheckbox = page.getByTestId(
       SettingsSelectors.SignOutConfirmHasBackupCheckbox
@@ -51,15 +47,22 @@ export class HomePage {
     );
     this.signOutSettingsListItem = page.getByTestId(SettingsSelectors.SignOutListItem);
     this.lockSettingsListItem = page.getByTestId(SettingsSelectors.LockListItem);
-    this.fundAccountBtn = page.getByTestId(HomePageSelectors.FundAccountBtn);
-    this.manageTokensBtn = page.getByTestId(HomePageSelectors.ManageTokensBtn);
     this.assetList = page.getByTestId(HomePageSelectors.AssetList);
-    this.manageTokensAssetsList = page.getByTestId(HomePageSelectors.ManageTokensAssetsList);
   }
 
   async goToReceiveDialog() {
     await this.page.getByTestId(HomePageSelectors.ReceiveCryptoAssetBtn).click();
     await this.page.waitForSelector('[data-state="open"]');
+  }
+
+  // HACK -- Cat21: a narrow Home has one button, "Transfer", and its sheet leads to sending.
+  async goToSendFromTransfer() {
+    await this.page.getByRole('button', { name: 'Transfer', exact: true }).click();
+    await this.page
+      .getByRole('dialog')
+      .getByRole('button')
+      .filter({ hasText: sendAndReceiveTexts.send })
+      .click();
   }
 
   // Open issue with Playwright's ability to copyToClipboard from legacy tests:
@@ -70,18 +73,6 @@ export class HomePage {
   async getReceiveNativeSegwitAddress() {
     await this.goToReceiveDialog();
     await this.page.getByTestId(HomePageSelectors.ReceiveBtcNativeSegwitQrCodeBtn).click();
-    const displayerAddress = await this.page
-      .getByTestId(SharedComponentsSelectors.AddressDisplayer)
-      .innerText();
-    return displayerAddress.replaceAll('\n', '');
-  }
-
-  async getReceiveStxAddress() {
-    await this.goToReceiveDialog();
-    // In Ledger mode, this element isn't visible, so clicking is conditional
-    const qrCodeBtn = this.page.getByTestId(HomePageSelectors.ReceiveStxQrCodeBtn);
-    await delay(1000);
-    if (await qrCodeBtn.isVisible()) await qrCodeBtn.click({ force: true });
     const displayerAddress = await this.page
       .getByTestId(SharedComponentsSelectors.AddressDisplayer)
       .innerText();
@@ -112,25 +103,11 @@ export class HomePage {
     await this.signOutDeleteWalletBtn.click();
   }
 
+  // HACK -- Cat21: a lock loads the page anew, and that load would end a navigation a
+  // spec begins right after the click. Upstream: await this.lockSettingsListItem.click();
   async lock() {
     await this.clickSettingsButton();
-    await this.lockSettingsListItem.click();
-  }
-
-  async goToFundChooseCurrencyPage() {
-    await this.fundAccountBtn.click();
-  }
-
-  async goToManageTokensPage() {
-    await this.manageTokensBtn.click();
-    await this.page.waitForSelector(`[data-testid="${HomePageSelectors.ManageTokensAssetsList}"]`, {
-      state: 'attached',
-    });
-  }
-
-  async goBackFromManageTokens() {
-    await this.headerActionButton.click();
-    await this.waitForHomePageReady();
+    await Promise.all([this.page.waitForEvent('load'), this.lockSettingsListItem.click()]);
   }
 
   async waitForHomePageReady() {

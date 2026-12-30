@@ -13,17 +13,17 @@ import { useCurrentAccountTaprootIndexZeroPayer } from '@app/store/accounts/bloc
 
 export interface PsbtOutput {
   address: string | null;
-  isMutable: boolean;
   toSign: boolean;
-  value: number;
+  // HACK -- Cat21: a bigint, which keeps every digit of the amount. Upstream:
+  // value: number;
+  value: bigint;
 }
 
 interface UseParsedOutputsArgs {
-  isPsbtMutable: boolean;
   outputs: TransactionOutput[];
   network: NetworkConfiguration;
 }
-export function useParsedOutputs({ isPsbtMutable, outputs, network }: UseParsedOutputsArgs) {
+export function useParsedOutputs({ outputs, network }: UseParsedOutputsArgs) {
   const bitcoinAddressNativeSegwit = useCurrentAccountNativeSegwitIndexZeroPayer().address;
   const { address: bitcoinAddressTaproot } = useCurrentAccountTaprootIndexZeroPayer();
   const bitcoinNetwork = getBtcSignerLibNetworkConfigByMode(network.chain.bitcoin.mode);
@@ -43,12 +43,12 @@ export function useParsedOutputs({ isPsbtMutable, outputs, network }: UseParsedO
 
           return {
             address: outputAddress,
-            isMutable: isPsbtMutable,
             toSign: isCurrentAddress,
-            value: Number(output.amount),
+            // HACK -- Cat21: every digit of the amount. Upstream: value: Number(output.amount),
+            value: output.amount ?? 0n,
           };
         })
         .filter(isDefined),
-    [bitcoinAddressNativeSegwit, bitcoinAddressTaproot, bitcoinNetwork, isPsbtMutable, outputs]
+    [bitcoinAddressNativeSegwit, bitcoinAddressTaproot, bitcoinNetwork, outputs]
   );
 }

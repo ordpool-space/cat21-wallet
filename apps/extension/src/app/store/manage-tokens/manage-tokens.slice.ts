@@ -1,10 +1,12 @@
 import { useSelector } from 'react-redux';
 
-import { PayloadAction, createEntityAdapter, createSelector, createSlice } from '@reduxjs/toolkit';
+import { createEntityAdapter, createSelector, createSlice } from '@reduxjs/toolkit';
 
 import { resetWallet } from '@leather.io/state';
 
 import type { RootState } from '..';
+
+/* HACK -- Cat21: stored token choices stay readable, no screen changes them. */
 
 interface TokenUserSetting {
   id: string;
@@ -17,12 +19,6 @@ export const manageTokensSlice = createSlice({
   name: 'manageTokens',
   initialState: manageTokensAdapter.getInitialState(),
   reducers: {
-    userTogglesTokenVisibility(state, action: PayloadAction<{ id: string; enabled: boolean }>) {
-      manageTokensAdapter.setOne(state, {
-        id: action.payload.id,
-        enabled: action.payload.enabled,
-      });
-    },
     removeAllTokens(state) {
       manageTokensAdapter.removeAll(state);
     },

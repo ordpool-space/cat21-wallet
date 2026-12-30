@@ -10,7 +10,10 @@ import { Link } from '@leather.io/ui';
 import type { BitcoinSendFormValues } from '@shared/models/form.model';
 
 import { useCalculateMaxBitcoinSpend } from '@app/common/hooks/balance/use-calculate-max-spend';
+/* HACK -- Cat21: the plain send's one source of coins. Upstream:
 import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
+*/
+import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 import { BasicTooltip } from '@app/ui/components/tooltip/basic-tooltip';
 
 import { useSendMax } from '../hooks/use-send-max';
@@ -30,8 +33,12 @@ export function BitcoinSendMaxButton({
 }: BitcoinSendMaxButtonProps) {
   const { setFieldValue, values } = useFormikContext<BitcoinSendFormValues>();
   const calcMaxSpend = useCalculateMaxBitcoinSpend();
+  /* HACK -- Cat21: the maximum over the coins a plain send may spend. Upstream:
   const { utxos } = useCurrentUtxos();
   const sendMaxCalculation = calcMaxSpend(values.recipient, utxos.available);
+  */
+  const { spendable } = usePlainSendCoins();
+  const sendMaxCalculation = calcMaxSpend(values.recipient, spendable);
   const sendMaxBalance = sendMaxCalculation.spendableBitcoin.toString();
   const sendMaxFee = sendMaxCalculation.spendAllFee.toString();
 

@@ -15,7 +15,6 @@ import {
   getBitcoinTxValue,
   isBitcoinTxInbound,
 } from '@app/common/transactions/bitcoin/utils';
-import { IncreaseFeeButton } from '@app/components/stacks-transaction-item/increase-fee-button';
 import { TransactionTitle } from '@app/components/transaction/transaction-title';
 import { useCurrentAccountNativeSegwitIndexZeroPayer } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 import { useCurrentAccountTaprootIndexZeroPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
@@ -24,6 +23,8 @@ import { useIsPrivateMode } from '@app/store/settings/settings.selectors';
 import { TransactionItemLayout } from '../transaction-item/transaction-item.layout';
 import { BitcoinTransactionIcon } from './bitcoin-transaction-icon';
 import { BitcoinTransactionStatus } from './bitcoin-transaction-status';
+// HACK -- Cat21: upstream keeps this button with the Stacks rows.
+import { IncreaseFeeButton } from './increase-fee-button';
 
 interface BitcoinTransactionItemProps {
   transaction: BitcoinTx;
@@ -52,7 +53,10 @@ export function BitcoinTransactionItem({ transaction }: BitcoinTransactionItemPr
   if (!transaction) return null;
 
   function onIncreaseFee() {
+    /* HACK -- Cat21: the dialog reads the transaction itself, by its id. Upstream:
     void navigate(RouteUrls.IncreaseBtcFee, { state: { btcTx: transaction } });
+    */
+    void navigate(RouteUrls.IncreaseBtcFee, { state: { txid: transaction.txid } });
   }
 
   function openTxLink() {

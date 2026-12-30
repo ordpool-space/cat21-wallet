@@ -36,7 +36,7 @@ export function ConnectLedgerBitcoin() {
 
   return (
     <Sheet isShowing header={<SheetHeader />} onClose={() => navigate('../')}>
-      <ConnectLedger connectBitcoin={onConnectBitcoin()} showInstructions />
+      <ConnectLedger connectBitcoin={onConnectBitcoin()} />
     </Sheet>
   );
 }

@@ -20,8 +20,17 @@ interface GeneralSettingsButtonProps {
   ['data-testid']?: string;
 }
 
+/* HACK -- Cat21: a button that leaves the wallet can say a sentence. Upstream:
 interface SimpleSettingsButtonProps extends GeneralSettingsButtonProps {
   variant: 'chevron' | 'external';
+}
+*/
+interface SimpleSettingsButtonProps extends GeneralSettingsButtonProps {
+  variant: 'chevron';
+}
+interface ExternalSettingsButtonProps extends GeneralSettingsButtonProps {
+  variant: 'external';
+  caption?: string;
 }
 interface SwitchSettingsButtonProps extends GeneralSettingsButtonProps {
   variant: 'switch';
@@ -35,7 +44,7 @@ export function SettingsButton({
   tooltipText,
 
   ...props
-}: SimpleSettingsButtonProps | SwitchSettingsButtonProps) {
+}: SimpleSettingsButtonProps | ExternalSettingsButtonProps | SwitchSettingsButtonProps) {
   const avatarIcon = icon ?? undefined;
   return (
     <button
@@ -102,6 +111,7 @@ export function SettingsButton({
           title={
             !tooltipText ? title : <TitleWithTooltip title={title} tooltipText={tooltipText} />
           }
+          caption={props.caption}
           buttons={<ExternalLinkIcon variant="small" />}
         />
       )}

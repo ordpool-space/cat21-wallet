@@ -21,7 +21,6 @@ export function ConnectLedgerSignTx() {
         />
       }
       onConnectLedger={signTransaction}
-      showInstructions={false}
     />
   );
 }

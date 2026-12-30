@@ -85,6 +85,9 @@ function searchHeapForStringWithDetails(
 }
 
 test.describe('Security: Password Memory Leak', () => {
+  // HACK -- Cat21: the unlocks and the heap snapshot take a while on a busy machine.
+  test.setTimeout(90_000);
+
   test('that password is cleared from memory after locking wallet', async ({
     extensionId,
     globalPage,

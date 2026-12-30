@@ -43,7 +43,13 @@ const request: AccountRequest = { account };
 
 describe(createAccountCollectiblesQueryKey.name, () => {
   it('creates deterministic keys from account identifiers', () => {
+    /* HACK -- Cat21: the key itself, no snapshot is versioned. Upstream:
     expect(createAccountCollectiblesQueryKey(request, settings)).toMatchSnapshot();
+    */
+    expect(createAccountCollectiblesQueryKey(request, settings)).toEqual([
+      'collectibles-service--get-account-collectibles',
+      { account },
+    ]);
   });
 });
 

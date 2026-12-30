@@ -3,6 +3,8 @@ import { forwardRef } from 'react';
 import { css } from 'leather-styles/css';
 import { HoverCard as RadixHoverCard } from 'radix-ui';
 
+import { closablePortal } from '../../utils/closable-portal.web';
+
 const hoverCardContentStyles = css({
   borderRadius: 'sm',
   padding: 'space.04',
@@ -51,7 +53,8 @@ Arrow.displayName = 'HoverCard.Arrow';
 
 export const HoverCard = {
   Root: RadixHoverCard.Root,
-  Portal: RadixHoverCard.Portal,
+  // HACK -- Cat21: closes with the page, see ClosedOverlays. Upstream: RadixHoverCard.Portal
+  Portal: closablePortal(RadixHoverCard.Portal),
   Trigger: RadixHoverCard.Trigger,
   Content,
   Arrow,

@@ -1,5 +1,7 @@
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { Flex, styled } from 'leather-styles/jsx';
+/* HACK -- Cat21: roundFeeRate for the rate shown. */
+import { roundFeeRate } from 'ordpool-sdk/core';
 
 interface FeesListItemProps {
   arrivesIn: string;
@@ -44,7 +46,14 @@ export function FeesListItem({
           textStyle="caption.01"
           data-testid={SharedComponentsSelectors.FeesListItemFeeValue}
         >
+          {/* HACK -- Cat21: the rate at most two decimals, rounded half up (SDK
+              `roundFeeRate`). Upstream:
           {`${feeFiatValue} | ${feeRate} sats/vB | ${feeAmount}`}
+          */}
+          {/* HACK -- Cat21: no fiat segment when no price is known. */}
+          {[feeFiatValue, `${roundFeeRate(feeRate)} sats/vB`, feeAmount]
+            .filter(part => part !== '')
+            .join(' | ')}
         </styled.span>
       </Flex>
     </styled.button>

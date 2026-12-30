@@ -2,7 +2,6 @@ import { Route } from 'react-router';
 
 import { RouteUrls } from '@shared/route-urls';
 
-import { RequestKeyOutdatedStacksAppWarning } from '../../flows/request-stacks-keys/steps/outdated-stacks-app-warning';
 import {
   CheckingAppVersion,
   ConnectLedgerError,
@@ -11,6 +10,8 @@ import {
   UnsupportedBrowserLayout,
 } from '../../generic-steps';
 import { ConnectLedgerRequestKeys } from './steps/connect-ledger-request-keys';
+
+/* HACK -- Cat21: no step asks to update the Stacks app. */
 
 interface LedgerRequestKeysRoutesProps {
   path: string;
@@ -25,10 +26,6 @@ export function ledgerRequestKeysRoutes({ path, component }: LedgerRequestKeysRo
       <Route path={RouteUrls.ConnectLedgerError} element={<ConnectLedgerError />} />
       <Route path={RouteUrls.ConnectLedgerSuccess} element={<ConnectLedgerSuccess />} />
       <Route path={RouteUrls.LedgerUnsupportedBrowser} element={<UnsupportedBrowserLayout />} />
-      <Route
-        path={RouteUrls.LedgerOutdatedAppWarning}
-        element={<RequestKeyOutdatedStacksAppWarning />}
-      />
     </Route>
   );
 }

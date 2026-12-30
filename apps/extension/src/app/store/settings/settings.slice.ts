@@ -18,7 +18,11 @@ const initialState: InitialState = {
   dismissedMessages: [],
   dismissedPromoIndexes: [],
   discardedInscriptions: [],
+  /* HACK -- Cat21: off until a person turns them on, so the transaction monitor names no address
+     to a server before that. Upstream:
   isNotificationsEnabled: true,
+  */
+  isNotificationsEnabled: false,
 };
 
 export const settingsSlice = createSlice({
@@ -34,13 +38,6 @@ export const settingsSlice = createSlice({
     },
     resetMessages(state) {
       state.dismissedMessages = [];
-    },
-    promoDismissed(state, action: PayloadAction<number>) {
-      if (!Array.isArray(state.dismissedPromoIndexes)) state.dismissedPromoIndexes = [];
-      state.dismissedPromoIndexes = [...state.dismissedPromoIndexes, action.payload];
-    },
-    resetPromoBanner(state) {
-      state.dismissedPromoIndexes = [];
     },
     togglePrivateMode(state) {
       state.isPrivateMode = !state.isPrivateMode;

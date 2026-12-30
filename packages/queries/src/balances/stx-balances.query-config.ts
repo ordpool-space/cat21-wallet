@@ -1,3 +1,4 @@
+/* HACK -- Cat21: no STX balance is read for a single address. */
 import type { QueryFunctionContext, UseQueryOptions } from '@tanstack/react-query';
 
 import {
@@ -49,23 +50,6 @@ export function createStxAggregateBalanceQueryConfig(
     queryKey: createStxAggregateBalanceQueryKey(requests, settings),
     queryFn: ({ signal }: QueryFunctionContext) =>
       getStxBalancesService().getStxAggregateBalance(requests, signal),
-    ...balanceQueryOptions,
-  } satisfies UseQueryOptions<QuotedStxBalance, Error>;
-}
-
-export function createStxAddressBalanceQueryKey(address: string, settings: UserSettings) {
-  return createServiceQueryKey(
-    'stx-balances-service--get-stx-address-balance',
-    [address],
-    settings
-  );
-}
-
-export function createStxAddressBalanceQueryConfig(address: string, settings: UserSettings) {
-  return {
-    queryKey: createStxAddressBalanceQueryKey(address, settings),
-    queryFn: ({ signal }: QueryFunctionContext) =>
-      getStxBalancesService().getStxAddressBalance(address, signal),
     ...balanceQueryOptions,
   } satisfies UseQueryOptions<QuotedStxBalance, Error>;
 }

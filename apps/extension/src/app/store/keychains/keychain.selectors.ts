@@ -6,6 +6,8 @@ import { keychainAdapter } from '@leather.io/state/keychains';
 
 import { RootState } from '..';
 
+/* HACK -- Cat21: no hook gives the descriptors of the Stacks keys. */
+
 function selectKeychainsSlice(state: RootState) {
   return state.keychains;
 }
@@ -26,14 +28,7 @@ export const selectStacksKeychains = createSelector([selectAllKeychains], keycha
   keychains.filter(keychain => keychain.chain === 'stacks')
 );
 
-const selectStacksKeychainDescriptors = createSelector([selectStacksKeychains], keychains =>
-  keychains.map(keychain => keychain.descriptor)
-);
-
+/** @knipignore -- HACK Cat21: consumer wiring lands later; retain export. */
 export function useBitcoinKeychainDescriptors() {
   return useSelector(selectBitcoinKeychainDescriptors);
-}
-
-export function useStacksKeychainDescriptors() {
-  return useSelector(selectStacksKeychainDescriptors);
 }

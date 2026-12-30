@@ -54,3 +54,5 @@ export {
   type UseAmountFieldProps,
   type CurrencySign,
 } from './hooks/use-amount-field/use-amount-field.web';
+// HACK -- Cat21: for a page that goes with everything drawn over it.
+export { ClosedOverlays, closablePortal } from './utils/closable-portal.web';

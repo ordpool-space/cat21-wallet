@@ -7,7 +7,11 @@ import { Dialog as RadixDialog, VisuallyHidden } from 'radix-ui';
 
 import { pxStringToNumber } from '@leather.io/utils';
 
+import { closablePortal } from '../../utils/closable-portal.web';
 import { SheetFooter } from './sheet-footer.web';
+
+/* HACK -- Cat21: closes with the page, see ClosedOverlays. Upstream: RadixDialog.Portal below. */
+const Portal = closablePortal(RadixDialog.Portal);
 
 type SheetVariant = 'dialog' | 'drawer';
 
@@ -69,7 +73,7 @@ export function Sheet({
 
   return (
     <RadixDialog.Root open={isShowing}>
-      <RadixDialog.Portal>
+      <Portal>
         <VisuallyHidden.Root>
           <RadixDialog.Title>{title ?? 'Dialog'}</RadixDialog.Title>
           <RadixDialog.Description>{description ?? 'Dialog description'}</RadixDialog.Description>
@@ -125,7 +129,7 @@ export function Sheet({
             {footer && <SheetFooter>{footer}</SheetFooter>}
           </RadixDialog.Content>
         </RadixDialog.Overlay>
-      </RadixDialog.Portal>
+      </Portal>
     </RadixDialog.Root>
   );
 }

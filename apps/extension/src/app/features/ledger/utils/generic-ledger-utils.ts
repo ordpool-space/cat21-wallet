@@ -8,13 +8,12 @@ import { delay } from '@leather.io/utils';
 
 import { RouteUrls } from '@shared/route-urls';
 
-import { safeAwait } from '@app/common/utils/safe-await';
-
 import { getStacksAppVersion } from './stacks-ledger-utils';
+
+/* HACK -- Cat21: nothing compares the version of the Stacks app, and no error is about it. */
 
 export enum LedgerConnectionErrors {
   AppNotOpen = 'AppNotOpen',
-  MasterkeyFingerprintNotSupported = 'MasterkeyFingerprintNotSupported',
   DeviceLocked = 'DeviceLocked',
 }
 
@@ -36,33 +35,6 @@ export interface BaseLedgerOperationContext {
 
 export function useLedgerResponseState() {
   return useState<LatestDeviceResponse>(null);
-}
-
-export type SemVerObject = Record<'major' | 'minor' | 'patch', number>;
-
-export function versionObjectToVersionString(version: SemVerObject) {
-  return [version.major, version.minor, version.patch].join('.');
-}
-
-export interface PrepareLedgerDeviceConnectionArgs {
-  setLoadingState(loadingState: boolean): void;
-  onError(error?: Error): void;
-}
-export function prepareLedgerDeviceForAppFn<T extends () => Promise<unknown>>(connectAppFn: T) {
-  return async (args: PrepareLedgerDeviceConnectionArgs) => {
-    const { setLoadingState, onError } = args;
-    setLoadingState(true);
-    const [error, app] = await safeAwait(connectAppFn());
-    await delay(1000);
-    setLoadingState(false);
-
-    if (error || !app) {
-      onError(error);
-      throw new Error('Unable to initiate Ledger app');
-    }
-
-    return app;
-  };
 }
 
 type TransportInstance = Awaited<ReturnType<typeof TransportWebUSB.create>>;

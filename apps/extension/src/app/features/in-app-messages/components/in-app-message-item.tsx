@@ -2,6 +2,8 @@ import { Box, Flex, styled } from 'leather-styles/jsx';
 
 import { CloseIcon } from '@leather.io/ui';
 
+import { isValidUrl } from '@shared/utils/urls';
+
 import { HiroMessage } from '@app/query/common/remote-config/remote-config.query';
 
 interface InAppMessageItemProps extends HiroMessage {
@@ -53,7 +55,14 @@ export function InAppMessageItem(props: InAppMessageItemProps) {
             lineHeight="inherit"
           >
             {text}
-            {learnMoreUrl && (
+            {/* HACK -- Cat21: an address that is not http or https is text, not a link.
+                Upstream: {learnMoreUrl && ( */}
+            {learnMoreUrl && !isValidUrl(learnMoreUrl) && (
+              <styled.span ml="space.01" overflowWrap="anywhere">
+                {learnMoreUrl}
+              </styled.span>
+            )}
+            {learnMoreUrl && isValidUrl(learnMoreUrl) && (
               <styled.a
                 textStyle="label.02"
                 textDecoration="underline"

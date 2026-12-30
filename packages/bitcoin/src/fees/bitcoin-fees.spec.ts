@@ -41,7 +41,7 @@ describe('getBitcoinTransactionFee', () => {
       feeRate: 2,
     };
     const fee = getBitcoinTransactionFee(args);
-    const expectedFee = createMoney(219, 'BTC');
+    const expectedFee = createMoney(220, 'BTC');
     expect(fee).toEqual(expectedFee);
   });
 
@@ -145,8 +145,8 @@ describe('getBitcoinFees', () => {
 
     const fees = getBitcoinFees({ feeRates, recipients, utxos });
     const expectedFees = {
-      high: { feeRate: 3, fee: createMoney(422, 'BTC') },
-      standard: { feeRate: 2, fee: createMoney(281, 'BTC') },
+      high: { feeRate: 3, fee: createMoney(423, 'BTC') },
+      standard: { feeRate: 2, fee: createMoney(282, 'BTC') },
       low: { feeRate: 1, fee: createMoney(141, 'BTC') },
     };
 

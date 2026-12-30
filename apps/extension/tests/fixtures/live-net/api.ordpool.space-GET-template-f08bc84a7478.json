@@ -1,0 +1,11 @@
+{
+  "match": "template",
+  "method": "GET",
+  "url": "https://api.ordpool.space/api/address/<btc-address>/txs",
+  "source": "curl of https://api.ordpool.space/api/address/bc1qgs6970w2qck8ghxjyh6794t9k94vhy0fwthlq7/txs (a random, never-used P2WPKH address; the answer for every address a fresh or unused derivation asks) from the maintainer's workstation, request header Origin: chrome-extension://nbooeiaddbkoiekkahgekialhahgpboe",
+  "capturedAt": "2026-12-19T18:41:52Z",
+  "status": 200,
+  "contentType": "application/json",
+  "bodyEncoding": "utf8",
+  "body": "[]"
+}

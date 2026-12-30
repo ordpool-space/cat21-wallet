@@ -1,25 +1,12 @@
 import type { Page } from '@playwright/test';
 
+/* HACK -- Cat21: no feature flag is switched on for a test. */
+
 const launchDarklyGoals = '**/sdk/goals/**';
 const launchDarklyEvalx = '**/sdk/evalx/**';
 const launchDarklyStream = '**/eval/**';
 
-const flagData = {
-  releaseOnramperBuy: {
-    flagVersion: 7,
-    trackEvents: false,
-    value: true,
-    variation: 0,
-    version: 8,
-  },
-  releaseTrendingTokens: {
-    flagVersion: 1,
-    trackEvents: false,
-    value: true,
-    variation: 0,
-    version: 1,
-  },
-};
+const flagData = {};
 
 export async function mockLaunchDarkly(page: Page) {
   await page.route(launchDarklyGoals, route =>

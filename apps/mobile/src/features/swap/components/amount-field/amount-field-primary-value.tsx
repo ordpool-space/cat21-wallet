@@ -42,7 +42,9 @@ export function PrimaryValue({ value, caret, animatedTextStyle }: PrimaryValuePr
       style={{ paddingRight: 2 }}
     >
       <AnimatedText
-        fontFamily="MarchePro-Super"
+        // HACK -- Cat21: text uses the font of the system.
+        fontFamily="System"
+        fontWeight="700"
         fontSize={baseFontSize}
         lineHeight={lineHeight}
         style={[textOpticalAlignmentStyle, animatedTextStyle]}

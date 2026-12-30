@@ -12,7 +12,8 @@ function isSoftwareWallet(walletType?: WalletType) {
 
 type WalletTypeMap<T> = Record<WalletType, T>;
 
-function whenWallet(walletType?: WalletType) {
+// HACK -- Cat21: also for a wallet the state does not hold, see `sign-out.tsx`.
+export function whenWallet(walletType?: WalletType) {
   return <T extends WalletTypeMap<unknown>>(walletTypeMap: T) => {
     if (isLedgerWallet(walletType)) return walletTypeMap.ledger as T['ledger'];
     if (isSoftwareWallet(walletType)) return walletTypeMap.software as T['software'];

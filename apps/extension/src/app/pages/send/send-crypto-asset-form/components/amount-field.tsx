@@ -7,6 +7,7 @@ import { Box, Flex, Stack, styled } from 'leather-styles/jsx';
 import { STX_DECIMALS, TOKEN_NAME_LENGTH } from '@leather.io/constants';
 import type { Money } from '@leather.io/models';
 
+import { asTyped } from '@app/common/as-typed';
 import { useShowFieldError } from '@app/common/form-utils';
 import { linearInterpolation } from '@app/common/utils';
 import { ErrorLabel } from '@app/components/error-label';
@@ -34,24 +35,24 @@ function getAmountModifiedFontSize(props: GetAmountModifiedFontSize) {
 }
 
 interface AmountFieldProps {
-  autoComplete?: 'on' | 'off';
+  // HACK -- Cat21: an amount is kept as typed. Upstream: autoComplete?: 'on' | 'off';
+  autoComplete?: 'off';
   autofocus?: boolean;
   balance: Money;
   bottomInputOverlay?: React.JSX.Element;
   isSendingMax?: boolean;
   switchableAmount?: React.JSX.Element;
-  tokenSymbol?: string;
   onSetIsSendingMax?(value: boolean): void;
 }
 export function AmountField({
-  autoComplete = 'on',
+  // HACK -- Cat21: see `AmountFieldProps`. Upstream: autoComplete = 'on',
+  autoComplete = asTyped.autoComplete,
   autofocus = false,
   balance,
   bottomInputOverlay,
   isSendingMax,
   onSetIsSendingMax,
   switchableAmount,
-  tokenSymbol,
 }: AmountFieldProps) {
   const [field, meta, helpers] = useField('amount');
 
@@ -61,7 +62,7 @@ export function AmountField({
   const [previousTextLength, setPreviousTextLength] = useState(1);
   const fieldRef = useRef<HTMLSpanElement>(null);
 
-  const symbol = tokenSymbol || balance.symbol;
+  const symbol = balance.symbol;
 
   const fontSizeModifier = (maxFontSize - minFontSize) / maxLength;
   const subtractedLengthToPositionPrefix = 0.5;
@@ -147,7 +148,8 @@ export function AmountField({
           justifyContent="center"
           fontWeight={500}
           position="relative"
-          fontFamily="Marche"
+          // HACK -- Cat21: text uses the font of the system.
+          fontFamily="system-ui, sans-serif"
         >
           {isSendingMax ? <styled.span style={{ fontSize: fontSize + 'px' }}>~</styled.span> : null}
           <styled.input
@@ -184,6 +186,8 @@ export function AmountField({
             // marginInlineStart={!field.value?.length ? 0 : -25 + 'px'}
             autoFocus={autofocus}
             fontWeight={500}
+            // HACK -- Cat21: see `AmountFieldProps`.
+            {...asTyped}
             autoComplete={autoComplete}
             {...field}
             onChange={onChange}
@@ -207,7 +211,8 @@ export function AmountField({
             {field.value}
           </styled.span>
           <styled.span
-            fontFamily="Marche"
+            // HACK -- Cat21: text uses the font of the system.
+            fontFamily="system-ui, sans-serif"
             color="ink.text-primary"
             letterSpacing="0.64px"
             pl="space.02"

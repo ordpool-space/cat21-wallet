@@ -1,3 +1,4 @@
+/* HACK -- Cat21: an account is named by its index, no name server is asked. */
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { Box, Flex } from 'leather-styles/jsx';
 
@@ -7,7 +8,7 @@ import { AccountNameLayout } from '@app/components/account/account-name';
 import { useHomePageState } from '@app/pages/home/use-home-page-state';
 
 export function HeaderAccountSelector() {
-  const { isFetchingBnsName, name, toggleSwitchAccount } = useHomePageState();
+  const { name, toggleSwitchAccount } = useHomePageState();
   return (
     <Flex flexDir="row" justify="space-between" align="center">
       <Link
@@ -20,7 +21,6 @@ export function HeaderAccountSelector() {
       >
         <Flex>
           <AccountNameLayout
-            isLoading={isFetchingBnsName}
             data-testid={SettingsSelectors.CurrentAccountDisplayName}
             textStyle="label.01"
           >

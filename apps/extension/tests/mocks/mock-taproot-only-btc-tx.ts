@@ -1,8 +1,11 @@
+// HACK -- Cat21: the mainnet Bitcoin API is api.ordpool.space
+// (BITCOIN_API_BASE_URL_MAINNET), so the routes match that host.
 import type { Page } from '@playwright/test';
 
 import type { BitcoinTx } from '@leather.io/models';
 
 import { TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS, TEST_ACCOUNT_1_TAPROOT_ADDRESS } from './constants';
+import { mockCoinsPaidBy } from './mock-plain-send-account';
 
 // Outbound transaction with only taproot inputs (no native segwit).
 // Input:  200,000 sats from taproot address
@@ -106,22 +109,23 @@ export const mockTaprootOnlyReceiveTx: BitcoinTx = {
 };
 
 export async function mockTaprootOnlyBitcoinTransactions(page: Page, txs: BitcoinTx[]) {
-  await page.unroute('**/leather.mempool.space/api/address/*/txs');
+  await page.unroute('**/api.ordpool.space/api/address/*/txs');
   await page.unroute(
-    `**/leather.mempool.space/api/address/${TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS}/txs`
+    `**/api.ordpool.space/api/address/${TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS}/txs`
   );
 
-  await page.route('**/leather.mempool.space/api/address/*/txs', route =>
-    route.fulfill({ json: [] })
-  );
+  await page.route('**/api.ordpool.space/api/address/*/txs', route => route.fulfill({ json: [] }));
 
   await page.route(
-    `**/leather.mempool.space/api/address/${TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS}/txs`,
+    `**/api.ordpool.space/api/address/${TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS}/txs`,
     route => route.fulfill({ json: [] })
   );
 
   await page.route(
-    `**/leather.mempool.space/api/address/${TEST_ACCOUNT_1_TAPROOT_ADDRESS}/txs`,
+    `**/api.ordpool.space/api/address/${TEST_ACCOUNT_1_TAPROOT_ADDRESS}/txs`,
     route => route.fulfill({ json: txs })
   );
+
+  // HACK -- Cat21: the wallet asks what is on a coin it finds.
+  await mockCoinsPaidBy(page, txs, [TEST_ACCOUNT_1_TAPROOT_ADDRESS]);
 }

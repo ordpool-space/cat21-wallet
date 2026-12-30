@@ -5,6 +5,8 @@ import { Button } from '@leather.io/ui';
 import { useWalletType } from '@app/common/use-wallet-type';
 
 interface TransactionActionsProps {
+  /* HACK -- Cat21: the id of the sentence that says what the button waits for. */
+  describedBy?: string;
   isBroadcasting?: boolean;
   isDisabled?: boolean;
   isLoading?: boolean;
@@ -12,7 +14,7 @@ interface TransactionActionsProps {
   onSubmit?(): void;
 }
 export function TransactionActions(props: TransactionActionsProps) {
-  const { isBroadcasting, isDisabled, isLoading, onSubmit } = props;
+  const { describedBy, isBroadcasting, isDisabled, isLoading, onSubmit } = props;
 
   const { whenWallet } = useWalletType();
 
@@ -26,6 +28,8 @@ export function TransactionActions(props: TransactionActionsProps) {
       aria-busy={isLoading || isBroadcasting}
       borderRadius="sm"
       aria-disabled={isDisabled}
+      // HACK -- Cat21: upstream has no description.
+      aria-describedby={describedBy}
       disabled={isDisabled}
       flexGrow={1}
     >

@@ -22,8 +22,10 @@ function useRpcSendTransferRequestParams() {
   );
 }
 
+/* HACK -- Cat21: carries the requesting document's documentId (upstream 2fd3af365 carries the
+ * frameId) so the answer reaches only that document, not every frame of the tab. */
 export function useRpcSendTransfer() {
-  const { amounts, origin, recipientAddresses, requestId, tabId } =
+  const { amounts, documentId, origin, recipientAddresses, requestId, tabId } =
     useRpcSendTransferRequestParams();
 
   if (origin === null) {
@@ -38,6 +40,7 @@ export function useRpcSendTransfer() {
 
   return {
     amount: createMoney(new BigNumber(sumNumbers(amounts.map(Number))), 'BTC'),
+    documentId,
     origin,
     recipients,
     recipientAddresses,

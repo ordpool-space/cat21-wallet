@@ -44,6 +44,11 @@ export const inMemoryKeySlice = createSlice({
       delete state.keys[fingerprint];
     },
 
+    /** HACK -- Cat21: before a new Secret Key is made or entered. */
+    forgetWalletKeys(state) {
+      state.keys = {};
+    },
+
     lockWallet(state) {
       state.keys = {};
     },

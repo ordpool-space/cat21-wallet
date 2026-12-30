@@ -1,0 +1,327 @@
+import {
+  type AgentActionContext,
+  type AgentActionKind,
+  type AgentPolicy,
+  type AgentPolicyDecision,
+  CAT21_POSTAGE_SATS,
+  evaluateAgentPolicyCaps as sdkEvaluateAgentPolicyCaps,
+} from 'ordpool-sdk/core';
+
+import { type AccountLimits, isAgentModeOn } from '@shared/cat21/agent-limits';
+import { LIMITS_UNREADABLE, readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
+
+import type {
+  Cat21AcceptBidIntent,
+  Cat21CreateAskIntent,
+  Cat21Intent,
+  Cat21MintIntent,
+  Cat21PlaceBidIntent,
+  Cat21ResolvedActionFacts,
+  Cat21TransferIntent,
+} from './types';
+
+/**
+ * The slice of `Cat21RpcDeps` owned by the spending limits. Produces
+ * the two deps that hang off the per-account policy:
+ *
+ *   - `agentMode.enabled`:     read by `isAgentModeOn`
+ *   - `evaluateAgentPolicy()`: translates a `Cat21Intent` into the
+ *                               SDK's `AgentActionContext` and enforces the
+ *                               per-account CAPS (via the SDK's
+ *                               `evaluateAgentPolicyCaps`). Caps only, no
+ *                               `enabled` gate: a configured cap binds BOTH
+ *                               manual and autonomous flows. The resolver's
+ *                               `agentMode.enabled` guard is what gates
+ *                               silent-sign, not this.
+ *
+ * The day's spend the caps see is the spend ledger's (`spentToday`), the one
+ * counter both modes book into before they sign.
+ *
+ * Wiring this together with the keychain / sign / broadcast deps is the
+ * dispatcher-construction caller's job. This module just makes the
+ * agent-policy half trivial to plug in and impossible to get out of sync with
+ * the limits.
+ */
+
+// HACK -- Cat21: removed `export` (consumed by the next dispatcher-wiring slice). HARD RULE #5: restore on wire-up.
+interface AgentPolicyDepsArgs {
+  /**
+   * The limits of the account the dispatcher is acting on behalf of, as they
+   * were last read. While they have not been read, `'unreadable'`: nothing is
+   * signed then.
+   */
+  limits(): AccountLimits;
+  /**
+   * The account's spend booked today in the spend ledger (the background's
+   * `SpendLedger.spentToday`, read when the action starts).
+   */
+  spentToday(): number;
+  /**
+   * The signing account's own addresses (payment and ordinals), read at
+   * decision time. Value sent to them does not leave the wallet, so they pass
+   * a configured counterparty allowlist without being listed: a mint to the
+   * account's own ordinals address is the normal case. Required, because with
+   * no own addresses a self-mint under an allowlist would be denied.
+   */
+  getOwnAddresses(): string[];
+}
+
+/**
+ * Result shape returned by `makeAgentPolicyDeps`. Matches the two
+ * keys in `Cat21RpcDeps` this module owns. The `evaluateAgentPolicy`
+ * signature mirrors the deps' callback contract: it receives a
+ * `Cat21Intent` (typed-policy gate consumes the same shape the rest
+ * of the dispatcher sees) and returns a decision the mode-resolver
+ * can fold into rpc-result `denied(...)` payloads.
+ */
+// HACK -- Cat21: removed `export` (consumed by the next dispatcher-wiring slice). HARD RULE #5: restore on wire-up.
+interface AgentPolicyDeps {
+  agentMode: { enabled: boolean };
+  evaluateAgentPolicy(
+    intent: Cat21Intent,
+    resolved?: Cat21ResolvedActionFacts
+  ): { allowed: true } | { allowed: false; reason: string; detail?: string };
+}
+
+/**
+ * Detect which Cat21Intent variant we have via structural typing. The
+ * Cat21Intent union does NOT carry a discriminator field, so we
+ * introspect the shape: `priceSats` → create-ask, `bidPsbt` →
+ * accept-bid, `catId` (no priceSats) → transfer, otherwise → mint.
+ *
+ * This intentionally lives next to the SDK translation so a future
+ * intent kind drops in here with both the detection branch AND the
+ * SDK kind mapping in one place.
+ */
+export function detectIntentKind(intent: Cat21Intent): AgentActionKind {
+  // `bidSats` is unique to buy, so it is checked before `catId` (buy carries it too).
+  if ('bidSats' in intent) return 'cat21_place_bid';
+  if ('priceSats' in intent) return 'cat21_create_ask';
+  if ('bidPsbt' in intent) return 'cat21_accept_bid';
+  if ('catId' in intent) return 'cat21_transfer';
+  return 'cat21_mint';
+}
+
+/**
+ * Translate a Cat21Intent into the SDK's `AgentActionContext`. The
+ * `spendSats` derivation is conservative: we hand the SDK a value
+ * that's correct-or-low so a policy that allows X never sees Y > X
+ * masked by a downstream undercount. The conservative defaults:
+ *
+ * `counterpartyAddresses` lists every address the action sends value to; the
+ * SDK checks each against a configured allowlist, and `ownAddresses` pass:
+ *
+ *   - mint: the recipient (postage and the fresh cat) plus the tip address
+ *     when the tip pays anything.
+ *   - transfer: the recipient.
+ *   - create-ask (a public ask): its payment address, where every
+ *     buyer's payment lands. The buyer is unknown until accept, which checks
+ *     it.
+ *   - buy: the seller's payment address from the intent, plus what the
+ *     service resolved (`resolved.counterpartyAddresses`, the SDK's
+ *     `createBidCounterparties`: the seller's payment address and the
+ *     address the cat sits at).
+ *   - accept-bid: only what the service resolved, the validated bid
+ *     PSBT's `buyerAddresses`. Without it the list is empty and an allowlist
+ *     denies, fail closed.
+ * Resolved addresses are added to the intent's, never substituted, so a
+ * resolved list can only widen what the allowlist checks. Every kind accepts
+ * them; the service resolves them for buy and accept-bid.
+ *
+ * Spend amounts:
+ *
+ *   - mint: `CAT21_POSTAGE_SATS + tip.value`: the fresh cat's postage
+ *     plus the optional tip output. The tip is an arbitrary
+ *     `{address, value}` output, so counting it here is what bounds it
+ *     under the per-action and daily caps (a mint with a large tip to an
+ *     arbitrary address would otherwise be uncapped).
+ *   - transfer: the real outflow is the WHOLE cat UTXO value (it all moves
+ *     to the recipient), which the intent does not carry. The caller
+ *     resolves it and passes `resolved.spendSats`; this branch REQUIRES it
+ *     and fails closed if it's absent, so the spend cap can never be
+ *     undercounted by a placeholder (a low count is permissive, not
+ *     conservative). The recipient is also gated by the counterparty
+ *     allowlist.
+ *   - create-ask: `priceSats` is what we'd receive, not spend.
+ *     Used as `receivePriceSats` for the floor gate.
+ *   - accept-bid: `receivePriceSats` = the seller's declared
+ *     `expectedPriceSats`, checked against the floor. The inbound PSBT is
+ *     separately validated to pay at least that, so the floor binds the
+ *     real proceeds. No spend (the seller receives, not pays).
+ *
+ * `resolved.spendSats` is used by transfer, whose spend is resolution-derived: the
+ * caller supplies the resolved cat UTXO value so the amount caps see the real
+ * outflow. A bid that is booked already names what it booked, fee included.
+ */
+function cat21IntentToAgentContext(
+  intent: Cat21Intent,
+  spentTodaySats: number,
+  ownAddresses: string[],
+  resolved: Cat21ResolvedActionFacts = {}
+): AgentActionContext {
+  function withResolved(fromIntent: string[]): string[] {
+    return [...new Set([...fromIntent, ...(resolved.counterpartyAddresses ?? [])])];
+  }
+  const kind = detectIntentKind(intent);
+  const base: AgentActionContext = {
+    kind,
+    spendSats: 0,
+    feeRateSatPerVbyte: 0,
+    spentTodaySats,
+    counterpartyAddresses: [],
+    ownAddresses,
+  };
+  switch (kind) {
+    case 'cat21_mint': {
+      const mintIntent = intent as Cat21MintIntent;
+      return {
+        ...base,
+        spendSats: CAT21_POSTAGE_SATS + (mintIntent.tip?.value ?? 0),
+        feeRateSatPerVbyte: mintIntent.feeRate,
+        // A tip of value 0 adds no output, so it pays nobody.
+        counterpartyAddresses: withResolved(
+          mintIntent.tip && mintIntent.tip.value > 0
+            ? [mintIntent.recipient, mintIntent.tip.address]
+            : [mintIntent.recipient]
+        ),
+      };
+    }
+    case 'cat21_transfer': {
+      const transferIntent = intent as Cat21TransferIntent;
+      if (resolved.spendSats === undefined) {
+        // A transfer's real spend is the whole cat UTXO value, resolved from
+        // cat21-ord, not present in the intent. The caller MUST supply it; a
+        // missing override would let the spend cap see a placeholder and
+        // undercount, so fail closed rather than guess.
+        throw new Error(
+          'cat21_transfer requires resolved.spendSats (the resolved cat UTXO value) for the cap gate'
+        );
+      }
+      return {
+        ...base,
+        spendSats: resolved.spendSats,
+        feeRateSatPerVbyte: transferIntent.feeRate,
+        counterpartyAddresses: withResolved([transferIntent.recipient]),
+      };
+    }
+    case 'cat21_create_ask': {
+      const askIntent = intent as Cat21CreateAskIntent;
+      return {
+        ...base,
+        receivePriceSats: askIntent.priceSats,
+        counterpartyAddresses: withResolved([askIntent.paymentAddress]),
+      };
+    }
+    case 'cat21_accept_bid': {
+      // The seller RECEIVES BTC (no spend). The floor gate checks the
+      // seller's declared expectedPriceSats; the inbound PSBT is separately
+      // validated (validateBidPsbt) to pay at least that, so the floor
+      // binds the real proceeds. The buyers are named by the validated PSBT
+      // (`resolved.counterpartyAddresses`); without them the list is empty and
+      // an allowlist denies.
+      const acceptIntent = intent as Cat21AcceptBidIntent;
+      return {
+        ...base,
+        receivePriceSats: acceptIntent.expectedPriceSats,
+        counterpartyAddresses: withResolved([]),
+      };
+    }
+    case 'cat21_place_bid': {
+      // buy commits bidSats (+ fee) to the seller. bidSats is the
+      // dominant, known term; use it as spendSats so the per-action +
+      // daily caps gate on the real outflow (the signer books the exact
+      // spend, fee included, before it signs). The counterparty
+      // is the seller we pay, plus what the service resolved for it.
+      const buyIntent = intent as Cat21PlaceBidIntent;
+      return {
+        ...base,
+        spendSats: resolved.spendSats ?? buyIntent.bidSats,
+        feeRateSatPerVbyte: buyIntent.feeRate,
+        counterpartyAddresses: withResolved([buyIntent.sellerPaymentAddress]),
+      };
+    }
+    default: {
+      // `kind` is exhaustively typed `AgentActionKind`; this branch is
+      // unreachable. The eslint `default-case` rule requires it
+      // explicitly. `satisfies never` enforces the exhaustiveness: a
+      // future intent kind added to `AgentActionKind` lights this up
+      // at compile time.
+      const exhaustive: never = kind;
+      throw new Error(`cat21IntentToAgentContext: unknown kind ${String(exhaustive)}`);
+    }
+  }
+}
+
+/**
+ * The per-account caps decision for one intent, the one function the popup's
+ * deps and the background's agent calls share.
+ *
+ * No policy configured → no caps to enforce, so nothing to deny here. A manual
+ * action proceeds to the human-confirm dialog; an AUTONOMOUS action is still
+ * blocked by the mode resolver's `agentMode.enabled` guard (false when no
+ * policy exists).
+ *
+ * Caps ONLY (no `enabled` gate): a configured cap binds BOTH manual and
+ * autonomous flows, with no override. `enabled` decides silent-sign in the
+ * mode resolver, never whether the caps apply, so an account that kept its
+ * caps but turned agent mode off still has them enforced on a manual action.
+ * Empty own addresses (an account without one of them) are dropped. The day's
+ * spend is read only when a policy exists, so an account without one never
+ * depends on the ledger.
+ */
+export function evaluateCat21Caps(
+  account: { policy: AgentPolicy | undefined; spentToday(): number; ownAddresses: string[] },
+  intent: Cat21Intent,
+  resolved?: Cat21ResolvedActionFacts
+): { allowed: true } | { allowed: false; reason: string; detail?: string } {
+  if (!account.policy) {
+    return { allowed: true };
+  }
+  const ownAddresses = account.ownAddresses.filter(address => address.length > 0);
+  const context = cat21IntentToAgentContext(intent, account.spentToday(), ownAddresses, resolved);
+  const decision: AgentPolicyDecision = sdkEvaluateAgentPolicyCaps(account.policy, context);
+  return decision;
+}
+
+/**
+ * Build the two agent-policy deps that read the limits. The
+ * factory is "live": each call to `evaluateAgentPolicy` asks for the
+ * latest limits, so a policy change in the settings UI is picked
+ * up by the next action without dispatcher reconstruction.
+ *
+ * If the account has no policy stored (the first-run wizard hasn't
+ * been completed), there are no caps to enforce, so `evaluateAgentPolicy`
+ * returns `{ allowed: true }`. That does NOT open an autonomous hole: the
+ * mode resolver's `agentMode.enabled` guard is false without a policy, so
+ * an autonomous request is still rejected `agent-disabled`; a manual
+ * request proceeds to the human-confirm dialog.
+ */
+export function makeAgentPolicyDeps(args: AgentPolicyDepsArgs): AgentPolicyDeps {
+  const { limits, spentToday, getOwnAddresses } = args;
+
+  return {
+    agentMode: {
+      get enabled(): boolean {
+        return isAgentModeOn(limits());
+      },
+    },
+    evaluateAgentPolicy(
+      intent: Cat21Intent,
+      resolved?: Cat21ResolvedActionFacts
+    ): { allowed: true } | { allowed: false; reason: string; detail?: string } {
+      const stored = limits();
+      const policy = stored === 'none' ? undefined : readStoredAgentPolicy(stored);
+      // An entry that is there but cannot be read hides caps: nothing is signed.
+      if (policy === null) return { allowed: false, reason: LIMITS_UNREADABLE };
+      return evaluateCat21Caps(
+        {
+          policy,
+          spentToday,
+          ownAddresses: getOwnAddresses(),
+        },
+        intent,
+        resolved
+      );
+    },
+  };
+}

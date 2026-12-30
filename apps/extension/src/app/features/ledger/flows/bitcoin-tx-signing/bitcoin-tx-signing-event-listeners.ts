@@ -1,5 +1,7 @@
 import * as btc from '@scure/btc-signer';
 
+// HACK -- Cat21: the sentence is compared in `whyNotSigned`.
+import { signingCancelledText } from '@app/common/nothing-signed';
 import { GlobalAppEvents, appEvents } from '@app/common/publish-subscribe';
 
 export async function listenForBitcoinTxLedgerSigning(psbt: string): Promise<btc.Transaction> {
@@ -17,7 +19,7 @@ export async function listenForBitcoinTxLedgerSigning(psbt: string): Promise<btc
       if (msg.unsignedPsbt === psbt) {
         appEvents.unsubscribe('ledgerBitcoinTxSigningCancelled', signingAbortedHandler);
         appEvents.unsubscribe('ledgerBitcoinTxSigned', txSignedHandler);
-        reject(new Error('User cancelled the signing operation'));
+        reject(new Error(msg.error ?? signingCancelledText));
       }
     }
     appEvents.subscribe('ledgerBitcoinTxSigningCancelled', signingAbortedHandler);

@@ -1,25 +1,15 @@
-import { TEST_ACCOUNT_1_STX_ADDRESS, TEST_ACCOUNT_2_STX_ADDRESS } from '@tests/mocks/constants';
+import { TEST_ACCOUNT_2_NATIVE_SEGWIT_ADDRESS } from '@tests/mocks/constants';
 import { mockMainnetTestAccountStacksConfirmedTxsRequests } from '@tests/mocks/mock-stacks-txs';
-import type { HomePage } from '@tests/page-object-models/home.page';
 import { makeLedgerTestAccountWalletState } from '@tests/page-object-models/onboarding.page';
 import { ActivitySelectors } from '@tests/selectors/activity.selectors';
 import { CoreAssetSelectors } from '@tests/selectors/mocked-tokens.selectors';
-import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 
 import { test } from '../../fixtures/fixtures';
 
 const specs = {
   withBitcoinAndStacksKey: makeLedgerTestAccountWalletState(['bitcoin', 'stacks']),
-  withStacksKeysOnly: makeLedgerTestAccountWalletState(['stacks']),
   withBitcoinKeysOnly: makeLedgerTestAccountWalletState(['bitcoin']),
 };
-
-async function interceptBitcoinRequests(homePage: HomePage) {
-  const requestPromise = homePage.page.waitForRequest(/bestinslot|mempool\.space/, {
-    timeout: 1000,
-  });
-  return requestPromise;
-}
 
 test.describe('App with Ledger', () => {
   for (const [testName, state] of Object.entries(specs)) {
@@ -33,7 +23,8 @@ test.describe('App with Ledger', () => {
       test('that homepage renders correctly', async ({ homePage }) => {
         await test.expect(homePage.page.locator('text="Send"').first()).toBeVisible();
         await test.expect(homePage.page.locator('text="Receive"').first()).toBeVisible();
-        await test.expect(homePage.page.locator('text="Swap"').first()).toBeVisible();
+        // HACK -- Cat21: the wallet has no swap.
+        await test.expect(homePage.page.locator('text="Swap"')).toHaveCount(0);
       });
 
       test('receive modal opens', async ({ homePage }) => {
@@ -42,50 +33,18 @@ test.describe('App with Ledger', () => {
       });
 
       if (testName === 'withBitcoinAndStacksKey') {
-        test('that all core assets are visible', async ({ homePage }) => {
+        test('that the core asset BTC is visible', async ({ homePage }) => {
           const btcAsset = homePage.assetList.getByTestId(CoreAssetSelectors.BtcAsset);
-          const stxAsset = homePage.assetList.getByTestId(CoreAssetSelectors.StxAsset);
-          const usdcxAsset = homePage.assetList.getByTestId(CoreAssetSelectors.UsdcxAsset);
 
           await test.expect(btcAsset).toBeVisible();
-          await test.expect(stxAsset).toBeVisible();
-          await test.expect(usdcxAsset).toBeVisible();
         });
       }
 
-      if (testName === 'withStacksKeysOnly') {
-        test('that STX and USDCx are visible but Bitcoin shows connect', async ({ homePage }) => {
-          const stxAsset = homePage.assetList.getByTestId(CoreAssetSelectors.StxAsset);
-          const usdcxAsset = homePage.assetList.getByTestId(CoreAssetSelectors.UsdcxAsset);
-          const connectBitcoin = homePage.assetList.getByTestId(
-            CoreAssetSelectors.ConnectLedgerBitcoin
-          );
-
-          await test.expect(stxAsset).toBeVisible();
-          await test.expect(usdcxAsset).toBeVisible();
-          await test.expect(connectBitcoin).toBeVisible();
-        });
-
-        test('stacks address is shown by default', async ({ homePage }) => {
-          const stacksAddress = await homePage.getReceiveStxAddress();
-          test.expect(stacksAddress).toEqual(TEST_ACCOUNT_1_STX_ADDRESS);
-        });
-
-        test('there are no bitcoin requests', async ({ homePage }) => {
-          const requestPromise = interceptBitcoinRequests(homePage);
-
-          await homePage.page.getByTestId(SettingsSelectors.CurrentAccountDisplayName).click();
-
-          await test
-            .expect(async () => await test.expect(requestPromise).rejects.toThrowError())
-            .toPass()
-            .catch();
-        });
-
+      if (testName === 'withBitcoinKeysOnly') {
         test('that you can switch accounts', async ({ homePage }) => {
           await homePage.switchAccount(1);
-          const stacksAddress = await homePage.getReceiveStxAddress();
-          test.expect(stacksAddress).toEqual(TEST_ACCOUNT_2_STX_ADDRESS);
+          const bitcoinAddress = await homePage.getReceiveNativeSegwitAddress();
+          test.expect(bitcoinAddress).toEqual(TEST_ACCOUNT_2_NATIVE_SEGWIT_ADDRESS);
         });
 
         test('that activity page loads without errors', async ({ homePage }) => {
@@ -114,23 +73,11 @@ test.describe('App with Ledger', () => {
           test.expect(errors).toHaveLength(0);
           test.expect(consoleErrors).toHaveLength(0);
         });
-      }
 
-      if (testName === 'withBitcoinKeysOnly') {
-        test('that BTC is visible, Stacks shows connect, and USDCx is hidden', async ({
-          homePage,
-        }) => {
+        test('that BTC is visible', async ({ homePage }) => {
           const btcAsset = homePage.assetList.getByTestId(CoreAssetSelectors.BtcAsset);
-          const stxAsset = homePage.assetList.getByTestId(CoreAssetSelectors.StxAsset);
-          const usdcxAsset = homePage.assetList.getByTestId(CoreAssetSelectors.UsdcxAsset);
-          const connectStacks = homePage.assetList.getByTestId(
-            CoreAssetSelectors.ConnectLedgerStacks
-          );
 
           await test.expect(btcAsset).toBeVisible();
-          await test.expect(connectStacks).toBeVisible();
-          await test.expect(stxAsset).not.toBeAttached();
-          await test.expect(usdcxAsset).not.toBeAttached();
         });
       }
 

@@ -1,9 +1,13 @@
 import * as btc from '@scure/btc-signer';
 import { hexToBytes } from '@stacks/common';
 
+import { isWshDescriptor } from '@leather.io/bitcoin';
 import { RpcErrorCode, createRpcErrorResponse, signPsbt } from '@leather.io/rpc';
 import { ensureArray, isDefined, isUndefined } from '@leather.io/utils';
 
+/* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Upstream
+ * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
+import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { RouteUrls } from '@shared/route-urls';
 import {
   formatValidationErrors,
@@ -16,9 +20,8 @@ import { defineRpcRequestHandler } from '../rpc-message-handler';
 import {
   RequestParams,
   createConnectingAppSearchParamsWithLastKnownAccount,
-  getTabIdFromPort,
-  sendErrorResponseOnUserPopupClose,
-  triggerRequestPopupWindowOpen,
+  getOriginatingFrameFromPort,
+  openRequestToApprove,
 } from '../rpc-request-utils';
 
 function validatePsbt(hex: string) {
@@ -40,8 +43,8 @@ function getRpcSignPsbtParamErrors(obj: unknown) {
 export const signPsbtHandler = defineRpcRequestHandler(signPsbt.method, async (request, port) => {
   if (isUndefined(request.params)) {
     void trackRpcRequestError({ endpoint: request.method, error: 'Undefined parameters' });
-    void chrome.tabs.sendMessage(
-      getTabIdFromPort(port),
+    void sendMessageToOriginatingFrame(
+      getOriginatingFrameFromPort(port),
       createRpcErrorResponse(request.method, {
         id: request.id,
         error: { code: RpcErrorCode.INVALID_REQUEST, message: 'Parameters undefined' },
@@ -52,8 +55,8 @@ export const signPsbtHandler = defineRpcRequestHandler(signPsbt.method, async (r
 
   if (!validateRpcSignPsbtParams(request.params)) {
     void trackRpcRequestError({ endpoint: request.method, error: 'Invalid parameters' });
-    void chrome.tabs.sendMessage(
-      getTabIdFromPort(port),
+    void sendMessageToOriginatingFrame(
+      getOriginatingFrameFromPort(port),
       createRpcErrorResponse(request.method, {
         id: request.id,
         error: {
@@ -68,11 +71,27 @@ export const signPsbtHandler = defineRpcRequestHandler(signPsbt.method, async (r
   if (!validatePsbt(request.params.hex)) {
     void trackRpcRequestError({ endpoint: request.method, error: 'Invalid PSBT' });
 
-    void chrome.tabs.sendMessage(
-      getTabIdFromPort(port),
+    void sendMessageToOriginatingFrame(
+      getOriginatingFrameFromPort(port),
       createRpcErrorResponse('signPsbt', {
         id: request.id,
         error: { code: RpcErrorCode.INVALID_PARAMS, message: 'Invalid PSBT hex' },
+      })
+    );
+    return;
+  }
+
+  if (isDefined(request.params.descriptor) && !isWshDescriptor(request.params.descriptor)) {
+    void trackRpcRequestError({ endpoint: request.method, error: 'Invalid descriptor' });
+
+    void sendMessageToOriginatingFrame(
+      getOriginatingFrameFromPort(port),
+      createRpcErrorResponse('signPsbt', {
+        id: request.id,
+        error: {
+          code: RpcErrorCode.INVALID_PARAMS,
+          message: 'Only wsh() descriptors are supported',
+        },
       })
     );
     return;
@@ -95,23 +114,43 @@ export const signPsbtHandler = defineRpcRequestHandler(signPsbt.method, async (r
     requestParams.push(['network', request.params.network.toString()]);
   }
 
+  if (isDefined(request.params.descriptor)) {
+    requestParams.push(['descriptor', request.params.descriptor]);
+  }
+
   if (isDefined(request.params.signAtIndex))
     ensureArray(request.params.signAtIndex).forEach(index =>
       requestParams.push(['signAtIndex', index.toString()])
     );
 
+  // HACK -- Cat21: the sighash types the request allows reach the signer (port of
+  // upstream 9b4d0f46d); upstream a6460b4d passes none.
+  if (isDefined(request.params.allowedSighash))
+    request.params.allowedSighash.forEach(sighash =>
+      requestParams.push(['allowedSighash', sighash.toString()])
+    );
+
   void trackRpcRequestSuccess({ endpoint: request.method });
 
-  const { urlParams, tabId } = await createConnectingAppSearchParamsWithLastKnownAccount(
-    port,
-    requestParams
-  );
+  const { documentId, origin, urlParams, tabId } =
+    await createConnectingAppSearchParamsWithLastKnownAccount(port, requestParams);
 
+  /* HACK -- Cat21: the request is kept before its window opens. Upstream:
   const { id } = await triggerRequestPopupWindowOpen(RouteUrls.RpcSignPsbt, urlParams);
 
   sendErrorResponseOnUserPopupClose({
+    documentId,
     tabId,
     id,
+    request,
+    message: 'User rejected signing PSBT request',
+  }); */
+  await openRequestToApprove({
+    path: RouteUrls.RpcSignPsbt,
+    urlParams,
+    documentId,
+    origin,
+    tabId,
     request,
     message: 'User rejected signing PSBT request',
   });

@@ -14,6 +14,8 @@ import { TokenList } from '@app/features/asset-list/token-list';
 import { PageHeader } from '@app/features/container/headers/page.header';
 import { useConfigBitcoinSendEnabled } from '@app/query/common/remote-config/remote-config.query';
 
+/* HACK -- Cat21: bitcoin is the only asset to send, so the list has no filter. */
+
 export function ChooseCryptoAsset() {
   const navigate = useNavigate();
   const isBitcoinSendEnabled = useConfigBitcoinSendEnabled();
@@ -43,11 +45,7 @@ export function ChooseCryptoAsset() {
             }
           >
             <Box pb="space.04" px="space.05">
-              <TokenList
-                onSelectAsset={navigateToSendForm}
-                variant="interactive"
-                filter="enabled"
-              />
+              <TokenList onSelectAsset={navigateToSendForm} variant="interactive" />
             </Box>
           </Card>
         </Page>

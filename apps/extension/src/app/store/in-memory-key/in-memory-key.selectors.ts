@@ -19,7 +19,7 @@ const selectActiveInMemoryWalletKeyBytes = createSelector(
   (inMemKeys, currentAccount) => inMemKeys.keys[currentAccount.fingerprint]
 );
 
-const selectHasActiveInMemoryWalletKey = createSelector(
+export const selectHasActiveInMemoryWalletKey = createSelector(
   selectActiveInMemoryWalletKeyBytes,
   key => !!key
 );

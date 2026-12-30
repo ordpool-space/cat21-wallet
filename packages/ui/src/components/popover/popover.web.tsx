@@ -1,6 +1,8 @@
 import { css } from 'leather-styles/css';
 import { Popover as RadixPopover } from 'radix-ui';
 
+import { closablePortal } from '../../utils/closable-portal.web';
+
 function Root(props: RadixPopover.PopoverProps) {
   return <RadixPopover.Root {...props} />;
 }
@@ -13,9 +15,12 @@ function Anchor(props: RadixPopover.PopoverAnchorProps) {
   return <RadixPopover.Anchor {...props} />;
 }
 
+/* HACK -- Cat21: closes with the page, see ClosedOverlays. Upstream:
 function Portal(props: RadixPopover.PopoverPortalProps) {
   return <RadixPopover.Portal {...props} />;
 }
+*/
+const Portal = closablePortal(RadixPopover.Portal);
 
 function Content({
   sideOffset = 8,

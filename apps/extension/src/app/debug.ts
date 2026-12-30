@@ -6,12 +6,15 @@ import { getHiroApiRateLimiter } from '@leather.io/query';
 import { logger } from '@shared/logger';
 import { getLogsFromBrowserStorage } from '@shared/logger-storage';
 import { persistConfig } from '@shared/storage/redux-persist';
+// HACK -- Cat21: see clearChromeStorage.
+import { removeOwnWallet } from '@shared/storage/wallet-of-window';
 
+// HACK -- Cat21: see clearChromeStorage.
+import { askToRemoveWallet } from './common/ask-worker';
 import { queryClient } from './common/persistence';
 import { store } from './store';
 import { stxChainSlice } from './store/chains/stx-chain.slice';
 import { settingsSlice } from './store/settings/settings.slice';
-import { submittedTransactionsActions } from './store/submitted-transactions/submitted-transactions.actions';
 
 const debug = {
   printDiagnosticInfo() {
@@ -38,24 +41,39 @@ const debug = {
     void reduxPersist.getStoredState(persistConfig).then(state => console.log(state));
   },
   setHighestAccountIndex(fingerprint: string, accountIndex: number) {
+    /* HACK -- Cat21: a fixed message, see `log-entry.ts`. Upstream:
     logger.info(`Highest account index set to ${accountIndex}`);
+    */
+    logger.info('Highest account index set', { accountIndex });
     store.dispatch(stxChainSlice.actions.restoreAccountIndex({ fingerprint, accountIndex }));
   },
   resetMessages() {
     store.dispatch(settingsSlice.actions.resetMessages());
   },
-  resetPromoBanner() {
-    store.dispatch(settingsSlice.actions.resetPromoBanner());
-  },
-  clearSubmittedTransactions() {
-    store.dispatch(submittedTransactionsActions.clearSubmittedTransactions());
-  },
   clearReactQueryCache() {
     queryClient.clear();
   },
   clearChromeStorage() {
+    /* HACK -- Cat21: keeps the agent's spend ledger, as sign-out does. Upstream:
     void chrome.storage.local.clear();
+    */
+    void removeOwnWallet(askToRemoveWallet);
     void chrome.storage.session.clear();
+  },
+  /* HACK -- Cat21: turns notifications off and keeps them off for the life of
+     this page, across a sign-in's `resetWallet` too, whatever the defaults
+     are. A store subscriber runs right after each dispatch, before React
+     renders, so the transaction monitor never receives the addresses. The e2e
+     onboarding screens call it; a test of the monitor turns notifications on
+     in a fresh page. */
+  keepNotificationsOff() {
+    function off() {
+      if (store.getState().settings.isNotificationsEnabled) {
+        store.dispatch(settingsSlice.actions.toggleNotificationsEnabled());
+      }
+    }
+    off();
+    store.subscribe(off);
   },
 };
 

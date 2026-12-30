@@ -9,7 +9,6 @@ import { useViewportMinWidth } from '@app/common/hooks/use-media-query';
 import { useWalletType } from '@app/common/use-wallet-type';
 import { whenPageMode } from '@app/common/utils';
 import { openIndexPageInNewTab } from '@app/common/utils/open-in-new-tab';
-import { useHasCurrentBitcoinAccount } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 
 import { ActionButton } from './action-button';
 import { TransferSheet } from './transfer-sheet';
@@ -17,11 +16,9 @@ import { TransferSheet } from './transfer-sheet';
 export function TransferButtons() {
   const navigate = useNavigate();
   const location = useLocation();
-  const hasBitcoinKeys = useHasCurrentBitcoinAccount();
 
-  const receivePath = hasBitcoinKeys
-    ? `${RouteUrls.Home}${RouteUrls.Receive}`
-    : `${RouteUrls.Home}${RouteUrls.ReceiveStx}`;
+  // HACK -- Cat21: Receive lists bitcoin addresses alone, so every wallet opens the same sheet.
+  const receivePath = `${RouteUrls.Home}${RouteUrls.Receive}`;
 
   const { whenWallet } = useWalletType();
   const isAtLeastMd = useViewportMinWidth('md');

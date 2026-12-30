@@ -8,9 +8,6 @@ import { useAccountAddresses } from '@app/services/accounts/use-account-addresse
 import { useCurrentAccountId } from '@app/store/accounts/account';
 
 import { BitcoinTokenDetails } from './bitcoin-token-details';
-import { CollectibleDetails } from './collectible-details';
-import { Sip10TokenDetails } from './sip10-token-details';
-import { StacksTokenDetails } from './stacks-token-details';
 import { TokenDetailsError } from './token-details-error';
 
 export function TokenDetails() {
@@ -26,15 +23,10 @@ export function TokenDetails() {
 
   const { protocol } = deserializeAssetId(assetId);
 
+  // HACK -- Cat21: bitcoin is the only token with a page of its own.
   switch (protocol) {
     case CryptoAssetProtocols.nativeBtc:
       return <BitcoinTokenDetails accountId={accountId} account={account} />;
-    case CryptoAssetProtocols.nativeStx:
-      return <StacksTokenDetails accountId={accountId} account={account} />;
-    case CryptoAssetProtocols.sip10:
-      return <Sip10TokenDetails accountId={accountId} account={account} assetId={assetId} />;
-    case CryptoAssetProtocols.sip9:
-      return <CollectibleDetails account={account} assetId={assetId} protocol={protocol} />;
     default:
       return <TokenDetailsError />;
   }

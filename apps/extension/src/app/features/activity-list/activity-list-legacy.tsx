@@ -1,35 +1,26 @@
-import { useEffect, useMemo } from 'react';
+import { useMemo } from 'react';
 import { Outlet } from 'react-router';
 
+import { Box } from 'leather-styles/jsx';
 import uniqby from 'lodash.uniqby';
 
 import { LoadingSpinner } from '@app/components/loading-spinner';
 import { useBitcoinPendingTransactions } from '@app/query/bitcoin/address/transactions-by-address.hooks';
-import { useGetBitcoinTransactionsByAddressListQuery } from '@app/query/bitcoin/address/transactions-by-address.query';
 import {
-  useSbtcConfirmedDeposits,
-  useSbtcFailedDeposits,
-  useSbtcPendingDeposits,
-} from '@app/query/sbtc/sbtc-deposits.query';
-import { useStacksPendingTransactions } from '@app/query/stacks/mempool/mempool.hooks';
-import { useGetAccountTransactionsWithTransfersQuery } from '@app/query/stacks/transactions/transactions-with-transfers.query';
+  useBitcoinTransactionsFailure,
+  useGetBitcoinTransactionsByAddressListQuery,
+} from '@app/query/bitcoin/address/transactions-by-address.query';
+import { isFirstReadRunning } from '@app/services/fetch-state';
 import {
   useHasCurrentBitcoinAccount,
   useZeroIndexTaprootAddress,
 } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 import { useCurrentAccountNativeSegwitIndexZeroPayer } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
-import { useCurrentStacksAccountAddress } from '@app/store/accounts/blockchain/stacks/stacks-account.hooks';
-import { useUpdateSubmittedTransactions } from '@app/store/submitted-transactions/submitted-transactions.hooks';
-import { useSubmittedTransactions } from '@app/store/submitted-transactions/submitted-transactions.selectors';
 
-import {
-  convertBitcoinTxsToListType,
-  convertSbtcDepositToListType,
-  convertStacksTxsToListType,
-} from './activity-list.utils';
+import { convertBitcoinTxsToListType } from './activity-list.utils';
 import { ActivityEmpty } from './components/activity-empty';
+import { ActivityUnavailable } from './components/activity-unavailable';
 import { PendingTransactionList } from './components/pending-transaction-list/pending-transaction-list';
-import { SubmittedTransactionList } from './components/submitted-transaction-list/submitted-transaction-list';
 import { ActivityListTabWrapper } from './components/tab-wrapper';
 import { TransactionList } from './components/transaction-list/transaction-list';
 
@@ -54,13 +45,20 @@ function useTrBitcoinAddress() {
 export function ActivityListLegacy() {
   const nsBitcoinAddress = useNsBitcoinAddress();
   const trBitcoinAddress = useTrBitcoinAddress();
-  const stxAddress = useCurrentStacksAccountAddress();
-  const updateSubmittedTxs = useUpdateSubmittedTransactions();
 
+  /* HACK -- Cat21: a first read still runs when the page is drawn anew. Upstream:
   const [
     { isLoading: isLoadingNsBitcoinTransactions, data: nsBitcoinTransactions = [] },
     { isLoading: isLoadingTrBitcoinTransactions, data: trBitcoinTransactions = [] },
   ] = useGetBitcoinTransactionsByAddressListQuery([nsBitcoinAddress, trBitcoinAddress]);
+  */
+  const [nsQuery, trQuery] = useGetBitcoinTransactionsByAddressListQuery([
+    nsBitcoinAddress,
+    trBitcoinAddress,
+  ]);
+
+  const { data: nsBitcoinTransactions = [] } = nsQuery;
+  const { data: trBitcoinTransactions = [] } = trQuery;
 
   const [{ data: nsPendingTxs = [] }, { data: trPendingTxs = [] }] = useBitcoinPendingTransactions([
     nsBitcoinAddress,
@@ -71,34 +69,23 @@ export function ActivityListLegacy() {
     [nsPendingTxs, trPendingTxs]
   );
 
-  const { isLoading: isLoadingSbtcPendingDeposits, pendingSbtcDeposits } =
-    useSbtcPendingDeposits(stxAddress);
-  const { isLoading: isLoadingSbtcConfirmedDeposits, confirmedSbtcDeposits } =
-    useSbtcConfirmedDeposits(stxAddress);
-  const { isLoading: isLoadingSbtcFailedDeposits, failedSbtcDeposits } =
-    useSbtcFailedDeposits(stxAddress);
-
-  const { isLoading: isLoadingStacksTransactions, data: stacksTransactionsWithTransfers } =
-    useGetAccountTransactionsWithTransfersQuery(stxAddress);
-  const {
-    query: { isLoading: isLoadingStacksPendingTransactions },
-    transactions: stacksPendingTransactions,
-  } = useStacksPendingTransactions(stxAddress);
-  const submittedTransactions = useSubmittedTransactions();
   const hasBitcoinAccounts = useHasCurrentBitcoinAccount();
 
-  useEffect(() => {
-    updateSubmittedTxs(stacksPendingTransactions);
-  }, [stacksPendingTransactions, updateSubmittedTxs]);
-
+  /* HACK -- Cat21: Upstream:
+  const isLoading = isLoadingNsBitcoinTransactions || isLoadingTrBitcoinTransactions;
+  */
+  const nsFailure = useBitcoinTransactionsFailure(nsBitcoinAddress, nsQuery);
+  const trFailure = useBitcoinTransactionsFailure(trBitcoinAddress, trQuery);
   const isLoading =
-    isLoadingNsBitcoinTransactions ||
-    isLoadingTrBitcoinTransactions ||
-    isLoadingStacksTransactions ||
-    isLoadingStacksPendingTransactions ||
-    isLoadingSbtcPendingDeposits ||
-    isLoadingSbtcConfirmedDeposits ||
-    isLoadingSbtcFailedDeposits;
+    (!nsFailure && isFirstReadRunning(nsQuery)) || (!trFailure && isFirstReadRunning(trQuery));
+
+  /* HACK -- Cat21: an address of the account whose transactions are not known. Without a
+     connection there is no failure to name. */
+  const isUnavailable =
+    (nsBitcoinAddress !== '' && !nsQuery.data) || (trBitcoinAddress !== '' && !trQuery.data);
+  const unavailable = isUnavailable && (
+    <ActivityUnavailable errorMessage={nsFailure?.message || trFailure?.message || ''} />
+  );
 
   const transactionListBitcoinTxs = useMemo(() => {
     return convertBitcoinTxsToListType(
@@ -106,24 +93,11 @@ export function ActivityListLegacy() {
     );
   }, [nsBitcoinTransactions, trBitcoinTransactions]);
 
-  const pendingTransactionIds = stacksPendingTransactions.map(tx => tx.tx_id);
-  const transactionListStacksTxs = useMemo(
-    () =>
-      convertStacksTxsToListType(stacksTransactionsWithTransfers?.results).filter(
-        ({ transaction }) => !pendingTransactionIds.includes(transaction.tx.tx_id)
-      ),
-    [stacksTransactionsWithTransfers, pendingTransactionIds]
-  );
+  // HACK -- Cat21: the list is bitcoin alone.
+  const hasPendingTransactions = bitcoinPendingTxs.length > 0;
+  const hasTransactions = transactionListBitcoinTxs.length > 0;
 
-  const hasSubmittedTransactions = submittedTransactions.length > 0;
-  const hasPendingTransactions =
-    bitcoinPendingTxs.length > 0 ||
-    stacksPendingTransactions.length > 0 ||
-    pendingSbtcDeposits.length > 0;
-  const hasTransactions =
-    transactionListBitcoinTxs.length > 0 || transactionListStacksTxs.length > 0;
-
-  const hasTxs = hasSubmittedTransactions || hasPendingTransactions || hasTransactions;
+  const hasTxs = hasPendingTransactions || hasTransactions;
 
   if (isLoading)
     return (
@@ -133,7 +107,8 @@ export function ActivityListLegacy() {
       </ActivityListTabWrapper>
     );
 
-  if (!hasTxs)
+  // HACK -- Cat21: a history that could not be read is not an empty one. Upstream: if (!hasTxs)
+  if (!hasTxs && !unavailable)
     return (
       <ActivityListTabWrapper padContent>
         <ActivityEmpty />
@@ -144,22 +119,14 @@ export function ActivityListLegacy() {
   return (
     <>
       <ActivityListTabWrapper>
-        {hasSubmittedTransactions && <SubmittedTransactionList txs={submittedTransactions} />}
+        {/* HACK -- Cat21: says so when the list lacks what could not be read. */}
+        {unavailable && <Box pb="space.05">{unavailable}</Box>}
         {hasPendingTransactions && (
-          <PendingTransactionList
-            bitcoinTxs={hasBitcoinAccounts ? bitcoinPendingTxs : []}
-            sbtcDeposits={pendingSbtcDeposits}
-            stacksTxs={stacksPendingTransactions}
-          />
+          <PendingTransactionList bitcoinTxs={hasBitcoinAccounts ? bitcoinPendingTxs : []} />
         )}
         {hasTransactions && (
           <TransactionList
             bitcoinTxs={hasBitcoinAccounts ? transactionListBitcoinTxs : []}
-            stacksTxs={transactionListStacksTxs}
-            sbtcDeposits={convertSbtcDepositToListType([
-              ...confirmedSbtcDeposits,
-              ...failedSbtcDeposits,
-            ])}
             currentBitcoinAddress={nsBitcoinAddress}
           />
         )}

@@ -1,33 +1,12 @@
 import BigNumber from 'bignumber.js';
 import * as yup from 'yup';
 
-import type { Money, OwnedUtxo } from '@leather.io/models';
-import {
-  btcToSat,
-  convertAmountToBaseUnit,
-  countDecimals,
-  isNumber,
-  satToBtc,
-  stxToMicroStx,
-} from '@leather.io/utils';
+import type { OwnedUtxo } from '@leather.io/models';
+import { btcToSat, satToBtc } from '@leather.io/utils';
 
 import { FormErrorMessages } from '@shared/error-messages';
-import { analytics } from '@shared/utils/analytics';
-
-import { formatCurrency } from '@app/common/currency-formatter';
-
-import { formatInsufficientBalanceError, formatPrecisionError } from '../../error-formatters';
-import { currencyAmountValidator, stxAmountPrecisionValidator } from './currency-validators';
 
 const minSpendAmountInSats = 546;
-
-function amountValidator() {
-  return yup
-    .number()
-    .required(FormErrorMessages.AmountRequired)
-    .positive(FormErrorMessages.MustBePositive)
-    .typeError('Amount must be a number');
-}
 
 interface BtcInsufficientBalanceValidatorArgs {
   calcMaxSpend(
@@ -38,11 +17,14 @@ interface BtcInsufficientBalanceValidatorArgs {
   };
   recipient: string;
   utxos: OwnedUtxo[];
+  // HACK -- Cat21: what it says of an amount in BTC, `FormErrorMessages.InsufficientFunds` without one.
+  messageFor?(amount: BigNumber): string;
 }
 export function btcInsufficientBalanceValidator({
   calcMaxSpend,
   recipient,
   utxos,
+  messageFor = () => FormErrorMessages.InsufficientFunds,
 }: BtcInsufficientBalanceValidatorArgs) {
   return yup
     .number()
@@ -54,7 +36,12 @@ export function btcInsufficientBalanceValidator({
         const maxSpend = calcMaxSpend(recipient, utxos);
         if (!maxSpend) return false;
         const desiredSpend = new BigNumber(value);
+        /* HACK -- Cat21: with the words for this amount. Upstream:
         if (desiredSpend.isGreaterThan(maxSpend.spendableBitcoin)) return false;
+        */
+        if (desiredSpend.isGreaterThan(maxSpend.spendableBitcoin)) {
+          return this.createError({ message: messageFor(desiredSpend) });
+        }
         return true;
       },
     });
@@ -65,67 +52,14 @@ export function btcMinimumSpendValidator() {
     .number()
     .typeError(FormErrorMessages.MustBeNumber)
     .test({
-      message: `Minimum is ${satToBtc(minSpendAmountInSats)}`,
+      // HACK -- Cat21: in the unit of the field. Upstream:
+      // message: `Minimum is ${satToBtc(minSpendAmountInSats)}`,
+      message: `Minimum is ${satToBtc(minSpendAmountInSats)} BTC`,
       test(value) {
         if (!value) return false;
         const desiredSpend = btcToSat(value);
         if (desiredSpend.isLessThan(minSpendAmountInSats)) return false;
         return true;
-      },
-    });
-}
-
-export function stxAmountValidator(availableStxBalance: Money) {
-  return yup
-    .number()
-    .typeError(FormErrorMessages.MustBeNumber)
-    .concat(currencyAmountValidator())
-    .concat(stxAmountPrecisionValidator(formatPrecisionError(availableStxBalance)));
-}
-
-export function stxAvailableBalanceValidator(availableBalance: Money) {
-  return yup
-    .number()
-    .typeError(FormErrorMessages.MustBeNumber)
-    .test({
-      message: formatInsufficientBalanceError(availableBalance, formatCurrency),
-      test(value: unknown) {
-        const fee = new BigNumber(stxToMicroStx(this.parent.fee));
-        if (!fee.isFinite()) {
-          analytics.track('unable_to_read_fee_in_stx_validator');
-          return this.createError({ message: 'Unable to read current fee' });
-        }
-        if (!isNumber(value)) return false;
-        if (!availableBalance) {
-          analytics.track('unable_to_read_available_balance_in_stx_validator');
-          return this.createError({ message: 'Available balance unknown' });
-        }
-        const availableBalanceLessFee = availableBalance.amount.minus(fee);
-        return availableBalanceLessFee.isGreaterThanOrEqualTo(stxToMicroStx(value));
-      },
-    });
-}
-
-export function stacksFungibleTokenAmountValidator(balance: Money) {
-  const { amount, decimals } = balance;
-
-  return amountValidator()
-    .test((value, context) => {
-      if (!isNumber(value)) return false;
-      if (!decimals && countDecimals(value) > 0)
-        return context.createError({
-          message: FormErrorMessages.DoesNotSupportDecimals,
-        });
-      if (countDecimals(value) > decimals) {
-        return context.createError({ message: formatPrecisionError(balance) });
-      }
-      return true;
-    })
-    .test({
-      message: formatInsufficientBalanceError(balance, formatCurrency),
-      test(value) {
-        if (!isNumber(value) || !amount) return false;
-        return new BigNumber(value).isLessThanOrEqualTo(convertAmountToBaseUnit(amount, decimals));
       },
     });
 }

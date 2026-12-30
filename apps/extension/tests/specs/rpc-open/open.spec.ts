@@ -42,6 +42,9 @@ async function initiateOpen(page: Page) {
   return page.evaluate(() => (window as any).LeatherProvider?.request('open').catch((e: any) => e));
 }
 
+// HACK -- Cat21: the sign-in and two windows of a request, one after the other.
+test.setTimeout(60_000);
+
 test.describe('Rpc: Open', () => {
   test.beforeEach(async ({ extensionId, globalPage, onboardingPage }) => {
     await globalPage.setupAndUseApiCalls(extensionId);
@@ -52,7 +55,9 @@ test.describe('Rpc: Open', () => {
     await page.goto('localhost:3000');
     await callGetAddresses(page, context);
 
-    const openPromise = await initiateOpen(page);
+    // HACK -- Cat21: the wallet answers once its window is open, so the wait for the
+    // window begins before the answer. Upstream: await initiateOpen(page);
+    const openPromise = initiateOpen(page);
 
     const popup = await interceptRequestPopup(context);
     await assertWalletHomeOpens(popup);
@@ -75,7 +80,9 @@ test.describe('Rpc: Open', () => {
       jsonrpc: '2.0',
       error: {
         code: 16,
-        message: 'Permission denied, user must first connect to the wallet',
+        // HACK -- Cat21: one answer for every request that needs a connection. Upstream:
+        // message: 'Permission denied, user must first connect to the wallet',
+        message: 'This site is not connected. Call getAddresses first.',
       },
     });
   });

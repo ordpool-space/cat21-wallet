@@ -12,7 +12,9 @@ import type { Money } from '@leather.io/models';
 import { formatCurrency } from '@app/common/currency-formatter';
 
 import { ActivityItem } from '../activity-list/components/activity-item';
-import { type SwapChain, TokenDetailsActionsRow } from './components/token-details-actions';
+// HACK -- Cat21: a failed read with its reason, without the account in its URL.
+import { ActivityUnavailable } from '../activity-list/components/activity-unavailable';
+import { TokenDetailsActionsRow } from './components/token-details-actions';
 import { TokenDetailsRow } from './components/token-details-row';
 import { TokenDetailsScreen } from './components/token-details-screen';
 import { TokenDetailsSection } from './components/token-details-section';
@@ -21,30 +23,33 @@ import { TokenOverview } from './components/token-overview';
 interface TokenDetailsLayoutProps {
   icon: ReactNode;
   title: string;
-  symbol: string;
+  // HACK -- Cat21: an amount has its unit. Upstream: symbol: string;
   receivePath: string;
-  swapChain: SwapChain;
   availableBalance: Money;
-  fiatBalance: Money;
+  // HACK -- Cat21: null without a price. Upstream: fiatBalance: Money;
+  fiatBalance: Money | null;
   name: string;
-  price?: Money;
+  // HACK -- Cat21: null when no price is known. Upstream: price?: Money;
+  price?: Money | null;
+  /* HACK -- Cat21: undefined when the 24h change could not be read. Upstream:
   changePercent: number;
+  */
+  changePercent: number | undefined;
   priceChangeDelta?: string;
   layer: string;
   contractDetails?: string;
   descriptionText?: string;
   balancesContent?: ReactNode;
+  /* HACK -- Cat21: or the reason the activity read failed. Upstream:
   activity: ActivityView[];
-  isBuyEnabled?: boolean;
-  isSwapEnabled?: boolean;
+  */
+  activity: ActivityView[] | { unavailable: string };
 }
 
 export function TokenDetailsLayout({
   icon,
   title,
-  symbol,
   receivePath,
-  swapChain,
   availableBalance,
   fiatBalance,
   name,
@@ -56,8 +61,6 @@ export function TokenDetailsLayout({
   descriptionText,
   balancesContent,
   activity,
-  isBuyEnabled = true,
-  isSwapEnabled = true,
 }: TokenDetailsLayoutProps) {
   return (
     <TokenDetailsScreen
@@ -66,17 +69,9 @@ export function TokenDetailsLayout({
         <TokenOverview
           icon={icon}
           availableBalance={availableBalance}
-          symbol={symbol}
+          // HACK -- Cat21: upstream: symbol={symbol}
           fiatBalance={fiatBalance}
-          actions={
-            <TokenDetailsActionsRow
-              symbol={symbol}
-              receivePath={receivePath}
-              swapChain={swapChain}
-              isBuyEnabled={isBuyEnabled}
-              isSwapEnabled={isSwapEnabled}
-            />
-          }
+          actions={<TokenDetailsActionsRow receivePath={receivePath} />}
         />
       }
     >
@@ -92,20 +87,36 @@ export function TokenDetailsLayout({
 
       <TokenDetailsSection title="Token details">
         <TokenDetailsRow label="Name" value={name} testId="token-details-name" />
-        <TokenDetailsRow
-          label="Price"
-          value={price ? formatCurrency(price) : '—'}
-          testId="token-details-price"
-        />
-        <TokenDetailsRow
-          label="Price change (24hr)"
-          value={
-            <styled.span textStyle="caption.01" color={getPriceChangeColor(changePercent)}>
-              {formatPriceChangeText({ changePercent, priceChangeDelta })}
-            </styled.span>
-          }
-          testId="token-details-price-change"
-        />
+        {/* HACK -- Cat21: no rows about a price that is not known. */}
+        {price !== null && (
+          <>
+            <TokenDetailsRow
+              label="Price"
+              value={price ? formatCurrency(price) : '—'}
+              testId="token-details-price"
+            />
+            <TokenDetailsRow
+              label="Price change (24hr)"
+              value={
+                /* HACK -- Cat21: "Unknown" for a change that could not be read. Upstream:
+                <styled.span textStyle="caption.01" color={getPriceChangeColor(changePercent)}>
+                  {formatPriceChangeText({ changePercent, priceChangeDelta })}
+                </styled.span>
+                */
+                changePercent === undefined ? (
+                  <styled.span textStyle="caption.01" color="ink.text-subdued">
+                    Unknown
+                  </styled.span>
+                ) : (
+                  <styled.span textStyle="caption.01" color={getPriceChangeColor(changePercent)}>
+                    {formatPriceChangeText({ changePercent, priceChangeDelta })}
+                  </styled.span>
+                )
+              }
+              testId="token-details-price-change"
+            />
+          </>
+        )}
         <TokenDetailsRow label="Layer" value={layer} testId="token-details-layer" />
         <TokenDetailsRow label="Contract details" value={contractDetails} />
       </TokenDetailsSection>
@@ -114,7 +125,18 @@ export function TokenDetailsLayout({
         <TokenDetailsSection title="Balances">{balancesContent}</TokenDetailsSection>
       ) : null}
 
+      {/* HACK -- Cat21: a failed activity read says so, with its reason, instead
+          of looking like an account with no activity. Upstream:
       {activity.length > 0 ? (
+      */}
+      {'unavailable' in activity ? (
+        <TokenDetailsSection title="Activity">
+          <Box px="space.05" pb="space.03" data-testid="token-details-activity-unavailable">
+            <ActivityUnavailable errorMessage={activity.unavailable} />
+          </Box>
+        </TokenDetailsSection>
+      ) : null}
+      {!('unavailable' in activity) && activity.length > 0 ? (
         <TokenDetailsSection title="Activity">
           {activity.map(item => (
             <ActivityItem key={item.key} item={item} formatCurrency={formatCurrency} />

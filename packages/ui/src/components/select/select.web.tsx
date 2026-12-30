@@ -5,6 +5,7 @@ import { styled } from 'leather-styles/jsx';
 import { Select as RadixSelect } from 'radix-ui';
 
 import { pressableBaseStyles, pressableStyles } from '../../components/pressable/pressable.web';
+import { closablePortal } from '../../utils/closable-portal.web';
 
 const selectTriggerStyles = css({
   alignItems: 'center',
@@ -104,7 +105,8 @@ export const Select = {
   Root: RadixSelect.Root,
   Value: RadixSelect.Value,
   Icon: RadixSelect.Icon,
-  Portal: RadixSelect.Portal,
+  // HACK -- Cat21: closes with the page, see ClosedOverlays. Upstream: RadixSelect.Portal
+  Portal: closablePortal(RadixSelect.Portal),
   Group: RadixSelect.Group,
   ItemText: RadixSelect.ItemText,
   ItemIndicator: RadixSelect.ItemIndicator,

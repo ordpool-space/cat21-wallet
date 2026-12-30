@@ -1,9 +1,13 @@
 import { useSelector } from 'react-redux';
 
+/* HACK -- Cat21: see `balanceLabel`. Upstream:
 import { Box } from 'leather-styles/jsx';
+*/
 
 import { useAccountDisplayName } from '@app/common/hooks/account/use-account-names';
+/* HACK -- Cat21: see `balanceLabel`. Upstream:
 import { AccountTotalBalance } from '@app/components/account-total-balance';
+*/
 import { AccountAddresses } from '@app/components/account/account-addresses';
 import { AccountListItemLayout } from '@app/components/account/account-list-item.layout';
 import { AccountNameLayout } from '@app/components/account/account-name';
@@ -20,29 +24,30 @@ export function CurrentAccountDisplayer({ onSelectAccount }: CurrentAccountDispl
 
   const currentAccount = useSelector(selectCurrentAccount);
   const stacksAccount = useStacksAccount(currentAccount);
-  const { data: name = '' } = useAccountDisplayName({
-    address: stacksAccount?.address || '',
-    index: current.accountIndex,
-  });
+  const { data: name } = useAccountDisplayName({ index: current.accountIndex });
   return (
     <AccountListItemLayout
       withChevron
       fingerprint={currentAccount.fingerprint}
       accountIndex={current.accountIndex}
       accountAddresses={<AccountAddresses accountId={current} />}
-      accountName={<AccountNameLayout isLoading={false}>{name}</AccountNameLayout>}
+      accountName={<AccountNameLayout>{name}</AccountNameLayout>}
       avatar={
         <AccountAvatarItem
           index={current.accountIndex}
           publicKey={stacksAccount?.stxPublicKey || ''}
         />
       }
+      /* HACK -- Cat21: a site asks here to be connected, and no server hears of an address
+         before a person agrees. Upstream:
       balanceLabel={
         // Hack to center element without adjusting AccountListItemLayout
         <Box pos="relative" top={12}>
           <AccountTotalBalance accountId={current} />
         </Box>
       }
+      */
+      balanceLabel={null}
       isLoading={false}
       isSelected={false}
       onSelectAccount={() => onSelectAccount()}

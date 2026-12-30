@@ -55,11 +55,18 @@ export function useGenerateUnsignedBitcoinTx({
           utxos,
         };
 
+        /* HACK -- Cat21: with the change that is part of the fee. Upstream:
         const { inputs, outputs, fee } = isSendingMax
+        */
+        const { inputs, outputs, droppedChange } = isSendingMax
           ? determineUtxosForSpendAll(determineUtxosArgs)
           : determineUtxosForSpend(determineUtxosArgs);
 
+        /* HACK -- Cat21: the log is kept and can be copied, so it says how many there are, never
+           an address or an amount. Upstream:
         logger.info('Coin selection', { inputs, outputs, fee });
+        */
+        logger.info('Coin selection', { inputs: inputs.length, outputs: outputs.length });
 
         if (!inputs.length) throw new Error('No inputs to sign');
         if (!outputs.length) throw new Error('No outputs to sign');
@@ -101,7 +108,12 @@ export function useGenerateUnsignedBitcoinTx({
 
         return {
           hex: tx.hex,
+          /* HACK -- Cat21: what this transaction pays, its inputs minus its outputs. Upstream:
           fee: fee.amount.toNumber(),
+          */
+          fee: Number(tx.fee),
+          // HACK -- Cat21: the part of `fee` that is change too small to be an output, in sats.
+          droppedChange: droppedChange.amount.toNumber(),
           psbt: tx.toPSBT(),
           inputs,
           signingConfig,

@@ -28,6 +28,7 @@ export function ReceiveModalWrapper() {
             </AccountGate>
           }
         />
+        {/* HACK -- Cat21: the header reads the account too, so it is behind the gate. Upstream:
         <Route
           element={
             <>
@@ -36,6 +37,17 @@ export function ReceiveModalWrapper() {
                 <SwitchAccountLayout />
               </Content>
             </>
+          }
+        >
+        */}
+        <Route
+          element={
+            <AccountGate>
+              <HomeHeader />
+              <Content>
+                <SwitchAccountLayout />
+              </Content>
+            </AccountGate>
           }
         >
           <Route

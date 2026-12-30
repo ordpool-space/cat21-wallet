@@ -7,17 +7,11 @@ import {
   mockMainnetAlexTokenPricesRequest,
 } from './mock-alex-assets';
 import { mockBitcoinFeeRequests } from './mock-bitcoin-fees';
-import { mockBitflowRequests } from './mock-bitflow';
 import { mockLaunchDarkly } from './mock-launchdarkly';
-import { mockLeatherApiRequests } from './mock-leather-api';
 import { mockMarketDataRequests } from './mock-market-data';
 import { mockMainnetTestAccountSbtcDepositRequests } from './mock-sbtc';
 import { mockMainnetTestAccountStacksBalancesRequest } from './mock-stacks-balances';
 import { mockMainnetTestAccountStacksBalancesV2Request } from './mock-stacks-balances-v2';
-import {
-  mockBnsV2NamesRequestEmpty,
-  mockMainnetTestAccountStacksBnsNameRequest,
-} from './mock-stacks-bns';
 import { mockStacksFeeRequests } from './mock-stacks-fees';
 import { mockMainnetTestAccountStacksFTsRequest } from './mock-stacks-fts';
 import { mockMainnetTestAccountStacksNFTsRequest } from './mock-stacks-nfts';
@@ -32,7 +26,10 @@ import {
 
 export async function setupMockApis(page: Page) {
   await Promise.all([
-    page.route(/chrome-extension/, route => route.continue()),
+    // HACK -- Cat21: fall back, never continue: a request this page route
+    // matched would otherwise skip the live-network guard (a context route).
+    // page.route(/chrome-extension/, route => route.continue()),
+    page.route(/chrome-extension/, route => route.fallback()),
     page.route(/github/, route => route.fulfill(json(MOCK_REMOTE_CONFIG))),
     page.route('https://api.hiro.so/', route => route.fulfill()),
     page.route('https://api.testnet.hiro.so/', route => route.fulfill()),
@@ -41,7 +38,6 @@ export async function setupMockApis(page: Page) {
     mockMainnetTestAccountBitcoinRequests(page),
     mockBitcoinFeeRequests(page),
     mockStacksFeeRequests(page),
-    mockMainnetTestAccountStacksBnsNameRequest(page),
     mockMainnetTestAccountStacksTxsRequests(page),
     mockMainnetTestAccountStacksNFTsRequest(page),
     mockMainnetTestAccountStacksFTsRequest(page),
@@ -49,11 +45,8 @@ export async function setupMockApis(page: Page) {
     mockMainnetTestAccountStacksBalancesV2Request(page),
     mockMainnetAlexAssetsRequest(page),
     mockMainnetAlexTokenPricesRequest(page),
-    mockLeatherApiRequests(page),
     mockMarketDataRequests(page),
     mockMainnetTestAccountSbtcDepositRequests(page),
     mockLaunchDarkly(page),
-    mockBnsV2NamesRequestEmpty(page),
-    mockBitflowRequests(page),
   ]);
 }

@@ -1,5 +1,8 @@
+import { formatSatAmount } from 'ordpool-sdk/core';
+
 import type { BitcoinTx } from '@leather.io/models';
-import { satToBtc, sumNumbers, truncateMiddle } from '@leather.io/utils';
+// HACK -- Cat21: upstream: import { satToBtc, sumNumbers, truncateMiddle } from '@leather.io/utils';
+import { sumNumbers, truncateMiddle } from '@leather.io/utils';
 
 export function getBitcoinTxCaption(transaction?: BitcoinTx) {
   return transaction ? truncateMiddle(transaction.txid, 4) : '';
@@ -49,10 +52,15 @@ export function getBitcoinTxValue(
   const outputs = transactionsReceivedByAddress(isCorrespondingAddressFn, transaction);
   const vinPrevoutValues = inputs.map(vin => vin.prevout.value);
   const voutValues = outputs.map(vout => vout.value);
+  /* HACK -- Cat21: with its unit, by its size. Upstream:
   const totalInputValue = satToBtc(sumNumbers(vinPrevoutValues));
   const totalOutputValue = satToBtc(sumNumbers(voutValues));
+  */
+  const totalInputValue = sumNumbers(vinPrevoutValues);
+  const totalOutputValue = sumNumbers(voutValues);
 
   // This condition handles when change is sent back to the sender address
   const totalReceived = totalOutputValue.minus(totalInputValue);
-  return totalReceived.toString();
+  // HACK -- Cat21: upstream: return totalReceived.toString();
+  return formatSatAmount(BigInt(totalReceived.toFixed(0)));
 }

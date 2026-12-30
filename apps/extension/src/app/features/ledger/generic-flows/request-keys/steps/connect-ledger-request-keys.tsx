@@ -25,7 +25,6 @@ export function ConnectLedgerRequestKeys() {
           outdatedLedgerAppWarning={outdatedAppVersionWarning}
         />
       }
-      showInstructions
       onConnectLedger={pullPublicKeysFromDevice}
     />
   );

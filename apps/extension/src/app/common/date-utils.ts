@@ -39,3 +39,9 @@ export function isoDateToLocalDateSafe(isoDate: string) {
     return;
   }
 }
+
+/** HACK -- Cat21: when a transaction was tried last: the time, with the day when it was not today. */
+export function displayTimeOfTry(at: number): string {
+  const date = dayjs(at);
+  return date.format(date.isToday() ? 'HH:mm' : 'MMM Do, HH:mm');
+}

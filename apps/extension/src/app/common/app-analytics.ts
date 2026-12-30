@@ -12,6 +12,8 @@ import {
 import { convertAmountToBaseUnit, isDefined, scaleValue } from '@leather.io/utils';
 
 import { IS_TEST_ENV, MIXPANEL_TOKEN } from '@shared/environment';
+// HACK -- Cat21: see useHandleQueuedBackgroundAnalytics.
+import { ANALYTICS_QUEUE_KEY, takeList } from '@shared/storage/appended-lists';
 import {
   analytics,
   decorateAnalyticsEventsWithContext,
@@ -19,8 +21,9 @@ import {
 } from '@shared/utils/analytics';
 
 import { useBtcAccountBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
+/* HACK -- Cat21: the dollars come with the BTC balance (below). Upstream:
 import { useAccountTotalBalance } from '@app/query/common/account-balance/account-balance.query';
-import { useStxAccountBalance } from '@app/query/stacks/balance/stx-balance.hooks';
+*/
 import { store } from '@app/store';
 import { selectActiveWalletType } from '@app/store/common/wallet-type.selectors';
 import { selectCurrentNetwork } from '@app/store/networks/networks.selectors';
@@ -78,17 +81,24 @@ const analyticsQueueItemSchema = z.object({
 
 const analyticsQueueSchema = z.array(analyticsQueueItemSchema);
 
+/* HACK -- Cat21: the key is in `appended-lists.ts`. Upstream:
 const analyticsEventKey = 'backgroundAnalyticsRequests';
+*/
 
 export function useHandleQueuedBackgroundAnalytics() {
   useOnMount(() => {
     async function handleQueuedAnalytics() {
+      /* HACK -- Cat21: read and emptied in one turn, only by a window of the stored wallet. Upstream:
       const queuedEventsStore = await chrome.storage.local.get(analyticsEventKey);
+      */
 
       try {
+        /* HACK -- Cat21: see above. Upstream:
         const events = analyticsQueueSchema.parse(queuedEventsStore[analyticsEventKey] ?? []);
         if (!events.length) return;
         await chrome.storage.local.remove(analyticsEventKey);
+        */
+        const events = analyticsQueueSchema.parse((await takeList(ANALYTICS_QUEUE_KEY)) ?? []);
         events.forEach(({ eventName, properties }) =>
           analytics.untypedTrack(eventName, properties)
         );
@@ -102,23 +112,21 @@ export function useHandleQueuedBackgroundAnalytics() {
 
 export function useAccountScaledBalanceAnalytics(accountId: AccountId) {
   const btcBalance = useBtcAccountBalance(accountId);
-  const stxBalance = useStxAccountBalance(accountId);
 
+  /* HACK -- Cat21: the total is an amount in BTC without a price. Upstream:
   const totalBalance = useAccountTotalBalance(accountId);
+  */
   function getScaledValueFromMoney(money: Money | undefined) {
     return money ? scaleValue(Number(convertAmountToBaseUnit(money))) : undefined;
   }
-  const scaledStxAvailableBalance = getScaledValueFromMoney(
-    stxBalance.value?.stx.availableUnlockedBalance
-  );
-  const scaledStxLockedBalance = getScaledValueFromMoney(stxBalance.value?.stx.lockedBalance);
   const scaledBtcAvailableBalance = getScaledValueFromMoney(btcBalance.value?.btc.availableBalance);
+  /* HACK -- Cat21: only an amount in dollars, none without a price. Upstream:
   const scaledUsdBalance = getScaledValueFromMoney(totalBalance.value);
+  */
+  const scaledUsdBalance = getScaledValueFromMoney(btcBalance.value?.quote?.totalBalance);
 
   useEffect(() => {
     if (
-      isDefined(scaledStxAvailableBalance) &&
-      isDefined(scaledStxLockedBalance) &&
       isDefined(scaledUsdBalance) &&
       isDefined(scaledBtcAvailableBalance) &&
       isDefined(accountId)
@@ -126,17 +134,12 @@ export function useAccountScaledBalanceAnalytics(accountId: AccountId) {
       analytics.track('balance_updated', {
         platform: 'extension',
         walletAccountId: makeAccountIdentifer(accountId.fingerprint, accountId.accountIndex),
-        stxAvailableBalance: scaledStxAvailableBalance,
-        stxLockedBalance: scaledStxLockedBalance,
+        // HACK -- Cat21: the wallet has no Stacks balance.
+        stxAvailableBalance: 0,
+        stxLockedBalance: 0,
         usdBalance: scaledUsdBalance,
         btcBalance: scaledBtcAvailableBalance,
       });
     }
-  }, [
-    accountId,
-    scaledBtcAvailableBalance,
-    scaledStxAvailableBalance,
-    scaledStxLockedBalance,
-    scaledUsdBalance,
-  ]);
+  }, [accountId, scaledBtcAvailableBalance, scaledUsdBalance]);
 }

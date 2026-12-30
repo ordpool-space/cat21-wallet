@@ -1,13 +1,19 @@
+import { HDKey } from '@scure/bip32';
+import * as btc from '@scure/btc-signer';
 import { describe, expect, it } from 'vitest';
 
+import { HD_KEY_VERSIONS_BY_NETWORK } from '@leather.io/constants';
 import { deriveRootKeychainFromMnemonic } from '@leather.io/crypto';
 import { testMnemonic } from '@leather.io/test-config';
 
 import { deriveTaprootAccount } from '../payments/p2tr-address-gen';
 import { deriveNativeSegwitAccountFromRootKeychain } from '../payments/p2wpkh-address-gen';
 import { createBitcoinAddress } from '../validation/bitcoin-address';
+import { getBtcSignerLibNetworkConfigByMode } from './bitcoin.network';
 import {
   deriveAddressIndexZeroFromAccount,
+  encodeExtendedPublicKeyForNetwork,
+  getBitcoinInputAddress,
   getNativeSegwitAddress,
   getTaprootAddress,
   inferNetworkFromAddress,
@@ -64,6 +70,36 @@ describe(inferNetworkFromAddress.name, () => {
   });
 });
 // Assuming the function is in a file named bitcoinLib.ts
+
+describe(encodeExtendedPublicKeyForNetwork.name, () => {
+  const xpub =
+    'xpub6D4nuUzLPukRYKmb6ZYxo5khwLJXHarYQutgauqv8UkAVV8NHw23UZPDoXdJZDqv5hHiyh55jCER2KuYt2a7Egnoj7TF8u7scsJbJPeCneM';
+
+  it('should return mainnet encoded keys unchanged for mainnet', () => {
+    expect(encodeExtendedPublicKeyForNetwork(xpub, 'mainnet')).toEqual(xpub);
+  });
+
+  it('should re-encode xpub as tpub for testnet flavored networks', () => {
+    const tpub = encodeExtendedPublicKeyForNetwork(xpub, 'testnet');
+    expect(tpub.startsWith('tpub')).toBeTruthy();
+    expect(encodeExtendedPublicKeyForNetwork(xpub, 'regtest')).toEqual(tpub);
+    expect(encodeExtendedPublicKeyForNetwork(xpub, 'signet')).toEqual(tpub);
+  });
+
+  it('should round trip between xpub and tpub', () => {
+    const tpub = encodeExtendedPublicKeyForNetwork(xpub, 'testnet');
+    expect(encodeExtendedPublicKeyForNetwork(tpub, 'mainnet')).toEqual(xpub);
+    expect(encodeExtendedPublicKeyForNetwork(tpub, 'testnet')).toEqual(tpub);
+  });
+
+  it('should preserve the key material across re-encoding', () => {
+    const tpub = encodeExtendedPublicKeyForNetwork(xpub, 'testnet');
+    const mainnetKeychain = HDKey.fromExtendedKey(xpub);
+    const testnetKeychain = HDKey.fromExtendedKey(tpub, HD_KEY_VERSIONS_BY_NETWORK.testnet);
+    expect(testnetKeychain.publicKey).toEqual(mainnetKeychain.publicKey);
+    expect(testnetKeychain.chainCode).toEqual(mainnetKeychain.chainCode);
+  });
+});
 
 describe(inferPaymentTypeFromAddress.name, () => {
   it('should return p2wpkh for mainnet P2WPKH address', () => {
@@ -190,5 +226,25 @@ describe(isNativeSegwitDerivationPath.name, () => {
   test('should correctly check native segwit derivation path', () => {
     expect(isNativeSegwitDerivationPath("m/86'/1'/3'/0/5")).toBe(false);
     expect(isNativeSegwitDerivationPath("m/84'/0'/5'/1/7")).toBe(true);
+  });
+});
+
+// HACK -- Cat21: an input whose parent transaction lacks the output has no address.
+describe(getBitcoinInputAddress.name, () => {
+  const network = getBtcSignerLibNetworkConfigByMode('mainnet');
+  const { address, script } = btc.p2wpkh(new Uint8Array(33).fill(2));
+  const nonWitnessUtxo = {
+    version: 2,
+    inputs: [],
+    outputs: [{ amount: 5_000n, script }],
+    lockTime: 0,
+  };
+
+  it('is the address of the output the input names in its parent transaction', () => {
+    expect(getBitcoinInputAddress({ nonWitnessUtxo, index: 0 }, network)).toBe(address);
+  });
+
+  it('is null when the parent transaction does not have the output the input names', () => {
+    expect(getBitcoinInputAddress({ nonWitnessUtxo, index: 1 }, network)).toBeNull();
   });
 });

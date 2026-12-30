@@ -57,7 +57,8 @@ function RequesterInfo() {
         <Text variant="label03" fontWeight="400">
           Requested by
         </Text>{' '}
-        {hostname}
+        {/* HACK -- Cat21: a requester that is no web address is shown as it is. Upstream: {hostname} */}
+        {hostname ?? requester}
       </Text>
     </Box>
   );

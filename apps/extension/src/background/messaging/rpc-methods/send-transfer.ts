@@ -5,8 +5,11 @@ import {
   createRpcErrorResponse,
   sendTransfer,
 } from '@leather.io/rpc';
-import { isUndefined } from '@leather.io/utils';
+import { isDefined, isUndefined } from '@leather.io/utils';
 
+/* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Upstream
+ * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
+import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { RouteUrls } from '@shared/route-urls';
 import {
   convertRpcSendTransferLegacyParamsToNew,
@@ -21,9 +24,8 @@ import { defineRpcRequestHandler } from '../rpc-message-handler';
 import {
   RequestParams,
   createConnectingAppSearchParamsWithLastKnownAccount,
-  getTabIdFromPort,
-  sendErrorResponseOnUserPopupClose,
-  triggerRequestPopupWindowOpen,
+  getOriginatingFrameFromPort,
+  openRequestToApprove,
 } from '../rpc-request-utils';
 
 export const sendTransferHandler = defineRpcRequestHandler(
@@ -32,8 +34,8 @@ export const sendTransferHandler = defineRpcRequestHandler(
     if (isUndefined(request.params)) {
       void trackRpcRequestError({ endpoint: 'sendTransfer', error: 'Undefined parameters' });
 
-      void chrome.tabs.sendMessage(
-        getTabIdFromPort(port),
+      void sendMessageToOriginatingFrame(
+        getOriginatingFrameFromPort(port),
         createRpcErrorResponse('sendTransfer', {
           id: request.id,
           error: { code: RpcErrorCode.INVALID_REQUEST, message: 'Parameters undefined' },
@@ -50,8 +52,8 @@ export const sendTransferHandler = defineRpcRequestHandler(
     if (!validateRpcSendTransferParams(params)) {
       void trackRpcRequestError({ endpoint: 'sendTransfer', error: 'Invalid parameters' });
 
-      void chrome.tabs.sendMessage(
-        getTabIdFromPort(port),
+      void sendMessageToOriginatingFrame(
+        getOriginatingFrameFromPort(port),
         createRpcErrorResponse('sendTransfer', {
           id: request.id,
           error: {
@@ -78,17 +80,30 @@ export const sendTransferHandler = defineRpcRequestHandler(
       ['requestId', request.id],
     ];
 
+    /* HACK -- Cat21: account 0 is an account like any other, so it is passed
+       on (as signPsbt does). Upstream:
     if (params.account) {
       requestParams.push(['accountIndex', params.account.toString()]);
     }
+    */
+    if (isDefined(params.account)) {
+      requestParams.push(['accountIndex', params.account.toString()]);
+    }
 
-    const { urlParams, tabId } = await createConnectingAppSearchParamsWithLastKnownAccount(
-      port,
-      requestParams
-    );
+    const { documentId, origin, urlParams, tabId } =
+      await createConnectingAppSearchParamsWithLastKnownAccount(port, requestParams);
 
+    /* HACK -- Cat21: the request is kept before its window opens. Upstream:
     const { id } = await triggerRequestPopupWindowOpen(RouteUrls.RpcSendTransfer, urlParams);
 
-    sendErrorResponseOnUserPopupClose({ tabId, id, request });
+    sendErrorResponseOnUserPopupClose({ documentId, tabId, id, request }); */
+    await openRequestToApprove({
+      path: RouteUrls.RpcSendTransfer,
+      urlParams,
+      documentId,
+      origin,
+      tabId,
+      request,
+    });
   }
 );

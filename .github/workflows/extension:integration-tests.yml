@@ -1,15 +1,20 @@
 name: extension:integration-tests
 
+# HACK -- Cat21: disabled, also at the GitHub level (`state: disabled_manually`),
+# so no audit of the active workflows meets a run of it. The inherited Leather
+# specs that concern this wallet run in extension:cat21-e2e, the CAT-21 flows on
+# a real regtest in extension:cat21-chain-e2e. The specs that are left are
+# listed with their reason in scripts/idle-specs-exceptions.txt.
+on: workflow_dispatch
+#  pull_request:
+#    paths:
+#      - 'apps/extension/**'
+#      - 'packages/**'
+#      - '!packages/ui/**/*.native.ts'
+#      - '!packages/ui/**/*.native.tsx'
+
 env:
   DO_NOT_TRACK: 1
-
-on:
-  pull_request:
-    paths:
-      - 'apps/extension/**'
-      - 'packages/**'
-      - '!packages/ui/**/*.native.ts'
-      - '!packages/ui/**/*.native.tsx'
 
 permissions:
   contents: read
@@ -49,7 +54,6 @@ jobs:
           BITFLOW_KEEPER_API_KEY: ${{ vars.PUBLIC_BITFLOW_KEEPER_API_KEY }}
           BITFLOW_KEEPER_API_HOST: ${{ vars.PUBLIC_BITFLOW_KEEPER_API_HOST }}
           BITFLOW_PROVIDER_ADDRESS: ${{ vars.PUBLIC_BITFLOW_PROVIDER_ADDRESS }}
-          LAUNCH_DARKLY_KEY: ${{ vars.PUBLIC_EXTENSION_LAUNCH_DARKLY_KEY}}
           WALLET_ENVIRONMENT: testing
 
       - name: upload-extension-build-artifacts
@@ -127,7 +131,6 @@ jobs:
       - name: run-playwright-tests
         env:
           BRANCH_NAME: ${{ steps.extract_branch.outputs.branch }}
-          EXTENSION_INTEGRATION_TEST_MNEMONIC: ${{ vars.EXTENSION_INTEGRATION_TEST_MNEMONIC }}
           SHARD_INDEX: ${{ matrix.shardIndex }}
           SHARD_TOTAL: ${{ matrix.shardTotal }}
         run: xvfb-run pnpm playwright test tests/specs --shard="${SHARD_INDEX}/${SHARD_TOTAL}" --workers=1

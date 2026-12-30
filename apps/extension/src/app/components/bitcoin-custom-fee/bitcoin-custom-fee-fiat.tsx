@@ -1,18 +1,19 @@
 import { Flex, styled } from 'leather-styles/jsx';
 
 interface BitcoinCustomFeeFiatProps {
-  feeInBtc: string;
+  // HACK -- Cat21: with its unit. Upstream: feeInBtc: string;
+  feeAmount: string;
   fiatFeeValue: string;
 }
 
-export function BitcoinCustomFeeFiat({ feeInBtc, fiatFeeValue }: BitcoinCustomFeeFiatProps) {
+export function BitcoinCustomFeeFiat({ feeAmount, fiatFeeValue }: BitcoinCustomFeeFiatProps) {
   return (
     <Flex justifyContent="space-between">
       <styled.span color="ink.text-subdued" textStyle="body.02">
         {fiatFeeValue}
       </styled.span>
       <styled.span color="ink.text-subdued" textStyle="body.02">
-        {feeInBtc} BTC
+        {feeAmount}
       </styled.span>
     </Flex>
   );

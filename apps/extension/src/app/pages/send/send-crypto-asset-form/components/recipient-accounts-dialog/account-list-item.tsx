@@ -5,7 +5,7 @@ import { useFormikContext } from 'formik';
 
 import type { AccountId } from '@leather.io/models';
 
-import { BitcoinSendFormValues, StacksSendFormValues } from '@shared/models/form.model';
+import { BitcoinSendFormValues } from '@shared/models/form.model';
 
 import { useAccountDisplayName } from '@app/common/hooks/account/use-account-names';
 import { AccountTotalBalance } from '@app/components/account-total-balance';
@@ -17,8 +17,11 @@ import { StacksAccount } from '@app/store/accounts/blockchain/stacks/stacks-acco
 import { selectCurrentAccount } from '@app/store/software-keys/software-key.selectors';
 import { AccountAvatarItem } from '@app/ui/components/account/account-avatar/account-avatar-item';
 
+/* HACK -- Cat21: the active account shows what the send form shows. */
+import { ActiveAccountSendBalance } from './active-account-send-balance';
+
 interface AccountListItemProps {
-  stacksAccount: StacksAccount;
+  stacksAccount: StacksAccount | undefined;
   accountId: AccountId;
   onClose(): void;
 }
@@ -27,21 +30,23 @@ export const AccountListItem = memo(function AccountListItem({
   stacksAccount,
   onClose,
 }: AccountListItemProps) {
-  const { setFieldValue, values } = useFormikContext<
-    BitcoinSendFormValues | StacksSendFormValues
-  >();
+  const { setFieldValue } = useFormikContext<BitcoinSendFormValues>();
   const currentAccount = useSelector(selectCurrentAccount);
-  const stacksAddress = stacksAccount?.address || '';
-  const { data: name = '' } = useAccountDisplayName({
-    address: stacksAddress,
-    index: accountId.accountIndex,
-  });
+  const { data: name } = useAccountDisplayName({ index: accountId.accountIndex });
   const bitcoinSigner = useNativeSegwitPayer(accountId);
   const bitcoinAddress = bitcoinSigner?.({ changeIndex: 0, addressIndex: 0 }).address || '';
 
+  /* HACK -- Cat21: the active account is the one that pays. */
+  const isPaying =
+    currentAccount.fingerprint === accountId.fingerprint &&
+    currentAccount.accountIndex === accountId.accountIndex;
+
   function onSelectAccount() {
+    /* HACK -- Cat21: only the Bitcoin form opens the list. Upstream:
     const isBitcoin = values.symbol === 'BTC';
     void setFieldValue('recipient', isBitcoin ? bitcoinAddress : stacksAddress, false);
+    */
+    void setFieldValue('recipient', bitcoinAddress, false);
     onClose();
   }
 
@@ -57,7 +62,13 @@ export const AccountListItem = memo(function AccountListItem({
           publicKey={stacksAccount?.stxPublicKey || ''}
         />
       }
+      /* HACK -- Cat21: the active account shows what the form shows (what it can
+         pay from, or why that is not known); other accounts show their total. Upstream:
       balanceLabel={<AccountTotalBalance accountId={accountId} />}
+      */
+      balanceLabel={
+        isPaying ? <ActiveAccountSendBalance /> : <AccountTotalBalance accountId={accountId} />
+      }
       isSelected={false}
       isLoading={false}
       onSelectAccount={onSelectAccount}

@@ -1,32 +1,5 @@
-import { useNavigate } from 'react-router';
-
-import { HomePageSelectors } from '@tests/selectors/home.selectors';
-import { styled } from 'leather-styles/jsx';
-
-import { ChainId } from '@leather.io/models';
-import { NetworkModeBadge } from '@leather.io/ui';
-
-import { RouteUrls } from '@shared/route-urls';
-
-import { useCurrentNetworkState } from '@app/store/networks/networks.hooks';
-import { useNetworkBadgeAlwaysOn } from '@app/store/settings/settings.selectors';
-
+/* HACK -- Cat21: no page changes the network (ADR-7), so the badge that would lead to one
+ * draws nothing. The header and the account card still import it. */
 export function NetworkSwitcherBadge() {
-  const { chain, name: chainName } = useCurrentNetworkState();
-  const navigate = useNavigate();
-  const networkBadgeAlwaysOn = useNetworkBadgeAlwaysOn();
-
-  return (
-    <styled.button
-      onClick={() => {
-        void navigate(RouteUrls.SelectNetwork);
-      }}
-    >
-      <NetworkModeBadge
-        data-testid={HomePageSelectors.NetworkSwitcher}
-        isVisible={networkBadgeAlwaysOn || chain.stacks.chainId === ChainId.Testnet}
-        name={chainName}
-      />
-    </styled.button>
-  );
+  return null;
 }

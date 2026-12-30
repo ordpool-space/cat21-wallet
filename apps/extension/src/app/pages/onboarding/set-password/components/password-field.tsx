@@ -6,6 +6,7 @@ import { Box, Flex, styled } from 'leather-styles/jsx';
 
 import { Caption, Eye1ClosedIcon, Eye1Icon, Input } from '@leather.io/ui';
 
+import { asTyped } from '@app/common/as-typed';
 import { useThemeSwitcher } from '@app/common/theme-provider';
 import { ValidatedPassword } from '@app/common/validation/validate-password';
 
@@ -32,8 +33,10 @@ export function PasswordField({ strengthResult, isDisabled }: PasswordFieldProps
         <Input.Root>
           <Input.Label>Password</Input.Label>
           <Input.Field
+            /* HACK -- Cat21: with the spell check off too. Upstream:
             autoCapitalize="off"
-            autoComplete="off"
+            autoComplete="off" */
+            {...asTyped}
             autoFocus
             data-testid={OnboardingSelectors.NewPasswordInput}
             disabled={isDisabled}

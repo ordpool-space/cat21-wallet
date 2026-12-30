@@ -1,7 +1,15 @@
 import type { QueryFunctionContext, UseQueryOptions } from '@tanstack/react-query';
 
 import type { Money } from '@leather.io/models';
+/* HACK -- Cat21: also the available balance's states. Upstream:
 import {
+  type AccountRequest,
+  type UserSettings,
+  getAccountBalancesService,
+} from '@leather.io/services';
+*/
+import {
+  type AccountAvailableBalance,
   type AccountRequest,
   type UserSettings,
   getAccountBalancesService,
@@ -44,7 +52,10 @@ export function createAccountAvailableBalanceQueryConfig(
     queryFn: ({ signal }: QueryFunctionContext) =>
       getAccountBalancesService().getAvailableBalance(request, signal),
     ...balanceQueryOptions,
+    /* HACK -- Cat21: the available balance or why it is unknown. Upstream:
   } satisfies UseQueryOptions<Money, Error>;
+    */
+  } satisfies UseQueryOptions<AccountAvailableBalance, Error>;
 }
 
 export function createAccountUnlockedBalanceQueryKey(

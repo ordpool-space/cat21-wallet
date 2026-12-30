@@ -5,17 +5,24 @@ permissions:
 defaults:
   run:
     shell: bash
+# HACK -- Cat21 (audit C1): a web or mobile build ships only once its telemetry is in the extension's state: Sentry, Mixpanel and LaunchDarkly resolve to stubs (apps/extension/src/shared/telemetry-stubs/), and no DSN, token or client key value sits in its code, env or workflow. apps/web and apps/mobile still depend on all three.
+# HACK -- Cat21: was auto-triggered upstream. Disabled in our fork: this workflow either pushes to leather-io destinations (npm, Chrome Web Store, deploy) or covers surface we do not ship (mobile, web). Manual trigger only.
 on:
   workflow_dispatch:
     inputs:
+      # HACK -- Cat21: declared so actionlint accepts `inputs.platform` references
+      # below. Upstream Leather had this declared; reinstated when we made `mobile`
+      # a bonus shipping target on 2026-06-17.
       platform:
-        description: 'Platform(s) to build and submit'
-        type: choice
+        description: Which platforms to deploy
+        required: true
         default: all
+        type: choice
         options:
           - all
           - ios
           - android
+
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -24,7 +31,7 @@ concurrency:
 jobs:
   ios-build:
     name: ios-build
-    if: github.ref_name == 'dev' && (inputs.platform == 'all' || inputs.platform == 'ios')
+    if: github.ref_name == 'main' && (inputs.platform == 'all' || inputs.platform == 'ios')
     runs-on: macos-26
     timeout-minutes: 90
     steps:
@@ -68,7 +75,6 @@ jobs:
           BUNDLE_GEMFILE: ${{ github.workspace }}/apps/mobile/fastlane/Gemfile
           MOBILE_DOTENV: ${{ vars.MOBILE_DOTENV }}
           FASTLANE_HIDE_CHANGELOG: 'true'
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: bundle exec fastlane ios build_ios_archive
 
       - name: upload-archive
@@ -82,7 +88,7 @@ jobs:
   ios-submit:
     name: ios-submit
     needs: ios-build
-    if: github.ref_name == 'dev' && (inputs.platform == 'all' || inputs.platform == 'ios')
+    if: github.ref_name == 'main' && (inputs.platform == 'all' || inputs.platform == 'ios')
     runs-on: macos-26
     environment: ios:production
     timeout-minutes: 30
@@ -126,12 +132,11 @@ jobs:
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_KEY_ISSUER_ID: ${{ secrets.APPLE_API_KEY_ISSUER_ID }}
           APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: bundle exec fastlane ios sign_and_submit_ios
  
   android-build:
     name: android-build
-    if: github.ref_name == 'dev' && (inputs.platform == 'all' || inputs.platform == 'android')
+    if: github.ref_name == 'main' && (inputs.platform == 'all' || inputs.platform == 'android')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -188,7 +193,6 @@ jobs:
         env:
           BUNDLE_GEMFILE: ${{ github.workspace }}/apps/mobile/fastlane/Gemfile
           MOBILE_DOTENV: ${{ vars.MOBILE_DOTENV }}
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: bundle exec fastlane android build_android_aab
 
       - name: upload-aab
@@ -202,7 +206,7 @@ jobs:
   android-submit:
     name: android-submit
     needs: android-build
-    if: github.ref_name == 'dev' && (inputs.platform == 'all' || inputs.platform == 'android')
+    if: github.ref_name == 'main' && (inputs.platform == 'all' || inputs.platform == 'android')
     runs-on: ubuntu-latest
     permissions:
       contents: read

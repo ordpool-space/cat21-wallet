@@ -11,12 +11,15 @@ import {
 } from '@leather.io/ui';
 
 import { useSpamFilterWithWhitelist } from '@app/common/spam-filter/use-spam-filter';
+import { DollarsLine } from '@app/components/balance/dollars-line';
 import { PrivateTextLayout } from '@app/components/privacy/private-text.layout';
 import { BasicTooltip } from '@app/ui/components/tooltip/basic-tooltip';
 
 import { parseCryptoAssetBalance } from './crypto-asset-item.layout.utils';
 
-export interface CryptoAssetItemLayoutProps {
+/* HACK -- Cat21: the props type is local, bitcoin is the only asset listed. */
+
+interface CryptoAssetItemLayoutProps {
   availableBalance: Money;
   balanceSuffix?: string;
   captionLeft: string;
@@ -52,6 +55,8 @@ export function CryptoAssetItemLayout({
 
   const spamFilter = useSpamFilterWithWhitelist();
 
+  /* HACK -- Cat21: the amount in bitcoin first and its value in dollars small below, on a line
+     that is there without a price too. Upstream:
   const titleRight = (
     <SkeletonLoader width="126px" isLoading={isLoading}>
       <Flex alignItems="center" gap="space.02" textStyle="label.01">
@@ -93,6 +98,50 @@ export function CryptoAssetItemLayout({
       </BasicTooltip>
     </SkeletonLoader>
   );
+  */
+  const titleRight = (
+    <SkeletonLoader width="126px" isLoading={isLoading}>
+      <BasicTooltip
+        asChild
+        label={formattedBalance.isCompact && !isPrivate ? availableBalanceString : undefined}
+        side="left"
+      >
+        <Flex alignItems="center" gap="space.02" textStyle="label.01">
+          <BulletSeparator>
+            <PrivateTextLayout
+              isPrivate={isPrivate}
+              data-state={isLoadingAdditionalData ? 'loading' : undefined}
+              className={shimmerStyles}
+            >
+              {formattedBalance.value} {balanceSuffix}
+            </PrivateTextLayout>
+            {titleRightBulletInfo}
+          </BulletSeparator>
+        </Flex>
+      </BasicTooltip>
+    </SkeletonLoader>
+  );
+
+  const captionRight = (
+    <SkeletonLoader width="78px" isLoading={isLoading}>
+      <Flex alignItems="center" gap="space.02">
+        <BulletSeparator>
+          <DollarsLine inTokenRow testId={`${dataTestId}-dollars`}>
+            {fiatBalance !== undefined && (
+              <PrivateTextLayout
+                isPrivate={isPrivate}
+                data-state={isLoadingAdditionalData ? 'loading' : undefined}
+                className={shimmerStyles}
+              >
+                {fiatBalance}
+              </PrivateTextLayout>
+            )}
+          </DollarsLine>
+          {captionRightBulletInfo}
+        </BulletSeparator>
+      </Flex>
+    </SkeletonLoader>
+  );
 
   const isInteractive = !!onSelectAsset;
 
@@ -100,7 +149,7 @@ export function CryptoAssetItemLayout({
     <ItemLayout
       img={icon}
       titleLeft={
-        <styled.span textStyle="label.01" overflow="hidden" textOverflow="ellipsis">
+        <styled.span textStyle="label.01" width="100%" overflow="hidden" textOverflow="ellipsis">
           {spamFilter(titleLeft)}
         </styled.span>
       }

@@ -1,4 +1,4 @@
-export * from './approve-ledger-operation/approve-ledger-operation.layout';
+/* HACK -- Cat21: no step approves a Stacks operation or asks to update the Stacks app. */
 export * from './checking-app-version/checking-app-version';
 export * from './connect-device/connect-ledger-error';
 export * from './connect-device/connect-ledger-error.layout';
@@ -9,6 +9,5 @@ export * from './device-busy/device-busy.layout';
 export * from './invalid-payload/device-invalid-payload';
 export * from './ledger-disconnected/ledger-disconnected';
 export * from './operation-rejected/operation-rejected';
-export * from './outdated-stacks-app-warning/outdated-stacks-app-warning-base';
 export * from './public-key-mismatch/public-key-mismatch';
 export * from './unsupported-browser/unsupported-browser.layout';

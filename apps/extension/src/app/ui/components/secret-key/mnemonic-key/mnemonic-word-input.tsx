@@ -5,6 +5,7 @@ import { useField } from 'formik';
 import { Input } from '@leather.io/ui';
 import { extractPhraseFromString } from '@leather.io/utils';
 
+import { asTyped } from '@app/common/as-typed';
 import { useIsFieldDirty } from '@app/common/form-utils';
 
 interface MnemonicWordInputProps {
@@ -29,9 +30,11 @@ export function MnemonicWordInput({
         // Limitation of the animated label is that we cannot detect
         // programatically updated inputs. Here we add an empty place holder to
         // trigger the repositioning of the label
+        /* HACK -- Cat21: with the automatic correction off too. Upstream:
         autoCapitalize="off"
         autoComplete="off"
-        spellCheck={false}
+        spellCheck={false} */
+        {...asTyped}
         data-testid={`mnemonic-input-${fieldNumber}`}
         id={name}
         type={isFocused ? 'text' : 'password'}

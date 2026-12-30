@@ -17,6 +17,25 @@ interface ReceiveTokensLayoutProps {
   title: string;
   warning?: React.JSX.Element;
 }
+
+interface ReceiveHeaderProps {
+  title: string;
+  onClose(): void;
+}
+/**
+ * HACK -- Cat21: the title takes one line, and what follows starts 16 px higher, in the empty
+ * part of the header below the title. The X stays where the header puts it. The part that
+ * scrolls ends 16 px higher as well, and the bottom padding in ReceiveTokensLayout counts on
+ * that: change both together.
+ */
+function ReceiveHeader({ title, onClose }: ReceiveHeaderProps) {
+  return (
+    <Box mb="-16px">
+      <SheetHeader title={`Receive ${title}`} onClose={onClose} />
+    </Box>
+  );
+}
+
 export function ReceiveTokensLayout(props: ReceiveTokensLayoutProps) {
   useBackgroundLocationRedirect();
 
@@ -27,6 +46,7 @@ export function ReceiveTokensLayout(props: ReceiveTokensLayoutProps) {
   return (
     <Sheet
       header={
+        /* HACK -- Cat21: see ReceiveHeader. Upstream:
         <SheetHeader
           variant="large"
           title={
@@ -35,7 +55,8 @@ export function ReceiveTokensLayout(props: ReceiveTokensLayoutProps) {
             </>
           }
           onClose={() => navigate(backgroundLocation ?? '..')}
-        />
+        /> */
+        <ReceiveHeader title={title} onClose={() => navigate(backgroundLocation ?? '..')} />
       }
       isShowing
       onClose={() => navigate(backgroundLocation ?? '..')}
@@ -49,11 +70,17 @@ export function ReceiveTokensLayout(props: ReceiveTokensLayoutProps) {
       <Flex
         alignItems="center"
         flexDirection="column"
+        /* HACK -- Cat21: with the 16 px of ReceiveHeader these 40 px are the 56 px of the fade
+           above the button, so the address can scroll out of it, and a window of 600 px does not
+           scroll. Change both together. Upstream:
         pb={['space.05', 'space.08']}
+        style={{ marginBottom: token('sizes.footerHeight') }} */
+        pb={['space.07', 'space.09']}
         px="space.05"
-        style={{ marginBottom: token('sizes.footerHeight') }}
       >
-        <Box mt="space.06" mx="auto">
+        {/* HACK -- Cat21: the white around the code is at least four of its modules, 18.2 px for
+            the address with the largest ones. Upstream: <Box mt="space.06" mx="auto"> */}
+        <Box mt="20px" mx="auto">
           <Flex alignItems="center" justifyContent="center" mx="auto" position="relative">
             <QRCode
               bgColor={token('colors.ink.background-primary')}
@@ -76,7 +103,9 @@ export function ReceiveTokensLayout(props: ReceiveTokensLayoutProps) {
             address={address}
             justifyContent="center"
             maxWidth="300px"
-            mt="space.04"
+            /* HACK -- Cat21: the line of the address adds the rest of the white. Upstream:
+            mt="space.04" */
+            mt="14px"
           />
         </Flex>
       </Flex>
